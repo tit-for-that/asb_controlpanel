@@ -29,7 +29,7 @@ Diseño de seguridad:
 
 ## Requisitos
 
-- Linux con **systemd** (probado en Ubuntu 24.04 y 26.10), **Python 3.11+** y `openssl`.
+- Linux con **systemd** (Debian 12/13 o Ubuntu 22.04+), **Python 3.11+**, `openssl` y `curl`.
 - El **ASB de eigenwallet** instalado como servicio systemd (por defecto `asb`, con `Restart=always`), con el **RPC activado** y su contraseña de `asb-controller`.
 - El panel debe ejecutarse con **el mismo usuario que el ASB** (así puede reiniciarlo y leer sus logs sin ser root).
 
@@ -39,6 +39,16 @@ Opcional:
 - **SimpleX Chat** en el móvil para los avisos.
 
 ## Instalación
+
+En un **Debian 13 / Ubuntu 24.04+ recién instalado**, primero lo básico:
+
+```bash
+sudo apt update && sudo apt install -y git curl openssl python3 iproute2
+```
+
+En Debian, si al instalar pusiste contraseña a root, tu usuario no tiene `sudo`. Añádelo con `su -c "apt install -y sudo && usermod -aG sudo $USER"` y vuelve a iniciar sesión.
+
+Después:
 
 ```bash
 git clone https://github.com/tit-for-that/asb_controlpanel.git

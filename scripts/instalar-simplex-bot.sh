@@ -13,15 +13,21 @@ declare -A SHA=(
   [ubuntu-24_04-aarch64]=508ea0c8f98eaa3b44fcc3250e085909d4ba46655f040404cac637f29d238365
 )
 [ "$(id -u)" -ne 0 ] || { echo "Ejecútalo con tu usuario normal, no como root."; exit 1; }
+command -v curl >/dev/null || { echo "Falta curl: sudo apt install curl"; exit 1; }
 ME="$(id -un)"
 DIR="${SIMPLEX_DIR:-$HOME/simplex-bot}"
 BIN="$DIR/bin/simplex-chat"
 DATA="$DIR/data"
 
 ARCH="$(uname -m)"; [ "$ARCH" = "arm64" ] && ARCH=aarch64
-. /etc/os-release
-MAJOR="${VERSION_ID%%.*}"
-if [ "${MAJOR:-0}" -ge 24 ] 2>/dev/null; then OS=ubuntu-24_04; else OS=ubuntu-22_04; fi
+# En un subshell: /etc/os-release define su propia variable VERSION y no debe pisar la de arriba.
+OS_ID="$(. /etc/os-release; echo "${ID:-}")"
+MAJOR="$(. /etc/os-release; echo "${VERSION_ID%%.*}")"
+# Ubuntu 24.04+ y Debian 13+ usan el binario de 24.04; versiones anteriores, el de 22.04.
+case "$OS_ID" in
+  debian) [ "${MAJOR:-0}" -ge 13 ] 2>/dev/null && OS=ubuntu-24_04 || OS=ubuntu-22_04 ;;
+  *)      [ "${MAJOR:-0}" -ge 24 ] 2>/dev/null && OS=ubuntu-24_04 || OS=ubuntu-22_04 ;;
+esac
 ASSET="$OS-$ARCH"
 [ -n "${SHA[$ASSET]:-}" ] || { echo "No hay binario de simplex-chat para $ASSET"; exit 1; }
 

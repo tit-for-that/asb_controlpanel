@@ -24,6 +24,8 @@ ok "Python $(python3 -c 'import platform; print(platform.python_version())')"
 command -v openssl >/dev/null || die "Falta openssl (sudo apt install openssl)"
 ok "openssl"
 command -v systemctl >/dev/null || die "Hace falta systemd"
+for c in curl ip ss sudo; do command -v "$c" >/dev/null || die "Falta «$c» (sudo apt install curl iproute2 sudo)"; done
+sudo -v || die "Tu usuario necesita sudo (en Debian: su -c 'usermod -aG sudo $ME' y vuelve a entrar)"
 ok "systemd"
 command -v sqlite3 >/dev/null || python3 -c 'import sqlite3' || die "Falta el módulo sqlite3 de Python"
 
