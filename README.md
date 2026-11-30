@@ -113,7 +113,7 @@ panel/                      la aplicación (y, al instalar, sus datos: ignorados
   vanity_core.py, vanity_worker.py   minado (CPU) y verificación
   gpu/                      minero CUDA (build.sh compila y verifica contra Python)
   tls/generar-certs.sh      autoridad y certificado HTTPS
-  lib/qrcode                librería qrcode (BSD)
+  lib/qrcode                librería qrcode (BSD, ver NOTICE)
 scripts/                    bot de SimpleX, driver NVIDIA, importar una dirección BTC minada en Bitcoin Core (macOS)
 docs/                       configuración, GPU, importar en Bitcoin Core
 ```

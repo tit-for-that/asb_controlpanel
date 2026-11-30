@@ -1,0 +1,7 @@
+asb_controlpanel
+Copyright (c) 2026 asb_controlpanel contributors — licencia MIT (ver LICENSE).
+
+Incluye software de terceros:
+
+- qrcode 8.2 (panel/lib/qrcode) — https://github.com/lincolnloop/python-qrcode
+  Licencia BSD: ver panel/lib/qrcode-8.2.dist-info/LICENSE.
