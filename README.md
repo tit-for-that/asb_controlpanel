@@ -30,8 +30,8 @@ Diseño de seguridad:
 ## Requisitos
 
 - Linux con **systemd** (Debian 12/13 o Ubuntu 22.04+), **Python 3.11+**, `openssl` y `curl`.
-- El **ASB de eigenwallet** instalado como servicio systemd (por defecto `asb`, con `Restart=always`), con el **RPC activado** y su contraseña de `asb-controller`.
-- El panel debe ejecutarse con **el mismo usuario que el ASB** (así puede reiniciarlo y leer sus logs sin ser root).
+- El **ASB de eigenwallet**. Si no lo tienes, **el instalador lo instala y configura por ti** (ver abajo). Si ya lo tienes, debe ser un servicio systemd (por defecto `asb`, con `Restart=always`) con el **RPC activado** y su contraseña de `asb-controller`.
+- El panel debe ejecutarse con **el mismo usuario que el ASB**: así puede reiniciarlo y leer sus logs sin ser root.
 
 Opcional:
 - **monero-wallet-cli** (del paquete monero-gui/CLI) para crear archivos de wallet de las direcciones Monero minadas. Se detecta en el PATH o en `~/Descargas`, `~/Downloads` y `/opt`; o fija `MONERO_CLI`.
@@ -43,7 +43,7 @@ Opcional:
 En un **Debian 13 / Ubuntu 24.04+ recién instalado**, primero lo básico:
 
 ```bash
-sudo apt update && sudo apt install -y git curl openssl python3 iproute2
+sudo apt update && sudo apt install -y git curl openssl python3 iproute2 gnupg
 ```
 
 En Debian, si al instalar pusiste contraseña a root, tu usuario no tiene `sudo`. Añádelo con `su -c "apt install -y sudo && usermod -aG sudo $USER"` y vuelve a iniciar sesión.
@@ -58,7 +58,7 @@ cd asb_controlpanel
 
 El instalador:
 1. Comprueba los requisitos.
-2. Pregunta la carpeta del ASB, el servicio y la contraseña del RPC, y la comprueba.
+2. **Si no hay ASB, ofrece instalarlo** (ver «Instalación del ASB»). Si ya lo hay, pregunta su carpeta, su servicio y la contraseña del RPC, y la comprueba.
 3. Crea la contraseña para entrar al panel y pregunta qué redes pueden entrar (por defecto, tu red local).
 4. Genera la autoridad y el certificado HTTPS para la IP del equipo.
 5. Crea y arranca el servicio `asb-panel`.
@@ -67,6 +67,25 @@ El instalador:
 Después abre `https://IP-DEL-EQUIPO:8443`. El puerto `8090` solo redirige a HTTPS.
 
 Se puede volver a ejecutar `./install.sh` para cambiar la configuración: no borra datos. Para quitarlo: `./uninstall.sh` (deja los datos en su sitio).
+
+### Instalación del ASB
+
+Si en el equipo no hay ningún ASB, `install.sh` lo instala con `scripts/instalar-asb.sh`, que también se puede ejecutar por separado. Sin asistente de terminal:
+1. **Descarga** la última versión estable de `asb` y `asb-controller` de las [releases de eigenwallet](https://github.com/eigenwallet/core/releases). Para fijar una versión: `ASB_VERSION=5.0.6`.
+2. **Verifica la firma GPG** con las claves del proyecto (`scripts/eigenwallet-release-keys.asc`, huellas fijadas en el script). Si no coincide, no instala nada.
+3. **Te hace las mismas preguntas que el asistente del ASB** y escribe `config.toml`:
+   - La red: **pruebas** (Bitcoin testnet + Monero stagenet, sin valor real) o **real** (mainnet).
+   - El puerto P2P.
+   - Los servidores Electrum (públicos o los tuyos).
+   - El nodo Monero (el «pool» público o el tuyo).
+   - El servicio oculto de Tor.
+   - Los límites de compra, el margen, los puntos de encuentro y la propina a los desarrolladores.
+4. **Genera una contraseña fuerte de `asb-controller`** y su verificador `rpc-auth`. La contraseña se guarda directamente para el panel (`panel/rpc-password`), sin que tengas que escribirla.
+5. **Crea el servicio `asb`** (RPC solo en `127.0.0.1:9944`), lo arranca y espera a que responda. En el primer arranque el ASB crea su **seed** (`~/asb/data/seed.pem`), sus wallets y su dirección .onion.
+
+**Haz copia de seguridad de `~/asb/data`**: ahí están la seed y las wallets del ASB.
+
+> Nunca copies la seed y las wallets de otro ASB que siga funcionando. Dos ASB con la misma identidad a la vez pueden estropear swaps y fondos. Para **migrar** de máquina, para primero el antiguo.
 
 ### Instalar la autoridad en tus equipos
 
@@ -124,7 +143,7 @@ panel/                      la aplicación (y, al instalar, sus datos: ignorados
   gpu/                      minero CUDA (build.sh compila y verifica contra Python)
   tls/generar-certs.sh      autoridad y certificado HTTPS
   lib/qrcode                librería qrcode (BSD, ver NOTICE)
-scripts/                    bot de SimpleX, driver NVIDIA, importar una dirección BTC minada en Bitcoin Core (macOS)
+scripts/                    instalar el ASB, bot de SimpleX, driver NVIDIA, importar una dirección BTC minada en Bitcoin Core (macOS)
 docs/                       configuración, GPU, importar en Bitcoin Core
 ```
 

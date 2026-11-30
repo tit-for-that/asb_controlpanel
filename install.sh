@@ -1,7 +1,7 @@
 #!/bin/bash
 # Instalador del panel web del ASB (eigenwallet). Ejecútalo con tu usuario normal (el mismo que ejecuta el ASB):
 #   ./install.sh
-# Pide lo necesario, crea el servicio asb-panel (systemd) y genera el certificado HTTPS.
+# Pide lo necesario, instala el ASB si no lo hay, crea el servicio asb-panel (systemd) y genera el certificado HTTPS.
 # Se puede volver a ejecutar para cambiar la configuración: no borra los datos del panel.
 set -euo pipefail
 
@@ -30,10 +30,22 @@ ok "systemd"
 command -v sqlite3 >/dev/null || python3 -c 'import sqlite3' || die "Falta el módulo sqlite3 de Python"
 
 say "2/6 · ASB"
-ASB_HOME="$(ask "Carpeta del ASB (la que tiene config.toml)" "$HOME/asb")"
-ASB_HOME="${ASB_HOME/#\~/$HOME}"
-[ -f "$ASB_HOME/config.toml" ] && ok "config.toml encontrado" || warn "No encuentro $ASB_HOME/config.toml (el panel funcionará, pero sin datos hasta que exista)"
 ASB_SERVICE="$(ask "Nombre del servicio systemd del ASB" "asb")"
+ASB_RPC_PORT="${ASB_RPC_PORT:-9944}"
+ASB_JUST_INSTALLED=0
+if ! systemctl cat "$ASB_SERVICE" >/dev/null 2>&1; then
+  warn "No hay ningún ASB instalado como servicio «$ASB_SERVICE»."
+  if yes "¿Instalarlo ahora? (descarga la última versión de eigenwallet, verifica su firma y lo configura)"; then
+    ASB_HOME="$(ask "Carpeta del ASB" "$HOME/asb")"; ASB_HOME="${ASB_HOME/#\~/$HOME}"
+    ASB_HOME="$ASB_HOME" ASB_HOME_FIXED=1 ASB_SERVICE="$ASB_SERVICE" ASB_RPC_PORT="$ASB_RPC_PORT" PANEL_APP="$APP" \
+      "$REPO/scripts/instalar-asb.sh" || die "No se completó la instalación del ASB"
+    ASB_JUST_INSTALLED=1
+  fi
+fi
+if [ "$ASB_JUST_INSTALLED" = 0 ]; then
+  ASB_HOME="$(ask "Carpeta del ASB (la que tiene config.toml)" "$HOME/asb")"; ASB_HOME="${ASB_HOME/#\~/$HOME}"
+fi
+[ -f "$ASB_HOME/config.toml" ] && ok "config.toml encontrado" || warn "No encuentro $ASB_HOME/config.toml (el panel funcionará, pero sin datos hasta que exista)"
 if systemctl cat "$ASB_SERVICE" >/dev/null 2>&1; then
   ok "servicio $ASB_SERVICE encontrado"
   SU="$(systemctl show "$ASB_SERVICE" -p User --value)"
@@ -41,8 +53,13 @@ if systemctl cat "$ASB_SERVICE" >/dev/null 2>&1; then
 else
   warn "No existe el servicio $ASB_SERVICE: el panel no podrá mostrar su estado ni reiniciarlo"
 fi
-RPC_URL="$(ask "URL del RPC del ASB" "http://127.0.0.1:9944")"
-if [ ! -s "$APP/rpc-password" ] || yes "Ya hay una contraseña RPC guardada. ¿Cambiarla?"; then
+if [ "$ASB_JUST_INSTALLED" = 1 ]; then
+  RPC_URL="http://127.0.0.1:$ASB_RPC_PORT"
+  ok "RPC en $RPC_URL con la contraseña recién generada (ya guardada para el panel)"
+else
+  RPC_URL="$(ask "URL del RPC del ASB" "http://127.0.0.1:$ASB_RPC_PORT")"
+fi
+if [ "$ASB_JUST_INSTALLED" = 0 ] && { [ ! -s "$APP/rpc-password" ] || yes "Ya hay una contraseña RPC guardada. ¿Cambiarla?"; }; then
   read -r -s -p "  Contraseña de asb-controller (RPC); vacío para saltar: " RPCPW; echo
   if [ -n "$RPCPW" ]; then
     (umask 077; printf '%s\n' "$RPCPW" > "$APP/rpc-password")
