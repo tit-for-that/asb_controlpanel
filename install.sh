@@ -150,7 +150,22 @@ if command -v nvcc >/dev/null && command -v nvidia-smi >/dev/null && nvidia-smi 
     "$APP/gpu/build.sh" && ok "Minero GPU listo" || warn "No se pudo compilar el minero GPU (el minado irá por CPU)"
   fi
 else
-  ok "Sin GPU NVIDIA/CUDA: el minado de direcciones usará la CPU (ver docs/gpu.md para activarla)"
+  ok "Sin GPU NVIDIA/CUDA en este equipo"
+fi
+if [ ! -x "$APP/gpu/vanity_gpu" ]; then
+  if [ -f "$APP/gpu-remote.json" ]; then
+    ok "GPU remota ya enlazada ($(python3 -I "$APP/gpu_remote.py" probar 2>&1 || true))"
+  elif yes "¿Usar la GPU de otra máquina? (servidor asb-gpu-worker: ver docs/gpu.md)"; then
+    read -r -s -p "  Pega el código de enlace (asbgpu://…; no se muestra): " CODE; echo
+    if python3 -I "$APP/gpu_remote.py" enlazar "$CODE"; then
+      sudo systemctl restart asb-panel; ok "GPU remota enlazada"
+    else
+      warn "No se pudo enlazar. Más tarde: python3 panel/gpu_remote.py enlazar 'CÓDIGO'"
+    fi
+    unset CODE
+  else
+    ok "El minado de direcciones usará la CPU"
+  fi
 fi
 if yes "¿Instalar el bot de SimpleX para recibir avisos en el móvil?"; then
   "$REPO/scripts/instalar-simplex-bot.sh" && sudo systemctl restart asb-panel || warn "No se instaló el bot de SimpleX"

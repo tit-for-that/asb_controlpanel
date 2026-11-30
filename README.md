@@ -35,7 +35,7 @@ Diseño de seguridad:
 
 Opcional:
 - **monero-wallet-cli** (del paquete monero-gui/CLI) para crear archivos de wallet de las direcciones Monero minadas. Se detecta en el PATH o en `~/Descargas`, `~/Downloads` y `/opt`; o fija `MONERO_CLI`.
-- **GPU NVIDIA + CUDA** para minar direcciones miles de veces más rápido → [docs/gpu.md](docs/gpu.md).
+- **GPU NVIDIA + CUDA** para minar direcciones miles de veces más rápido, en el mismo equipo o en otro de la red (**GPU en red**: una GPU para varias VM o contenedores) → [docs/gpu.md](docs/gpu.md).
 - **SimpleX Chat** en el móvil para los avisos.
 
 ## Instalación
@@ -62,7 +62,7 @@ El instalador:
 3. Crea la contraseña para entrar al panel y pregunta qué redes pueden entrar (por defecto, tu red local).
 4. Genera la autoridad y el certificado HTTPS para la IP del equipo.
 5. Crea y arranca el servicio `asb-panel`.
-6. Opcional: compila el minero GPU e instala el bot de SimpleX.
+6. Opcional: compila el minero GPU (o enlaza una GPU de otra máquina) e instala el bot de SimpleX.
 
 Después abre `https://IP-DEL-EQUIPO:8443`. El puerto `8090` solo redirige a HTTPS.
 
@@ -140,10 +140,11 @@ panel/                      la aplicación (y, al instalar, sus datos: ignorados
   panel.py                  servidor web + API
   avisos.py, simplex_client.py   avisos por SimpleX
   vanity_core.py, vanity_worker.py   minado (CPU) y verificación
+  gpu_server.py, gpu_remote.py       GPU en red: servidor y cliente
   gpu/                      minero CUDA (build.sh compila y verifica contra Python)
   tls/generar-certs.sh      autoridad y certificado HTTPS
   lib/qrcode                librería qrcode (BSD, ver NOTICE)
-scripts/                    instalar el ASB, bot de SimpleX, driver NVIDIA, importar una dirección BTC minada en Bitcoin Core (macOS)
+scripts/                    instalar el ASB, servidor de GPU en red, bot de SimpleX, driver NVIDIA, importar una dirección BTC minada en Bitcoin Core (macOS)
 docs/                       configuración, GPU, importar en Bitcoin Core
 ```
 

@@ -995,6 +995,7 @@ def qr_svg(text):
 import shutil
 sys.path.insert(0, str(HERE))  # con python3 -I la carpeta del script no está en sys.path
 import vanity_core as VC  # noqa: E402
+import gpu_remote as GR  # noqa: E402
 
 VANITY_DIR = HERE / "vanity"
 VANITY_PROCS = int(os.environ.get("VANITY_PROCS", str(max(1, (os.cpu_count() or 4) - 2))))
@@ -1006,15 +1007,24 @@ _gpu_cache = {}
 
 
 def gpu_name():
-    """Nombre de la GPU NVIDIA si el minero GPU está compilado y hay tarjeta; si no, None."""
-    if "t" in _gpu_cache and time.time() - _gpu_cache["t"] < 300:
+    """Nombre de la GPU con la que se minará: la NVIDIA local si el minero GPU está compilado y hay tarjeta;
+    si no, la GPU remota enlazada (gpu-remote.json) si responde; si no, None (CPU)."""
+    if "t" in _gpu_cache and time.time() - _gpu_cache["t"] < (300 if _gpu_cache["name"] else 60):
         return _gpu_cache["name"]
     name = None
-    if os.access(GPU_EXE, os.X_OK) and os.path.exists("/dev/nvidia0"):
+    engine = os.environ.get("VANITY_ENGINE", "auto")
+    if engine in ("auto", "local") and os.access(GPU_EXE, os.X_OK) and os.path.exists("/dev/nvidia0"):
         try:
             name = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
                                   text=True, timeout=10).stdout.strip().splitlines()[0] or None
         except (OSError, subprocess.SubprocessError, IndexError):
+            name = None
+    if not name and engine in ("auto", "remote") and GR.load():
+        try:
+            i = GR.info(timeout=3)
+            if i.get("ready"):
+                name = f"{i.get('gpu') or 'GPU'} (remota)"
+        except GR.RemoteError:
             name = None
     _gpu_cache.update(t=time.time(), name=name)
     return name
@@ -2026,7 +2036,7 @@ AVISOS = AV.Avisos(HERE, {
     "job": job_state,
     "vanity": vanity_results,
     "disk_path": str(LOG_FILE.parent if LOG_FILE.parent.exists() else HERE),
-    "gpu_expected": lambda: os.access(GPU_EXE, os.X_OK),
+    "gpu_expected": lambda: os.access(GPU_EXE, os.X_OK) or bool(GR.load()),
     "gpu_ok": lambda: bool(gpu_name()),
 }, port=AVISOS_PORT, service=AVISOS_SERVICE)
 

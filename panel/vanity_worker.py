@@ -3,8 +3,9 @@
 
 Uso: vanity_worker.py <peer|onion|btc|xmr> <texto> <start|middle|end> <icase 0|1> <procesos> <carpeta> <job_id>
 
-Si hay GPU NVIDIA y está compilado gpu/vanity_gpu, mina en la GPU; si no (o si falla), en la CPU.
-Todo resultado de la GPU se vuelve a calcular aquí con vanity_core antes de aceptarlo.
+Orden: la GPU NVIDIA local (si está compilado gpu/vanity_gpu); si no, la GPU remota enlazada
+(gpu-remote.json, ver gpu_server.py); si no hay ninguna o fallan, la CPU. VANITY_ENGINE=cpu|local|remote
+fuerza uno. Todo resultado de una GPU se vuelve a calcular aquí con vanity_core antes de aceptarlo.
 
 Escribe el progreso en <carpeta>/job.json cada segundo. Al encontrarlo guarda el secreto en
 <carpeta>/keys/<job_id>.secret (permisos 600) y el resultado público en <carpeta>/results.json.
@@ -12,6 +13,7 @@ Escribe el progreso en <carpeta>/job.json cada segundo. Al encontrarlo guarda el
 import json
 import multiprocessing as mp
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -168,6 +170,69 @@ def run_gpu(kind, text, pos, icase, folder, job_id, base, job_file):
     return False
 
 
+# ------------------------------------------------------------------------------------ GPU remota
+def run_remote(kind, text, pos, icase, folder, job_id, base, job_file):
+    """Mina en la GPU de otra máquina (gpu_server.py). Devuelve True si encontró (y guardó) un
+    resultado verificado; False si no hay enlace o el servidor falla (entonces se sigue en la CPU)."""
+    import gpu_remote as R
+    conf = R.load()
+    if not conf:
+        return False
+    cur = {"id": None}
+
+    def bye(*_):
+        if cur["id"]:
+            R.forget(conf, cur["id"])
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, bye)
+    host = f"{conf['host']}:{conf['port']}"
+    for _attempt in range(3):
+        try:
+            cur["id"] = R.start(conf, kind, text, pos, icase)["id"]
+        except R.RemoteError as e:
+            print("GPU remota:", e, file=sys.stderr)
+            return False
+        errors = 0
+        while True:
+            time.sleep(1)
+            try:
+                st = R.status(conf, cur["id"])
+                errors = 0
+            except R.RemoteError as e:
+                errors += 1
+                if errors >= 20:  # ~20 s sin respuesta: se deja la GPU remota
+                    print("GPU remota:", e, file=sys.stderr)
+                    cur["id"] = None
+                    return False
+                continue
+            gpu = f"{st.get('gpu') or 'GPU'} (remota, {host})"
+            if st.get("status") == "queued":
+                gpu += f" · en cola, puesto {st.get('position', '?')}"
+            if st.get("status") in ("queued", "running"):
+                write_state(job_file, dict(base, tries=st.get("tries", 0), rate=st.get("rate", 0),
+                                           elapsed=st.get("elapsed", 0), status="running", engine="gpu", gpu=gpu))
+                continue
+            if st.get("status") == "found":
+                secret = st.get("secret", "")
+                R.forget(conf, cur["id"])
+                cur["id"] = None
+                value = verify(kind, secret, text, pos, icase) if re.fullmatch(r"[0-9a-f]{64,128}", secret) else None
+                if value:
+                    tries, el = st.get("tries", 0), st.get("elapsed", 0)
+                    save_found(folder, job_id, kind, text, pos, secret, value, tries, el, "gpu")
+                    write_state(job_file, dict(base, tries=tries, rate=st.get("rate", 0), elapsed=el,
+                                               status="found", value=value, engine="gpu", gpu=gpu))
+                    return True
+                print("Resultado de la GPU remota no verificado; se descarta", file=sys.stderr)
+                break  # se pide otro trabajo
+            print("GPU remota:", st.get("error") or st.get("status"), file=sys.stderr)
+            R.forget(conf, cur["id"])
+            cur["id"] = None
+            return False
+    return False
+
+
 # ------------------------------------------------------------------------------------------- CPU
 def work_iter(kind, text, pos, icase, counter, found, stop):
     """BTC y XMR: recorre claves consecutivas sumando el punto base (mucho más rápido)."""
@@ -245,10 +310,16 @@ def main():
     job_file = os.path.join(folder, "job.json")
     os.makedirs(os.path.join(folder, "keys"), mode=0o700, exist_ok=True)
     base = {"id": job_id, "kind": kind, "text": text, "pos": pos, "icase": icase, "started": int(time.time()), "pid": os.getpid()}
-    if os.environ.get("VANITY_ENGINE", "auto") != "cpu" and gpu_available():
+    engine = os.environ.get("VANITY_ENGINE", "auto")
+    if engine in ("auto", "local") and gpu_available():
         if run_gpu(kind, text, pos, icase, folder, job_id, base, job_file):
             return
-        print("La GPU no está disponible o falló: se sigue con la CPU", file=sys.stderr)
+        print("La GPU local no está disponible o falló", file=sys.stderr)
+    if engine in ("auto", "remote"):
+        if run_remote(kind, text, pos, icase, folder, job_id, base, job_file):
+            return
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    print("Se sigue con la CPU", file=sys.stderr)
     run_cpu(kind, text, pos, icase, nproc, folder, job_id, base, job_file)
 
 

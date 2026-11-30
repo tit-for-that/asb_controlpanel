@@ -45,7 +45,8 @@ Contraseñas, en la carpeta `panel/` con permisos 600:
 | `WALLETS_DIR` | `~/wallets` | Colección de carteras BTC/XMR minadas |
 | `MONERO_CLI` | autodetectado | Ruta de `monero-wallet-cli` (PATH, o `~/Descargas`, `~/Downloads`, `/opt`) |
 | `VANITY_PROCS` | núcleos − 2 | Procesos para el minado por CPU |
-| `VANITY_ENGINE` | `auto` | `cpu` fuerza la CPU aunque haya GPU |
+| `VANITY_ENGINE` | `auto` | `auto`: GPU local, si no la remota, si no la CPU. `local`, `remote` o `cpu` fuerzan una (si falla, siempre se sigue en la CPU) |
+| `GPU_REMOTE_FILE` | `panel/gpu-remote.json` | Enlace con la GPU remota (lo crea `gpu_remote.py enlazar`) |
 
 ## Avisos
 
@@ -54,3 +55,14 @@ Contraseñas, en la carpeta `panel/` con permisos 600:
 | `AVISOS` | `1` | `0` desactiva los avisos |
 | `SIMPLEX_PORT` | `5225` | Puerto local de la API de `simplex-chat` |
 | `SIMPLEX_SERVICE` | `simplex-bot` | Servicio del bot (para mostrar su estado) |
+
+## Servidor de GPU en red (`asb-gpu-worker`)
+
+Variables del servicio `asb-gpu-worker` (las pone `scripts/instalar-gpu-worker.sh`):
+
+| Variable | Por defecto | |
+|---|---|---|
+| `GPU_WORKER_PORT` | `8445` | Puerto HTTPS |
+| `GPU_WORKER_BIND` | `0.0.0.0` | Dirección en la que escucha |
+| `GPU_ALLOW` | redes privadas y `127.0.0.0/8` | Redes que pueden conectarse (las demás se cortan antes de leer nada) |
+| `GPU_WORKER_DIR` | `panel/gpu-worker` | Clave compartida y certificado |

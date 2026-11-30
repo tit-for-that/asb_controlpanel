@@ -397,7 +397,7 @@ class Avisos:
 
         # GPU (solo si el minero GPU está compilado)
         if self.src["gpu_expected"]():
-            self._flag("gpu", not self.src["gpu_ok"](), 3, "⚠️ La GPU no responde: el minado irá por CPU. Revisa el driver o ejecuta gpu/build.sh",
+            self._flag("gpu", not self.src["gpu_ok"](), 3, "⚠️ La GPU no responde: el minado irá por CPU. Revisa el driver, ejecuta gpu/build.sh o, si es remota, su servicio asb-gpu-worker",
                        "🟢 La GPU vuelve a funcionar", "gpu")
 
         # Swaps: nuevos y cambios de estado

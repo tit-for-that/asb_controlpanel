@@ -12,6 +12,9 @@ panel/backups/
 # Avisos (contacto vinculado, historial)
 panel/avisos.json
 panel/avisos-state.json
+# GPU en red (enlace del panel; clave y certificado del servidor)
+panel/gpu-remote.json
+panel/gpu-worker/
 # Historiales y cachés
 panel/node-history.jsonl
 panel/price-history.jsonl
