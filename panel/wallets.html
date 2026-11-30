@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wallets · Panel ASB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .wallets { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); align-items: start; }
+  @media (max-width: 440px) { .wallets { grid-template-columns: 1fr; } }
+  .wcard { border-top: 3px solid var(--coin); }
+  .xmr { --coin: #f26822; } .btc { --coin: #f7931a; }
+  .whead { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .coin { width: 34px; height: 34px; border-radius: 50%; background: var(--coin); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 15px; }
+  .whead h2 { margin: 0; font-size: 15px; text-transform: none; letter-spacing: 0; color: var(--text); }
+  .huge { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.1; }
+  .huge small { font-size: 16px; color: var(--muted); font-weight: 600; }
+  .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin: 14px 0; }
+  .mini { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .mini .l { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .mini .v { font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; overflow-wrap: anywhere; }
+  .label { color: var(--muted); font-size: 12px; margin: 14px 0 4px; font-weight: 600; }
+  .copyrow { display: flex; gap: 8px; align-items: stretch; }
+  .copyrow .addr { flex: 1; margin: 0; }
+  button.copy { font: inherit; font-size: 12px; font-weight: 600; padding: 0 12px; border-radius: 6px; cursor: pointer;
+                border: 1px solid var(--line); background: var(--bg); color: var(--text); white-space: nowrap; }
+  button.copy:hover { border-color: var(--coin, var(--muted)); }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 6px; }
+  .bar > div { height: 100%; background: var(--ok); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .qrrow { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+  img.qr { background: #fff; border-radius: 8px; padding: 6px; flex: none; }
+  .dest { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-top: 6px; background: var(--bg); }
+  .opt { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
+  .opt input { margin-top: 3px; accent-color: var(--coin); }
+  .opt b { display: block; }
+  input.field { font: inherit; font-size: 13px; width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line);
+                background: var(--card); color: var(--text); margin-top: 6px; }
+  input.field.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  input.field:focus { outline: 2px solid color-mix(in srgb, var(--coin) 55%, transparent); border-color: var(--coin); }
+  .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .actions input.field { width: 230px; margin: 0; }
+  button.go { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 6px; cursor: pointer;
+              border: 1px solid var(--coin); background: var(--coin); color: #fff; }
+  button.go:disabled { opacity: .5; cursor: default; }
+  .msg-ok { color: var(--ok); } .msg-bad { color: var(--bad); }
+  .files { width: 100%; font-size: 12px; }
+  .files td { padding: 5px 6px; }
+  .files td:first-child { color: var(--muted); white-space: nowrap; width: 1%; }
+  .files code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>ASB</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtTime = (ts) => { if (!ts) return "—"; const d = typeof ts === "number" ? new Date(ts * 1000) : new Date(ts); return isNaN(d) ? esc(ts) : d.toLocaleString("es-ES"); };
+const trim = (s) => { const n = Number(s); return isFinite(n) ? String(s).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") : esc(s); };
+const coins = (raw, div, dec) => { const n = Number(raw); return isFinite(n) ? trim((n / div).toFixed(dec)) : "—"; };
+const r = (x) => !x ? { err: "sin datos" } : x.error ? { err: x.error } : { v: x.result };
+
+function copyBtn(text) { return `<button class="copy" data-copy="${esc(text)}">Copiar</button>`; }
+
+function xmrCard(d) {
+  const addr = r(d.rpc.monero_address), bal = r(d.rpc.monero_balance), lg = d.xmr_log || {};
+  const total = !bal.err ? coins(bal.v?.balance ?? bal.v, 1e12, 12) : (lg.refresh ? trim(lg.refresh.total) : "—");
+  const unlocked = lg.refresh ? trim(lg.refresh.unlocked) : "—";
+  const avail = d.unreserved_xmr ? trim(String(d.unreserved_xmr).split(" ")[0]) : "—";
+  const s = lg.sync;
+  const behind = s ? Math.max(0, s.node_height - s.wallet_height) : null;
+  const pct = s ? Math.min(100, s.wallet_height / s.node_height * 100) : 0;
+  const a = addr.err ? null : (addr.v?.address ?? addr.v);
+  return `<section class="card wcard xmr">
+    <div class="whead"><div class="coin">ɱ</div><div><h2>Monero</h2><div class="sub">Wallet de liquidez: el XMR que vendes</div></div></div>
+    <div class="huge">${total} <small>XMR</small></div><div class="sub">saldo total${bal.err ? " (del log; el RPC dio error)" : ""}</div>
+    <div class="grid3">
+      <div class="mini"><div class="l">Desbloqueado</div><div class="v">${unlocked}</div></div>
+      <div class="mini"><div class="l">Libre para swaps</div><div class="v">${avail}</div></div>
+      <div class="mini"><div class="l">Sincronización</div><div class="v">${s ? (behind <= 2 ? '<span class="msg-ok" style="color:var(--ok)">al día</span>' : `${behind} bloques detrás`) : "—"}</div></div>
+    </div>
+    ${s ? `<div class="sub">Altura wallet ${s.wallet_height.toLocaleString("es-ES")} · nodo ${s.node_height.toLocaleString("es-ES")}</div><div class="bar"><div style="width:${pct}%"></div></div>` : ""}
+    <div class="label">Dirección de depósito</div>
+    ${a ? `<div class="qrrow"><img class="qr" src="/api/qr/xmr" alt="Código QR de la dirección de depósito XMR" width="148" height="148">
+      <div style="flex:1;min-width:0"><div class="copyrow"><div class="addr mono">${esc(a)}</div>${copyBtn(a)}</div>
+      <div class="hint" style="margin-top:6px">Escanea el QR con tu monedero móvil para depositar.</div></div></div>` : `<span class="pill bad">error</span><div class="detail">${esc(addr.err)}</div>`}
+    <div class="hint">Envía XMR aquí para que el ASB pueda ofrecer swaps. Los fondos recibidos tardan 10 bloques (unos 20 min) en desbloquearse.
+      ${lg.refresh ? `Última actualización de la wallet: ${fmtTime(lg.refresh.timestamp)}.` : ""}</div>
+    ${d.paths ? `<div class="label">Archivos de la wallet</div>${fileRows([
+      ["Carpeta", d.paths.xmr_dir],
+      ["Wallet", d.paths.xmr_wallet, "caché y transacciones"],
+      ["Claves", d.paths.xmr_keys, "claves cifradas: haz copia de seguridad"],
+    ])}` : ""}
+  </section>`;
+}
+
+// ---- destino del cobro BTC (interna / externa)
+let formBusy = false;   // mientras se rellena el formulario no se refresca la página
+let destMode = null;
+
+function destBox(extAddr, err, canEdit) {
+  if (err) return `<span class="pill bad">error</span><div class="detail">${esc(err)}</div>`;
+  const mode = destMode ?? (extAddr ? "ext" : "int");
+  const now = extAddr
+    ? `<div class="copyrow"><div class="addr mono">${esc(extAddr)}</div>${copyBtn(extAddr)}</div><div class="hint">Ahora: <b>dirección externa</b>. El BTC cobrado va directamente ahí.</div>`
+    : `<div class="addr">Esta wallet interna</div><div class="hint">Ahora: <b>wallet interna</b>. El BTC cobrado se queda en la VM. Para sacarlo: <code>asb-controller withdraw-btc</code>.</div>`;
+  if (!canEdit) return now;
+  return `${now}
+  <div class="dest" id="dest">
+    <b style="font-size:13px">Cambiar destino</b>
+    <label class="opt"><input type="radio" name="dmode" value="int" ${mode === "int" ? "checked" : ""}>
+      <span><b>Wallet interna</b><span class="sub">El BTC se queda en la wallet del ASB, en esta VM.</span></span></label>
+    <label class="opt"><input type="radio" name="dmode" value="ext" ${mode === "ext" ? "checked" : ""}>
+      <span><b>Dirección externa</b><span class="sub">El BTC va directo a tu monedero (recomendado: una dirección nueva sin usar).</span></span></label>
+    ${mode === "ext" ? `<input class="field mono" id="daddr" placeholder="bc1… / 1… / 3…" value="${esc(extAddr || "")}" autocomplete="off" spellcheck="false">` : ""}
+    <div class="actions">
+      <input type="password" class="field" id="dpw" placeholder="Contraseña de asb-controller" autocomplete="current-password">
+      <button class="go" id="dsave">Guardar destino</button><span id="dmsg"></span>
+    </div>
+    <div class="hint">Se aplica al momento, sin reiniciar, y también queda guardado en config.toml. Afecta a los swaps nuevos.</div>
+  </div>`;
+}
+
+async function saveDest() {
+  const mode = document.querySelector('input[name=dmode]:checked')?.value;
+  const address = mode === "ext" ? ($("#daddr")?.value || "").trim() : "";
+  const password = $("#dpw").value;
+  const msg = $("#dmsg");
+  if (mode === "ext" && !address) { msg.innerHTML = '<span class="msg-bad">Escribe la dirección.</span>'; return; }
+  if (!password) { msg.innerHTML = '<span class="msg-bad">Escribe la contraseña.</span>'; return; }
+  const q = mode === "ext"
+    ? `¿Enviar el BTC de los swaps a esta dirección?\n\n${address.slice(0, 8)} … ${address.slice(-8)}\n\nComprueba el principio y el final en tu monedero.`
+    : "¿Volver a cobrar en la wallet interna del ASB?";
+  if (!confirm(q)) return;
+  $("#dsave").disabled = true; msg.textContent = "Guardando…";
+  try {
+    const r = await fetch("/api/redeem-address", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
+      body: JSON.stringify({ password, address }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    formBusy = false; destMode = null;
+    await load();
+    $("#dmsg") && ($("#dmsg").innerHTML = `<span class="msg-ok">Guardado ✓ ${j.address ? "Dirección externa activa." : "Wallet interna activa."}</span>`);
+  } catch (e) { msg.innerHTML = `<span class="msg-bad">${esc(e.message)}</span>`; $("#dsave").disabled = false; }
+}
+
+document.addEventListener("change", (e) => {
+  if (e.target.name === "dmode") { destMode = e.target.value; formBusy = true; render(LAST); }
+});
+document.addEventListener("input", (e) => { if (e.target.closest?.("#dest")) formBusy = true; });
+
+function fileRows(rows) {
+  return `<table class="files"><tbody>${rows.map(([label, f, note]) => {
+    const p = typeof f === "string" ? f : f.path;
+    const meta = typeof f === "object" ? (f.exists ? `${f.size < 1024 ? f.size + " bytes" : (f.size / 1024).toFixed(0) + " KB"} · ${esc(f.modified)}` : '<span class="msg-bad">no existe</span>') : "carpeta";
+    return `<tr><td>${esc(label)}</td><td><code>${esc(p)}</code> ${copyBtn(p)}<div class="sub">${meta}${note ? " · " + esc(note) : ""}</div></td></tr>`;
+  }).join("")}</tbody></table>`;
+}
+
+function btcCard(d) {
+  const bal = r(d.rpc.bitcoin_balance), ext = r(d.rpc.get_external_bitcoin_redeem_address), db = d.btc_db || {};
+  const extAddr = !ext.err && ext.v ? (ext.v.address ?? null) : null;
+  const txs = db.txs || [];
+  const rows = txs.map(t => `<tr><td class="mono" style="white-space:nowrap">${fmtTime(t.time)}</td>
+      <td class="mono">${coins(t.received_sats, 1e8, 8)} BTC</td>
+      <td>${t.block_height ? `<span class="pill ok">bloque ${esc(t.block_height)}</span>` : '<span class="pill warn">sin confirmar</span>'}</td>
+      <td class="mono" title="${esc(t.txid)}">${esc(t.txid.slice(0, 10))}…${esc(t.txid.slice(-6))} ${copyBtn(t.txid)}</td></tr>`).join("");
+  return `<section class="card wcard btc">
+    <div class="whead"><div class="coin">₿</div><div><h2>Bitcoin</h2><div class="sub">Wallet interna: aquí llega el BTC que cobras</div></div></div>
+    <div class="huge">${bal.err ? "—" : coins(bal.v?.balance ?? bal.v, 1e8, 8)} <small>BTC</small></div>
+    <div class="sub">${bal.err ? esc(bal.err) : `${esc(bal.v?.balance ?? bal.v)} sats`}</div>
+    <div class="grid3">
+      <div class="mini"><div class="l">Transacciones</div><div class="v">${txs.length}</div></div>
+      <div class="mini"><div class="l">Direcciones usadas</div><div class="v">${esc(db.addresses_used ?? "—")}</div></div>
+      <div class="mini"><div class="l">Sincronizado hasta</div><div class="v">${db.synced_height ? "bloque " + Number(db.synced_height).toLocaleString("es-ES") : "—"}</div></div>
+    </div>
+    <div class="label">Destino del BTC de los swaps</div>
+    ${destBox(extAddr, ext.err, d.rpc_configured)}
+    <div class="label">Historial</div>
+    ${db.error ? `<div class="detail">${esc(db.error)}</div>` : txs.length ? `<div class="scroll"><table><thead><tr><th>Fecha</th><th>Recibido</th><th>Estado</th><th>Txid</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : '<p class="empty">Todavía no hay transacciones. El BTC llegará cuando completes swaps.</p>'}
+    ${d.paths ? `<div class="label">Archivos de la wallet interna</div>${fileRows([
+      ["Carpeta", d.paths.btc_dir],
+      ["Base de datos", d.paths.btc_db, "historial y direcciones (sin claves)"],
+      ["Seed", d.paths.seed, "de aquí salen las claves: haz copia de seguridad"],
+    ])}` : ""}
+  </section>`;
+}
+
+let LAST = null;
+function render(d) {
+  LAST = d;
+  let html = "";
+  if (!d.rpc_configured) html += `<section class="card wide"><div class="notice">RPC sin configurar: los saldos y la dirección necesitan la contraseña en <code>~/asb-panel/rpc-password</code>.</div></section>`;
+  html += `<div class="wallets">${xmrCard(d)}${btcCard(d)}</div>`;
+  html += `<section class="card wide"><div class="sub">El panel nunca muestra seeds ni claves privadas y no puede mover fondos. Lo único que se puede cambiar aquí es el destino del cobro BTC, con contraseña.</div></section>`;
+  $("#app").innerHTML = html;
+  $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")} · se refresca cada 30 s`;
+}
+
+document.addEventListener("click", async (e) => {
+  if (e.target.id === "dsave") return saveDest();
+  const t = e.target.dataset?.copy;
+  if (!t) return;
+  try { await navigator.clipboard.writeText(t); }
+  catch { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+  const b = e.target, old = b.textContent; b.textContent = "Copiado ✓"; setTimeout(() => b.textContent = old, 1500);
+});
+
+async function load() {
+  try { render(await (await fetch("/api/wallets", { cache: "no-store" })).json()); }
+  catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
+}
+load();
+setInterval(() => { if (!formBusy) load(); }, 30000);
+</script>
+</body>
+</html>

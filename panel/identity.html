@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Identidad · Panel ASB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .two { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); align-items: start; }
+  @media (max-width: 440px) { .two { grid-template-columns: 1fr; } }
+  .idval { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; background: var(--bg);
+           border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+  .idval mark, td mark { background: color-mix(in srgb, var(--accent) 40%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
+  .frm { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .frm .field.t { flex: 1 1 160px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .preview { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); margin-top: 8px; overflow-wrap: anywhere; }
+  .preview b { color: var(--accent); }
+  .est { margin-top: 8px; font-size: 13px; }
+  .progress { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 10px 0 6px; }
+  .progress > div { height: 100%; background: var(--accent); transition: width .5s; }
+  .warnbox { border-left: 3px solid var(--warn); background: color-mix(in srgb, var(--warn) 9%, transparent); padding: 8px 12px; border-radius: 4px; font-size: 13px; margin-top: 10px; }
+  .grow td { vertical-align: middle; }
+  .grow .field.t { width: 130px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .grow .pv { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+  .grow .pv b { color: var(--accent); }
+  .grow tr.off td:not(:first-child) { opacity: .45; }
+  .grp { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+  .grp:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+  td.v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>ASB</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtDur = (s) => { if (!isFinite(s)) return "—"; if (s < 1) return "menos de 1 s"; if (s < 90) return Math.round(s) + " s";
+  if (s < 5400) return Math.round(s / 60) + " min"; if (s < 172800) return (s / 3600).toFixed(1) + " h"; if (s < 3.15e7) return (s / 86400).toFixed(1) + " días"; return "años"; };
+const fmtN = (n) => Number(n).toLocaleString("es-ES");
+const POS = { start: "al principio", middle: "en medio", end: "al final" };
+const engineText = () => D && D.gpu ? `con la GPU (${D.gpu})` : `con ${D ? D.procs : 4} núcleos`;
+let D = null, form = { peer: { text: "", pos: "start", icase: true }, onion: { text: "", pos: "start" },
+  btc: { text: "", pos: "start" }, xmr: { text: "", pos: "start", icase: false } }, EST = {};
+const KINDS = {
+  peer:  { title: "Peer ID", help: "Caracteres base58 (sin 0, O, I ni l). Siempre empieza por 12D3KooW.", ph: "p. ej. Xmr", icase: true, pos: ["start", "middle", "end"] },
+  onion: { title: "dirección .onion", help: "Solo letras a-z y números 2-7. Siempre termina en «d».", ph: "p. ej. xmr", icase: false, pos: ["start", "middle", "end"] },
+  btc:   { title: "dirección Bitcoin (bc1q…)", help: "a-z y 0-9 sin 1, b, i ni o. Para tu wallet personal / destino de cobro.", ph: "p. ej. xmr", icase: false, pos: ["start", "middle", "end"] },
+  xmr:   { title: "dirección Monero (4…)", help: "Base58. Al principio: justo tras el 4 solo puede ir 1-9, A o B. En medio: tras el 4 y un carácter libre (cualquier letra).", ph: "p. ej. AXMR", icase: true, pos: ["start", "middle"] },
+};
+const KLABEL = { peer: "Peer ID", onion: ".onion", btc: "Bitcoin", xmr: "Monero" };
+
+function mark(value, r) {
+  if (!r || !r.text) return esc(value);
+  const v = String(value), t = r.text, ic = r.kind === "peer" || (r.kind === "xmr" && r.icase);
+  const hay = ic ? v.toLowerCase() : v, needle = ic ? t.toLowerCase() : t;
+  const off = { peer: 8, btc: 4, xmr: 1, onion: 0 }[r.kind] || 0;
+  let i = r.pos === "end" ? hay.lastIndexOf(needle, r.kind === "onion" ? hay.length - 2 : hay.length) : r.pos === "start" ? hay.indexOf(needle, off) : hay.indexOf(needle, off + 1);
+  if (i < 0) i = hay.indexOf(needle);
+  if (i < 0) return esc(v);
+  return esc(v.slice(0, i)) + "<mark>" + esc(v.slice(i, i + t.length)) + "</mark>" + esc(v.slice(i + t.length));
+}
+
+function preview(kind, f) {
+  f = f || form[kind]; const t = esc(f.text || "…");
+  if (kind === "btc") return f.pos === "start" ? `bc1q<b>${t}</b>xxxxxxxx…` : f.pos === "end" ? `bc1q…xxxxxxxx<b>${t}</b>` : `bc1qxxxx…<b>${t}</b>…xxxx`;
+  if (kind === "xmr") return f.pos === "middle" ? `4x…<b>${t}</b>…xxxx (en los 10 primeros)` : `4<b>${t}</b>xxxxxxxx…xxxx (95 caracteres)`;
+  if (kind === "peer") return f.pos === "start" ? `12D3KooW<b>${t}</b>xxxxxxxx…` : f.pos === "end" ? `12D3KooW…xxxxxxxx<b>${t}</b>` : `12D3KooWxxxx…<b>${t}</b>…xxxx`;
+  return f.pos === "start" ? `<b>${t}</b>xxxxxxxx…xxxd.onion` : f.pos === "end" ? `xxxxxxxx…<b>${t}</b>d.onion` : `xxxx…<b>${t}</b>…xxxd.onion`;
+}
+
+async function updateEst(kind) {
+  const f = form[kind];
+  if (!f.text) { EST[kind] = null; return renderEst(kind); }
+  const r = await fetch(`/api/identity/estimate?kind=${kind}&text=${encodeURIComponent(f.text)}&pos=${f.pos}&icase=${f.icase ? 1 : 0}`);
+  EST[kind] = await r.json(); renderEst(kind);
+}
+function renderEst(kind) {
+  const el = $("#est-" + kind); if (!el) return;
+  const e = EST[kind];
+  el.innerHTML = !e ? '<span class="sub">Escribe un texto para ver cuánto tardaría.</span>'
+    : e.error ? `<span class="msg-bad">${esc(e.error)}</span>`
+    : `Tiempo medio estimado: <b>${fmtDur(e.tries / e.rate)}</b> <span class="sub">(${fmtN(Math.round(e.tries))} intentos de media a ~${fmtN(e.rate)}/s)</span>
+       ${e.tries / e.rate > 86400 ? `<div class="warnbox">Más de un día de cálculo ${esc(engineText())} al máximo. Prueba con menos caracteres.</div>` : ""}`;
+}
+
+function minerCard(kind) {
+  const f = form[kind], K = KINDS[kind];
+  return `<section class="card">
+    <h2>Minar ${K.title}</h2>
+    <div class="sub">${K.help}</div>
+    <div class="frm">
+      <input class="field t" data-k="${kind}" data-f="text" value="${esc(f.text)}" placeholder="${K.ph}" maxlength="12" spellcheck="false" autocomplete="off">
+      <select class="field" data-k="${kind}" data-f="pos">${K.pos.map(k => `<option value="${k}" ${f.pos === k ? "selected" : ""}>${POS[k]}</option>`).join("")}</select>
+      ${K.icase ? `<label style="font-size:13px;display:inline-flex;gap:5px;align-items:center"><input type="checkbox" data-k="${kind}" data-f="icase" ${f.icase ? "checked" : ""}> sin distinguir mayúsculas</label>` : ""}
+      <button class="btn primary" data-act="start" data-kind="${kind}">Minar</button>
+    </div>
+    <div class="preview" id="pv-${kind}">${preview(kind)}</div>
+    <div class="est" id="est-${kind}"></div>
+  </section>`;
+}
+
+// ------------------------------------------------------------ minado en grupo
+let G = { word: "", rows: {} };
+const GORDER = ["peer", "onion", "btc", "xmr"];
+function gRow(kind) {
+  const r = G.rows[kind], K = KINDS[kind];
+  if (!r) return "";
+  const est = r.err ? `<span class="msg-bad">${esc(r.err)}</span>` : r.seconds != null ? fmtDur(r.seconds) : "…";
+  return `<tr class="${r.on ? "" : "off"}">
+    <td><input type="checkbox" id="g-${kind}-on" data-gk="${kind}" data-gf="on" ${r.on ? "checked" : ""}></td>
+    <td><b>${KLABEL[kind]}</b></td>
+    <td><input class="field t" id="g-${kind}-text" data-gk="${kind}" data-gf="text" value="${esc(r.text)}" maxlength="12" spellcheck="false" autocomplete="off"></td>
+    <td><select class="field" id="g-${kind}-pos" data-gk="${kind}" data-gf="pos">${K.pos.map(k => `<option value="${k}" ${r.pos === k ? "selected" : ""}>${POS[k]}</option>`).join("")}</select></td>
+    <td>${K.icase ? `<label style="font-size:12px;white-space:nowrap"><input type="checkbox" id="g-${kind}-icase" data-gk="${kind}" data-gf="icase" ${r.icase ? "checked" : ""}> may/min</label>` : ""}</td>
+    <td class="pv" id="g-${kind}-pv">${preview(kind, r)}</td>
+    <td id="g-${kind}-est" style="white-space:nowrap">${est}</td></tr>`;
+}
+function gTotal() {
+  const on = GORDER.filter(k => G.rows[k] && G.rows[k].on);
+  if (!on.length) return "";
+  if (on.some(k => G.rows[k].err)) return '<span class="msg-bad">Corrige o desmarca las filas en rojo.</span>';
+  const t = on.reduce((a, k) => a + (G.rows[k].seconds || 0), 0);
+  return `Tiempo medio total: <b>${fmtDur(t)}</b> ${esc(engineText())} · se minan uno tras otro, del más rápido al más lento.`;
+}
+function groupFormCard() {
+  const has = Object.keys(G.rows).length;
+  return `<section class="card wide"><h2>Minado en grupo</h2>
+    <div class="sub">Una palabra en las cuatro direcciones a la vez: Peer ID, .onion, Bitcoin y Monero. Se guardan juntas y se aplican de una vez.
+      Cada tipo tiene su alfabeto, así que la palabra se adapta donde haga falta (en Bitcoin no existen o, i, b ni 1: «monero» pasa a «m0ner0»). Puedes cambiar cada fila.</div>
+    <div class="frm"><input class="field t" id="g-word" value="${esc(G.word)}" placeholder="p. ej. monero" maxlength="12" spellcheck="false" autocomplete="off" style="max-width:240px">
+      <button class="btn primary" data-act="start_group" ${has ? "" : "disabled"}>Minar grupo</button></div>
+    ${has ? `<div class="scroll" style="margin-top:10px"><table class="grow"><thead><tr><th></th><th>Tipo</th><th>Texto</th><th>Posición</th><th></th><th>Así quedaría</th><th>Tiempo medio</th></tr></thead>
+      <tbody>${GORDER.map(gRow).join("")}</tbody></table></div><div class="est" id="g-total">${gTotal()}</div>` : ""}
+  </section>`;
+}
+const GST = { running: ["minando", "warn"], done: ["completo", "ok"], partial: ["incompleto", "warn"], cancelled: ["cancelado", "bad"] };
+const IST = { pending: "en espera", running: "minando…", cancelled: "cancelado", failed: "no válido" };
+function groupsCard(gs) {
+  if (!gs || !gs.length) return "";
+  const resById = Object.fromEntries((D.results || []).map(r => [r.id, r]));
+  return `<section class="card wide"><h2>Grupos</h2>${gs.map(g => {
+    const [lbl, cls] = GST[g.status] || [g.status, "warn"];
+    const nfound = g.items.filter(i => i.status === "found").length;
+    const rows = GORDER.map(k => g.items.find(i => i.kind === k)).filter(Boolean).map(i => {
+      const r = resById[i.result_id];
+      const v = i.status === "found" ? mark((i.value || "") + (i.kind === "onion" ? ".onion" : ""), { kind: i.kind, text: i.text, pos: i.pos, icase: i.icase })
+        : `<span class="sub">${esc(IST[i.status] || i.status)}${i.error ? " · " + esc(i.error) : ""}</span>`;
+      const gone = i.status === "found" && i.kind !== "btc" && i.kind !== "xmr" && !r ? ' <span class="pill bad">resultado borrado</span>' : "";
+      return `<tr><td>${KLABEL[i.kind]}</td><td class="v">${v}${gone}</td></tr>`;
+    }).join("");
+    return `<div class="grp"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <b class="mono" style="font-size:15px">«${esc(g.word)}»</b><span class="pill ${cls}">${esc(lbl)}</span>
+        <span class="sub">${nfound}/${g.items.length} · ${new Date(g.created * 1000).toLocaleString("es-ES")}</span>
+        ${g.applied ? `<span class="pill ok">aplicado ${new Date(g.applied * 1000).toLocaleString("es-ES")}</span>` : ""}
+        <span style="flex:1"></span>
+        ${g.status === "running" ? `<button class="btn" data-act="cancel_group" data-id="${esc(g.id)}">Cancelar</button>`
+          : `${nfound ? `<button class="btn primary" data-act="apply_group" data-id="${esc(g.id)}">Aplicar grupo</button>` : ""}
+             <button class="btn" data-act="delete_group" data-id="${esc(g.id)}">Borrar</button>`}</div>
+      <div class="scroll"><table style="margin-top:6px"><tbody>${rows}</tbody></table></div></div>`;
+  }).join("")}
+  <p class="sub">«Aplicar grupo» cambia de una vez lo encontrado: Peer ID y .onion del ASB, el destino de cobro BTC y la wallet Monero del ASB. Antes comprueba todo; el ASB se para una sola vez y se guarda copia de lo anterior.
+    Borrar un grupo no borra sus resultados ni sus carteras.</p></section>`;
+}
+
+async function gPlan() {
+  const w = G.word;
+  if (!w) { G.rows = {}; return render(); }
+  const d = await (await fetch(`/api/identity/group-plan?word=${encodeURIComponent(w)}`)).json();
+  if (w !== G.word) return;
+  if (d.error) { G.rows = {}; render(); $("#msg") && ($("#msg").innerHTML = `<span class="msg-bad">${esc(d.error)}</span>`); return; }
+  G.rows = {};
+  for (const k of GORDER) {
+    const p = d.plan[k];
+    G.rows[k] = p.ok ? { on: true, text: p.text, pos: p.pos, icase: !!p.icase, seconds: p.seconds, err: null }
+      : { on: false, text: p.text, pos: KINDS[k].pos[0], icase: false, seconds: null, err: p.error };
+  }
+  render();
+}
+async function gEst(kind) {
+  const r = G.rows[kind];
+  const q = await (await fetch(`/api/identity/estimate?kind=${kind}&text=${encodeURIComponent(r.text || "")}&pos=${r.pos}&icase=${r.icase ? 1 : 0}`)).json();
+  r.err = !r.text ? "Escribe un texto" : q.error || null;
+  r.seconds = q.error || !r.text ? null : q.tries / q.rate;
+  const e = $(`#g-${kind}-est`); if (e) e.innerHTML = r.err ? `<span class="msg-bad">${esc(r.err)}</span>` : fmtDur(r.seconds);
+  const t = $("#g-total"); if (t) t.innerHTML = gTotal();
+}
+document.addEventListener("input", (e) => {
+  if (e.target.id === "g-word") {
+    G.word = e.target.value.trim();
+    clearTimeout(G._t); G._t = setTimeout(gPlan, 350); return;
+  }
+  const k = e.target.dataset.gk, f = e.target.dataset.gf;
+  if (!k) return;
+  const r = G.rows[k];
+  r[f] = e.target.type === "checkbox" ? e.target.checked : e.target.value.trim();
+  if (f === "on") { e.target.closest("tr").className = r.on ? "" : "off"; const t = $("#g-total"); if (t) t.innerHTML = gTotal(); return; }
+  $(`#g-${k}-pv`).innerHTML = preview(k, r);
+  clearTimeout(r._t); r._t = setTimeout(() => gEst(k), 250);
+});
+
+function walletsCard(w) {
+  if (!w) return "";
+  const row = (x, kind) => `<tr>
+    <td>${esc(x.label || "")}${x.original ? ' <span class="tag">original</span>' : ""}</td>
+    <td class="v">${mark(x.address || "—", { kind, text: x.mined ? x.label : "", pos: "start", icase: true })}</td>
+    <td>${x.active ? `<span class="pill ok">${kind === "btc" ? "destino de cobro" : "en uso por el ASB"}</span>` : ""}
+        ${kind === "xmr" && !x.active && x.files === false ? '<span class="pill warn">sin archivos</span>' : ""}</td>
+    <td style="white-space:nowrap">
+      ${!x.active ? `<button class="btn primary" data-act="use_wallet" data-kind="${kind}" data-id="${esc(x.id)}" data-addr="${esc(x.address || "")}">${kind === "btc" ? "Usar para cobrar" : "Usar en el ASB"}</button>` : ""}
+      ${x.original ? "" : `<button class="btn" data-act="reveal" data-kind="${kind}" data-id="${esc(x.id)}">Ver claves</button>`}
+      ${!x.active ? `<button class="btn" data-act="trash" data-kind="${kind}" data-id="${esc(x.id)}">Quitar</button>` : ""}</td></tr>`;
+  const table = (list, kind) => list.length ? `<div class="scroll"><table><thead><tr><th>Nombre</th><th>Dirección</th><th>Estado</th><th></th></tr></thead>
+    <tbody>${list.map(x => row(x, kind)).join("")}</tbody></table></div>` : '<p class="empty">Ninguna todavía: las que mines aparecen aquí solas.</p>';
+  return `<section class="card wide"><h2>Carteras</h2>
+    <p class="sub" style="margin-top:-4px">Guardadas en <code>${esc(w.dir)}</code> (solo accesible para tu usuario). La wallet que usa el ASB sigue en la carpeta <code>data/monero/wallets/</code> del ASB: al cambiar, la actual vuelve aquí y la elegida pasa allí.</p>
+    <h2 style="margin-top:14px">Monero</h2>${table(w.xmr, "xmr")}
+    ${!w.monero_cli ? '<div class="warnbox">No encuentro monero-wallet-cli: las wallets Monero nuevas se guardarán solo como claves, sin archivos para el ASB.</div>' : ""}
+    <h2 style="margin-top:18px">Bitcoin</h2>${table(w.btc, "btc")}
+    <div class="sub" style="margin-top:6px">Destino de cobro actual: ${w.btc_external ? `<code>${esc(w.btc_external)}</code> <button class="btn" data-act="use_internal_btc">Volver a la wallet interna</button>` : "wallet interna del ASB"}</div>
+    <div id="reveal"></div>
+  </section>`;
+}
+
+function jobCard(j) {
+  if (!j) return "";
+  const running = j.status === "running";
+  const est = j.expected || null;
+  const pct = est ? Math.min(99, (1 - Math.exp(-j.tries / est)) * 100) : null;
+  const label = { running: "minando…", found: "¡encontrado!", cancelled: "cancelado", stopped: "detenido" }[j.status] || j.status;
+  return `<section class="card wide"><h2>Minado ${running ? "en curso" : "último"}</h2>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <span class="pill ${j.status === "found" ? "ok" : running ? "warn" : "bad"}">${esc(label)}</span>
+      <span>${KLABEL[j.kind] || j.kind} con «<b class="mono">${esc(j.text)}</b>» ${esc(POS[j.pos] || "")}</span>
+      ${(() => { const g = (D.groups || []).find(g => g.status === "running" && g.items.some(i => i.job_id === j.id));
+        return g ? `<span class="tag">grupo «${esc(g.word)}» · ${g.items.findIndex(i => i.job_id === j.id) + 1} de ${g.items.length}</span>` : ""; })()}
+      <span style="flex:1"></span>${running ? '<button class="btn" data-act="cancel">Cancelar</button>' : ""}</div>
+    ${running && pct !== null ? `<div class="progress"><div style="width:${pct.toFixed(1)}%"></div></div>
+      <div class="sub">Probabilidad de haberlo encontrado ya: ${pct.toFixed(1)} % · es pura suerte: puede salir antes o después.</div>` : ""}
+    <dl style="margin-top:10px"><dt>Intentos</dt><dd>${fmtN(j.tries)}</dd><dt>Velocidad</dt><dd>${fmtN(j.rate)}/s</dd>
+      <dt>Tiempo</dt><dd>${fmtDur(j.elapsed)}</dd>${j.engine ? `<dt>Motor</dt><dd>${j.engine === "gpu" ? "GPU" + (j.gpu ? " · " + esc(j.gpu) : "") : "CPU"}</dd>` : ""}${running && est ? `<dt>Media esperada</dt><dd>${fmtDur(est / Math.max(1, j.rate))}</dd>` : ""}
+      ${j.value ? `<dt>Resultado</dt><dd class="mono">${mark(j.value, j)}</dd>` : ""}</dl></section>`;
+}
+
+function render() {
+  const d = D;
+  let html = `<section class="card wide"><h2>Identidad actual</h2>
+    <div class="two" style="grid-column:auto">
+      <div><div class="label sub" style="margin-bottom:4px">Peer ID</div><div class="idval">${esc(d.peer_id || "—")}</div></div>
+      <div><div class="label sub" style="margin-bottom:4px">Dirección .onion</div><div class="idval">${esc(d.onion ? d.onion + ".onion" : "—")}</div></div>
+    </div>
+    <p class="sub" style="margin-bottom:0">Las claves nunca se muestran ni salen de esta VM. Al aplicar un cambio se guarda copia de lo anterior y se reinicia el ASB.</p></section>`;
+  html += groupFormCard();
+  html += groupsCard(d.groups);
+  html += `<div class="two">${minerCard("peer")}${minerCard("onion")}${minerCard("btc")}${minerCard("xmr")}</div>`;
+  html += jobCard(d.job);
+
+  const res = d.results || [];
+  html += `<section class="card wide"><h2>Resultados minados</h2>
+    ${d.peer_blockers && d.peer_blockers.length ? `<div class="warnbox"><b>Ahora no se puede aplicar un Peer ID nuevo:</b> ${d.peer_blockers.map(esc).join(" · ")}</div>` : ""}
+    ${res.length ? `<div class="scroll"><table><thead><tr><th>Tipo</th><th>Valor</th><th>Encontrado</th><th></th></tr></thead><tbody>
+      ${res.map(r => `<tr><td>${KLABEL[r.kind] || r.kind}</td><td class="v">${mark(r.value + (r.kind === "onion" ? ".onion" : ""), r)}</td>
+        <td class="sub" style="white-space:nowrap">${new Date(r.found * 1000).toLocaleString("es-ES")}<br>${fmtDur(r.seconds)} · ${fmtN(r.tries)} intentos</td>
+        <td style="white-space:nowrap">${r.kind === "peer" || r.kind === "onion"
+          ? `<button class="btn primary" data-act="apply" data-id="${esc(r.id)}" data-kind="${r.kind}" data-val="${esc(r.value)}">Aplicar</button>`
+          : r.wallet ? '<span class="pill ok">guardada en Carteras</span>' : r.wallet_error ? `<span class="pill bad" title="${esc(r.wallet_error)}">error al guardar</span>` : ""}
+          <button class="btn" data-act="delete" data-id="${esc(r.id)}">Borrar</button></td></tr>`).join("")}
+      </tbody></table></div>` : '<p class="empty">Todavía no has minado nada.</p>'}
+    <div class="frm"><input type="password" class="field" id="pw" placeholder="Contraseña de asb-controller (para aplicar, borrar o restaurar)" style="min-width:320px"><span id="msg"></span></div>
+  </section>`;
+
+  html += walletsCard(d.wallets);
+  const bks = d.backups || [];
+  html += `<section class="card wide"><h2>Copias de identidades anteriores</h2>
+    ${bks.length ? `<div class="scroll"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Anterior</th><th>Cambiado a</th><th></th></tr></thead><tbody>
+      ${bks.map(b => `<tr><td class="sub" style="white-space:nowrap">${b.fecha ? new Date(b.fecha * 1000).toLocaleString("es-ES") : esc(b.name)}</td>
+        <td>${b.kind === "peer" ? "Peer ID + seed" : ".onion"}</td><td class="v">${esc(b.anterior || "—")}</td><td class="v">${esc(b.nuevo || "—")}</td>
+        <td><button class="btn" data-act="restore" data-name="${esc(b.name)}">Restaurar</button></td></tr>`).join("")}
+      </tbody></table></div><p class="sub">Copias en <code>panel/backups/identidad-*</code>. «Restaurar» vuelve a poner la identidad anterior (guardando copia de la actual).</p>`
+    : '<p class="empty">Sin copias todavía: se crean al aplicar un cambio.</p>'}</section>`;
+
+  const keepFocus = document.activeElement && document.activeElement.dataset ? [document.activeElement.dataset.k, document.activeElement.dataset.f, document.activeElement.selectionStart] : null;
+  const keepId = document.activeElement && document.activeElement.id && document.activeElement.id.startsWith("g-") ? [document.activeElement.id, document.activeElement.selectionStart] : null;
+  const pw = $("#pw") ? $("#pw").value : "";
+  $("#app").innerHTML = html;
+  if (pw) $("#pw").value = pw;
+  if (keepFocus && keepFocus[0]) { const el = document.querySelector(`[data-k="${keepFocus[0]}"][data-f="${keepFocus[1]}"]`); if (el) { el.focus(); if (el.setSelectionRange && keepFocus[2] != null) el.setSelectionRange(keepFocus[2], keepFocus[2]); } }
+  if (keepId) { const el = document.getElementById(keepId[0]); if (el) { el.focus(); if (el.setSelectionRange && keepId[1] != null) try { el.setSelectionRange(keepId[1], keepId[1]); } catch (_) {} } }
+  renderEst("peer"); renderEst("onion"); renderEst("btc"); renderEst("xmr");
+  $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")} · ${d.gpu ? `minado en la GPU (${d.gpu})` : `minado con ${d.procs} núcleos a prioridad baja`}`;
+}
+
+document.addEventListener("input", (e) => {
+  const k = e.target.dataset.k, f = e.target.dataset.f;
+  if (!k) return;
+  form[k][f] = e.target.type === "checkbox" ? e.target.checked : e.target.value.trim();
+  $("#pv-" + k).innerHTML = preview(k);
+  clearTimeout(form[k]._t); form[k]._t = setTimeout(() => updateEst(k), 250);
+});
+
+async function post(body, needPw) {
+  if (needPw) { body.password = $("#pw").value; if (!body.password) throw new Error("Escribe la contraseña de asb-controller abajo."); }
+  const r = await fetch("/api/identity", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status); return j;
+}
+
+document.addEventListener("click", async (e) => {
+  const act = e.target.dataset.act;
+  if (!act) return;
+  const msg = $("#msg");
+  try {
+    if (act === "start") {
+      const k = e.target.dataset.kind, f = form[k];
+      if (!f.text) throw new Error("Escribe el texto a buscar.");
+      if (EST[k] && EST[k].tries / EST[k].rate > 86400 && !confirm(`Esto puede tardar ${fmtDur(EST[k].tries / EST[k].rate)} ${engineText()}. ¿Empezar igualmente?`)) return;
+      await post({ action: "start", kind: k, text: f.text, pos: f.pos, icase: !!f.icase });
+      JOB_EXPECTED = EST[k] ? EST[k].tries : null;
+    } else if (act === "start_group") {
+      const items = GORDER.filter(k => G.rows[k] && G.rows[k].on).map(k => ({ kind: k, text: G.rows[k].text, pos: G.rows[k].pos, icase: !!G.rows[k].icase }));
+      if (!items.length) throw new Error("Marca al menos un tipo.");
+      const bad = items.find(i => G.rows[i.kind].err); if (bad) throw new Error(`${KLABEL[bad.kind]}: ${G.rows[bad.kind].err}`);
+      const tot = items.reduce((a, i) => a + (G.rows[i.kind].seconds || 0), 0);
+      if (tot > 86400 && !confirm(`El grupo puede tardar ${fmtDur(tot)} ${engineText()}. ¿Empezar igualmente?`)) return;
+      await post({ action: "start_group", word: G.word, items });
+      G = { word: "", rows: {} };
+    } else if (act === "cancel_group") {
+      if (!confirm("¿Cancelar el grupo? Lo ya encontrado se conserva.")) return;
+      await post({ action: "cancel_group", id: e.target.dataset.id });
+    } else if (act === "delete_group") {
+      if (!confirm("¿Borrar este grupo? Sus resultados y carteras se conservan.")) return;
+      const r = await post({ action: "delete_group", id: e.target.dataset.id }, true);
+      msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
+    } else if (act === "apply_group") {
+      const g = D.groups.find(x => x.id === e.target.dataset.id), f = Object.fromEntries(g.items.filter(i => i.status === "found").map(i => [i.kind, i]));
+      const lines = [];
+      if (f.peer) lines.push(`• Peer ID → ${f.peer.value}\n   (cambia la seed y con ella la wallet BTC interna, que debe estar vacía)`);
+      if (f.onion) lines.push(`• .onion → ${f.onion.value}.onion`);
+      if (f.btc) lines.push(`• Destino de cobro BTC → ${f.btc.value}\n   (importa antes su clave en tu monedero: «Ver claves» en Carteras)`);
+      if (f.xmr) lines.push(`• Wallet Monero del ASB → ${f.xmr.value.slice(0, 20)}…\n   (la actual vuelve a Carteras; su XMR deja de estar a la venta hasta que vuelvas a ella)`);
+      if (!confirm(`¿Aplicar el grupo «${g.word}»?\n\n${lines.join("\n")}\n\nSe comprueba todo antes de cambiar nada, se guarda copia de lo anterior y el ASB se para una vez (unos 10 s).`)) return;
+      msg.innerHTML = "Aplicando…";
+      const r = await post({ action: "apply_group", id: g.id }, true);
+      msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
+    } else if (act === "cancel") {
+      await post({ action: "cancel" });
+    } else if (act === "delete") {
+      if (!confirm("¿Borrar este resultado? Se elimina también su clave.")) return;
+      await post({ action: "delete", id: e.target.dataset.id }, true);
+    } else if (act === "apply") {
+      const kind = e.target.dataset.kind, val = e.target.dataset.val;
+      const txt = kind === "peer"
+        ? `¿Cambiar el Peer ID a\n${val}?\n\nEsto cambia la seed del ASB y con ella la wallet BTC interna (que está vacía). La wallet de Monero no cambia.\nSe guarda copia de la seed y la wallet anteriores, y el ASB se reinicia.`
+        : `¿Cambiar la dirección .onion a\n${val}.onion?\n\nSe guarda copia de la clave anterior y el ASB se reinicia. Tor puede tardar unos minutos en publicar la nueva dirección.`;
+      if (!confirm(txt)) return;
+      msg.innerHTML = "Aplicando…";
+      const r = await post({ action: "apply", id: e.target.dataset.id }, true);
+      msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
+    } else if (act === "use_wallet") {
+      const kind = e.target.dataset.kind, addr = e.target.dataset.addr;
+      const txt = kind === "btc"
+        ? `¿Cobrar el BTC de los swaps en\n${addr}?\n\nAntes, importa su clave en tu monedero (botón «Ver claves») para poder gastarlo.`
+        : `¿Poner esta wallet como wallet Monero del ASB?\n${addr}\n\nEl ASB se para unos segundos. La wallet actual vuelve a la colección (nada se borra). El XMR de la wallet actual deja de estar a la venta hasta que vuelvas a ella.`;
+      if (!confirm(txt)) return;
+      const r = await post({ action: "use_wallet", kind, id: e.target.dataset.id }, true);
+      msg.innerHTML = `<span class="msg-ok">${esc(r.message || "Hecho ✓")}</span>`;
+    } else if (act === "use_internal_btc") {
+      if (!confirm("¿Volver a cobrar en la wallet interna del ASB?")) return;
+      await post({ action: "use_internal_btc" }, true);
+      msg.innerHTML = '<span class="msg-ok">Destino de cobro: wallet interna ✓</span>';
+    } else if (act === "reveal") {
+      const r = await post({ action: "reveal", kind: e.target.dataset.kind, id: e.target.dataset.id }, true);
+      const k = r.keys, box = $("#reveal");
+      box.innerHTML = !k ? `<div class="warnbox">${esc(r.note)}</div>` : `<div class="warnbox" style="margin-top:14px">
+        <b>Claves privadas de ${esc(r.info.address.slice(0, 14))}…</b> Quien las vea puede gastar los fondos. No hagas captura ni las pegues en sitios online.
+        ${r.info.kind === "btc"
+          ? `<dl style="margin-top:8px"><dt>WIF</dt><dd class="mono">${esc(k.wif)}</dd><dt>Descriptor</dt><dd class="mono">${esc(k.descriptor)}</dd></dl>
+             <div class="sub">Sparrow/Electrum: «importar clave privada» con el WIF (tipo P2WPKH / bc1q), o crear wallet desde el descriptor.</div>`
+          : `<dl style="margin-top:8px"><dt>Clave de gasto</dt><dd class="mono">${esc(k.spend_key)}</dd><dt>Clave de vista</dt><dd class="mono">${esc(k.view_key)}</dd>
+             <dt>Altura</dt><dd>${esc(k.restore_height)}</dd></dl>
+             <div class="sub">Monero GUI / Feather: «restaurar desde claves» con dirección, clave de vista, clave de gasto y esa altura.</div>`}
+        <div style="margin-top:8px"><button class="btn" data-act="hide">Ocultar</button></div></div>`;
+      HOLD = true; return;
+    } else if (act === "hide") {
+      $("#reveal").innerHTML = ""; HOLD = false; return;
+    } else if (act === "trash") {
+      if (!confirm("¿Quitar esta cartera de la lista? Se mueve a la papelera de la colección; no se borra.")) return;
+      const r = await post({ action: "trash", kind: e.target.dataset.kind, id: e.target.dataset.id }, true);
+      msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
+    } else if (act === "restore") {
+      if (!confirm("¿Restaurar esta identidad anterior? Se guarda copia de la actual y se reinicia el ASB.")) return;
+      const r = await post({ action: "restore", name: e.target.dataset.name }, true);
+      msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
+    }
+    setTimeout(load, 800);
+  } catch (err) { if (msg) msg.innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; else alert(err.message); }
+});
+
+let JOB_EXPECTED = null, HOLD = false;
+async function load() {
+  if (HOLD) return;
+  try {
+    D = await (await fetch("/api/identity", { cache: "no-store" })).json();
+    if (D.job && D.job.status === "running" && !D.job.expected) {
+      if (!JOB_EXPECTED) { const r = await (await fetch(`/api/identity/estimate?kind=${D.job.kind}&text=${encodeURIComponent(D.job.text)}&pos=${D.job.pos}&icase=${D.job.icase ? 1 : 0}`)).json(); JOB_EXPECTED = r.tries; }
+      D.job.expected = JOB_EXPECTED;
+    }
+    render();
+  } catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
+}
+load();
+setInterval(() => { if (D && D.job && D.job.status === "running") load(); }, 2000);
+setInterval(() => { if (!(D && D.job && D.job.status === "running")) load(); }, 15000);
+</script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+# asb_controlpanel
+
+Panel web para administrar un **ASB de [eigenwallet](https://github.com/eigenwallet/core)** (el proveedor de liquidez de los atomic swaps BTC ↔ XMR) desde el navegador, en tu red local.
+
+> *English summary: a self-hosted, LAN-only web control panel for an eigenwallet ASB (BTC↔XMR atomic swap maker): status, swaps, wallets, Monero node failover, config editing, update checks, vanity Peer ID / .onion / BTC / XMR mining (CPU or NVIDIA GPU), and end-to-end encrypted alerts via a SimpleX bot. Python standard library only, HTTPS with its own name-constrained CA. UI in Spanish.*
+
+**Proyecto independiente**: no está afiliado a eigenwallet. Úsalo bajo tu responsabilidad (licencia MIT, sin garantía).
+
+## Qué hace
+
+| Página | |
+|---|---|
+| **Estado** | Servicio del ASB, saldos BTC/XMR, precio ofrecido, conexiones, Tor, errores recientes |
+| **Swaps** | Lista de swaps con su estado; devolver el depósito anti-spam retenido |
+| **Wallets** | Wallets del ASB, dirección de cobro BTC externa, QR de depósito |
+| **Nodo** | Salud del nodo Monero (latencia, sincronización, historial) y cambio a un nodo de reserva |
+| **Identidad** | Minado de **Peer ID**, **.onion**, direcciones **Bitcoin** (bc1q) y **Monero** personalizadas, sueltas o **en grupo** (una palabra en las cuatro), y aplicarlas al ASB |
+| **Logs** | Registro del ASB filtrable |
+| **Updates** | Avisa de versiones nuevas del ASB y da los pasos para actualizar (con verificación de firma) |
+| **Avisos** | Notificaciones en el móvil por **SimpleX** (cifradas de extremo a extremo) |
+| **Configuración** | Edición segura de una lista cerrada de parámetros del `config.toml` |
+
+Diseño de seguridad:
+- **Nunca muestra seeds ni claves del ASB.** Las únicas claves que se pueden ver son las de las direcciones que mines tú, con contraseña.
+- **Solo lectura por RPC**, salvo acciones concretas (cambiar la dirección de cobro, devolver depósitos), siempre con contraseña.
+- **HTTPS** con una autoridad propia limitada a tu red privada, y acceso **solo desde la red local** (configurable).
+- Antes de cualquier cambio en el ASB comprueba que no haya swaps en curso y **guarda copia** de lo anterior.
+- Sin dependencias externas: solo la biblioteca estándar de Python (y `qrcode`, incluida).
+
+## Requisitos
+
+- Linux con **systemd** (probado en Ubuntu 24.04 y 26.10), **Python 3.11+** y `openssl`.
+- El **ASB de eigenwallet** instalado como servicio systemd (por defecto `asb`, con `Restart=always`), con el **RPC activado** y su contraseña de `asb-controller`.
+- El panel debe ejecutarse con **el mismo usuario que el ASB** (así puede reiniciarlo y leer sus logs sin ser root).
+
+Opcional:
+- **monero-wallet-cli** (del paquete monero-gui/CLI) para crear archivos de wallet de las direcciones Monero minadas. Se detecta en el PATH o en `~/Descargas`, `~/Downloads` y `/opt`; o fija `MONERO_CLI`.
+- **GPU NVIDIA + CUDA** para minar direcciones miles de veces más rápido → [docs/gpu.md](docs/gpu.md).
+- **SimpleX Chat** en el móvil para los avisos.
+
+## Instalación
+
+```bash
+git clone https://github.com/tit-for-that/asb_controlpanel.git
+cd asb_controlpanel
+./install.sh
+```
+
+El instalador:
+1. Comprueba los requisitos.
+2. Pregunta la carpeta del ASB, el servicio y la contraseña del RPC, y la comprueba.
+3. Crea la contraseña para entrar al panel y pregunta qué redes pueden entrar (por defecto, tu red local).
+4. Genera la autoridad y el certificado HTTPS para la IP del equipo.
+5. Crea y arranca el servicio `asb-panel`.
+6. Opcional: compila el minero GPU e instala el bot de SimpleX.
+
+Después abre `https://IP-DEL-EQUIPO:8443`. El puerto `8090` solo redirige a HTTPS.
+
+Se puede volver a ejecutar `./install.sh` para cambiar la configuración: no borra datos. Para quitarlo: `./uninstall.sh` (deja los datos en su sitio).
+
+### Instalar la autoridad en tus equipos
+
+El panel usa su propia autoridad de certificación. Instálala una vez en cada equipo desde el que entres y el navegador mostrará el candado sin avisos. La autoridad **solo puede firmar certificados para tu red privada y `localhost`**: aunque alguien robara su clave, no serviría para suplantar otras webs.
+
+1. Descárgala: `http://IP-DEL-EQUIPO:8090/ca.crt`
+2. Comprueba que la huella SHA-256 coincide con la que mostró el instalador:
+   `openssl x509 -in panel-asb-ca.crt -noout -fingerprint -sha256`
+3. Instálala:
+   - **macOS**: `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain panel-asb-ca.crt`, o doble clic → Acceso a Llaveros → Confiar siempre.
+   - **iPhone/iPad**: AirDrop → Ajustes → Perfil descargado → Instalar; luego Ajustes → General → Información → Ajustes de confianza de certificados → activarla.
+   - **Android**: Ajustes → Seguridad → Cifrado y credenciales → Instalar certificado → Certificado de CA.
+   - **Firefox** (usa su propio almacén): Ajustes → Privacidad y seguridad → Certificados → Ver certificados → Autoridades → Importar.
+   - **Linux**: `sudo cp panel-asb-ca.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates`.
+
+El certificado del servidor dura 825 días. Para renovarlo, o si cambia la IP del equipo, ejecuta `panel/tls/generar-certs.sh` y luego `sudo systemctl restart asb-panel`. La autoridad se conserva, así que no hay que reinstalarla.
+
+## Avisos por SimpleX
+
+Con el bot instalado (`scripts/instalar-simplex-bot.sh`, o desde el instalador):
+1. En el panel, abre **Avisos → Vincular móvil**.
+2. Escanea el QR con la app de SimpleX. El enlace es de un solo uso: solo tu móvil queda vinculado.
+3. Recibirás avisos de:
+   - Minados encontrados.
+   - Swaps nuevos, completados o con problemas.
+   - El ASB caído o recuperado.
+   - El nodo Monero caído o desincronizado.
+   - Saldo XMR bajo, disco casi lleno y fallos de la GPU.
+4. Puedes escribir al bot `/estado`, `/saldo`, `/swaps` o `/ayuda`. Son órdenes de solo lectura: nunca mueven fondos ni muestran claves.
+
+La API del bot (`simplex-chat`) escucha solo en `127.0.0.1:5225`. El binario se descarga de las releases oficiales y se verifica su SHA-256.
+
+## Minado de direcciones e identidades
+
+En **Identidad** puedes buscar un texto en:
+- **Peer ID** (`12D3KooW…`): sale de la seed del ASB. Solo se cambia si la wallet BTC interna está vacía.
+- **.onion** de Tor.
+- **Bitcoin** (`bc1q…`): para cobrar los swaps en una dirección tuya.
+- **Monero** (`4…`): la wallet del ASB.
+
+Cada tipo tiene su alfabeto (por ejemplo, bech32 no tiene `o`, `i`, `b` ni `1`), así que el panel adapta la palabra y estima el tiempo antes de empezar. Cada resultado se vuelve a calcular en Python antes de guardarlo. Las claves se guardan solo en el equipo, con permisos 600; las de BTC/XMR van a la colección `~/wallets`.
+
+## Configuración
+
+Las opciones se fijan como variables de entorno en el servicio (`sudo systemctl edit asb-panel`). El instalador ya pone las principales. Lista completa: [docs/configuracion.md](docs/configuracion.md).
+
+## Estructura
+
+```
+install.sh / uninstall.sh   instalación y desinstalación
+panel/                      la aplicación (y, al instalar, sus datos: ignorados por git)
+  panel.py                  servidor web + API
+  avisos.py, simplex_client.py   avisos por SimpleX
+  vanity_core.py, vanity_worker.py   minado (CPU) y verificación
+  gpu/                      minero CUDA (build.sh compila y verifica contra Python)
+  tls/generar-certs.sh      autoridad y certificado HTTPS
+  lib/qrcode                librería qrcode (BSD)
+scripts/                    bot de SimpleX, driver NVIDIA, importar una dirección BTC minada en Bitcoin Core (macOS)
+docs/                       configuración, GPU, importar en Bitcoin Core
+```
+
+## Seguridad: lo que conviene saber
+
+- **No expongas el panel a internet.** Está pensado para la red local. Para entrar desde fuera, usa una VPN (WireGuard, Tailscale…).
+- Los datos sensibles se quedan en `panel/`, con permisos 600/700: contraseñas, claves HTTPS, claves minadas y copias de identidades. `.gitignore` los excluye. **No subas esa carpeta tal cual si la has usado.**
+- Usa una contraseña del panel distinta de la del RPC.
+- Las copias de identidades anteriores (`panel/backups/`) contienen seeds del ASB. Guárdalas como tales.

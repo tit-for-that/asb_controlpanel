@@ -1,0 +1,2367 @@
+#!/usr/bin/env python3
+"""Panel web para el ASB.
+
+Sirve una página en la red local con: estado del servicio, saldos, swaps,
+quote actual y avisos recientes del log. Nunca llama a métodos que revelen
+seeds ni a métodos que muevan fondos.
+"""
+import json
+import os
+import re
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BIND = os.environ.get("PANEL_BIND", "0.0.0.0")
+PORT = int(os.environ.get("PANEL_PORT", "8090"))
+RPC_URL = os.environ.get("ASB_RPC_URL", "http://127.0.0.1:9944")
+PASSWORD_FILE = Path(os.environ.get("ASB_RPC_PASSWORD_FILE", HERE / "rpc-password"))
+# Carpeta del ASB (config.toml, data/, orchestrator). Por defecto ~/asb del usuario que ejecuta el panel.
+ASB_HOME = Path(os.environ.get("ASB_HOME", str(Path.home() / "asb")))
+LOG_FILE = Path(os.environ.get("ASB_LOG_FILE", str(ASB_HOME / "data" / "logs" / "swap-all.log")))
+SERVICE = os.environ.get("ASB_SERVICE", "asb")
+CACHE_SECS = 10
+
+# Solo lectura. Lista blanca explícita: nada de *_seed, withdraw, set_*, grant_*.
+RPC_METHODS = [
+    "peer_id",
+    "bitcoin_balance",
+    "monero_balance",
+    "monero_address",
+    "active_connections",
+    "registration_status",
+    "get_current_quote",
+    "get_swaps",
+    "onion_service_status",
+    "multiaddresses",
+]
+
+_cache = {"t": 0.0, "data": None}
+_lock = threading.Lock()
+
+SECRET_URL = re.compile(r"(://)[^/@\s\"]+:[^/@\s\"]+@")
+
+
+def scrub(text):
+    return SECRET_URL.sub(r"\1***:***@", text)
+
+
+def rpc_call(method, password, params=None):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params if params is not None else {}}).encode()
+    req = urllib.request.Request(
+        RPC_URL,
+        data=body,
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + password},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            resp = json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            return {"error": "Contraseña RPC rechazada (401)"}
+        return {"error": f"HTTP {e.code}"}
+    except Exception as e:  # noqa: BLE001
+        return {"error": scrub(str(e))}
+    if "error" in resp:
+        return {"error": scrub(json.dumps(resp["error"], ensure_ascii=False))}
+    return {"result": resp.get("result")}
+
+
+def rpc_all():
+    if not PASSWORD_FILE.exists():
+        return {"configured": False, "methods": {}}
+    password = PASSWORD_FILE.read_text().strip()
+    out = {}
+    threads = []
+
+    def run(m):
+        out[m] = rpc_call(m, password)
+
+    for m in RPC_METHODS:
+        t = threading.Thread(target=run, args=(m,))
+        t.start()
+        threads.append(t)
+    for t in threads:
+        t.join(20)
+    return {"configured": True, "methods": out}
+
+
+def service_status():
+    try:
+        out = subprocess.run(
+            ["systemctl", "show", SERVICE, "-p", "ActiveState,SubState,NRestarts,ActiveEnterTimestamp,MainPID"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout
+        info = dict(line.split("=", 1) for line in out.strip().splitlines() if "=" in line)
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+    pid = info.get("MainPID", "0")
+    mem = None
+    if pid and pid != "0":
+        try:
+            for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+                if line.startswith("VmRSS:"):
+                    mem = line.split(":", 1)[1].strip()
+        except OSError:
+            pass
+    return {
+        "active": info.get("ActiveState"),
+        "sub": info.get("SubState"),
+        "restarts": info.get("NRestarts"),
+        "since": info.get("ActiveEnterTimestamp"),
+        "memory": mem,
+    }
+
+
+def tail_lines(path, max_bytes=600_000):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - max_bytes))
+            data = f.read().decode("utf-8", "replace")
+    except OSError:
+        return []
+    lines = data.splitlines()
+    if size > max_bytes:
+        lines = lines[1:]
+    return lines
+
+
+def log_summary():
+    last_quote = None
+    events = []
+    counts = {"WARN": 0, "ERROR": 0}
+    quotes = []
+    for line in tail_lines(LOG_FILE):
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        f = j.get("fields", {})
+        msg = f.get("message", "")
+        lvl = j.get("level", "")
+        ts = j.get("timestamp", "")
+        if msg == "Computed quote":
+            last_quote = {"timestamp": ts, **{k: v for k, v in f.items() if k != "message"}}
+            m = re.match(r"([\d.]+)", f.get("ask_price", ""))
+            if m:
+                quotes.append([ts, float(m.group(1))])
+        if lvl in counts:
+            counts[lvl] += 1
+            err = f.get("err") or f.get("error") or ""
+            events.append({
+                "timestamp": ts,
+                "level": lvl,
+                "message": scrub(msg),
+                "detail": scrub(str(err))[:600],
+            })
+    return {
+        "last_quote": last_quote,
+        "quote_history": quotes[-120:],
+        "recent": events[-25:][::-1],
+        "counts_in_window": counts,
+    }
+
+
+CONFIG_FILE = Path(os.environ.get("ASB_CONFIG_FILE", str(ASB_HOME / "config.toml")))
+SECRET_KEY = re.compile(r"pass|secret|token|seed|mnemonic|private|auth", re.I)
+
+
+def mask(obj, key=""):
+    if isinstance(obj, dict):
+        return {k: mask(v, k) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [mask(v, key) for v in obj]
+    if isinstance(obj, str):
+        if SECRET_KEY.search(key) and not key.endswith(("_url", "_urls")):
+            return "*** oculto ***"
+        return scrub(obj)
+    return obj
+
+
+def market_from_log():
+    avg = ask = ts = None
+    for line in tail_lines(LOG_FILE, 300_000):
+        if "average_ask" not in line and "Computed quote" not in line:
+            continue
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        f = j.get("fields", {})
+        if "average_ask" in f:
+            avg = f["average_ask"]
+        if f.get("message") == "Computed quote":
+            ask, ts = f.get("ask_price"), j.get("timestamp")
+    return {"average_ask": avg, "ask_price": ask, "timestamp": ts}
+
+
+def config_data():
+    import tomllib
+    out = {"file": str(CONFIG_FILE)}
+    try:
+        st = CONFIG_FILE.stat()
+        out["modified"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))
+        out["config"] = mask(tomllib.loads(CONFIG_FILE.read_text()))
+    except Exception as e:  # noqa: BLE001
+        out["error"] = scrub(str(e))
+    try:
+        es = subprocess.run(["systemctl", "show", SERVICE, "-p", "ExecStart"],
+                            capture_output=True, text=True, timeout=5).stdout
+        m = re.search(r"argv\[\]=([^;]+)", es)
+        out["exec_start"] = scrub(m.group(1).strip()) if m else None
+    except Exception:  # noqa: BLE001
+        out["exec_start"] = None
+    out["market"] = market_from_log()
+    out["editable"] = {k: v[0:3] for k, v in EDITABLE.items()}
+    out["can_edit"] = PASSWORD_FILE.exists()
+    if PASSWORD_FILE.exists():
+        out["external_redeem"] = rpc_call("get_external_bitcoin_redeem_address",
+                                          PASSWORD_FILE.read_text().strip())
+    return out
+
+
+def status():
+    with _lock:
+        if _cache["data"] and time.time() - _cache["t"] < CACHE_SECS:
+            return _cache["data"]
+        data = {
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "service": service_status(),
+            "rpc": rpc_all(),
+            "log": log_summary(),
+        }
+        _cache.update(t=time.time(), data=data)
+        return data
+
+
+# ---------------------------------------------------------------- wallets ---
+BTC_DB = Path(os.environ.get("ASB_BTC_DB", str(ASB_HOME / "data" / "wallet" / "wallet-post-bdk-1.0" / "wallet-db.sqlite")))
+LOG_DIR = LOG_FILE.parent
+
+
+def xmr_from_logs():
+    """Saldo total/desbloqueado y sincronización, leídos del log de la wallet Monero."""
+    out = {}
+    files = sorted(LOG_DIR.glob("tracing-monero-wallet.*"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for f in files[:2]:
+        for line in reversed(tail_lines(f, 400_000)):
+            if "Refresh done" in line and "refresh" not in out:
+                m = re.search(r"balance \(all accounts\): ([\d.]+), unlocked: ([\d.]+)", line)
+                ts = re.search(r'"timestamp":"([^"]+)"', line)
+                if m:
+                    out["refresh"] = {"total": m.group(1), "unlocked": m.group(2), "timestamp": ts.group(1) if ts else None}
+            if "Pulled blocks" in line and "sync" not in out:
+                # "count 0" significa que no había bloques nuevos y la altura viene a 0: se ignora.
+                m = re.search(r"count (\d+), height (\d+), node height (\d+)", line)
+                if m and int(m.group(1)) > 0:
+                    out["sync"] = {"wallet_height": int(m.group(2)), "node_height": int(m.group(3))}
+            if "refresh" in out and "sync" in out:
+                return out
+    return out
+
+
+def btc_from_db():
+    """Transacciones de la wallet BTC (BDK). Nunca lee las columnas de descriptores."""
+    import sqlite3
+    out = {"txs": [], "synced_height": None, "addresses_used": 0}
+    try:
+        c = sqlite3.connect(f"file:{BTC_DB}?mode=ro", uri=True, timeout=3)
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+    try:
+        out["synced_height"] = c.execute("select max(block_height) from bdk_blocks").fetchone()[0]
+        out["addresses_used"] = c.execute("select coalesce(sum(last_revealed + 1),0) from bdk_descriptor_last_revealed").fetchone()[0]
+        mine = {r[0] for r in c.execute("select spk from bdk_descriptor_derived_spks")}
+        received = {}
+        for txid, value, script in c.execute("select txid, value, script from bdk_txouts"):
+            if script in mine:
+                received[txid] = received.get(txid, 0) + value
+        anchors = {t: (h, ct) for t, h, ct in c.execute("select txid, block_height, confirmation_time from bdk_anchors")}
+        for txid, first_seen, last_seen in c.execute("select txid, first_seen, last_seen from bdk_txs"):
+            h, ct = anchors.get(txid, (None, None))
+            out["txs"].append({
+                "txid": txid,
+                "received_sats": received.get(txid, 0),
+                "block_height": h,
+                "time": ct if ct and ct > 0 else (first_seen or last_seen),
+            })
+        out["txs"].sort(key=lambda t: t["time"] or 0, reverse=True)
+    except Exception as e:  # noqa: BLE001
+        out["error"] = str(e)
+    finally:
+        c.close()
+    return out
+
+
+def wallets_data():
+    out = {"rpc_configured": PASSWORD_FILE.exists()}
+    rpc = {}
+    if out["rpc_configured"]:
+        pw = PASSWORD_FILE.read_text().strip()
+        for m in ("monero_address", "monero_balance", "bitcoin_balance", "get_external_bitcoin_redeem_address"):
+            rpc[m] = rpc_call(m, pw)
+    out["rpc"] = rpc
+    out["xmr_log"] = xmr_from_logs()
+    out["btc_db"] = btc_from_db()
+    q = log_summary().get("last_quote") or {}
+    def finfo(p):
+        p = Path(p)
+        try:
+            st = p.stat()
+            return {"path": str(p), "exists": True, "size": st.st_size,
+                    "modified": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime))}
+        except OSError:
+            return {"path": str(p), "exists": False}
+
+    xmr_dir = BTC_DB.parent.parent.parent / "monero" / "wallets"
+    out["paths"] = {
+        "btc_dir": str(BTC_DB.parent),
+        "btc_db": finfo(BTC_DB),
+        "xmr_dir": str(xmr_dir),
+        "xmr_wallet": finfo(xmr_dir / "asb-wallet"),
+        "xmr_keys": finfo(xmr_dir / "asb-wallet.keys"),
+        "seed": finfo(BTC_DB.parent.parent.parent / "seed.pem"),
+    }
+    out["unreserved_xmr"] = q.get("unreserved_xmr_balance")
+    out["quote_time"] = q.get("timestamp")
+    return out
+
+
+# ---------------------------------------------------------------- edición ---
+# Solo estas claves se pueden cambiar desde el panel. Red, nodos, rutas y URLs
+# quedan fuera a propósito: un error ahí deja el ASB sin arrancar.
+# (tipo, mínimo, máximo)
+EDITABLE = {
+    "maker.min_buy_btc": ("float", 0.0001, 100),
+    "maker.max_buy_btc": ("float", 0.0001, 100),
+    "maker.ask_spread": ("float", 0, 1),
+    "maker.developer_tip": ("float", 0, 0.2),
+    "maker.btc_swap_fee_rate_multiplier": ("float", 1, 3),
+    "maker.btc_redeem_base_fee_multiplier": ("decstr", 1, 10),
+    "maker.price_ticker_source_kraken_enabled": ("bool", None, None),
+    "maker.price_ticker_source_bitfinex_enabled": ("bool", None, None),
+    "maker.price_ticker_validity_duration_secs": ("int", 10, 86400),
+    "maker.price_ticker_rest_poll_interval_exolix_secs": ("int", 1, 3600),
+    "maker.refund_policy.anti_spam_deposit_ratio": ("float", 0, 0.2),
+    "bitcoin.target_block": ("int", 1, 1008),
+    "bitcoin.use_mempool_space_fee_estimation": ("bool", None, None),
+}
+
+_edit_lock = threading.Lock()
+
+
+class EditError(Exception):
+    pass
+
+
+def check_password(pw):
+    """La contraseña de edición es la misma del RPC (la de asb-controller)."""
+    if not pw or not PASSWORD_FILE.exists():
+        return False
+    import hmac
+    return hmac.compare_digest(pw.encode(), PASSWORD_FILE.read_text().strip().encode())
+
+
+def coerce(key, value):
+    kind, lo, hi = EDITABLE[key]
+    try:
+        if kind == "bool":
+            if isinstance(value, bool):
+                return value
+            raise ValueError
+        if kind == "int":
+            v = int(str(value).strip())
+        else:
+            v = float(str(value).strip().replace(",", "."))
+    except (ValueError, TypeError):
+        raise EditError(f"{key}: valor no válido ({value!r})")
+    if v < lo or v > hi:
+        raise EditError(f"{key}: debe estar entre {lo} y {hi}")
+    if kind == "decstr":
+        return f"{v:.2f}"
+    return v
+
+
+def toml_literal(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, str):
+        return json.dumps(v)
+    if isinstance(v, float):
+        return repr(v)
+    return str(v)
+
+
+def apply_changes(text, changes):
+    """Cambia valores línea a línea, conservando comentarios y orden."""
+    lines = text.splitlines(keepends=True)
+    table = ""
+    pending = dict(changes)
+    for i, line in enumerate(lines):
+        s = line.strip()
+        m = re.match(r"^\[([A-Za-z0-9_.\-]+)\]\s*(#.*)?$", s)
+        if m:
+            table = m.group(1)
+            continue
+        m = re.match(r"^(\s*)([A-Za-z0-9_\-]+)(\s*=\s*)(.*?)(\s*)$", line.rstrip("\r\n"))
+        if not m:
+            continue
+        full = f"{table}.{m.group(2)}" if table else m.group(2)
+        if full in pending:
+            nl = line[len(line.rstrip("\r\n")):]
+            lines[i] = f"{m.group(1)}{m.group(2)}{m.group(3)}{toml_literal(pending.pop(full))}{nl}"
+    if pending:
+        raise EditError("No se encontraron en config.toml: " + ", ".join(pending))
+    return "".join(lines)
+
+
+ASB_BIN = os.environ.get("ASB_BIN", "/usr/local/bin/asb")
+
+
+def asb_validate(text):
+    """Pasa el config candidato por `asb config`; si el ASB no lo acepta, no se guarda."""
+    backups = HERE / "backups"
+    backups.mkdir(mode=0o700, exist_ok=True)
+    tmp = backups / f".candidato-{os.getpid()}-{threading.get_ident()}.toml"
+    tmp.write_text(text)
+    os.chmod(tmp, 0o600)
+    try:
+        r = subprocess.run([ASB_BIN, "--config", str(tmp), "config"], capture_output=True, text=True, timeout=60)
+    except Exception as e:  # noqa: BLE001
+        raise EditError(f"No se pudo validar con el ASB: {e}")
+    finally:
+        tmp.unlink(missing_ok=True)
+    if r.returncode != 0:
+        out = re.sub(r"\x1b\[[0-9;]*m", "", (r.stderr or "") + (r.stdout or ""))
+        err = next((l for l in out.splitlines() if l.startswith("Error:")), out.strip().splitlines()[-1:] or ["error desconocido"])
+        err = err if isinstance(err, str) else err[0]
+        raise EditError("El ASB no acepta este cambio: " + scrub(err.replace("Error: ", "")))
+
+
+def save_config(changes):
+    import tomllib
+    if not isinstance(changes, dict) or not changes:
+        raise EditError("No hay cambios")
+    clean = {}
+    for k, v in changes.items():
+        if k not in EDITABLE:
+            raise EditError(f"{k} no se puede editar desde el panel")
+        clean[k] = coerce(k, v)
+    with _edit_lock:
+        old = CONFIG_FILE.read_text()
+        cur = tomllib.loads(old)
+
+        def get(key):
+            o = cur
+            for p in key.split("."):
+                o = o.get(p, {}) if isinstance(o, dict) else {}
+            return o
+
+        mn = clean.get("maker.min_buy_btc", get("maker.min_buy_btc"))
+        mx = clean.get("maker.max_buy_btc", get("maker.max_buy_btc"))
+        if isinstance(mn, (int, float)) and isinstance(mx, (int, float)) and mn > mx:
+            raise EditError("El mínimo no puede ser mayor que el máximo")
+        new = apply_changes(old, clean)
+        tomllib.loads(new)  # si no es TOML válido, no se escribe nada
+        asb_validate(new)
+        backups = HERE / "backups"
+        backups.mkdir(mode=0o700, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        (backups / f"config-{stamp}.toml").write_text(old)
+        os.chmod(backups / f"config-{stamp}.toml", 0o600)
+        tmp = CONFIG_FILE.with_suffix(".toml.panel-tmp")
+        tmp.write_text(new)
+        os.chmod(tmp, CONFIG_FILE.stat().st_mode & 0o777)
+        os.replace(tmp, CONFIG_FILE)
+        changed = {k: {"antes": get(k), "ahora": v} for k, v in clean.items()}
+        with open(backups / "cambios.log", "a") as f:
+            f.write(json.dumps({"fecha": stamp, "cambios": changed}, ensure_ascii=False, default=str) + "\n")
+    return {"ok": True, "backup": f"backups/config-{stamp}.toml", "changed": changed}
+
+
+# ------------------------------------------------- dirección de cobro BTC ---
+_B32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+_B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def _bech32_polymod(values):
+    gen = [0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]
+    chk = 1
+    for v in values:
+        b = chk >> 25
+        chk = (chk & 0x1FFFFFF) << 5 ^ v
+        for i in range(5):
+            chk ^= gen[i] if (b >> i) & 1 else 0
+    return chk
+
+
+def validate_btc_mainnet(addr):
+    """Comprueba formato y suma de verificación de una dirección BTC de mainnet."""
+    import hashlib
+    a = addr.strip()
+    if a.lower().startswith("bc1"):
+        if a != a.lower() and a != a.upper():
+            raise EditError("La dirección mezcla mayúsculas y minúsculas")
+        a = a.lower()
+        hrp, _, data = a.rpartition("1")
+        if hrp != "bc" or len(data) < 7 or any(c not in _B32 for c in data):
+            raise EditError("Dirección bech32 no válida")
+        d = [_B32.index(c) for c in data]
+        pm = _bech32_polymod([ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp] + d)
+        ver = d[0]
+        if not ((ver == 0 and pm == 1) or (ver > 0 and pm == 0x2BC830A3)):
+            raise EditError("La suma de verificación no cuadra: revisa que la dirección esté bien copiada")
+        return a
+    if a[:1] in ("1", "3"):
+        if any(c not in _B58 for c in a):
+            raise EditError("Dirección no válida")
+        n = 0
+        for c in a:
+            n = n * 58 + _B58.index(c)
+        raw = n.to_bytes(25, "big") if n.bit_length() <= 200 else b""
+        if len(raw) != 25 or hashlib.sha256(hashlib.sha256(raw[:21]).digest()).digest()[:4] != raw[21:]:
+            raise EditError("La suma de verificación no cuadra: revisa que la dirección esté bien copiada")
+        return a
+    if a[:1] in ("m", "n", "2") or a.lower().startswith(("tb1", "bcrt1")):
+        raise EditError("Es una dirección de testnet; tu ASB está en mainnet")
+    raise EditError("No parece una dirección de Bitcoin")
+
+
+def set_redeem_address(address):
+    pw = PASSWORD_FILE.read_text().strip()
+    if address:
+        addr = validate_btc_mainnet(address)
+        r = rpc_call("set_external_bitcoin_redeem_address", pw, [addr])
+    else:
+        r = rpc_call("clear_external_bitcoin_redeem_address", pw)
+    if "error" in r:
+        raise EditError("El ASB rechazó el cambio: " + r["error"])
+    now = rpc_call("get_external_bitcoin_redeem_address", pw)
+    cur = (now.get("result") or {}).get("address")
+    backups = HERE / "backups"
+    backups.mkdir(mode=0o700, exist_ok=True)
+    with open(backups / "cambios.log", "a") as f:
+        f.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "external_bitcoin_redeem_address": cur}) + "\n")
+    _cache["t"] = 0
+    return {"ok": True, "address": cur}
+
+
+FINISHED = re.compile(r"done|complete|redeemed|refunded|punished|cancel|abort|withheld|mercy", re.I)
+
+
+def restart_asb(force=False):
+    """Reinicia el ASB parando su proceso: systemd (Restart=always) lo vuelve a lanzar."""
+    if PASSWORD_FILE.exists():
+        swaps = rpc_call("get_swaps", PASSWORD_FILE.read_text().strip())
+        if "error" in swaps:
+            if not force:
+                raise EditError("No se pudo comprobar si hay swaps en curso: " + swaps["error"])
+        else:
+            lst = swaps.get("result")
+            if isinstance(lst, dict):
+                lst = next((v for v in lst.values() if isinstance(v, list)), [])
+            active = [s for s in (lst or []) if not FINISHED.search(json.dumps(s))]
+            if active and not force:
+                raise EditError(f"Hay {len(active)} swap(s) que podrían estar en curso. No se reinicia.")
+    pid = subprocess.run(["systemctl", "show", "-p", "MainPID", "--value", SERVICE],
+                         capture_output=True, text=True, timeout=5).stdout.strip()
+    if not pid or pid == "0":
+        raise EditError("El servicio ASB no está en marcha")
+    os.kill(int(pid), 15)
+    _cache["t"] = 0
+    return {"ok": True, "message": "ASB parado; systemd lo vuelve a arrancar en unos 10 segundos."}
+
+
+# ------------------------------------------------------------ índice de log ---
+import calendar
+import secrets
+import sys
+from collections import deque
+from urllib.parse import parse_qs, urlsplit
+
+
+def iso_to_epoch(ts):
+    try:
+        return calendar.timegm(time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, TypeError):
+        return None
+
+
+class LogIndex:
+    """Lee swap-all.log de forma incremental y guarda precios y fallos del nodo."""
+    KEEP = 8 * 86400
+
+    def __init__(self, path):
+        self.path = path
+        self.offset = 0
+        self.market = deque()   # (t, precio mercado)
+        self.ask = deque()      # (t, tu precio)
+        self.health = deque()   # t de cada fallo de health check
+        self.lock = threading.Lock()
+
+    def update(self):
+        with self.lock:
+            try:
+                size = self.path.stat().st_size
+            except OSError:
+                return
+            if size < self.offset:  # el log se ha rotado o truncado
+                self.offset = 0
+                self.market.clear(); self.ask.clear(); self.health.clear()
+            if size == self.offset:
+                return
+            with open(self.path, "rb") as f:
+                f.seek(self.offset)
+                chunk = f.read()
+            end = chunk.rfind(b"\n") + 1
+            self.offset += end
+            for raw in chunk[:end].splitlines():
+                if b"average_ask" not in raw and b"Computed quote" not in raw and b"health check failed" not in raw:
+                    continue
+                try:
+                    j = json.loads(raw)
+                except ValueError:
+                    continue
+                t = iso_to_epoch(j.get("timestamp"))
+                if t is None:
+                    continue
+                f_ = j.get("fields", {})
+                if "average_ask" in f_:
+                    m = re.match(r"([\d.]+)", f_["average_ask"])
+                    if m:
+                        self.market.append((t, float(m.group(1))))
+                if f_.get("message") == "Computed quote":
+                    m = re.match(r"([\d.]+)", f_.get("ask_price", ""))
+                    if m:
+                        self.ask.append((t, float(m.group(1))))
+                if "health check failed" in str(f_.get("err", "")):
+                    self.health.append(t)
+            cut = time.time() - self.KEEP
+            for dq in (self.market, self.ask):
+                while dq and dq[0][0] < cut:
+                    dq.popleft()
+            while self.health and self.health[0] < cut:
+                self.health.popleft()
+
+    def prices(self, seconds, bucket):
+        self.update()
+        cut = time.time() - seconds
+
+        def series(dq):
+            b = {}
+            for t, v in dq:
+                if t >= cut:
+                    k = t - t % bucket
+                    s = b.setdefault(k, [0.0, 0])
+                    s[0] += v; s[1] += 1
+            return [[k, round(s[0] / s[1], 8)] for k, s in sorted(b.items())]
+
+        return {"market": series(self.market), "ask": series(self.ask), "bucket": bucket}
+
+    def health_per_hour(self, hours=24):
+        self.update()
+        now = time.time()
+        start = int(now - now % 3600) - (hours - 1) * 3600
+        counts = [0] * hours
+        for t in self.health:
+            i = (t - start) // 3600
+            if 0 <= i < hours:
+                counts[int(i)] += 1
+        return {"start": start, "counts": counts}
+
+
+LOGIDX = LogIndex(LOG_FILE)
+PRICE_HISTORY = HERE / "price-history.jsonl"
+KRAKEN_URL = "https://api.kraken.com/0/public/Ticker?pair=XMRXBT"
+
+
+def price_loop():
+    """Cada 5 min guarda tu precio (RPC del ASB) y el de mercado (Kraken, ask), para la gráfica."""
+    cut = time.time() - LogIndex.KEEP
+    try:
+        for line in PRICE_HISTORY.read_text().splitlines():
+            r = json.loads(line)
+            if r["t"] >= cut:
+                if r.get("market"):
+                    LOGIDX.market.append((r["t"], r["market"]))
+                if r.get("ask"):
+                    LOGIDX.ask.append((r["t"], r["ask"]))
+    except (OSError, ValueError):
+        pass
+    n = 0
+    while True:
+        row = {"t": int(time.time())}
+        try:
+            req = urllib.request.Request(KRAKEN_URL, headers={"User-Agent": "asb-panel"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                res = json.loads(r.read().decode())["result"]
+            row["market"] = float(next(iter(res.values()))["a"][0])
+        except Exception:  # noqa: BLE001
+            pass
+        if PASSWORD_FILE.exists():
+            q = rpc_call("get_current_quote", PASSWORD_FILE.read_text().strip())
+            price = (q.get("result") or {}).get("price")
+            if isinstance(price, (int, float)) and price > 0:
+                row["ask"] = price / 1e8
+        if len(row) > 1:
+            with LOGIDX.lock:
+                if "market" in row:
+                    LOGIDX.market.append((row["t"], row["market"]))
+                if "ask" in row:
+                    LOGIDX.ask.append((row["t"], row["ask"]))
+            try:
+                with open(PRICE_HISTORY, "a") as f:
+                    f.write(json.dumps(row) + "\n")
+                n += 1
+                if n % 288 == 0:  # recorta el archivo una vez al día
+                    keep = [l for l in PRICE_HISTORY.read_text().splitlines() if json.loads(l)["t"] >= time.time() - LogIndex.KEEP]
+                    PRICE_HISTORY.write_text("\n".join(keep) + "\n")
+            except (OSError, ValueError):
+                pass
+        time.sleep(300)
+
+
+# ------------------------------------------------------------ nodo Monero ---
+NODE_FILE = HERE / "node-backup.json"
+NODE_HISTORY = HERE / "node-history.jsonl"
+_node_hist = {"primary": deque(maxlen=7 * 1440), "backup": deque(maxlen=7 * 1440)}
+
+
+def split_url(url):
+    """'http://u:p@host:port' -> ('http://host:port', u, p)"""
+    m = re.match(r"^(https?://)(?:([^:@/]+):([^@/]*)@)?(.+)$", url or "")
+    if not m:
+        return url, None, None
+    return m.group(1) + m.group(4), m.group(2), m.group(3)
+
+
+def probe_node(url, timeout=10):
+    base, user, pw = split_url(url)
+    handlers = []
+    if user:
+        mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+        mgr.add_password(None, base, user, pw)
+        handlers += [urllib.request.HTTPDigestAuthHandler(mgr), urllib.request.HTTPBasicAuthHandler(mgr)]
+    opener = urllib.request.build_opener(*handlers)
+    req = urllib.request.Request(base.rstrip("/") + "/json_rpc",
+                                 data=b'{"jsonrpc":"2.0","id":"0","method":"get_info"}',
+                                 headers={"Content-Type": "application/json"})
+    t0 = time.monotonic()
+    try:
+        with opener.open(req, timeout=timeout) as r:
+            info = json.loads(r.read().decode()).get("result", {})
+        ms = round((time.monotonic() - t0) * 1000)
+        return {"t": int(time.time()), "ok": True, "ms": ms, "height": info.get("height"),
+                "synced": info.get("synchronized"), "busy": info.get("busy_syncing")}
+    except Exception as e:  # noqa: BLE001
+        return {"t": int(time.time()), "ok": False, "ms": None, "error": scrub(str(e))[:200]}
+
+
+def node_settings():
+    try:
+        return json.loads(NODE_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_node_settings(s):
+    tmp = NODE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(s))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, NODE_FILE)
+
+
+def active_daemon_url():
+    import tomllib
+    try:
+        return tomllib.loads(CONFIG_FILE.read_text()).get("monero", {}).get("daemon_url")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def node_loop():
+    # Recupera el historial guardado (sobrevive a reinicios del panel).
+    cut = time.time() - 7 * 86400
+    try:
+        for line in NODE_HISTORY.read_text().splitlines():
+            r = json.loads(line)
+            if r["t"] >= cut and r.get("role") in _node_hist:
+                _node_hist[r["role"]].append(r)
+    except (OSError, ValueError):
+        pass
+    n = 0
+    while True:
+        rows = []
+        act = active_daemon_url()
+        if act:
+            rows.append(("primary", probe_node(act)))
+        bk = node_settings().get("backup_url")
+        if bk and bk != act:
+            rows.append(("backup", probe_node(bk)))
+        try:
+            with open(NODE_HISTORY, "a") as f:
+                for role, r in rows:
+                    _node_hist[role].append(r)
+                    f.write(json.dumps({**r, "role": role}) + "\n")
+            n += 1
+            if n % 360 == 0:  # recorta el archivo cada ~6 h
+                keep = [json.dumps({**r, "role": k}) for k, dq in _node_hist.items() for r in dq]
+                NODE_HISTORY.write_text("\n".join(keep) + "\n")
+            os.chmod(NODE_HISTORY, 0o600)
+        except OSError:
+            pass
+        time.sleep(60)
+
+
+def summarize(hist, seconds):
+    cut = time.time() - seconds
+    rows = [r for r in hist if r["t"] >= cut]
+    oks = [r["ms"] for r in rows if r["ok"]]
+    oks_sorted = sorted(oks)
+    return {
+        "samples": len(rows),
+        "fails": sum(1 for r in rows if not r["ok"]),
+        "uptime": round(100 * len(oks) / len(rows), 1) if rows else None,
+        "ms_avg": round(sum(oks) / len(oks)) if oks else None,
+        "ms_p95": oks_sorted[int(0.95 * (len(oks_sorted) - 1))] if oks else None,
+    }
+
+
+def node_data():
+    s = node_settings()
+    act = active_daemon_url()
+    using_backup = bool(s.get("backup_url")) and act == s.get("backup_url")
+    out = {"active_url": scrub(act or ""), "using_backup": using_backup,
+           "backup_url": scrub(s.get("backup_url") or ""), "primary_url": scrub(s.get("primary_url") or act or ""),
+           "health_errors": LOGIDX.health_per_hour(24), "can_edit": PASSWORD_FILE.exists()}
+    for role, hist in _node_hist.items():
+        last = hist[-1] if hist else None
+        out[role] = {"last": last, "h1": summarize(hist, 3600), "h24": summarize(hist, 86400),
+                     "series": [[r["t"], r["ms"] if r["ok"] else None] for r in hist if r["t"] >= time.time() - 86400]}
+    return out
+
+
+def node_action(data):
+    action = data.get("action")
+    s = node_settings()
+    if action == "test":
+        return probe_node(str(data.get("url") or "").strip())
+    if action == "set_backup":
+        url = str(data.get("url") or "").strip()
+        if url and not re.match(r"^https?://[^\s]+$", url):
+            raise EditError("La URL debe empezar por http:// o https://")
+        if url:
+            r = probe_node(url)
+            if not r["ok"]:
+                raise EditError("El nodo no responde: " + r.get("error", ""))
+        s["backup_url"] = url or None
+        _node_hist["backup"].clear()
+        save_node_settings(s)
+        return {"ok": True}
+    if action in ("use_backup", "use_primary"):
+        act = active_daemon_url()
+        if action == "use_backup":
+            if not s.get("backup_url"):
+                raise EditError("No hay nodo de respaldo configurado")
+            if act != s["backup_url"]:
+                s["primary_url"] = act
+            target = s["backup_url"]
+        else:
+            if not s.get("primary_url"):
+                raise EditError("No hay nodo principal guardado")
+            target = s["primary_url"]
+        r = probe_node(target)
+        if not r["ok"]:
+            raise EditError("Ese nodo no responde ahora mismo; no se cambia: " + r.get("error", ""))
+        import tomllib
+        restart_check_only()  # si hay swaps en curso no se toca nada
+        with _edit_lock:
+            old = CONFIG_FILE.read_text()
+            new = apply_changes(old, {"monero.daemon_url": target})
+            tomllib.loads(new)
+            asb_validate(new)
+            backups = HERE / "backups"
+            backups.mkdir(mode=0o700, exist_ok=True)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            (backups / f"config-{stamp}.toml").write_text(old)
+            os.chmod(backups / f"config-{stamp}.toml", 0o600)
+            tmp = CONFIG_FILE.with_suffix(".toml.panel-tmp")
+            tmp.write_text(new)
+            os.chmod(tmp, CONFIG_FILE.stat().st_mode & 0o777)
+            os.replace(tmp, CONFIG_FILE)
+        save_node_settings(s)
+        _node_hist["primary"].clear()
+        res = restart_asb()
+        return {"ok": True, "message": "Nodo cambiado. " + res["message"]}
+    raise EditError("Acción no válida")
+
+
+def active_swaps():
+    if not PASSWORD_FILE.exists():
+        return None
+    swaps = rpc_call("get_swaps", PASSWORD_FILE.read_text().strip())
+    if "error" in swaps:
+        raise EditError("No se pudo comprobar si hay swaps en curso: " + swaps["error"])
+    lst = swaps.get("result")
+    if isinstance(lst, dict):
+        lst = next((v for v in lst.values() if isinstance(v, list)), [])
+    return [s for s in (lst or []) if not FINISHED.search(json.dumps(s))]
+
+
+def restart_check_only():
+    a = active_swaps()
+    if a:
+        raise EditError(f"Hay {len(a)} swap(s) que podrían estar en curso. No se cambia nada.")
+
+
+# ------------------------------------------------------------------ swaps ---
+def swaps_data():
+    if not PASSWORD_FILE.exists():
+        return {"configured": False}
+    r = rpc_call("get_swaps", PASSWORD_FILE.read_text().strip())
+    if "error" in r:
+        return {"configured": True, "error": r["error"]}
+    lst = r.get("result")
+    if isinstance(lst, dict):
+        lst = next((v for v in lst.values() if isinstance(v, list)), [lst])
+    return {"configured": True, "swaps": lst or []}
+
+
+def grant_mercy(swap_id):
+    if not re.match(r"^[0-9a-fA-F-]{8,64}$", swap_id or ""):
+        raise EditError("ID de swap no válido")
+    r = rpc_call("grant_mercy", PASSWORD_FILE.read_text().strip(), [swap_id])
+    if "error" in r:
+        raise EditError("El ASB rechazó la devolución: " + r["error"])
+    with open(HERE / "backups" / "cambios.log", "a") as f:
+        f.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "grant_mercy": swap_id}) + "\n")
+    return {"ok": True, "result": r.get("result")}
+
+
+# ------------------------------------------------------------------- logs ---
+def logs_data(qs):
+    levels = set((qs.get("level", ["WARN,ERROR"])[0] or "").upper().split(",")) - {""}
+    text = (qs.get("q", [""])[0] or "").lower()[:200]
+    try:
+        limit = max(10, min(int(qs.get("limit", ["300"])[0]), 2000))
+    except ValueError:
+        limit = 300
+    out = []
+    for line in reversed(tail_lines(LOG_FILE, 4_000_000)):
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        lvl = j.get("level", "")
+        if levels and lvl not in levels:
+            continue
+        f_ = j.get("fields", {})
+        msg = f_.get("message", "")
+        extra = {k: v for k, v in f_.items() if k != "message"}
+        blob = scrub(msg + " " + json.dumps(extra, ensure_ascii=False))
+        if text and text not in blob.lower():
+            continue
+        out.append({"timestamp": j.get("timestamp"), "level": lvl, "message": scrub(msg),
+                    "fields": {k: scrub(str(v))[:800] for k, v in extra.items()},
+                    "target": j.get("target") or j.get("filename", "")})
+        if len(out) >= limit:
+            break
+    return {"entries": out, "file": str(LOG_FILE)}
+
+
+# --------------------------------------------------------------------- QR ---
+sys.path.insert(0, str(HERE / "lib"))
+
+
+def qr_svg(text):
+    import io
+    import qrcode
+    import qrcode.image.svg
+    img = qrcode.make(text, image_factory=qrcode.image.svg.SvgPathFillImage, box_size=10, border=2,
+                      error_correction=qrcode.constants.ERROR_CORRECT_M)
+    b = io.BytesIO()
+    img.save(b)
+    return b.getvalue()
+
+
+# --------------------------------------------------------------- identidad ---
+import shutil
+sys.path.insert(0, str(HERE))  # con python3 -I la carpeta del script no está en sys.path
+import vanity_core as VC  # noqa: E402
+
+VANITY_DIR = HERE / "vanity"
+VANITY_PROCS = int(os.environ.get("VANITY_PROCS", str(max(1, (os.cpu_count() or 4) - 2))))
+GPU_EXE = HERE / "gpu" / "vanity_gpu"
+# Velocidades de referencia medidas en una RTX 6000 Ada (intentos/s); se usan hasta que un minado mida la real.
+GPU_RATE = {"btc": 2_700_000_000, "xmr": 3_600_000_000, "onion": 3_700_000_000, "onion_full": 1_400_000_000,
+            "peer": 100_000_000}
+_gpu_cache = {}
+
+
+def gpu_name():
+    """Nombre de la GPU NVIDIA si el minero GPU está compilado y hay tarjeta; si no, None."""
+    if "t" in _gpu_cache and time.time() - _gpu_cache["t"] < 300:
+        return _gpu_cache["name"]
+    name = None
+    if os.access(GPU_EXE, os.X_OK) and os.path.exists("/dev/nvidia0"):
+        try:
+            name = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
+                                  text=True, timeout=10).stdout.strip().splitlines()[0] or None
+        except (OSError, subprocess.SubprocessError, IndexError):
+            name = None
+    _gpu_cache.update(t=time.time(), name=name)
+    return name
+_peer_first = {}
+
+
+def asb_data_dir():
+    import tomllib
+    try:
+        d = tomllib.loads(CONFIG_FILE.read_text()).get("data", {}).get("dir")
+    except Exception:  # noqa: BLE001
+        d = None
+    return Path(d or ASB_HOME / "data")
+
+
+def id_paths():
+    d = asb_data_dir()
+    return {
+        "seed": d / "seed.pem",
+        "btc_wallet": d / "wallet" / "wallet-post-bdk-1.0",
+        "keystore": d / "tor" / "state" / "keystore" / "hss" / "asb",
+        "hss_state": d / "tor" / "state" / "hss" / "asb",
+    }
+
+
+def peer_first_chars():
+    """Frecuencia del primer carácter tras '12D3KooW' (no todos son posibles)."""
+    if not _peer_first:
+        import collections
+        c = collections.Counter(VC.peer_id_from_seed(os.urandom(32))[8] for _ in range(6000))
+        tot = sum(c.values())
+        _peer_first.update({k: n / tot for k, n in c.items()})
+    return _peer_first
+
+
+_xmr_first = {}
+
+
+def xmr_first_chars():
+    """Frecuencia del carácter tras el «4» en direcciones Monero (solo unos pocos son posibles)."""
+    if not _xmr_first:
+        import collections
+        c = collections.Counter(VC.xmr_b58(b"\x12" + os.urandom(7))[1] for _ in range(20000))
+        tot = sum(c.values())
+        _xmr_first.update({k: n / tot for k, n in c.items()})
+    return _xmr_first
+
+
+def check_pattern(kind, text, pos, icase):
+    if not text or len(text) > 12:
+        raise EditError("Escribe entre 1 y 12 caracteres")
+    if pos not in ("start", "middle", "end"):
+        raise EditError("Posición no válida")
+    if kind == "peer":
+        bad = [ch for ch in text if ch not in VC.B58]
+        if bad:
+            raise EditError(f"Carácter no permitido en un Peer ID: {''.join(sorted(set(bad)))} "
+                            "(base58: sin 0, O, I ni l)")
+        if pos == "start":
+            first = peer_first_chars()
+            ok = [ch for ch in first if (ch.lower() == text[0].lower() if icase else ch == text[0])]
+            if not ok:
+                raise EditError("Ningún Peer ID puede empezar por «%s» tras 12D3KooW. Posibles: %s"
+                                % (text[0], " ".join(sorted(first))))
+    elif kind == "onion":
+        t = text.lower()
+        bad = [ch for ch in t if ch not in VC.B32]
+        if bad:
+            raise EditError(f"Carácter no permitido en una .onion: {''.join(sorted(set(bad)))} (solo a-z y 2-7)")
+    elif kind == "btc":
+        t = text.lower()
+        bad = [ch for ch in t if ch not in VC._BECH]
+        if bad:
+            raise EditError(f"Carácter no permitido en una dirección bc1q: {''.join(sorted(set(bad)))} "
+                            "(bech32: a-z y 0-9 sin 1, b, i ni o)")
+    elif kind == "xmr":
+        bad = [ch for ch in text if ch not in VC.B58]
+        if bad:
+            raise EditError(f"Carácter no permitido en una dirección Monero: {''.join(sorted(set(bad)))} (base58: sin 0, O, I ni l)")
+        if pos not in ("start", "middle"):
+            raise EditError("En Monero solo se puede elegir el principio de la dirección (el resto depende de la clave de vista y la suma de control)")
+        if pos == "middle":  # dentro del primer bloque: 4 + un carácter libre + texto (como mucho 8)
+            if len(text) > 8:
+                raise EditError("En Monero «en medio», como mucho 8 caracteres")
+            return
+        if len(text) > 9:
+            raise EditError("En Monero, como mucho 9 caracteres tras el «4»")
+        first = xmr_first_chars()
+        ok = [ch for ch in first if (ch.lower() == text[0].lower() if icase else ch == text[0])]
+        if not ok:
+            raise EditError("Ninguna dirección Monero puede llevar «%s» justo tras el 4. Posibles: %s" % (text[0], " ".join(sorted(first))))
+    else:
+        raise EditError("Tipo no válido")
+
+
+def estimate(kind, text, pos, icase):
+    """Número medio de intentos para encontrar el patrón."""
+    if kind in ("onion", "btc"):
+        tries = 32.0 ** len(text)
+        length = 55 if kind == "onion" else 38
+    elif kind == "xmr" and pos == "middle":
+        tries = 1.0
+        for ch in text:
+            variants = 2 if icase and ch.lower() != ch.upper() and ch.lower() in VC.B58 and ch.upper() in VC.B58 else 1
+            tries *= 58 / variants
+        return tries / max(1, 9 - len(text))
+    elif kind == "xmr":
+        tries = 1.0
+        for ch in text[1:]:
+            variants = 2 if icase and ch.lower() != ch.upper() and ch.lower() in VC.B58 and ch.upper() in VC.B58 else 1
+            tries *= 58 / variants
+        first = xmr_first_chars()
+        p1 = sum(f for ch, f in first.items() if (ch.lower() == text[0].lower() if icase else ch == text[0]))
+        return tries / max(p1, 1e-9)
+    else:
+        tries = 1.0
+        for ch in text:
+            variants = 2 if icase and ch.lower() != ch.upper() and ch.lower() in VC.B58 and ch.upper() in VC.B58 else 1
+            tries *= 58 / variants
+        length = 44
+        if pos == "start":
+            first = peer_first_chars()
+            p1 = sum(f for ch, f in first.items() if (ch.lower() == text[0].lower() if icase else ch == text[0]))
+            v1 = 2 if icase and text[0].lower() != text[0].upper() and text[0].lower() in VC.B58 and text[0].upper() in VC.B58 else 1
+            tries = tries / (58 / v1) / max(p1, 1e-9)
+    if pos == "middle":
+        tries /= max(1, length - len(text) - 1)
+    return tries
+
+
+_vanity_proc = {}
+
+
+def job_state():
+    p = _vanity_proc.get("p")
+    if p is not None and p.poll() is not None:  # recoge el proceso terminado (sin zombis)
+        _vanity_proc.pop("p", None)
+    try:
+        j = json.loads((VANITY_DIR / "job.json").read_text())
+    except (OSError, ValueError):
+        return None
+    if j.get("status") == "running":
+        pid = j.get("pid", -1)
+        alive = pid > 0
+        if alive:
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                alive = False
+        if not alive:
+            j["status"] = "stopped"
+    return j
+
+
+def vanity_rate(kind="peer", pos="start"):
+    j = job_state()
+    gpu = gpu_name()
+    def mode(k, p):  # la .onion en medio/final necesita un hash más por candidato: va más lenta
+        return "full" if k == "onion" and p != "start" else "std"
+    if (j and j.get("kind") == kind and mode(kind, pos) == mode(j.get("kind"), j.get("pos", "start"))
+            and j.get("rate") and j.get("elapsed", 0) > 5
+            and (j.get("engine") == "gpu") == bool(gpu)):
+        return j["rate"]
+    if gpu:
+        return GPU_RATE["onion_full" if kind == "onion" and pos != "start" else kind]
+    return DEFAULT_RATE.get(kind, 27000) * VANITY_PROCS
+
+
+def start_job(kind, text, pos, icase):
+    check_pattern(kind, text, pos, icase)
+    j = job_state()
+    if j and j.get("status") == "running":
+        raise EditError("Ya hay un minado en marcha. Cancélalo primero.")
+    VANITY_DIR.mkdir(mode=0o700, exist_ok=True)
+    job_id = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+    if kind == "onion":
+        text = text.lower()
+    proc = subprocess.Popen([sys.executable, "-I", str(HERE / "vanity_worker.py"), kind, text, pos, "1" if icase else "0",
+                             str(VANITY_PROCS), str(VANITY_DIR), job_id],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    _vanity_proc["p"] = proc
+    (VANITY_DIR / "job.json").write_text(json.dumps({"id": job_id, "kind": kind, "text": text, "pos": pos,
+                                                     "icase": icase, "started": int(time.time()), "tries": 0,
+                                                     "rate": 0, "elapsed": 0, "status": "running", "pid": proc.pid}))
+    return {"ok": True, "id": job_id}
+
+
+def resume_job():
+    """Al arrancar el panel: si había un minado en marcha y su proceso murió (p. ej. por reiniciar el
+    panel), se relanza con los mismos datos. La búsqueda es aleatoria y sin memoria: no se pierde nada."""
+    j = job_state()
+    if j and j.get("status") == "stopped":
+        try:
+            start_job(j["kind"], j["text"], j["pos"], bool(j.get("icase")))
+            print("Minado reanudado:", j["kind"], j["text"], flush=True)
+        except Exception as e:  # noqa: BLE001
+            print("No se pudo reanudar el minado:", e, flush=True)
+
+
+def cancel_job():
+    j = job_state()
+    if not j or j.get("status") != "running":
+        return {"ok": True}
+    if j.get("pid", -1) > 0:
+        try:
+            os.killpg(j["pid"], 15)
+        except OSError:
+            pass
+    j["status"] = "cancelled"
+    (VANITY_DIR / "job.json").write_text(json.dumps(j))
+    return {"ok": True}
+
+
+def vanity_results():
+    try:
+        return json.loads((VANITY_DIR / "results.json").read_text())
+    except (OSError, ValueError):
+        return []
+
+
+def delete_result(rid):
+    res = [r for r in vanity_results() if r["id"] != rid]
+    (VANITY_DIR / "results.json").write_text(json.dumps(res))
+    (VANITY_DIR / "keys" / f"{rid}.secret").unlink(missing_ok=True)
+    return {"ok": True}
+
+
+def id_backups():
+    out = []
+    for d in sorted((HERE / "backups").glob("identidad-*"), reverse=True):
+        try:
+            meta = json.loads((d / "info.json").read_text())
+        except (OSError, ValueError):
+            meta = {}
+        out.append({"name": d.name, **meta})
+    return out
+
+
+def peer_preconditions():
+    """El Peer ID sale de la seed, igual que la wallet BTC: solo se cambia si esa wallet está vacía."""
+    problems = []
+    if not PASSWORD_FILE.exists():
+        return ["Falta la contraseña RPC en el panel"]
+    pw = PASSWORD_FILE.read_text().strip()
+    bal = rpc_call("bitcoin_balance", pw)
+    b = (bal.get("result") or {}).get("balance") if "result" in bal else None
+    if b is None:
+        problems.append("No se pudo leer el saldo BTC")
+    elif b > 0:
+        problems.append(f"La wallet BTC interna tiene saldo ({b} sats). Sácalo antes de cambiar el Peer ID.")
+    db = btc_from_db()
+    if db.get("txs"):
+        problems.append("La wallet BTC interna tiene transacciones")
+    try:
+        if active_swaps():
+            problems.append("Hay swaps en curso")
+    except EditError as e:
+        problems.append(str(e))
+    return problems
+
+
+def current_identity():
+    out = {"peer_id": None, "onion": None}
+    if PASSWORD_FILE.exists():
+        pw = PASSWORD_FILE.read_text().strip()
+        out["peer_id"] = (rpc_call("peer_id", pw).get("result") or {}).get("peer_id")
+        m = re.search(r"/onion3/([a-z2-7]{56})", str(rpc_call("multiaddresses", pw).get("result")))
+        out["onion"] = m.group(1) if m else None
+    return out
+
+
+def identity_data():
+    group_tick()
+    autosave_found()
+    out = {"job": job_state(), "results": vanity_results(), "backups": id_backups(),
+           "procs": VANITY_PROCS, "gpu": gpu_name(), "wallets": list_wallets(), "groups": groups_load()}
+    if PASSWORD_FILE.exists():
+        pw = PASSWORD_FILE.read_text().strip()
+        out["peer_id"] = (rpc_call("peer_id", pw).get("result") or {}).get("peer_id")
+        ma = str(rpc_call("multiaddresses", pw).get("result"))
+        m = re.search(r"/onion3/([a-z2-7]{56})", ma)
+        out["onion"] = m.group(1) if m else None
+    out["peer_blockers"] = peer_preconditions()
+    return out
+
+
+def _backup_dir(kind, note):
+    d = HERE / "backups" / f"identidad-{time.strftime('%Y%m%d-%H%M%S')}-{kind}-{secrets.token_hex(2)}"
+    d.mkdir(mode=0o700, parents=True)
+    (d / "info.json").write_text(json.dumps({"kind": kind, "fecha": int(time.time()), **note}))
+    return d
+
+
+def apply_identity(rid, stopped=False, cur=None):
+    """stopped=True: lo llama apply_group con el ASB ya parado y las comprobaciones hechas; no reinicia."""
+    r = next((x for x in vanity_results() if x["id"] == rid), None)
+    if not r:
+        raise EditError("Resultado no encontrado")
+    if r["kind"] not in ("peer", "onion"):
+        raise EditError("Las direcciones BTC/XMR se usan desde «Carteras»")
+    secret = bytes.fromhex((VANITY_DIR / "keys" / f"{rid}.secret").read_text().strip())
+    P = id_paths()
+    cur = cur if cur is not None else current_identity()
+    if r["kind"] == "peer":
+        if VC.peer_id_from_seed(secret) != r["value"]:
+            raise EditError("La clave guardada no corresponde al Peer ID (archivo dañado)")
+        blockers = [] if stopped else peer_preconditions()
+        if blockers:
+            raise EditError("No se cambia: " + " · ".join(blockers))
+        bk = _backup_dir("peer", {"anterior": cur.get("peer_id"), "nuevo": r["value"]})
+        shutil.copy2(P["seed"], bk / "seed.pem")
+        os.chmod(bk / "seed.pem", 0o600)
+        tmp = P["seed"].with_suffix(".pem.panel-tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(VC.seed_to_pem(secret).encode())
+        if VC.peer_id_from_seed(VC.seed_from_pem(tmp.read_text())) != r["value"]:
+            tmp.unlink()
+            raise EditError("Verificación fallida al escribir la seed; no se ha cambiado nada")
+        os.replace(tmp, P["seed"])
+        if P["btc_wallet"].exists():  # la wallet BTC vacía de la seed anterior: el ASB creará la nueva
+            shutil.move(str(P["btc_wallet"]), str(bk / "wallet-post-bdk-1.0"))
+    else:
+        # 32 bytes = clave ed25519 normal (minado en CPU) · 64 bytes = clave ya expandida (minado en GPU)
+        if len(secret) == 64:
+            if secret[0] & 7 or secret[31] & 0xC0 != 0x40:
+                raise EditError("La clave expandida guardada no tiene el formato de Tor (archivo dañado)")
+            if VC.onion_from_pub(VC.expanded_pub(secret)) != r["value"]:
+                raise EditError("La clave guardada no corresponde a la .onion (archivo dañado)")
+        elif VC.onion_from_seed(secret) != r["value"]:
+            raise EditError("La clave guardada no corresponde a la .onion (archivo dañado)")
+        if not stopped and active_swaps():
+            raise EditError("Hay swaps en curso. No se cambia.")
+        bk = _backup_dir("onion", {"anterior": cur.get("onion"), "nuevo": r["value"]})
+        exp = secret if len(secret) == 64 else VC.expand(secret)
+        pub = VC.expanded_pub(exp)
+        if VC.onion_from_pub(pub) != r["value"]:
+            raise EditError("Verificación de la clave expandida fallida; no se ha cambiado nada")
+        if P["keystore"].exists():
+            shutil.move(str(P["keystore"]), str(bk / "keystore-asb"))
+        if P["hss_state"].exists():
+            shutil.move(str(P["hss_state"]), str(bk / "hss-asb"))
+        P["keystore"].mkdir(mode=0o700, parents=True)
+        key = VC.build_openssh("ed25519-expanded@spec.torproject.org", pub, exp, "", os.urandom(4))
+        f = P["keystore"] / "ks_hs_id.ed25519_expanded_private"
+        fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(key)
+        kt, pub2, _sec, _c, _n = VC.parse_openssh(f.read_text())
+        if VC.onion_from_pub(pub2) != r["value"]:
+            raise EditError("Verificación del archivo de clave fallida")
+    with open(HERE / "backups" / "cambios.log", "a") as fh:
+        fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "identidad": r["kind"], "nuevo": r["value"], "copia": bk.name}) + "\n")
+    if stopped:
+        return {"ok": True, "backup": bk.name}
+    res = restart_asb()
+    return {"ok": True, "message": f"Aplicado. Copia de lo anterior en backups/{bk.name}. " + res["message"]}
+
+
+def restore_identity(name):
+    bk = HERE / "backups" / name
+    if not re.match(r"^identidad-[\w-]+$", name) or not bk.is_dir():
+        raise EditError("Copia no encontrada")
+    info = json.loads((bk / "info.json").read_text())
+    P = id_paths()
+    if active_swaps():
+        raise EditError("Hay swaps en curso. No se restaura.")
+    now = _backup_dir(info["kind"], {"anterior": "(antes de restaurar " + name + ")", "nuevo": info.get("anterior")})
+    if info["kind"] == "peer":
+        blockers = peer_preconditions()
+        if blockers:
+            raise EditError("No se restaura: " + " · ".join(blockers))
+        shutil.copy2(P["seed"], now / "seed.pem")
+        if P["btc_wallet"].exists():
+            shutil.move(str(P["btc_wallet"]), str(now / "wallet-post-bdk-1.0"))
+        shutil.copy2(bk / "seed.pem", P["seed"])
+        if (bk / "wallet-post-bdk-1.0").exists():
+            shutil.copytree(bk / "wallet-post-bdk-1.0", P["btc_wallet"])
+    else:
+        for src, dst in (("keystore-asb", "keystore"), ("hss-asb", "hss_state")):
+            if P[dst].exists():
+                shutil.move(str(P[dst]), str(now / src))
+            if (bk / src).exists():
+                shutil.copytree(bk / src, P[dst])
+    res = restart_asb()
+    return {"ok": True, "message": "Restaurado. " + res["message"]}
+
+
+# ------------------------------------------------------- carteras minadas ---
+# Colección en ~/wallets (distinta de la wallet activa del ASB en data/monero/wallets).
+WALLETS_DIR = Path(os.environ.get("WALLETS_DIR", str(Path.home() / "wallets")))
+
+
+def find_monero_cli():
+    """monero-wallet-cli: variable MONERO_CLI, el PATH o el monero-gui descomprimido en Descargas/Downloads/opt."""
+    if os.environ.get("MONERO_CLI"):
+        return os.environ["MONERO_CLI"]
+    found = shutil.which("monero-wallet-cli")
+    if found:
+        return found
+    for base in (Path.home() / "Descargas", Path.home() / "Downloads", Path("/opt"), Path.home()):
+        hits = sorted(base.glob("monero*/**/monero-wallet-cli"), reverse=True) if base.is_dir() else []
+        if hits:
+            return str(hits[0])  # la versión más alta por nombre
+    return "monero-wallet-cli"
+
+
+MONERO_CLI = find_monero_cli()
+DEFAULT_RATE = {"peer": 27000, "onion": 27000, "btc": 10000, "xmr": 12000}
+
+
+def _wdir(kind, wid):
+    if kind not in ("btc", "xmr") or not re.match(r"^[\w-]{1,80}$", wid or ""):
+        raise EditError("Cartera no válida")
+    for d in (WALLETS_DIR, WALLETS_DIR / kind):  # solo tu usuario puede entrar en la colección
+        d.mkdir(mode=0o700, exist_ok=True)
+        os.chmod(d, 0o700)
+    return WALLETS_DIR / kind / wid
+
+
+def _write_secret(path, obj):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(obj, f, indent=1)
+
+
+def wallets_state():
+    try:
+        return json.loads((WALLETS_DIR / "state.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_wallets_state(st):
+    WALLETS_DIR.mkdir(mode=0o700, exist_ok=True)
+    (WALLETS_DIR / "state.json").write_text(json.dumps(st))
+    os.chmod(WALLETS_DIR / "state.json", 0o600)
+
+
+def xmr_wallet_files(dest_dir, spend_hex, restore_height):
+    """Crea asb-wallet(.keys) con contraseña vacía (la que usa el ASB) con monero-wallet-cli sin conexión."""
+    if not Path(MONERO_CLI).exists():
+        raise EditError("No encuentro monero-wallet-cli para crear los archivos de la wallet")
+    tmp = dest_dir / ".gen"
+    tmp.mkdir(mode=0o700, exist_ok=True)
+    try:
+        r = subprocess.run([MONERO_CLI, "--offline", "--generate-from-spend-key", str(tmp / "asb-wallet"), "--password", "",
+                            "--log-file", str(tmp / "cli.log"), "--mnemonic-language", "English"],
+                           input=f"{spend_hex}\n{restore_height}\n", capture_output=True, text=True, timeout=120)
+        out = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
+        if not (tmp / "asb-wallet.keys").exists():
+            raise EditError("monero-wallet-cli no creó la wallet: " + out.strip().splitlines()[-1][:160] if out.strip() else "sin salida")
+        for f in ("asb-wallet", "asb-wallet.keys"):
+            os.replace(tmp / f, dest_dir / f)
+            os.chmod(dest_dir / f, 0o600)
+        return out
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def save_mined_wallet(r):
+    """Guarda en la colección una dirección BTC o XMR recién minada (y borra la clave de vanity/)."""
+    sec_file = VANITY_DIR / "keys" / f"{r['id']}.secret"
+    secret = sec_file.read_text().strip()
+    kind, wid = r["kind"], f"{time.strftime('%Y%m%d-%H%M%S')}-{re.sub(r'[^A-Za-z0-9]', '', r['text'])[:12] or 'x'}"
+    d = _wdir(kind, wid)
+    d.mkdir(mode=0o700, parents=True)
+    info = {"id": wid, "kind": kind, "address": r["value"], "label": r["text"], "created": int(time.time()), "mined": True}
+    if kind == "btc":
+        k = int(secret, 16)
+        if VC.btc_address(k) != r["value"]:
+            raise EditError("La clave no corresponde a la dirección (no se guarda)")
+        wif = VC.btc_wif(k)
+        _write_secret(d / "key.json", {"address": r["value"], "wif": wif, "descriptor": f"wpkh({wif})", "private_key_hex": secret})
+    else:
+        sk = bytes.fromhex(secret)
+        if VC.xmr_address(sk) != r["value"]:
+            raise EditError("La clave no corresponde a la dirección (no se guarda)")
+        _sk, vk, _ps, _pv = VC.xmr_keys(sk)
+        h = None
+        act = active_daemon_url()
+        if act:
+            pr = probe_node(act)
+            h = max(0, (pr.get("height") or 0) - 20) if pr.get("ok") else None
+        info["restore_height"] = h or 0
+        _write_secret(d / "keys.json", {"address": r["value"], "spend_key": sk.hex(), "view_key": vk.hex(), "restore_height": info["restore_height"]})
+        try:
+            xmr_wallet_files(d, sk.hex(), info["restore_height"])
+            info["files"] = True
+        except EditError as e:
+            info["files"] = False
+            info["files_error"] = str(e)
+    (d / "info.json").write_text(json.dumps(info))
+    sec_file.unlink(missing_ok=True)
+    return wid
+
+
+_autosave_lock = threading.Lock()
+
+
+def autosave_found():
+    """Las direcciones BTC/XMR minadas se guardan solas en la colección de carteras."""
+    with _autosave_lock:  # varias peticiones a la vez no deben guardar dos veces lo mismo
+        res = vanity_results()
+        changed = False
+        for r in res:
+            if r["kind"] in ("btc", "xmr") and not r.get("wallet") and (VANITY_DIR / "keys" / f"{r['id']}.secret").exists():
+                dup = next((d.name for d in (WALLETS_DIR / r["kind"]).glob("*")
+                            if (d / "info.json").exists() and json.loads((d / "info.json").read_text()).get("address") == r["value"]), None)
+                try:
+                    r["wallet"] = dup or save_mined_wallet(r)
+                    if dup:
+                        (VANITY_DIR / "keys" / f"{r['id']}.secret").unlink(missing_ok=True)
+                except Exception as e:  # noqa: BLE001
+                    r["wallet_error"] = str(e)[:200]
+                changed = True
+        if changed:
+            (VANITY_DIR / "results.json").write_text(json.dumps(res))
+
+
+def list_wallets():
+    out = {"btc": [], "xmr": []}
+    st = wallets_state()
+    ext = None
+    if PASSWORD_FILE.exists():
+        ext = (rpc_call("get_external_bitcoin_redeem_address", PASSWORD_FILE.read_text().strip()).get("result") or {}).get("address")
+    for kind in ("btc", "xmr"):
+        for d in sorted((WALLETS_DIR / kind).glob("*"), reverse=True):
+            try:
+                info = json.loads((d / "info.json").read_text())
+            except (OSError, ValueError):
+                continue
+            if kind == "btc":
+                info["active"] = bool(ext) and ext == info["address"]
+            else:
+                info["active"] = st.get("xmr_active") == info["id"]
+                info["files"] = info["active"] or (d / "asb-wallet.keys").exists()
+            out[kind].append(info)
+    out["btc_external"] = ext
+    out["xmr_active"] = st.get("xmr_active")
+    out["monero_cli"] = Path(MONERO_CLI).exists()
+    out["dir"] = str(WALLETS_DIR)
+    return out
+
+
+def use_btc_wallet(wid):
+    info = json.loads((_wdir("btc", wid) / "info.json").read_text())
+    return set_redeem_address(info["address"])
+
+
+def _stop_asb_and_wait():
+    """Para el proceso del ASB y espera a que termine. systemd lo relanza a los 10 s (RestartSec)."""
+    pid = subprocess.run(["systemctl", "show", "-p", "MainPID", "--value", SERVICE], capture_output=True, text=True, timeout=5).stdout.strip()
+    if not pid or pid == "0":
+        return
+    os.kill(int(pid), 15)
+    for _ in range(80):
+        time.sleep(0.1)
+        try:
+            os.kill(int(pid), 0)
+        except OSError:
+            return
+    raise EditError("El ASB no se detuvo a tiempo; no se ha cambiado nada")
+
+
+def use_xmr_wallet(wid, stopped=False, orig_addr=None):
+    """Pone la cartera elegida como wallet Monero del ASB; la actual vuelve a la colección.
+    stopped=True: lo llama apply_group con el ASB ya parado (orig_addr se leyó antes de pararlo)."""
+    target = _wdir("xmr", wid)
+    tinfo = json.loads((target / "info.json").read_text())
+    if not (target / "asb-wallet.keys").exists():
+        raise EditError("Esta cartera no tiene archivos de wallet (¿falta monero-wallet-cli?)")
+    if not stopped and active_swaps():
+        raise EditError("Hay swaps en curso. No se cambia la wallet.")
+    st = wallets_state()
+    live = asb_data_dir() / "monero" / "wallets"
+    cur_id = st.get("xmr_active")
+    if not cur_id:  # primera vez: la wallet actual del ASB se guarda como «original»
+        addr = orig_addr
+        if not stopped and PASSWORD_FILE.exists():
+            addr = (rpc_call("monero_address", PASSWORD_FILE.read_text().strip()).get("result") or {}).get("address")
+        cur_id = f"{time.strftime('%Y%m%d-%H%M%S')}-original"
+        cd = _wdir("xmr", cur_id)
+        cd.mkdir(mode=0o700, parents=True)
+        (cd / "info.json").write_text(json.dumps({"id": cur_id, "kind": "xmr", "address": addr, "label": "Wallet original del ASB",
+                                                  "created": int(time.time()), "mined": False, "original": True}))
+    cur_dir = _wdir("xmr", cur_id)
+    if not stopped:
+        _stop_asb_and_wait()
+    # Con el ASB parado: la wallet activa vuelve a su carpeta y la elegida pasa a ser asb-wallet.
+    for f in ("asb-wallet", "asb-wallet.keys", "asb-wallet.address.txt"):
+        if (live / f).exists():
+            os.replace(live / f, cur_dir / f)
+    for f in ("asb-wallet", "asb-wallet.keys"):
+        if (target / f).exists():
+            os.replace(target / f, live / f)
+    st["xmr_active"] = wid
+    save_wallets_state(st)
+    with open(HERE / "backups" / "cambios.log", "a") as fh:
+        fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "wallet_xmr": wid, "anterior": cur_id, "direccion": tinfo.get("address")}) + "\n")
+    _cache["t"] = 0
+    return {"ok": True, "message": f"Wallet cambiada. El ASB arranca en unos 10 s con {tinfo.get('address', '')[:12]}…; la anterior queda en {cur_dir}."}
+
+
+def reveal_wallet(kind, wid):
+    d = _wdir(kind, wid)
+    info = json.loads((d / "info.json").read_text())
+    f = d / ("key.json" if kind == "btc" else "keys.json")
+    if not f.exists():
+        return {"info": info, "keys": None,
+                "note": "Esta wallet no la creó el panel y sus claves no están guardadas aquí. "
+                        "Para ver su semilla: con el ASB parado, `asb --config " + str(CONFIG_FILE) + " export-monero-wallet`."}
+    return {"info": info, "keys": json.loads(f.read_text())}
+
+
+def trash_wallet(kind, wid):
+    d = _wdir(kind, wid)
+    info = json.loads((d / "info.json").read_text())
+    lw = list_wallets()
+    if any(w["id"] == wid and w.get("active") for w in lw[kind]):
+        raise EditError("Esta cartera está en uso; cambia a otra antes de quitarla")
+    trash = WALLETS_DIR / ".papelera"
+    trash.mkdir(mode=0o700, exist_ok=True)
+    shutil.move(str(d), str(trash / f"{kind}-{wid}"))
+    return {"ok": True, "message": f"Movida a {trash}/{kind}-{wid} (no se ha borrado)."}
+
+
+# ------------------------------------------------------------ minado en grupo ---
+# Una palabra minada en los cuatro tipos (uno tras otro, del más rápido al más lento) y aplicada de una vez.
+GROUPS_FILE = VANITY_DIR / "groups.json"
+GROUP_KINDS = ("onion", "btc", "xmr", "peer")
+_group_lock = threading.RLock()
+# Sustituciones para que la palabra quepa en cada alfabeto (bech32 no tiene o/i/b/1; base32 no tiene 0/1/8/9).
+SUBST = {"btc": {"o": "0", "i": "l", "b": "8", "1": "l"}, "onion": {"0": "o", "1": "l", "8": "b", "9": "g"}}
+
+
+def groups_load():
+    try:
+        return json.loads(GROUPS_FILE.read_text())
+    except (OSError, ValueError):
+        return []
+
+
+def groups_save(gs):
+    VANITY_DIR.mkdir(mode=0o700, exist_ok=True)
+    tmp = GROUPS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(gs))
+    os.replace(tmp, GROUPS_FILE)
+
+
+def _secs(kind, text, pos, icase):
+    return estimate(kind, text, pos, icase) / max(1, vanity_rate(kind, pos))
+
+
+def group_plan(word):
+    """Propone para cada tipo la forma de la palabra que cabe y lo que tardaría."""
+    word = (word or "").strip()
+    if not word or len(word) > 12:
+        raise EditError("Escribe una palabra de 1 a 12 caracteres")
+    out = {}
+    for kind in GROUP_KINDS:
+        t = word
+        if kind in SUBST:
+            t = "".join(SUBST[kind].get(c, c) for c in word.lower())
+        if kind == "peer":
+            cands = [(t, "start", False), (t, "start", True), (t, "middle", False), (t, "middle", True), (t, "end", True)]
+        elif kind == "xmr":
+            cands = [(t, "start", False), (t, "start", True), (t, "middle", False), (t, "middle", True)]
+        else:
+            cands = [(t, "start", False), (t, "middle", False)]
+        ok, first_err = [], None
+        for text, pos, icase in cands:
+            try:
+                check_pattern(kind, text, pos, icase)
+                ok.append({"text": text, "pos": pos, "icase": icase, "seconds": _secs(kind, text, pos, icase)})
+            except EditError as e:
+                first_err = first_err or str(e)
+        # La primera que valga y no pase de una hora; si todas pasan, la más rápida.
+        best = next((c for c in ok if c["seconds"] <= 3600), min(ok, key=lambda c: c["seconds"]) if ok else None)
+        out[kind] = dict(best, ok=True, changed=best["text"] != word) if best else {"ok": False, "error": first_err, "text": t}
+    return out
+
+
+def start_group(word, items):
+    with _group_lock:
+        if any(g["status"] == "running" for g in groups_load()):
+            raise EditError("Ya hay un grupo minándose.")
+        j = job_state()
+        if j and j.get("status") == "running":
+            raise EditError("Ya hay un minado en marcha. Cancélalo primero.")
+        clean = []
+        for it in items or []:
+            kind, text, pos, icase = str(it.get("kind")), str(it.get("text") or "").strip(), str(it.get("pos")), bool(it.get("icase"))
+            if kind not in GROUP_KINDS or any(c["kind"] == kind for c in clean):
+                raise EditError("Tipo no válido o repetido")
+            if kind == "onion":
+                text = text.lower()
+            check_pattern(kind, text, pos, icase)
+            clean.append({"kind": kind, "text": text, "pos": pos, "icase": icase, "status": "pending",
+                          "seconds": _secs(kind, text, pos, icase)})
+        if not clean:
+            raise EditError("Elige al menos un tipo")
+        clean.sort(key=lambda c: c["seconds"])
+        g = {"id": time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2), "word": str(word or "").strip()[:12],
+             "created": int(time.time()), "status": "running", "items": clean, "applied": None}
+        gs = groups_load()
+        gs.insert(0, g)
+        groups_save(gs)
+        group_tick()
+        return {"ok": True, "id": g["id"]}
+
+
+def group_tick():
+    """Avanza el grupo en marcha: cuando termina un minado, guarda el resultado y lanza el siguiente."""
+    with _group_lock:
+        gs = groups_load()
+        g = next((x for x in gs if x["status"] == "running"), None)
+        if not g:
+            return
+        j = job_state()
+        cur = next((i for i in g["items"] if i["status"] == "running"), None)
+        if cur:
+            same = j and j.get("kind") == cur["kind"] and j.get("text") == cur["text"] and j.get("pos") == cur["pos"]
+            if same and j.get("id") != cur.get("job_id") and j.get("status") == "running":
+                cur["job_id"] = j["id"]  # el panel se reinició y resume_job lo relanzó con otro id
+            if not j or j.get("id") != cur.get("job_id"):
+                groups_save(gs)
+                return
+            if j["status"] == "found":
+                autosave_found()
+                r = next((x for x in vanity_results() if x["id"] == j["id"]), {})
+                cur.update(status="found", result_id=j["id"], value=r.get("value") or j.get("value"), wallet=r.get("wallet"))
+                cur = None
+            elif j["status"] == "cancelled":
+                cur["status"] = "cancelled"
+                g["status"] = "cancelled"
+                groups_save(gs)
+                return
+            elif j["status"] == "stopped":  # el proceso murió: se relanza (la búsqueda no tiene memoria)
+                try:
+                    cur["job_id"] = start_job(cur["kind"], cur["text"], cur["pos"], cur["icase"])["id"]
+                except EditError:
+                    pass
+                groups_save(gs)
+                return
+            else:
+                return
+        for nxt in [i for i in g["items"] if i["status"] == "pending"]:
+            try:
+                nxt["job_id"] = start_job(nxt["kind"], nxt["text"], nxt["pos"], nxt["icase"])["id"]
+                nxt["status"] = "running"
+                break
+            except EditError as e:
+                nxt.update(status="failed", error=str(e))
+        if not any(i["status"] in ("pending", "running") for i in g["items"]):
+            g["status"] = "done" if all(i["status"] == "found" for i in g["items"]) else "partial"
+            g["finished"] = int(time.time())
+        groups_save(gs)
+
+
+def group_loop():
+    while True:
+        try:
+            group_tick()
+        except Exception as e:  # noqa: BLE001
+            print("grupo: error:", e, flush=True)
+        time.sleep(3)
+
+
+def cancel_group(gid):
+    with _group_lock:
+        gs = groups_load()
+        g = next((x for x in gs if x["id"] == gid), None)
+        if not g or g["status"] != "running":
+            return {"ok": True}
+        g["status"] = "cancelled"
+        for i in g["items"]:
+            if i["status"] in ("pending", "running"):
+                i["status"] = "cancelled"
+        groups_save(gs)
+    cancel_job()
+    return {"ok": True}
+
+
+def delete_group(gid):
+    with _group_lock:
+        gs = groups_load()
+        g = next((x for x in gs if x["id"] == gid), None)
+        if g and g["status"] == "running":
+            raise EditError("Cancela el grupo antes de borrarlo")
+        groups_save([x for x in gs if x["id"] != gid])
+    return {"ok": True, "message": "Grupo borrado (los resultados y las carteras se conservan)."}
+
+
+def apply_group(gid):
+    """Aplica de una vez todo lo encontrado del grupo: Peer ID, .onion, destino de cobro BTC y wallet XMR.
+    Todo se comprueba antes de tocar nada, y el ASB se para una sola vez."""
+    autosave_found()
+    g = next((x for x in groups_load() if x["id"] == gid), None)
+    if not g:
+        raise EditError("Grupo no encontrado")
+    found = {i["kind"]: i for i in g["items"] if i["status"] == "found"}
+    if not found:
+        raise EditError("Este grupo no tiene nada encontrado")
+    results = {r["id"]: r for r in vanity_results()}
+    plan = {}
+    for kind, it in found.items():
+        r = results.get(it.get("result_id"))
+        if kind in ("peer", "onion"):
+            if not r or not (VANITY_DIR / "keys" / f"{r['id']}.secret").exists():
+                raise EditError(f"Falta la clave de {KIND_NAMES[kind]} (¿se borró el resultado?)")
+            plan[kind] = r["id"]
+        else:
+            wid = (r or {}).get("wallet") or it.get("wallet")
+            if not wid or not (_wdir(kind, wid) / "info.json").exists():
+                raise EditError(f"La cartera {KIND_NAMES[kind]} del grupo no está en Carteras")
+            if kind == "xmr" and not (_wdir("xmr", wid) / "asb-wallet.keys").exists():
+                raise EditError("La cartera Monero del grupo no tiene archivos de wallet (¿falta monero-wallet-cli?)")
+            plan[kind] = wid
+    # Comprobaciones (con el ASB en marcha): swaps, condiciones del Peer ID, claves correctas.
+    if not PASSWORD_FILE.exists():
+        raise EditError("Falta la contraseña RPC en el panel")
+    if active_swaps():
+        raise EditError("Hay swaps en curso. No se cambia nada.")
+    if "peer" in plan:
+        blockers = peer_preconditions()
+        if blockers:
+            raise EditError("No se puede cambiar el Peer ID: " + " · ".join(b.rstrip(".") for b in blockers) + ". No se ha cambiado nada.")
+    for kind in ("peer", "onion"):
+        if kind in plan:
+            sec = bytes.fromhex((VANITY_DIR / "keys" / f"{plan[kind]}.secret").read_text().strip())
+            val = results[plan[kind]]["value"]
+            okk = (VC.peer_id_from_seed(sec) == val) if kind == "peer" else \
+                (VC.onion_from_pub(VC.expanded_pub(sec)) == val if len(sec) == 64 else VC.onion_from_seed(sec) == val)
+            if not okk:
+                raise EditError(f"La clave guardada de {KIND_NAMES[kind]} no corresponde (archivo dañado). No se ha cambiado nada.")
+    done = []
+    # 1) Destino de cobro BTC: por RPC, con el ASB en marcha.
+    if "btc" in plan:
+        use_btc_wallet(plan["btc"])
+        done.append("destino de cobro BTC")
+    # 2) Lo demás con el ASB parado una sola vez; systemd lo vuelve a arrancar a los 10 s.
+    if any(k in plan for k in ("peer", "onion", "xmr")):
+        cur = current_identity()
+        orig_addr = None
+        if "xmr" in plan and not wallets_state().get("xmr_active"):
+            orig_addr = (rpc_call("monero_address", PASSWORD_FILE.read_text().strip()).get("result") or {}).get("address")
+        _stop_asb_and_wait()
+        try:
+            if "peer" in plan:
+                apply_identity(plan["peer"], stopped=True, cur=cur)
+                done.append("Peer ID")
+            if "onion" in plan:
+                apply_identity(plan["onion"], stopped=True, cur=cur)
+                done.append(".onion")
+            if "xmr" in plan:
+                use_xmr_wallet(plan["xmr"], stopped=True, orig_addr=orig_addr)
+                done.append("wallet Monero")
+        except Exception as e:
+            raise EditError(f"Se aplicó {', '.join(done) or 'nada'} y falló el resto: {scrub(str(e))}. "
+                            "Hay copia de todo lo anterior en backups/.") from e
+    with _group_lock:
+        gs = groups_load()
+        for x in gs:
+            if x["id"] == gid:
+                x["applied"] = int(time.time())
+        groups_save(gs)
+    with open(HERE / "backups" / "cambios.log", "a") as fh:
+        fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "grupo": g["word"], "aplicado": done}) + "\n")
+    _cache["t"] = 0
+    return {"ok": True, "message": "Aplicado: " + ", ".join(done) + ". El ASB arranca en unos 10 s (Tor puede tardar unos minutos en publicar la .onion nueva)."}
+
+
+
+def _estimate_or_error(kind, text, pos, icase):
+    try:
+        check_pattern(kind, text, pos, icase)
+    except EditError as e:
+        return {"error": str(e), "rate": vanity_rate(kind, pos)}
+    return {"tries": estimate(kind, text, pos, icase), "rate": vanity_rate(kind, pos)}
+
+
+def _plan_or_error(word):
+    try:
+        return {"plan": group_plan(word)}
+    except EditError as e:
+        return {"error": str(e)}
+
+KIND_NAMES = {"peer": "Peer ID", "onion": ".onion", "btc": "Bitcoin", "xmr": "Monero"}
+
+# ---------------------------------------------------------------- updates ---
+UPDATES_CACHE = HERE / "updates-cache.json"
+RELEASES_URL = "https://api.github.com/repos/eigenwallet/core/releases?per_page=15"
+RELEASES_PAGE = "https://github.com/eigenwallet/core/releases"
+
+
+def ver_tuple(v):
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)", str(v or ""))
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def installed_versions():
+    out = {}
+    for name, cmd in (("asb", [ASB_BIN, "--version"]), ("orchestrator", [os.environ.get("ORCHESTRATOR_BIN", str(ASB_HOME / "orchestrator")), "--version"])):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+            m = re.search(r"(\d+\.\d+\.\d+)", r.stdout + r.stderr)
+            out[name] = m.group(1) if m else None
+        except Exception:  # noqa: BLE001
+            out[name] = None
+    return out
+
+
+# Claves que una versión nueva ya no acepta (el ASB no arranca si siguen en config.toml).
+REMOVED_KEYS = {
+    (5, 0, 6): ["maker.price_ticker_rest_url_kucoin", "maker.price_ticker_source_kucoin_enabled"],
+}
+
+
+def config_blockers(target):
+    """Claves del config actual que impedirían arrancar la versión `target`."""
+    import tomllib
+    try:
+        cfg = tomllib.loads(CONFIG_FILE.read_text())
+    except Exception:  # noqa: BLE001
+        return []
+    found = []
+    for ver, keys in REMOVED_KEYS.items():
+        if target and ver <= target:
+            for k in keys:
+                o = cfg
+                for part in k.split("."):
+                    o = o.get(part) if isinstance(o, dict) else None
+                if o is not None:
+                    found.append({"key": k, "since": ".".join(map(str, ver))})
+    return found
+
+
+def updates_data(force=False):
+    cache = {}
+    try:
+        cache = json.loads(UPDATES_CACHE.read_text())
+    except (OSError, ValueError):
+        pass
+    if force or time.time() - cache.get("checked", 0) > 3600:
+        try:
+            req = urllib.request.Request(RELEASES_URL, headers={"Accept": "application/vnd.github+json", "User-Agent": "asb-panel"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                rel = json.loads(r.read().decode())
+            keep = []
+            for x in rel:
+                if x.get("draft"):
+                    continue
+                tag = x.get("tag_name", "")
+                assets = {a["name"]: a["browser_download_url"] for a in x.get("assets", [])}
+                keep.append({
+                    "tag": tag, "name": x.get("name") or tag, "published": x.get("published_at"),
+                    "prerelease": bool(x.get("prerelease")), "url": x.get("html_url"),
+                    "notes": (x.get("body") or "")[:20000],
+                    "asb_tar": assets.get(f"asb_{tag}_Linux_x86_64.tar"),
+                    "asb_asc": assets.get(f"asb_{tag}_Linux_x86_64.tar.asc"),
+                    "ctl_tar": assets.get(f"asb-controller_{tag}_Linux_x86_64.tar"),
+                    "orch_tar": assets.get(f"orchestrator_{tag}_Linux_x86_64.tar"),
+                })
+            cache = {"checked": int(time.time()), "releases": keep, "error": None}
+        except Exception as e:  # noqa: BLE001
+            cache["error"] = str(e)[:200]
+            cache.setdefault("checked", 0)
+        tmp = UPDATES_CACHE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cache))
+        os.replace(tmp, UPDATES_CACHE)
+    inst = installed_versions()
+    cur = ver_tuple(inst.get("asb"))
+    stable = [r for r in cache.get("releases", []) if not r["prerelease"] and ver_tuple(r["tag"])]
+    latest = max(stable, key=lambda r: ver_tuple(r["tag"]), default=None)
+    newer = [r for r in stable if cur and ver_tuple(r["tag"]) > cur]
+    newer.sort(key=lambda r: ver_tuple(r["tag"]), reverse=True)
+    blockers = config_blockers(ver_tuple(newer[0]["tag"])) if newer else []
+    return {"installed": inst, "config_file": str(CONFIG_FILE), "asb_bin": ASB_BIN, "latest": latest, "newer": newer, "update_available": bool(newer), "config_blockers": blockers,
+            "checked": cache.get("checked"), "error": cache.get("error"), "releases_page": RELEASES_PAGE,
+            "preview": next((r for r in cache.get("releases", []) if r["prerelease"]), None)}
+
+
+# ---------------------------------------------------------------- avisos ---
+import avisos as AV  # noqa: E402
+
+AVISOS_PORT = int(os.environ.get("SIMPLEX_PORT", "5225"))
+AVISOS_SERVICE = os.environ.get("SIMPLEX_SERVICE", "simplex-bot")
+
+
+def _rpc_num(method):
+    if not PASSWORD_FILE.exists():
+        return None
+    r = rpc_call(method, PASSWORD_FILE.read_text().strip()).get("result")
+    if isinstance(r, dict):
+        r = r.get("balance")
+    try:
+        return int(r)
+    except (TypeError, ValueError):
+        return None
+
+
+AVISOS = AV.Avisos(HERE, {
+    "service": service_status,
+    "swaps": swaps_data,
+    "balances": lambda: {"xmr": _rpc_num("monero_balance"), "btc": _rpc_num("bitcoin_balance")},
+    "node": lambda: _node_hist["primary"][-1] if _node_hist["primary"] else None,
+    "quote": lambda: log_summary().get("last_quote"),
+    "job": job_state,
+    "vanity": vanity_results,
+    "disk_path": str(LOG_FILE.parent if LOG_FILE.parent.exists() else HERE),
+    "gpu_expected": lambda: os.access(GPU_EXE, os.X_OK),
+    "gpu_ok": lambda: bool(gpu_name()),
+}, port=AVISOS_PORT, service=AVISOS_SERVICE)
+
+
+def avisos_data():
+    st = AVISOS.status()
+    try:
+        st["service_active"] = subprocess.run(["systemctl", "is-active", AVISOS_SERVICE], capture_output=True,
+                                              text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        st["service_active"] = "?"
+    if st["pending"]:
+        st["pending"]["qr"] = qr_svg(st["pending"]["link"]).decode()
+    return st
+
+
+def avisos_action(data):
+    a = data.get("action")
+    try:
+        if a == "link":
+            return AVISOS.link()
+        if a == "unlink":
+            return AVISOS.unlink()
+        if a == "save":
+            return {"ok": True, "settings": AVISOS.save_settings(data.get("settings") or {})}
+    except (RuntimeError, ValueError, AV.WSError) as e:
+        raise EditError(str(e))
+    raise EditError("Acción no válida")
+
+# ----------------------------------------------------------------- sesión ---
+SESSION_SECS = 7 * 86400
+_sessions = {}
+_fails = {}
+PANEL_PASSWORD_FILE = HERE / "panel-password"
+
+
+def login_password():
+    for p in (PANEL_PASSWORD_FILE, PASSWORD_FILE):
+        if p.exists() and p.read_text().strip():
+            return p.read_text().strip()
+    return None
+
+
+def login_ok(pw):
+    import hmac
+    real = login_password()
+    return bool(real) and hmac.compare_digest(pw.encode(), real.encode())
+
+
+def blocked(ip):
+    now = time.time()
+    lst = [t for t in _fails.get(ip, []) if now - t < 600]
+    _fails[ip] = lst
+    return len(lst) >= 5
+
+
+PUBLIC = {"/login", "/style.css", "/favicon.ico", "/favicon.svg", "/ca.crt"}
+PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html", "/wallets": "wallets.html",
+         "/swaps": "swaps.html", "/nodo": "node.html", "/logs": "logs.html", "/login": "login.html",
+         "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html"}
+
+
+# ------------------------------------------------------------------ HTTPS ---
+import ipaddress  # noqa: E402
+import ssl  # noqa: E402
+
+TLS_DIR = Path(os.environ.get("PANEL_TLS_DIR", HERE / "tls"))
+TLS_PORT = int(os.environ.get("PANEL_TLS_PORT", "8443"))
+TLS_ON = os.environ.get("PANEL_TLS", "1") != "0" and (TLS_DIR / "server.crt").exists() and (TLS_DIR / "server.key").exists()
+# Solo se atiende a la red local 192.168.x.x y a la propia VM.
+ALLOWED_NETS = [ipaddress.ip_network(n) for n in os.environ.get("PANEL_ALLOW", "192.168.0.0/16,127.0.0.0/8,::1/128").split(",")]
+COOKIE_FLAGS = "HttpOnly; SameSite=Strict" + ("; Secure" if TLS_ON else "")
+
+
+def client_allowed(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    if getattr(a, "ipv4_mapped", None):
+        a = a.ipv4_mapped
+    return any(a in n for n in ALLOWED_NETS)
+
+
+class LanOnly:
+    """Corta la conexión antes de leer nada si el cliente no es de la red local."""
+    timeout = 30  # una conexión que no habla (o no termina el TLS) no bloquea un hilo para siempre
+
+    def handle(self):
+        if not client_allowed(self.client_address[0]):
+            try:
+                self.connection.close()
+            except OSError:
+                pass
+            return
+        try:
+            super().handle()
+        except (ssl.SSLError, ConnectionError, TimeoutError):
+            pass
+
+
+class RedirectHandler(LanOnly, BaseHTTPRequestHandler):
+    """El puerto HTTP antiguo solo redirige a HTTPS (y sirve la autoridad para instalarla)."""
+    def log_message(self, fmt, *args):
+        pass
+
+    def do_GET(self):
+        if urlsplit(self.path).path == "/ca.crt":
+            body = (TLS_DIR / "ca.crt").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-x509-ca-cert")
+            self.send_header("Content-Disposition", 'attachment; filename="panel-asb-ca.crt"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        m = re.fullmatch(r"(\[[0-9a-fA-F:]+\]|[0-9A-Za-z.\-]+)(:\d+)?", self.headers.get("Host") or "")
+        host = m.group(1) if m else "localhost"
+        path = self.path if self.path.startswith("/") else "/"
+        self.send_response(301)
+        self.send_header("Location", f"https://{host}:{TLS_PORT}{path}")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        self.send_response(403)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+class Handler(LanOnly, BaseHTTPRequestHandler):
+    # ---- utilidades
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, code, body, ctype, headers=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, code, obj, headers=None):
+        self._send(code, json.dumps(obj, ensure_ascii=False, default=str).encode(),
+                   "application/json; charset=utf-8", headers)
+
+    def _session(self):
+        if not login_password():
+            return True  # sin contraseña configurada no hay login
+        for part in self.headers.get("Cookie", "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "asb_session":
+                exp = _sessions.get(v)
+                if exp and exp > time.time():
+                    return True
+                _sessions.pop(v, None)
+        return False
+
+    # ---- GET
+    def do_GET(self):
+        u = urlsplit(self.path)
+        path = u.path
+        if path == "/ca.crt" and (TLS_DIR / "ca.crt").exists():
+            return self._send(200, (TLS_DIR / "ca.crt").read_bytes(), "application/x-x509-ca-cert",
+                              {"Content-Disposition": 'attachment; filename="panel-asb-ca.crt"'})
+        if path in ("/favicon.ico", "/favicon.svg"):
+            return self._send(200, (HERE / "favicon.svg").read_bytes(), "image/svg+xml",
+                              {"Cache-Control": "max-age=86400"})
+        if path not in PUBLIC and not self._session():
+            if path.startswith("/api/"):
+                return self._json(401, {"error": "Sesión caducada", "login": True})
+            return self._send(302, b"", "text/plain", {"Location": "/login"})
+        if path == "/logout":
+            for part in self.headers.get("Cookie", "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == "asb_session":
+                    _sessions.pop(v, None)
+            return self._send(302, b"", "text/plain", {"Location": "/login",
+                              "Set-Cookie": "asb_session=; Path=/; Max-Age=0; " + COOKIE_FLAGS})
+        if path in PAGES:
+            return self._send(200, (HERE / PAGES[path]).read_bytes(), "text/html; charset=utf-8")
+        if path in ("/style.css", "/nav.js", "/charts.js"):
+            ct = "text/css" if path.endswith(".css") else "text/javascript"
+            return self._send(200, (HERE / path[1:]).read_bytes(), ct + "; charset=utf-8")
+        qs = parse_qs(u.query)
+        routes = {
+            "/api/status": status,
+            "/api/config": config_data,
+            "/api/wallets": wallets_data,
+            "/api/swaps": swaps_data,
+            "/api/node": node_data,
+            "/api/identity": identity_data,
+            "/api/avisos": avisos_data,
+            "/api/updates": lambda: updates_data(qs.get("force", ["0"])[0] == "1"),
+            "/api/identity/group-plan": lambda: _plan_or_error(qs.get("word", [""])[0]),
+            "/api/identity/estimate": lambda: _estimate_or_error(qs.get("kind", ["peer"])[0], qs.get("text", ["a"])[0] or "a",
+                                                                qs.get("pos", ["start"])[0], qs.get("icase", ["0"])[0] == "1"),
+            "/api/logs": lambda: logs_data(qs),
+            "/api/prices": lambda: LOGIDX.prices(*({"7d": (7 * 86400, 3600)}.get(qs.get("range", ["24h"])[0], (86400, 600)))),
+        }
+        if path in routes:
+            return self._json(200, routes[path]())
+        if path == "/api/qr/xmr":
+            r = rpc_call("monero_address", PASSWORD_FILE.read_text().strip()) if PASSWORD_FILE.exists() else {}
+            addr = (r.get("result") or {}).get("address")
+            if not addr:
+                return self._send(404, b"", "text/plain")
+            return self._send(200, qr_svg("monero:" + addr), "image/svg+xml")
+        return self._send(404, b"not found", "text/plain")
+
+    # ---- POST
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        # La cabecera propia obliga a una petición del mismo origen (sin CSRF desde otras webs).
+        if self.headers.get("X-Panel") != "1" or "application/json" not in self.headers.get("Content-Type", ""):
+            return self._json(403, {"error": "Petición no permitida"})
+        try:
+            n = min(int(self.headers.get("Content-Length", "0")), 65536)
+            data = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return self._json(400, {"error": "JSON no válido"})
+        ip = self.client_address[0]
+
+        if path == "/login":
+            if blocked(ip):
+                return self._json(429, {"error": "Demasiados intentos. Espera 10 minutos."})
+            if not login_ok(str(data.get("password", ""))):
+                _fails.setdefault(ip, []).append(time.time())
+                time.sleep(1.5)
+                return self._json(401, {"error": "Contraseña incorrecta"})
+            _fails.pop(ip, None)
+            tok = secrets.token_urlsafe(32)
+            now = time.time()
+            for k in [k for k, e in _sessions.items() if e < now]:
+                _sessions.pop(k, None)
+            _sessions[tok] = now + SESSION_SECS
+            return self._json(200, {"ok": True}, {
+                "Set-Cookie": f"asb_session={tok}; Path=/; Max-Age={SESSION_SECS}; {COOKIE_FLAGS}"})
+
+        if not self._session():
+            return self._json(401, {"error": "Sesión caducada", "login": True})
+        if path == "/api/identity" and data.get("action") in ("start", "cancel", "start_group", "cancel_group"):
+            try:
+                if data["action"] == "start_group":
+                    return self._json(200, start_group(data.get("word"), data.get("items")))
+                if data["action"] == "cancel_group":
+                    return self._json(200, cancel_group(str(data.get("id"))))
+                if data["action"] == "cancel":
+                    return self._json(200, cancel_job())
+                return self._json(200, start_job(str(data.get("kind")), str(data.get("text") or "").strip(),
+                                                 str(data.get("pos")), bool(data.get("icase"))))
+            except EditError as e:
+                return self._json(400, {"error": str(e)})
+        if path == "/api/avisos" and data.get("action") == "test":
+            try:
+                return self._json(200, AVISOS.test())
+            except RuntimeError as e:
+                return self._json(400, {"error": str(e)})
+        if blocked(ip):
+            return self._json(429, {"error": "Demasiados intentos. Espera 10 minutos."})
+        if not check_password(data.get("password", "")):
+            _fails.setdefault(ip, []).append(time.time())
+            time.sleep(1.5)
+            return self._json(401, {"error": "Contraseña incorrecta"})
+        try:
+            if path == "/api/config":
+                return self._json(200, save_config(data.get("changes")))
+            if path == "/api/redeem-address":
+                return self._json(200, set_redeem_address(str(data.get("address") or "").strip()))
+            if path == "/api/restart":
+                return self._json(200, restart_asb(bool(data.get("force"))))
+            if path == "/api/grant-mercy":
+                return self._json(200, grant_mercy(str(data.get("swap_id") or "").strip()))
+            if path == "/api/node":
+                return self._json(200, node_action(data))
+            if path == "/api/avisos":
+                return self._json(200, avisos_action(data))
+            if path == "/api/identity":
+                a = data.get("action")
+                if a == "start":
+                    return self._json(200, start_job(str(data.get("kind")), str(data.get("text") or "").strip(),
+                                                     str(data.get("pos")), bool(data.get("icase"))))
+                if a == "cancel":
+                    return self._json(200, cancel_job())
+                if a == "delete":
+                    return self._json(200, delete_result(str(data.get("id"))))
+                if a == "apply":
+                    return self._json(200, apply_identity(str(data.get("id"))))
+                if a == "restore":
+                    return self._json(200, restore_identity(str(data.get("name"))))
+                if a == "apply_group":
+                    return self._json(200, apply_group(str(data.get("id"))))
+                if a == "delete_group":
+                    return self._json(200, delete_group(str(data.get("id"))))
+                kind, wid = str(data.get("kind")), str(data.get("id"))
+                if a == "use_wallet":
+                    return self._json(200, use_btc_wallet(wid) if kind == "btc" else use_xmr_wallet(wid))
+                if a == "use_internal_btc":
+                    return self._json(200, set_redeem_address(""))
+                if a == "reveal":
+                    return self._json(200, reveal_wallet(kind, wid))
+                if a == "trash":
+                    return self._json(200, trash_wallet(kind, wid))
+        except EditError as e:
+            return self._json(400, {"error": str(e)})
+        except Exception as e:  # noqa: BLE001
+            return self._json(500, {"error": scrub(str(e))})
+        return self._json(404, {"error": "no encontrado"})
+
+
+if __name__ == "__main__":
+    threading.Thread(target=node_loop, daemon=True).start()
+    LOGIDX.update()
+    threading.Thread(target=price_loop, daemon=True).start()
+    threading.Timer(3, resume_job).start()
+    threading.Thread(target=group_loop, daemon=True).start()
+    if os.environ.get("AVISOS", "1") != "0":
+        AVISOS.start()
+    if not TLS_ON:
+        print(f"Panel ASB en http://{BIND}:{PORT} (sin HTTPS: falta {TLS_DIR}/server.crt)", flush=True)
+        ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(TLS_DIR / "server.crt", TLS_DIR / "server.key")
+    httpd = ThreadingHTTPServer((BIND, TLS_PORT), Handler)
+    # El saludo TLS se hace en el hilo de cada conexión (no en el bucle que acepta), así nadie lo bloquea.
+    httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True, do_handshake_on_connect=False)
+    threading.Thread(target=ThreadingHTTPServer((BIND, PORT), RedirectHandler).serve_forever, daemon=True).start()
+    print(f"Panel ASB en https://{BIND}:{TLS_PORT} (http://{BIND}:{PORT} redirige)", flush=True)
+    httpd.serve_forever()

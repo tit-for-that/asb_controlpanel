@@ -1,0 +1,36 @@
+# ---- Datos de cada instalación: NUNCA se suben ----
+# Contraseñas
+panel/rpc-password
+panel/panel-password
+# Certificados y claves HTTPS (solo se sube el script que los genera)
+panel/tls/*
+!panel/tls/generar-certs.sh
+# Claves y resultados del minado, grupos
+panel/vanity/
+# Copias de seguridad (seed, identidades anteriores, registro de cambios)
+panel/backups/
+# Avisos (contacto vinculado, historial)
+panel/avisos.json
+panel/avisos-state.json
+# Historiales y cachés
+panel/node-history.jsonl
+panel/price-history.jsonl
+panel/updates-cache.json
+panel/node-backup.json
+*.tmp
+
+# ---- Generado al compilar ----
+panel/gpu/vanity_gpu
+panel/gpu/vanity_gpu.new
+panel/gpu/consts.h
+__pycache__/
+*.pyc
+
+# ---- Por si acaso ----
+*.secret
+*.pem
+*.key
+*.keys
+seed*
+wallets/
+.env

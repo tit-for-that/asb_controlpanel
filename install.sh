@@ -1,0 +1,144 @@
+#!/bin/bash
+# Instalador del panel web del ASB (eigenwallet). Ejecútalo con tu usuario normal (el mismo que ejecuta el ASB):
+#   ./install.sh
+# Pide lo necesario, crea el servicio asb-panel (systemd) y genera el certificado HTTPS.
+# Se puede volver a ejecutar para cambiar la configuración: no borra los datos del panel.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$0")" && pwd)"
+APP="$REPO/panel"
+ME="$(id -un)"
+say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
+ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
+die()  { printf '  \033[31m✗ %s\033[0m\n' "$*"; exit 1; }
+ask()  { local q="$1" def="${2:-}" a; read -r -p "  $q${def:+ [$def]}: " a; echo "${a:-$def}"; }
+yes()  { local a; read -r -p "  $1 [s/N]: " a; [[ "$a" =~ ^[sSyY] ]]; }
+
+[ "$(id -u)" -ne 0 ] || die "No lo ejecutes como root: usa tu usuario normal (se pedirá sudo cuando haga falta)."
+
+say "1/6 · Requisitos"
+command -v python3 >/dev/null || die "Falta python3"
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' || die "Hace falta Python 3.11 o superior"
+ok "Python $(python3 -c 'import platform; print(platform.python_version())')"
+command -v openssl >/dev/null || die "Falta openssl (sudo apt install openssl)"
+ok "openssl"
+command -v systemctl >/dev/null || die "Hace falta systemd"
+ok "systemd"
+command -v sqlite3 >/dev/null || python3 -c 'import sqlite3' || die "Falta el módulo sqlite3 de Python"
+
+say "2/6 · ASB"
+ASB_HOME="$(ask "Carpeta del ASB (la que tiene config.toml)" "$HOME/asb")"
+ASB_HOME="${ASB_HOME/#\~/$HOME}"
+[ -f "$ASB_HOME/config.toml" ] && ok "config.toml encontrado" || warn "No encuentro $ASB_HOME/config.toml (el panel funcionará, pero sin datos hasta que exista)"
+ASB_SERVICE="$(ask "Nombre del servicio systemd del ASB" "asb")"
+if systemctl cat "$ASB_SERVICE" >/dev/null 2>&1; then
+  ok "servicio $ASB_SERVICE encontrado"
+  SU="$(systemctl show "$ASB_SERVICE" -p User --value)"
+  [ -z "$SU" ] || [ "$SU" = "$ME" ] || warn "El ASB se ejecuta como «$SU» y el panel lo hará como «$ME»: para reiniciar el ASB desde el panel tienen que ser el mismo usuario"
+else
+  warn "No existe el servicio $ASB_SERVICE: el panel no podrá mostrar su estado ni reiniciarlo"
+fi
+RPC_URL="$(ask "URL del RPC del ASB" "http://127.0.0.1:9944")"
+if [ ! -s "$APP/rpc-password" ] || yes "Ya hay una contraseña RPC guardada. ¿Cambiarla?"; then
+  read -r -s -p "  Contraseña de asb-controller (RPC); vacío para saltar: " RPCPW; echo
+  if [ -n "$RPCPW" ]; then
+    (umask 077; printf '%s\n' "$RPCPW" > "$APP/rpc-password")
+    HDR="$(mktemp)"; (umask 077; printf 'Authorization: Bearer %s\n' "$RPCPW" > "$HDR")  # fuera de la línea de comandos
+    code=$(curl -s -o /dev/null -w '%{http_code}' -H @"$HDR" -H 'Content-Type: application/json' \
+      -d '{"jsonrpc":"2.0","id":1,"method":"peer_id","params":{}}' "$RPC_URL" || true)
+    rm -f "$HDR"
+    case "$code" in 200) ok "RPC responde y acepta la contraseña" ;; 401) warn "El RPC rechaza la contraseña (401). Puedes repetir la instalación para cambiarla." ;; *) warn "El RPC no responde ahora (código $code). Se guarda igual." ;; esac
+  else
+    warn "Sin contraseña RPC: el panel solo mostrará el servicio y los logs"
+  fi
+  unset RPCPW
+fi
+
+say "3/6 · Acceso al panel"
+if [ ! -s "$APP/panel-password" ] || yes "Ya hay contraseña del panel. ¿Cambiarla?"; then
+  while true; do
+    read -r -s -p "  Contraseña para entrar al panel (mín. 10 caracteres): " P1; echo
+    read -r -s -p "  Repítela: " P2; echo
+    [ "$P1" = "$P2" ] || { warn "No coinciden"; continue; }
+    [ "${#P1}" -ge 10 ] || { warn "Demasiado corta"; continue; }
+    break
+  done
+  (umask 077; printf '%s\n' "$P1" > "$APP/panel-password")
+  unset P1 P2
+  ok "Contraseña del panel guardada"
+fi
+PORT="$(ask "Puerto HTTP (solo redirige a HTTPS)" "8090")"
+TLS_PORT="$(ask "Puerto HTTPS" "8443")"
+LAN_IP="$(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | grep -v '^172\.17\.' | head -1 || true)"
+case "$LAN_IP" in 192.168.*) NET=192.168.0.0/16 ;; 10.*) NET=10.0.0.0/8 ;; 172.*) NET=172.16.0.0/12 ;; *) NET=192.168.0.0/16 ;; esac
+ALLOW="$(ask "Redes que pueden entrar (separadas por comas)" "$NET")"
+ALLOW="$ALLOW,127.0.0.0/8,::1/128"
+python3 -c 'import ipaddress,sys; [ipaddress.ip_network(n.strip()) for n in sys.argv[1].split(",")]' "$ALLOW" || die "Red no válida: $ALLOW"
+
+say "4/6 · Certificado HTTPS"
+chmod 700 "$APP/tls"
+if [ -f "$APP/tls/server.crt" ] && ! yes "Ya hay certificado. ¿Generarlo de nuevo (la autoridad se conserva)?"; then
+  ok "Se conserva el certificado actual"
+else
+  PANEL_TLS_PORT="$TLS_PORT" "$APP/tls/generar-certs.sh" ${LAN_IP:+"$LAN_IP"}
+fi
+
+say "5/6 · Servicio asb-panel"
+mkdir -p "$APP/backups" "$APP/vanity"; chmod 700 "$APP/backups" "$APP/vanity"
+UNIT=$(cat <<EOF
+[Unit]
+Description=Panel web del ASB
+Wants=network-online.target
+After=network-online.target $ASB_SERVICE.service
+StartLimitIntervalSec=0
+
+[Service]
+User=$ME
+WorkingDirectory=$APP
+ExecStart=$(command -v python3) -I $APP/panel.py
+Environment=PANEL_PORT=$PORT
+Environment=PANEL_TLS_PORT=$TLS_PORT
+Environment=PANEL_ALLOW=$ALLOW
+Environment=ASB_HOME=$ASB_HOME
+Environment=ASB_SERVICE=$ASB_SERVICE
+Environment=ASB_RPC_URL=$RPC_URL
+Restart=always
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+EOF
+)
+echo "$UNIT" | sudo tee /etc/systemd/system/asb-panel.service >/dev/null
+if sudo ufw status 2>/dev/null | grep -qE "Status: active|Estado: activo"; then
+  for n in ${ALLOW//,/ }; do
+    case "$n" in 127.*|::1*) ;; *) sudo ufw allow from "$n" to any port "$PORT" proto tcp >/dev/null
+                                   sudo ufw allow from "$n" to any port "$TLS_PORT" proto tcp >/dev/null ;; esac
+  done
+  ok "Cortafuegos (ufw): puertos $PORT y $TLS_PORT abiertos solo a $ALLOW"
+fi
+sudo systemctl daemon-reload
+sudo systemctl enable asb-panel >/dev/null 2>&1
+sudo systemctl restart asb-panel
+sleep 3
+systemctl is-active --quiet asb-panel && ok "asb-panel en marcha" || { journalctl -u asb-panel -n 20 --no-pager; die "asb-panel no arrancó"; }
+
+say "6/6 · Extras opcionales"
+if command -v nvcc >/dev/null && command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then
+  if yes "Hay GPU NVIDIA y CUDA. ¿Compilar el minero GPU (direcciones e identidades personalizadas)?"; then
+    "$APP/gpu/build.sh" && ok "Minero GPU listo" || warn "No se pudo compilar el minero GPU (el minado irá por CPU)"
+  fi
+else
+  ok "Sin GPU NVIDIA/CUDA: el minado de direcciones usará la CPU (ver docs/gpu.md para activarla)"
+fi
+if yes "¿Instalar el bot de SimpleX para recibir avisos en el móvil?"; then
+  "$REPO/scripts/instalar-simplex-bot.sh" && sudo systemctl restart asb-panel || warn "No se instaló el bot de SimpleX"
+fi
+
+say "Listo"
+echo "  Abre:  https://${LAN_IP:-IP-DE-ESTE-EQUIPO}:$TLS_PORT"
+echo "  Para que el navegador no avise, instala la autoridad en tus equipos: http://${LAN_IP:-IP}:$PORT/ca.crt"
+echo "  (huella: $(openssl x509 -in "$APP/tls/ca.crt" -noout -fingerprint -sha256 | cut -d= -f2))"
+echo "  Instrucciones: README.md → «Instalar la autoridad en tus equipos»"

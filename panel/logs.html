@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logs · Panel ASB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .bar label { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; cursor: pointer; }
+  .bar .field.q { flex: 1 1 260px; }
+  .log td { vertical-align: top; }
+  .log td.t { white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+  .log .f { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 3px; }
+  .lvl-INFO { color: var(--s1); font-weight: 600; } .lvl-DEBUG, .lvl-TRACE { color: var(--muted); font-weight: 600; }
+  mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>ASB</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main>
+  <section class="card wide">
+    <div class="bar">
+      <label><input type="checkbox" value="ERROR" checked> ERROR</label>
+      <label><input type="checkbox" value="WARN" checked> WARN</label>
+      <label><input type="checkbox" value="INFO"> INFO</label>
+      <label><input type="checkbox" value="DEBUG"> DEBUG</label>
+      <input class="field q" id="q" placeholder="Buscar texto (p. ej. health check, swap, rendezvous)…" spellcheck="false">
+      <select class="field" id="limit"><option>100</option><option selected>300</option><option>1000</option></select>
+      <label><input type="checkbox" id="auto" checked> auto (10 s)</label>
+      <button class="btn" id="go">Actualizar</button>
+    </div>
+  </section>
+  <section class="card wide"><div id="out"></div></section>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hl = (text, q) => { const t = esc(text); if (!q) return t; const qq = esc(q).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); return t.replace(new RegExp(qq, "gi"), m => `<mark>${m}</mark>`); };
+let timer = null;
+
+async function load() {
+  const levels = [...document.querySelectorAll('.bar input[type=checkbox][value]:checked')].map(c => c.value);
+  const q = $("#q").value.trim();
+  const url = `/api/logs?level=${encodeURIComponent(levels.join(","))}&q=${encodeURIComponent(q)}&limit=${$("#limit").value}`;
+  try {
+    const d = await (await fetch(url, { cache: "no-store" })).json();
+    const rows = d.entries.map(e => {
+      const f = Object.entries(e.fields || {}).map(([k, v]) => `${k}=${v}`).join("\n");
+      return `<tr><td class="t">${esc(new Date(e.timestamp).toLocaleString("es-ES"))}</td><td class="lvl-${esc(e.level)}">${esc(e.level)}</td>
+        <td>${hl(e.message, q)}${f ? `<div class="f">${hl(f, q)}</div>` : ""}</td></tr>`;
+    }).join("");
+    $("#out").innerHTML = d.entries.length
+      ? `<div class="scroll"><table class="log"><thead><tr><th>Hora</th><th>Nivel</th><th>Mensaje</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : '<p class="empty">Nada con esos filtros en la parte reciente del log.</p>';
+    $("#meta").textContent = `${d.entries.length} entradas (más recientes primero) · ${d.file} · actualizado ${new Date().toLocaleTimeString("es-ES")} · las credenciales se ocultan`;
+  } catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
+}
+
+function schedule() { clearInterval(timer); if ($("#auto").checked) timer = setInterval(load, 10000); }
+let deb;
+$("#q").addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(load, 350); });
+document.querySelectorAll(".bar input[type=checkbox][value], #limit").forEach(el => el.addEventListener("change", load));
+$("#auto").addEventListener("change", schedule);
+$("#go").addEventListener("click", load);
+load(); schedule();
+</script>
+</body>
+</html>

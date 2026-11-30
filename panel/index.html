@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel ASB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>Panel <span>ASB</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script><script src="/charts.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtTime = (ts) => { if (!ts) return "—"; const d = new Date(ts); return isNaN(d) ? esc(ts) : d.toLocaleString("es-ES"); };
+
+function val(r) {
+  if (!r) return { err: "sin datos" };
+  if (r.error) return { err: r.error };
+  return { v: r.result };
+}
+
+// Muestra un resultado RPC de forma legible sin conocer su forma exacta.
+function show(v) {
+  if (v === null || v === undefined) return '<span class="empty">—</span>';
+  if (typeof v !== "object") return esc(v);
+  if (Array.isArray(v)) return v.length ? v.map(show).join("<br>") : '<span class="empty">vacío</span>';
+  const keys = Object.keys(v);
+  if (keys.length === 1) return show(v[keys[0]]);
+  return "<dl>" + keys.map(k => `<dt>${esc(k)}</dt><dd>${show(v[k])}</dd>`).join("") + "</dl>";
+}
+
+function rpcCard(title, r, extra = "") {
+  const x = val(r);
+  const body = x.err ? `<span class="pill bad">error</span><div class="detail">${esc(x.err)}</div>` : `<div class="big">${show(x.v)}</div>`;
+  return `<section class="card"><h2>${esc(title)}</h2>${body}${extra}</section>`;
+}
+
+
+function balanceCard(title, r, div, unit, dec, rawUnit) {
+  const x = val(r);
+  if (x.err) return rpcCard(title, r);
+  const raw = typeof x.v === "object" && x.v !== null ? x.v.balance : x.v;
+  const n = Number(raw);
+  const body = isFinite(n)
+    ? `<div class="big">${(n / div).toFixed(dec).replace(/\.?0+$/, "") || "0"} ${unit}</div><div class="sub">${esc(raw)} ${rawUnit}</div>`
+    : `<div class="big">${show(x.v)}</div>`;
+  return `<section class="card"><h2>${esc(title)}</h2>${body}</section>`;
+}
+
+// "/dns4/host/tcp/443/wss/p2p/..." o "/onion3/abc...:8891/p2p/..." -> {host, via}
+function parseAddr(a) {
+  const p = String(a || "").split("/");
+  if (p[1] === "onion3") { const h = p[2].split(":")[0]; return { host: h.slice(0, 10) + "…" + h.slice(-6) + ".onion", via: "Tor" }; }
+  return { host: p[2] || a, via: p.includes("wss") ? "WSS" : (p[3] || "").toUpperCase() };
+}
+
+// Agrupa las direcciones por nodo (mismo peer ID): cada nodo tiene una dirección web y otra .onion.
+function rendezvousTable(r) {
+  const x = val(r);
+  if (x.err) return `<span class="pill bad">error</span><div class="detail">${esc(x.err)}</div>`;
+  const list = (x.v && x.v.registrations) || [];
+  if (!list.length) return '<p class="empty">Sin nodos rendezvous.</p>';
+  const nodes = new Map();
+  list.forEach(e => {
+    const peer = (String(e.address).match(/\/p2p\/([^/]+)/) || [])[1] || e.address;
+    const n = nodes.get(peer) || { peer, entries: [] };
+    n.entries.push(e); nodes.set(peer, n);
+  });
+  const rows = [...nodes.values()].map(n => {
+    const a = n.entries.map(e => parseAddr(e.address));
+    const name = (a.find(x => x.via !== "Tor") || a[0]).host;
+    const vias = [...new Set(a.map(x => x.via))];
+    const reg = n.entries.some(e => e.registration === "Registered");
+    const con = n.entries.some(e => e.connection === "Connected");
+    const st = reg ? ["registrado", "ok"] : con ? ["conectado, sin registrar", "warn"] : ["sin conexión", "bad"];
+    return { name, vias, st, reg, title: n.entries.map(e => e.address).join("\n") };
+  }).sort((p, q) => q.reg - p.reg);
+  const ok = rows.filter(r => r.reg).length;
+  return `<p class="sub" style="margin:-4px 0 10px">Registrado en ${ok} de ${rows.length} nodos</p><div class="scroll"><table>
+    <thead><tr><th>Nodo</th><th>Vías</th><th>Estado</th></tr></thead><tbody>
+    ${rows.map(r => `<tr title="${esc(r.title)}"><td class="mono host">${esc(r.name)}</td>
+      <td>${r.vias.map(v => `<span class="tag">${esc(v)}</span>`).join(" ")}</td>
+      <td><span class="pill ${r.st[1]}">${esc(r.st[0])}</span></td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+
+function swapsTable(r) {
+  const x = val(r);
+  if (x.err) return `<span class="pill bad">error</span><div class="detail">${esc(x.err)}</div>`;
+  let list = x.v;
+  if (list && !Array.isArray(list) && typeof list === "object") {
+    const arr = Object.values(list).find(Array.isArray);
+    list = arr || [list];
+  }
+  if (!Array.isArray(list) || !list.length) return '<p class="empty">No hay swaps.</p>';
+  if (typeof list[0] !== "object") return list.map(esc).join("<br>");
+  const cols = [...new Set(list.flatMap(o => Object.keys(o)))];
+  return `<div class="scroll"><table><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead>
+    <tbody>${list.map(o => `<tr>${cols.map(c => `<td class="mono">${typeof o[c] === "object" ? esc(JSON.stringify(o[c])) : esc(o[c])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+function render(d) {
+  const s = d.service || {};
+  const m = (d.rpc && d.rpc.methods) || {};
+  const q = d.log.last_quote;
+  const stOk = s.active === "active" && s.sub === "running";
+  const pill = stOk ? '<span class="pill ok">en marcha</span>' : `<span class="pill bad">${esc(s.active || "?")} / ${esc(s.sub || "?")}</span>`;
+
+  let html = "";
+  if (!d.rpc.configured) {
+    html += `<section class="card wide"><div class="notice"><b>RPC sin configurar.</b> Guarda la contraseña de <code>asb-controller</code> en
+      <code>panel/rpc-password</code> (permisos 600; o vuelve a ejecutar <code>install.sh</code>) para ver saldos, swaps y conexiones.</div></section>`;
+  }
+
+  html += `<section class="card"><h2>Servicio</h2>${pill}
+    <dl style="margin-top:12px"><dt>Desde</dt><dd>${esc(s.since || "—")}</dd>
+    <dt>Reinicios</dt><dd>${esc(s.restarts ?? "—")}</dd><dt>Memoria</dt><dd>${esc(s.memory || "—")}</dd></dl></section>`;
+
+  if (q) {
+    const zero = /^0(\.0+)? /.test(q.unreserved_xmr_balance || "");
+    html += `<section class="card span2"><h2>Quote actual (log)</h2>
+      <div class="big">${esc(q.ask_price)}</div><div class="sub">precio pedido por 1 XMR · ${fmtTime(q.timestamp)}</div>
+      <dl style="margin-top:12px"><dt>XMR disponible</dt><dd>${esc(q.unreserved_xmr_balance)}</dd>
+      <dt>Máx. BTC aceptado</dt><dd>${esc(q.max_bitcoin_for_monero)}</dd></dl>
+      ${zero ? '<div class="notice" style="margin-top:12px">Sin XMR disponible: el ASB no puede ofrecer swaps hasta que deposites Monero.</div>' : ""}</section>`;
+  }
+
+  html += nodeCard();
+  html += `<section class="card wide"><div class="toolbar" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <h2 style="margin:0">Precio de 1 XMR en BTC: tu precio frente al mercado</h2>
+      <div class="seg">${["24h", "7d"].map(r => `<button data-range="${r}" class="${r === RANGE ? "on" : ""}">${r === "24h" ? "24 h" : "7 días"}</button>`).join("")}</div></div>
+    <div class="legend"><span><i style="background:var(--s1)"></i>Mercado (Kraken, y media del ASB cuando la registra)</span><span><i style="background:var(--s2)"></i>Tu precio (quote)</span></div>
+    <div id="pchart"></div></section>`;
+
+  if (d.rpc.configured) {
+    html += balanceCard("Saldo Bitcoin", m.bitcoin_balance, 1e8, "BTC", 8, "sats");
+    html += balanceCard("Saldo Monero", m.monero_balance, 1e12, "XMR", 12, "piconero");
+    html += rpcCard("Conexiones activas", m.active_connections);
+    const on = val(m.onion_service_status);
+    const onOk = !on.err && on.v && on.v.state === "Running" && on.v.reachable;
+    html += `<section class="card"><h2>Servicio Tor</h2>${on.err ? `<span class="pill bad">error</span><div class="detail">${esc(on.err)}</div>`
+      : `<span class="pill ${onOk ? "ok" : "warn"}">${esc(on.v.state)}${on.v.reachable ? " · accesible" : " · no accesible"}</span>
+         ${on.v.problem ? `<div class="detail">${esc(on.v.problem)}</div>` : ""}`}</section>`;
+
+    const addr = val(m.monero_address);
+    const pid = val(m.peer_id);
+    const ma = val(m.multiaddresses);
+    html += `<section class="card wide"><div class="row">
+      <div><h2>Dirección de depósito XMR</h2>${addr.err ? `<span class="pill bad">error</span><div class="detail">${esc(addr.err)}</div>` : `<div class="addr mono">${esc(addr.v.address ?? show(addr.v))}</div>`}</div>
+      <div><h2>Identidad</h2><dl><dt>Peer ID</dt><dd class="mono">${pid.err ? esc(pid.err) : esc(pid.v.peer_id ?? JSON.stringify(pid.v))}</dd>
+        <dt>Direcciones</dt><dd class="mono">${ma.err ? esc(ma.err) : (ma.v.multiaddresses || []).map(esc).join("<br>")}</dd></dl></div>
+    </div></section>`;
+
+    html += `<section class="card wide"><h2>Rendezvous</h2>${rendezvousTable(m.registration_status)}</section>`;
+    const sw = val(m.get_swaps); const nsw = Array.isArray(sw.v) ? sw.v.length : 0;
+    html += `<section class="card"><h2>Swaps</h2><div class="big">${sw.err ? "—" : nsw}</div><div class="sub"><a href="/swaps">Ver historial →</a></div></section>`;
+  }
+
+  const c = d.log.counts_in_window;
+  html += `<section class="card wide"><h2>Avisos recientes del log · ${c.WARN} WARN · ${c.ERROR} ERROR (en la parte final del log)</h2>
+    ${d.log.recent.length ? `<div class="scroll"><table><thead><tr><th>Hora</th><th>Nivel</th><th>Mensaje</th></tr></thead><tbody>
+    ${d.log.recent.slice(0, 8).map(e => `<tr><td class="mono" style="white-space:nowrap">${fmtTime(e.timestamp)}</td><td class="lvl-${esc(e.level)}">${esc(e.level)}</td>
+      <td>${esc(e.message)}${e.detail ? `<div class="detail">${esc(e.detail)}</div>` : ""}</td></tr>`).join("")}
+    </tbody></table></div><p class="sub"><a href="/logs">Ver todos en Logs →</a></p>` : '<p class="empty">Sin avisos.</p>'}</section>`;
+
+  $("#app").innerHTML = html;
+  $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")} · se refresca cada 15 s`;
+  drawPrices();
+}
+
+let RANGE = "24h", PRICES = null, NODE = null, LASTD = null;
+
+function nodeCard() {
+  const p = NODE && NODE.primary, l = p && p.last;
+  const st = !l ? '<span class="pill warn">sin datos</span>' : l.ok ? '<span class="pill ok">funcionando</span>' : '<span class="pill bad">no responde</span>';
+  const errs = NODE ? NODE.health_errors.counts.reduce((a, c) => a + c, 0) : "—";
+  return `<section class="card"><h2>Nodo Monero</h2>${st}
+    <dl style="margin-top:12px"><dt>Latencia</dt><dd>${l && l.ok ? l.ms + " ms" : "—"}</dd>
+    <dt>Disponib. 24 h</dt><dd>${p && p.h24.uptime !== null ? p.h24.uptime + " %" : "—"}</dd>
+    <dt>Fallos ASB 24 h</dt><dd>${errs}</dd></dl><div class="sub"><a href="/nodo">Detalles →</a></div></section>`;
+}
+
+function drawPrices() {
+  const el = document.getElementById("pchart");
+  if (!el || !PRICES) return;
+  const f8 = (v) => Number(v).toFixed(5);
+  Charts.lineChart(el, {
+    height: 240,
+    series: [{ name: "Mercado", color: "var(--s1)", points: PRICES.market }, { name: "Tu precio", color: "var(--s2)", points: PRICES.ask }],
+    yFmt: (v, tip) => tip ? Number(v).toFixed(8) + " BTC" : f8(v),
+    tipExtra: (t) => {
+      const near = (pts) => pts.length ? pts.reduce((b, p) => Math.abs(p[0] - t) < Math.abs(b[0] - t) ? p : b) : null;
+      const a = near(PRICES.ask), m = near(PRICES.market);
+      return a && m ? `<div class="tt" style="margin-top:4px">margen: ${((a[1] / m[1] - 1) * 100).toFixed(1)} %</div>` : "";
+    },
+    empty: "Sin datos de precio en este periodo.",
+  });
+}
+
+async function loadPrices() {
+  try { PRICES = await (await fetch("/api/prices?range=" + RANGE, { cache: "no-store" })).json(); drawPrices(); } catch (_) {}
+}
+async function loadNode() {
+  try { NODE = await (await fetch("/api/node", { cache: "no-store" })).json(); } catch (_) {}
+}
+document.addEventListener("click", (e) => {
+  const r = e.target.dataset && e.target.dataset.range;
+  if (r) { RANGE = r; document.querySelectorAll("[data-range]").forEach(b => b.classList.toggle("on", b.dataset.range === r)); loadPrices(); }
+});
+window.addEventListener("resize", drawPrices);
+
+async function load() {
+  try {
+    const r = await fetch("/api/status", { cache: "no-store" });
+    render(LASTD = await r.json());
+  } catch (e) {
+    $("#meta").textContent = "No se pudo contactar con el panel: " + e.message;
+  }
+}
+loadNode().then(load); loadPrices();
+setInterval(load, 15000);
+setInterval(() => { loadNode(); loadPrices(); }, 60000);
+</script>
+</body>
+</html>

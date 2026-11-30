@@ -1,0 +1,441 @@
+"""Avisos del panel por SimpleX.
+
+Un hilo mantiene la conexión con simplex-chat (servicio simplex-bot, API en 127.0.0.1:5225) y otro
+comprueba cada minuto el ASB, los swaps, el nodo, el saldo, el disco, la GPU y el minado.
+
+Solo hay un destinatario: el contacto que se vinculó con el enlace de un solo uso generado en el
+panel. Cualquier otro contacto se borra y sus mensajes se ignoran. Las órdenes del bot son de solo
+lectura y nunca devuelven claves, seeds ni contraseñas.
+"""
+import json
+import os
+import re
+import shutil
+import threading
+import time
+from collections import deque
+from pathlib import Path
+
+from simplex_client import SimplexClient, WSError
+
+EVENTS = {  # clave: (texto en el panel, activo por defecto)
+    "found": ("Minado encontrado", True),
+    "swap_new": ("Swap nuevo", True),
+    "swap_end": ("Swap completado", True),
+    "swap_problem": ("Swap reembolsado, fallido o retenido", True),
+    "asb": ("ASB parado / recuperado", True),
+    "node": ("Nodo Monero caído o desincronizado", True),
+    "xmr_low": ("Saldo XMR bajo", True),
+    "disk": ("Disco casi lleno", True),
+    "gpu": ("GPU / minero GPU con fallos", True),
+}
+DEFAULTS = {"events": {k: v[1] for k, v in EVENTS.items()}, "xmr_min": 1.0, "disk_pct": 90, "detail": True}
+LINK_SECS = 1800
+BOT_COMMANDS = "'Estado':/estado,'Saldo':/saldo,'Swaps':/swaps,'Ayuda':/ayuda"
+
+
+def swap_cat(state):
+    s = str(state or "").lower()
+    if "withheld" in s:
+        return "retenido"
+    if "mercy" in s:
+        return "depósito devuelto"
+    if re.search(r"redeemed|done|complete", s) and "refund" not in s:
+        return "completado"
+    if re.search(r"refund|cancel", s):
+        return "reembolsado"
+    if re.search(r"punish|abort|fail|error", s):
+        return "fallido"
+    return "en curso"
+
+
+def pick(o, *keys):
+    for k in keys:
+        if isinstance(o, dict) and o.get(k) is not None:
+            return o[k]
+    return None
+
+
+def fmt(v, div, unit, dec):
+    if not isinstance(v, (int, float)):
+        return "no disponible"
+    return (f"{v / div:.{dec}f}".rstrip("0").rstrip(".") or "0") + " " + unit
+
+
+class Avisos:
+    def __init__(self, folder, sources, port=5225, service="simplex-bot"):
+        self.dir = Path(folder)
+        self.settings_file = self.dir / "avisos.json"
+        self.state_file = self.dir / "avisos-state.json"
+        self.src = sources  # dict de funciones que da el panel
+        self.port, self.service = port, service
+        self.client, self.uid = None, None
+        self.lock = threading.RLock()
+        self.pending_link = None  # {"link", "pcc", "until"}
+        self.outbox = deque(maxlen=30)
+        self.counters = {}
+        self.last_error = None
+        self.state = self._load(self.state_file, {})
+        self.state.setdefault("history", [])
+        self.state.setdefault("flags", {})
+
+    # ------------------------------------------------------------------ persistencia
+    @staticmethod
+    def _load(path, default):
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            return default
+
+    def _save(self, path, obj):
+        tmp = path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(obj, f)
+        os.replace(tmp, path)
+
+    def settings(self):
+        s = self._load(self.settings_file, {})
+        out = json.loads(json.dumps(DEFAULTS))
+        out["events"].update({k: bool(v) for k, v in (s.get("events") or {}).items() if k in EVENTS})
+        for k in ("xmr_min", "disk_pct", "detail"):
+            if k in s:
+                out[k] = s[k]
+        return out
+
+    def save_settings(self, new):
+        s = self.settings()
+        ev = new.get("events") or {}
+        s["events"].update({k: bool(v) for k, v in ev.items() if k in EVENTS})
+        if "xmr_min" in new:
+            v = float(new["xmr_min"])
+            if not 0 <= v <= 100000:
+                raise ValueError("Saldo mínimo fuera de rango")
+            s["xmr_min"] = v
+        if "disk_pct" in new:
+            v = int(new["disk_pct"])
+            if not 50 <= v <= 99:
+                raise ValueError("El porcentaje de disco debe estar entre 50 y 99")
+            s["disk_pct"] = v
+        if "detail" in new:
+            s["detail"] = bool(new["detail"])
+        self._save(self.settings_file, s)
+        return s
+
+    def _save_state(self):
+        with self.lock:
+            self._save(self.state_file, self.state)
+
+    # ------------------------------------------------------------------ conexión con simplex-chat
+    def start(self):
+        threading.Thread(target=self._conn_loop, daemon=True).start()
+        threading.Thread(target=self._check_loop, daemon=True).start()
+
+    def connected(self):
+        return bool(self.client and self.client.alive)
+
+    def _conn_loop(self):
+        while True:
+            if not self.connected():
+                try:
+                    c = SimplexClient(self.port, on_event=self._on_event)
+                    uid = c.user_id()
+                    try:
+                        c.cmd("/set bot commands " + BOT_COMMANDS)
+                    except WSError:
+                        pass
+                    with self.lock:
+                        self.client, self.uid, self.last_error = c, uid, None
+                    self._flush()
+                except (OSError, WSError) as e:
+                    self.last_error = str(e)[:200]
+            time.sleep(5)
+
+    def owner(self):
+        return self.state.get("owner")
+
+    def _flush(self):
+        while self.outbox and self.connected() and self.owner():
+            text = self.outbox[0]
+            try:
+                self.client.send_text(self.owner()["id"], text)
+                self.outbox.popleft()
+            except (OSError, WSError):
+                return
+
+    def send(self, text, record=True):
+        if record:
+            with self.lock:
+                self.state["history"].insert(0, {"t": int(time.time()), "text": text})
+                del self.state["history"][30:]
+            self._save_state()
+        if not self.owner():
+            return False
+        self.outbox.append(text)
+        self._flush()
+        return not self.outbox
+
+    def _on_event(self, r):
+        t = r.get("type")
+        if t == "contactConnected":
+            c = r.get("contact") or {}
+            cid = c.get("contactId")
+            with self.lock:
+                p = self.pending_link
+                if p and time.time() < p["until"]:
+                    old = self.owner()
+                    self.state["owner"] = {"id": cid, "name": c.get("localDisplayName", "?"), "since": int(time.time())}
+                    self.pending_link = None
+                    self._save_state()
+                    if old and old["id"] != cid:
+                        self._delete_contact(old["id"])
+                    threading.Thread(target=self.send, daemon=True, args=(
+                        "Móvil vinculado al panel ASB. Recibirás aquí los avisos.\nEscribe /ayuda para ver las órdenes.",
+                        False)).start()
+                else:
+                    # Nadie más puede conectarse: el enlace es de un solo uso, pero por si acaso.
+                    threading.Thread(target=self._delete_contact, args=(cid,), daemon=True).start()
+        elif t == "contactDeletedByContact":
+            cid = (r.get("contact") or {}).get("contactId")
+            if self.owner() and self.owner()["id"] == cid:
+                with self.lock:
+                    self.state.pop("owner", None)
+                    self.state["unlinked_by_phone"] = int(time.time())
+                self._save_state()
+        elif t == "newChatItems":
+            for it in r.get("chatItems") or []:
+                info, ci = it.get("chatInfo") or {}, it.get("chatItem") or {}
+                if info.get("type") != "direct" or (ci.get("chatDir") or {}).get("type") != "directRcv":
+                    continue
+                if not self.owner() or (info.get("contact") or {}).get("contactId") != self.owner()["id"]:
+                    continue
+                content = ci.get("content") or {}
+                if content.get("type") != "rcvMsgContent":
+                    continue
+                text = ((content.get("msgContent") or {}).get("text") or "").strip()
+                if text.startswith("/"):
+                    threading.Thread(target=self._command, args=(text,), daemon=True).start()
+
+    def _delete_contact(self, cid):
+        try:
+            if self.connected():
+                self.client.delete_contact(cid)
+        except (OSError, WSError):
+            pass
+
+    # ------------------------------------------------------------------ vincular / desvincular
+    def link(self):
+        if not self.connected():
+            raise RuntimeError("El bot de SimpleX no está en marcha (servicio simplex-bot).")
+        link, pcc = self.client.invitation(self.uid)
+        with self.lock:
+            self.pending_link = {"link": link, "pcc": pcc, "until": time.time() + LINK_SECS}
+        return {"link": link, "expires": int(self.pending_link["until"])}
+
+    def unlink(self):
+        o = self.owner()
+        with self.lock:
+            self.state.pop("owner", None)
+            self.pending_link = None
+        self._save_state()
+        if o:
+            try:
+                self.client.send_text(o["id"], "Este móvil se ha desvinculado del panel ASB. No recibirás más avisos.")
+            except (OSError, WSError, AttributeError):
+                pass
+            self._delete_contact(o["id"])
+        return {"ok": True}
+
+    def test(self):
+        if not self.owner():
+            raise RuntimeError("Primero vincula tu móvil.")
+        if not self.connected():
+            raise RuntimeError("El bot de SimpleX no está conectado.")
+        ok = self.send("Aviso de prueba del panel ASB. Si lo lees, los avisos funcionan.", record=False)
+        return {"ok": ok, "message": "Enviado" if ok else "En cola: se enviará cuando haya conexión"}
+
+    def status(self):
+        p = self.pending_link
+        if p and time.time() > p["until"]:
+            p = self.pending_link = None
+        o = self.owner()
+        return {
+            "connected": self.connected(),
+            "error": None if self.connected() else self.last_error,
+            "owner": {"name": o["name"], "since": o["since"]} if o else None,
+            "unlinked_by_phone": self.state.get("unlinked_by_phone") if not o else None,
+            "pending": {"link": p["link"], "expires": int(p["until"])} if p else None,
+            "queued": len(self.outbox),
+            "settings": self.settings(),
+            "events": {k: v[0] for k, v in EVENTS.items()},
+            "history": self.state["history"][:20],
+        }
+
+    # ------------------------------------------------------------------ órdenes del móvil
+    def _command(self, text):
+        cmd = text.split()[0].lower()
+        try:
+            if cmd == "/estado":
+                reply = self._estado()
+            elif cmd == "/saldo":
+                reply = self._saldo()
+            elif cmd == "/swaps":
+                reply = self._swaps()
+            else:
+                reply = ("Órdenes (solo lectura):\n/estado – ASB, nodo y minado\n/saldo – saldos del ASB\n"
+                         "/swaps – últimos swaps\n\nEl bot no mueve fondos ni muestra claves.")
+        except Exception as e:  # noqa: BLE001
+            reply = "No se pudo obtener: " + str(e)[:150]
+        self.send(reply, record=False)
+
+    def _estado(self):
+        sv = self.src["service"]()
+        lines = ["ASB: " + ("en marcha" if sv.get("active") == "active" else f"PARADO ({sv.get('active')}/{sv.get('sub')})")]
+        n = self.src["node"]()
+        if n:
+            lines.append("Nodo: " + (f"OK, altura {n.get('height')}" + ("" if n.get("synced", True) else " (sincronizando)")
+                                     if n.get("ok") else "sin respuesta"))
+        q = self.src["quote"]()
+        if q and q.get("ask_price"):
+            lines.append(f"Precio ofrecido: {q.get('ask_price')}")
+        act = [s for s in self._swap_list() if swap_cat(self._state_of(s)) == "en curso"]
+        lines.append(f"Swaps en curso: {len(act)}")
+        j = self.src["job"]()
+        if j and j.get("status") == "running":
+            lines.append(f"Minando {j.get('kind')} «{j.get('text')}» ({(j.get('engine') or 'cpu').upper()})")
+        du = shutil.disk_usage(self.src["disk_path"])
+        lines.append(f"Disco: {100 * du.used // du.total}% usado")
+        return "\n".join(lines)
+
+    def _saldo(self):
+        if not self.settings()["detail"]:
+            return "Los importes están desactivados en el panel (Configuración → Avisos)."
+        b = self.src["balances"]()
+        return f"Bitcoin: {fmt(b.get('btc'), 1e8, 'BTC', 8)}\nMonero: {fmt(b.get('xmr'), 1e12, 'XMR', 6)}"
+
+    def _swaps(self):
+        lst = sorted(self._swap_list(), key=lambda s: str(pick(s, "start_date") or ""), reverse=True)[:5]
+        if not lst:
+            return "No hay swaps."
+        det = self.settings()["detail"]
+        out = []
+        for s in lst:
+            line = f"{str(pick(s, 'start_date') or '')[:16]}  {str(pick(s, 'swap_id', 'id') or '')[:8]}  {swap_cat(self._state_of(s))}"
+            if det:
+                line += f"  {fmt(pick(s, 'btc_amount'), 1e8, 'BTC', 8)}"
+            out.append(line)
+        return "Últimos swaps:\n" + "\n".join(out)
+
+    # ------------------------------------------------------------------ comprobaciones periódicas
+    @staticmethod
+    def _state_of(s):
+        v = pick(s, "state", "status", "swap_state")
+        return json.dumps(v) if isinstance(v, (dict, list)) else v
+
+    def _swap_list(self):
+        d = self.src["swaps"]()
+        return d.get("swaps") or [] if isinstance(d, dict) else []
+
+    def _flag(self, key, bad, need, msg_bad, msg_good, event):
+        """Avisa cuando una condición mala dura `need` comprobaciones seguidas, y cuando se arregla."""
+        n = self.counters.get(key, 0) + 1 if bad else 0
+        self.counters[key] = n
+        flags = self.state["flags"]
+        on = self.settings()["events"].get(event, True)
+        if bad and n >= need and not flags.get(key):
+            flags[key] = True
+            if on:
+                self.send(msg_bad)
+            self._save_state()
+        elif not bad and flags.get(key):
+            flags[key] = False
+            if on:
+                self.send(msg_good)
+            self._save_state()
+
+    def _check_loop(self):
+        time.sleep(20)
+        while True:
+            try:
+                self.check()
+            except Exception as e:  # noqa: BLE001
+                print("avisos: error en la comprobación:", e, flush=True)
+            time.sleep(60)
+
+    def check(self):
+        s = self.settings()
+        ev, det = s["events"], s["detail"]
+        first = "seen_swaps" not in self.state
+
+        # ASB
+        sv = self.src["service"]()
+        self._flag("asb", sv.get("active") != "active", 2, f"🔴 El ASB está parado ({sv.get('active')}/{sv.get('sub')})",
+                   "🟢 El ASB vuelve a estar en marcha", "asb")
+
+        # Nodo
+        n = self.src["node"]()
+        if n:
+            self._flag("node_down", not n.get("ok"), 3, "🔴 El nodo Monero no responde desde hace 3 min",
+                       "🟢 El nodo Monero vuelve a responder", "node")
+            self._flag("node_sync", n.get("ok") and n.get("synced") is False, 10,
+                       "⚠️ El nodo Monero lleva 10 min sin estar sincronizado", "🟢 El nodo Monero está sincronizado", "node")
+
+        # Saldo XMR
+        xmr = self.src["balances"]().get("xmr")
+        if isinstance(xmr, (int, float)):
+            low_was = self.state["flags"].get("xmr_low")
+            limit = s["xmr_min"] * (1.1 if low_was else 1.0) * 1e12  # margen para no avisar en bucle
+            amount = f": {fmt(xmr, 1e12, 'XMR', 4)}" if det else ""
+            self._flag("xmr_low", xmr < limit, 1, f"⚠️ Saldo XMR por debajo de {s['xmr_min']} XMR{amount}",
+                       f"🟢 El saldo XMR vuelve a estar por encima del mínimo{amount}", "xmr_low")
+
+        # Disco
+        du = shutil.disk_usage(self.src["disk_path"])
+        pct = 100 * du.used / du.total
+        self._flag("disk", pct >= s["disk_pct"], 1, f"⚠️ Disco al {pct:.0f}% ({du.free // 2**30} GB libres)",
+                   f"🟢 El disco vuelve a estar al {pct:.0f}%", "disk")
+
+        # GPU (solo si el minero GPU está compilado)
+        if self.src["gpu_expected"]():
+            self._flag("gpu", not self.src["gpu_ok"](), 3, "⚠️ La GPU no responde: el minado irá por CPU. Revisa el driver o ejecuta gpu/build.sh",
+                       "🟢 La GPU vuelve a funcionar", "gpu")
+
+        # Swaps: nuevos y cambios de estado
+        d = self.src["swaps"]()
+        if isinstance(d, dict) and "swaps" in d:
+            seen = self.state.setdefault("seen_swaps", {})
+            for sw in d["swaps"]:
+                sid = str(pick(sw, "swap_id", "id") or "")
+                if not sid:
+                    continue
+                cat = swap_cat(self._state_of(sw))
+                old = seen.get(sid)
+                seen[sid] = cat
+                if first or old == cat:
+                    continue
+                amt = f" · {fmt(pick(sw, 'btc_amount'), 1e8, 'BTC', 8)} ↔ {fmt(pick(sw, 'xmr_amount'), 1e12, 'XMR', 4)}" if det else ""
+                if old is None and cat == "en curso":
+                    ev["swap_new"] and self.send(f"🔄 Swap nuevo {sid[:8]}{amt}")
+                elif cat in ("completado", "depósito devuelto"):
+                    ev["swap_end"] and self.send(f"✅ Swap {sid[:8]} {cat}{amt}")
+                elif cat in ("reembolsado", "fallido", "retenido"):
+                    ev["swap_problem"] and self.send(f"⚠️ Swap {sid[:8]} {cat}{amt}. Míralo en el panel.")
+            self._save_state()
+
+        # Minado
+        res = self.src["vanity"]()
+        seen_v = self.state.get("seen_vanity")
+        ids = [r["id"] for r in res]
+        if seen_v is None:
+            self.state["seen_vanity"] = ids
+        else:
+            for r in res:
+                if r["id"] not in seen_v and ev["found"]:
+                    names = {"btc": "Bitcoin", "xmr": "Monero", "onion": ".onion", "peer": "Peer ID"}
+                    val = r.get("value", "")
+                    shown = val if det or r.get("kind") in ("onion", "peer") else val[:12] + "…"
+                    eng = (r.get("engine") or "cpu").upper()
+                    self.send(f"⛏️ Minado encontrado ({names.get(r.get('kind'), r.get('kind'))}, {eng}, "
+                              f"{r.get('seconds', 0)} s): {shown}")
+            self.state["seen_vanity"] = ids[:200]
+        self._save_state()

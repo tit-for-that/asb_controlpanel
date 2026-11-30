@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuración · Panel ASB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .kv td:first-child { white-space: nowrap; }
+  .kv td.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--text); width: 1%; }
+  .kv td.value { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; max-width: 520px; }
+  .kv td.desc { color: var(--muted); font-size: 12px; }
+  .bool-true { color: var(--ok); } .bool-false { color: var(--muted); }
+  .hidden { color: var(--warn); }
+  .alert { border-left: 3px solid var(--bad); background: color-mix(in srgb, var(--bad) 9%, transparent); padding: 8px 12px; border-radius: 4px; margin-top: 10px; font-size: 13px; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  ul.vals { margin: 0; padding-left: 16px; }
+  .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 6px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  input.edit { font: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; width: 140px;
+               padding: 5px 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  input.edit:focus { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); border-color: var(--accent); }
+  input.edit.changed, label.changed { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 5px; }
+  input[type=password].edit { width: 220px; font-family: inherit; }
+  tr.editable td.key::after { content: " ✎"; color: var(--accent); }
+  .savebar { position: sticky; bottom: 0; z-index: 5; grid-column: 1 / -1; background: var(--card); border: 1px solid var(--accent);
+             border-radius: 10px; padding: 12px 16px; box-shadow: 0 -6px 24px rgba(0,0,0,.35); }
+  .msg-ok { color: var(--ok); } .msg-bad { color: var(--bad); }
+  .diff { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; margin: 6px 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>ASB</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = (s) => { const m = String(s ?? "").match(/[\d.]+/); return m ? parseFloat(m[0]) : NaN; };
+const pct = (x, d = 2) => isFinite(x) ? (x * 100).toFixed(d).replace(/\.?0+$/, "") + " %" : "—";
+
+const SECTIONS = {
+  data: "Datos", network: "Red P2P", bitcoin: "Bitcoin", monero: "Monero",
+  tor: "Tor", maker: "Maker (precios y límites)", "maker.refund_policy": "Política de reembolso",
+};
+
+// Descripciones de las claves conocidas. Las que no aparecen se muestran sin descripción.
+const DESC = {
+  "data.dir": "Carpeta de datos: wallets, base de datos, logs y seed.",
+  "network.listen": "Direcciones y puertos donde el ASB acepta conexiones P2P.",
+  "network.rendezvous_point": "Nodos rendezvous donde se anuncia el ASB para que los clientes lo encuentren.",
+  "network.external_addresses": "Direcciones públicas anunciadas a mano (vacío = solo las detectadas y la .onion).",
+  "bitcoin.electrum_rpc_urls": "Servidores Electrum usados para la wallet BTC y estimar comisiones.",
+  "bitcoin.target_block": "En cuántos bloques se quiere confirmación al estimar comisión (1 = siguiente bloque, la más cara).",
+  "bitcoin.network": "Red de Bitcoin.",
+  "bitcoin.use_mempool_space_fee_estimation": "Consultar también mempool.space para estimar comisiones.",
+  "bitcoin.finality_confirmations": "Confirmaciones que se esperan para dar una transacción BTC por definitiva.",
+  "monero.daemon_url": "Nodo Monero (las credenciales se ocultan).",
+  "monero.network": "Red de Monero.",
+  "monero.trusted_daemon": "Si se confía en el nodo (permite operaciones que un nodo no fiable no debería hacer).",
+  "monero.finality_confirmations": "Confirmaciones que se esperan para dar una transacción XMR por definitiva.",
+  "tor.register_hidden_service": "Publicar el ASB como servicio .onion.",
+  "tor.hidden_service_num_intro_points": "Puntos de introducción del servicio .onion (más = más disponibilidad).",
+  "tor.max_concurrent_rend_requests": "Máximo de conexiones entrantes simultáneas por Tor que se atienden.",
+  "maker.min_buy_btc": "Cantidad mínima de BTC por swap.",
+  "maker.max_buy_btc": "Cantidad máxima de BTC por swap.",
+  "maker.ask_spread": "Margen sobre el precio de mercado (0.02 = 2 %).",
+  "maker.price_ticker_validity_duration_secs": "Segundos que un precio se da por válido antes de considerarlo caducado.",
+  "maker.btc_swap_fee_rate_multiplier": "Multiplicador sobre la comisión estimada en las transacciones BTC del swap.",
+  "maker.btc_redeem_base_fee_multiplier": "Multiplicador de la comisión al cobrar (redeem) el BTC.",
+  "maker.developer_tip": "Propina a los desarrolladores (fracción, 0.01 = 1 %).",
+  "maker.refund_policy.anti_spam_deposit_ratio": "Fracción del BTC que se retiene como depósito anti-spam si el cliente reembolsa (0 = nada).",
+};
+
+function fmt(v) {
+  if (v === true || v === false) return `<span class="bool-${v}">${v ? "sí" : "no"}</span>`;
+  if (Array.isArray(v)) return v.length ? `<ul class="vals">${v.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : '<span class="empty">vacío</span>';
+  if (v === "*** oculto ***") return `<span class="hidden">oculto</span>`;
+  return esc(v);
+}
+
+// ---- estado de edición
+let DATA = null, editing = false, changes = {}, lastSaved = null, password = "";
+
+function editor(full, v) {
+  const spec = DATA.editable[full];
+  const cur = full in changes ? changes[full] : v;
+  const cls = full in changes ? " changed" : "";
+  if (spec[0] === "bool")
+    return `<label class="${cls.trim()}" style="padding:2px 4px"><input type="checkbox" data-key="${esc(full)}" ${cur ? "checked" : ""}> ${cur ? "sí" : "no"}</label>`;
+  const hint = spec[1] !== null ? `${spec[1]} – ${spec[2]}` : "";
+  return `<input class="edit${cls}" data-key="${esc(full)}" value="${esc(cur)}" inputmode="decimal" title="Rango: ${esc(hint)}"> <span class="sub">${esc(hint)}</span>`;
+}
+
+function kvTable(prefix, obj) {
+  const rows = Object.entries(obj).filter(([, v]) => !(v && typeof v === "object" && !Array.isArray(v)));
+  if (!rows.length) return "";
+  return `<div class="scroll"><table class="kv"><tbody>${rows.map(([k, v]) => {
+    const full = prefix + "." + k;
+    const ed = editing && DATA.editable[full];
+    return `<tr class="${ed ? "editable" : ""}"><td class="key">${esc(k)}</td><td class="value">${ed ? editor(full, v) : fmt(v)}</td><td class="desc">${esc(DESC[full] || "")}</td></tr>`;
+  }).join("")}</tbody></table></div>`;
+}
+
+function original(full) {
+  let o = DATA.config;
+  for (const p of full.split(".")) o = o?.[p];
+  return o;
+}
+
+function onInput(e) {
+  const el = e.target, key = el.dataset.key;
+  if (!key) return;
+  const v = el.type === "checkbox" ? el.checked : el.value.trim();
+  if (String(v) === String(original(key))) delete changes[key]; else changes[key] = v;
+  if (el.type === "checkbox") render(DATA); else { el.classList.toggle("changed", key in changes); renderBar(); }
+}
+
+function warnings() {
+  const w = [];
+  const sp = parseFloat(String(changes["maker.ask_spread"] ?? "").replace(",", "."));
+  if (isFinite(sp) && sp >= 0.1) w.push(`Margen del ${pct(sp)}: muy por encima de lo habitual (1–5 %).`);
+  const tip = parseFloat(String(changes["maker.developer_tip"] ?? "").replace(",", "."));
+  if (isFinite(tip) && tip > 0.05) w.push(`Propina del ${pct(tip)}: más alta de lo normal.`);
+  return w;
+}
+
+function renderBar() {
+  const bar = $("#savebar");
+  if (!bar) return;
+  const n = Object.keys(changes).length;
+  let h = "";
+  if (lastSaved) {
+    h += `<div class="msg-ok"><b>Guardado.</b> Copia del archivo anterior en <code>panel/${esc(lastSaved.backup)}</code>.
+      Los cambios no se aplican hasta reiniciar el ASB.</div>
+      <div class="diff">${Object.entries(lastSaved.changed).map(([k, c]) => `${esc(k)}: ${esc(c.antes)} → <b>${esc(c.ahora)}</b>`).join("<br>")}</div>
+      <div class="toolbar" style="margin-top:10px"><button class="primary" id="restart">Reiniciar ASB ahora</button>
+      <span class="sub">Comprueba antes que no haya swaps en curso.</span><span id="rmsg"></span></div>`;
+  } else {
+    const w = warnings();
+    h += `<div class="toolbar"><b>${n ? `${n} cambio${n > 1 ? "s" : ""} sin guardar` : "Modo edición"}</b>
+      <span class="sub">${n ? "" : "Los campos con ✎ se pueden cambiar."}</span>
+      <span style="flex:1"></span>
+      <input type="password" class="edit" id="pw" placeholder="Contraseña de asb-controller" autocomplete="current-password" value="${esc(password)}">
+      <button class="primary" id="save" ${n ? "" : "disabled"}>Guardar</button><button id="cancel">Cancelar</button></div>
+      ${w.map(x => `<div class="alert">${esc(x)}</div>`).join("")}<div id="smsg" class="msg-bad" style="margin-top:6px"></div>`;
+  }
+  bar.innerHTML = h;
+}
+
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+
+async function onClick(e) {
+  const id = e.target.id;
+  if (id === "edit") { editing = true; changes = {}; lastSaved = null; render(DATA); }
+  if (id === "cancel") { editing = false; changes = {}; render(DATA); }
+  if (id === "save") {
+    password = $("#pw").value;
+    if (!password) { $("#smsg").textContent = "Escribe la contraseña."; return; }
+    e.target.disabled = true; $("#smsg").textContent = "Guardando…";
+    try {
+      lastSaved = await post("/api/config", { password, changes });
+      changes = {};
+      DATA = await (await fetch("/api/config", { cache: "no-store" })).json();
+      render(DATA);
+    } catch (err) { $("#smsg").textContent = err.message; e.target.disabled = false; }
+  }
+  if (id === "restart") {
+    if (!confirm("¿Reiniciar el ASB ahora? Estará sin servicio unos segundos.")) return;
+    e.target.disabled = true; $("#rmsg").textContent = "Reiniciando…";
+    try {
+      const r = await post("/api/restart", { password });
+      $("#rmsg").innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
+      setTimeout(() => { editing = false; lastSaved = null; password = ""; render(DATA); }, 4000);
+    } catch (err) { $("#rmsg").innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; e.target.disabled = false; }
+  }
+}
+document.addEventListener("input", onInput);
+document.addEventListener("click", onClick);
+
+function sections(prefix, obj, out) {
+  out.push([prefix, obj]);
+  for (const [k, v] of Object.entries(obj)) if (v && typeof v === "object" && !Array.isArray(v)) sections(prefix + "." + k, v, out);
+  return out;
+}
+
+function stat(title, big, sub, extra = "") {
+  return `<section class="card"><h2>${esc(title)}</h2><div class="big">${big}</div><div class="sub">${sub}</div>${extra}</section>`;
+}
+
+function render(d) {
+  if (d.error) { $("#app").innerHTML = `<section class="card wide"><span class="pill bad">error</span><div class="detail">${esc(d.error)}</div></section>`; return; }
+  const c = d.config, mk = c.maker || {}, bt = c.bitcoin || {}, rp = mk.refund_policy || {};
+  const mkt = num(d.market.average_ask), ask = num(d.market.ask_price);
+  const real = mkt && ask ? ask / mkt - 1 : NaN;
+  let html = "";
+
+  // Resumen de lo importante
+  html += stat("Límites por swap", `${esc(mk.min_buy_btc)} – ${esc(mk.max_buy_btc)} BTC`, "mínimo – máximo que aceptas");
+  html += stat("Margen (ask_spread)", pct(mk.ask_spread), `valor en config: ${esc(mk.ask_spread)}`,
+    `<dl style="margin-top:10px"><dt>Mercado</dt><dd>${esc(d.market.average_ask || "—")}</dd><dt>Tu precio</dt><dd>${esc(d.market.ask_price || "—")}</dd>
+     <dt>Margen real</dt><dd>${pct(real, 1)}</dd></dl>
+     ${mk.ask_spread >= 0.1 ? `<div class="alert">Margen muy alto: pides un ${pct(mk.ask_spread)} más que el mercado. Lo habitual está entre el 1 % y el 5 %; con este precio es difícil que alguien haga swaps contigo.</div>` : ""}`);
+  html += stat("Propina desarrolladores", pct(mk.developer_tip), `developer_tip = ${esc(mk.developer_tip)}`);
+  html += stat("Depósito anti-spam", pct(rp.anti_spam_deposit_ratio), "retenido si el cliente reembolsa");
+  html += stat("Comisiones BTC", `×${esc(mk.btc_swap_fee_rate_multiplier)} / ×${esc(mk.btc_redeem_base_fee_multiplier)}`,
+    `multiplicador swap / redeem · objetivo: ${esc(bt.target_block)} bloque(s)`);
+  if (d.external_redeem) {
+    const r = d.external_redeem;
+    const v = r.error ? `<span class="pill bad">error</span>` : (r.result && (r.result.address || r.result.external_bitcoin_redeem_address)) || null;
+    html += stat("Dirección de cobro BTC", v ? `<span class="mono" style="font-size:13px;overflow-wrap:anywhere">${typeof v === "string" ? esc(v) : v}</span>` : "Wallet interna",
+      v ? "el BTC de los swaps va a esta dirección externa" : "el BTC de los swaps se queda en la wallet del ASB");
+  }
+
+  // Configuración completa
+  for (const [top, obj] of Object.entries(c)) {
+    if (!obj || typeof obj !== "object") continue;
+    for (const [prefix, o] of sections(top, obj, [])) {
+      const t = kvTable(prefix, o);
+      if (t) html += `<section class="card wide"><h2>${esc(SECTIONS[prefix] || prefix)} <span class="tag">[${esc(prefix)}]</span></h2>${t}</section>`;
+    }
+  }
+
+  if (d.exec_start) html += `<section class="card wide"><h2>Arranque del servicio</h2><div class="addr mono">${esc(d.exec_start)}</div></section>`;
+
+  const head = editing ? "" : `<section class="card wide"><div class="toolbar">
+      ${d.can_edit ? `<button class="primary" id="edit">Editar configuración</button>
+        <span class="sub">Se pueden cambiar límites, margen, comisiones, propina, fuentes de precio y depósito anti-spam. Antes de guardar se hace una copia del archivo.</span>`
+      : `<span class="sub">Para editar hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span>`}</div></section>`;
+  html = head + html + (editing ? `<section class="savebar" id="savebar"></section>` : "");
+
+  const y = window.scrollY;
+  $("#app").innerHTML = html;
+  window.scrollTo(0, y);
+  renderBar();
+  $("#meta").textContent = `${d.file} · modificado ${d.modified} · solo lectura (las credenciales se ocultan)`;
+}
+
+fetch("/api/config", { cache: "no-store" }).then(r => r.json()).then(d => { DATA = d; render(d); })
+  .catch(e => { $("#meta").textContent = "No se pudo cargar la configuración: " + e.message; });
+</script>
+</body>
+</html>

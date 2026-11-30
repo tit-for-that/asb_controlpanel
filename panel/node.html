@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nodo Monero · Panel ASB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<script src="/charts.js"></script>
+<style>
+  .kpis { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .nodeurl { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+  .form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .form .field.url { flex: 1 1 320px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .twocol { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>ASB</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtTime = (t) => t ? new Date(t * 1000).toLocaleString("es-ES") : "—";
+const ms = (v) => v === null || v === undefined ? "—" : `${v} ms`;
+let D = null;
+
+function nodeStatus(n) {
+  const l = n && n.last;
+  if (!l) return '<span class="pill warn">sin datos aún</span>';
+  if (!l.ok) return '<span class="pill bad">no responde</span>';
+  if (l.synced === false || l.busy) return '<span class="pill warn">sincronizando</span>';
+  return '<span class="pill ok">funcionando</span>';
+}
+
+function render() {
+  const d = D, p = d.primary || {}, b = d.backup || {};
+  const tile = (t, v, s = "") => `<section class="card"><h2>${t}</h2><div class="big">${v}</div><div class="sub">${s}</div></section>`;
+  const errs = d.health_errors.counts.reduce((a, c) => a + c, 0);
+  let html = `<div class="kpis">
+    ${tile("Nodo en uso", nodeStatus(p), d.using_backup ? "usando el nodo de <b>respaldo</b>" : "nodo principal")}
+    ${tile("Latencia ahora", ms(p.last && p.last.ms), p.last ? "comprobado " + new Date(p.last.t * 1000).toLocaleTimeString("es-ES") : "")}
+    ${tile("Disponibilidad 24 h", p.h24 && p.h24.uptime !== null ? p.h24.uptime + " %" : "—", p.h24 ? `${p.h24.fails} fallos en ${p.h24.samples} comprobaciones` : "")}
+    ${tile("Latencia media / p95", p.h24 && p.h24.ms_avg !== null ? `${p.h24.ms_avg} / ${p.h24.ms_p95} ms` : "—", "últimas 24 h")}
+    ${tile("Fallos health check del ASB", errs, "últimas 24 h, según el log")}
+  </div>`;
+
+  html += `<section class="card wide"><h2>Latencia del nodo en uso · 24 h</h2>
+    <div class="legend"><span><i style="background:var(--s1)"></i>latencia (ms)</span><span><i style="background:var(--bad)"></i>sin respuesta</span></div>
+    <div id="lat"></div><p class="sub">El panel consulta el nodo cada minuto con <code>get_info</code>.</p></section>`;
+
+  html += `<section class="card wide"><h2>Fallos de health check del ASB por hora · 24 h</h2><div id="hc"></div>
+    <p class="sub">Cada fallo es un "Monero daemon RPC health check failed" en el log del ASB: no pudo pedir la altura al nodo y no generó la quote en ese momento.
+      Muchos fallos con latencia baja suelen indicar que el nodo corta conexiones (por ejemplo, por límite de conexiones o de tiempo).</p></section>`;
+
+  html += `<section class="card wide"><h2>Nodos</h2><div class="twocol">
+    <div><h2>Principal ${!d.using_backup ? '<span class="tag">en uso</span>' : ""}</h2>
+      <div class="nodeurl">${esc(d.primary_url || "—")}</div>
+      ${d.using_backup && d.can_edit ? `<div class="form"><button class="btn" data-act="use_primary">Volver al principal</button></div>` : ""}</div>
+    <div><h2>Respaldo ${d.using_backup ? '<span class="tag">en uso</span>' : ""}</h2>
+      ${d.backup_url ? `<div class="nodeurl">${esc(d.backup_url)}</div>
+        <div class="sub" style="margin-top:6px">${nodeStatus(b)} · ${ms(b.last && b.last.ms)} · disponibilidad 24 h: ${b.h24 && b.h24.uptime !== null ? b.h24.uptime + " %" : "—"}</div>
+        ${!d.using_backup && d.can_edit ? `<div class="form"><button class="btn" data-act="use_backup">Cambiar al respaldo</button></div>` : ""}`
+      : '<p class="empty">Sin nodo de respaldo.</p>'}</div>
+  </div>
+  ${d.can_edit ? `<div style="margin-top:18px"><h2>Configurar nodo de respaldo</h2>
+    <div class="form"><input class="field url" id="burl" placeholder="http://usuario:clave@host:18089 (o http://host:18081)" autocomplete="off" spellcheck="false">
+      <button class="btn" data-act="test">Probar</button></div>
+    <div class="form"><input type="password" class="field" id="npw" placeholder="Contraseña de asb-controller">
+      <button class="btn primary" data-act="set_backup">Guardar respaldo</button>
+      ${d.backup_url ? `<button class="btn" data-act="clear_backup">Quitar respaldo</button>` : ""}<span id="nmsg"></span></div>
+    <p class="sub">El panel vigila también el respaldo. Cambiar de nodo edita <code>daemon_url</code> en config.toml (con copia) y reinicia el ASB; no se hace si hay swaps en curso.
+      El cambio es manual: el panel no cambia de nodo solo.</p></div>` : ""}
+  </section>`;
+
+  $("#app").innerHTML = html;
+  Charts.lineChart($("#lat"), {
+    series: [{ name: "latencia", color: "var(--s1)", points: p.series || [], markNulls: true, nullText: "sin respuesta" }],
+    yMin: 0, yFmt: (v) => `${Math.round(v)} ms`, t0: Math.floor(Date.now() / 1000) - 86400, t1: Math.floor(Date.now() / 1000),
+    empty: "Recogiendo datos: aparecerán en unos minutos.",
+  });
+  const hc = d.health_errors;
+  Charts.barChart($("#hc"), {
+    color: "var(--s2)", unit: "fallos",
+    bars: hc.counts.map((v, i) => { const t = hc.start + i * 3600, dt = new Date(t * 1000);
+      return { value: v, label: dt.toLocaleString("es-ES", { weekday: "short", hour: "2-digit", minute: "2-digit" }),
+               tick: i % 3 === 0 ? dt.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "" }; }),
+  });
+  $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")} · se refresca cada 60 s`;
+}
+
+document.addEventListener("click", async (e) => {
+  const act = e.target.dataset.act;
+  if (!act) return;
+  const out = $("#nmsg") || { set innerHTML(v) { alert(v.replace(/<[^>]+>/g, "")); } };
+  const url = ($("#burl") || {}).value || "";
+  const pw = ($("#npw") || {}).value || "";
+  if (act === "test") {
+    if (!url) { out.innerHTML = '<span class="msg-bad">Escribe la URL del nodo.</span>'; return; }
+    if (!pw) { out.innerHTML = '<span class="msg-bad">Escribe la contraseña.</span>'; return; }
+  } else if (!pw) {
+    const p2 = prompt("Contraseña de asb-controller:");
+    if (!p2) return;
+    $("#npw") && ($("#npw").value = p2);
+  }
+  const password = ($("#npw") || {}).value;
+  const body = { password, action: act === "clear_backup" ? "set_backup" : act, url: act === "clear_backup" ? "" : url };
+  if ((act === "use_backup" || act === "use_primary") && !confirm("Esto edita config.toml y reinicia el ASB (unos segundos sin servicio). ¿Seguir?")) return;
+  e.target.disabled = true; out.innerHTML = "…";
+  try {
+    const r = await fetch("/api/node", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error);
+    if (act === "test") out.innerHTML = j.ok ? `<span class="msg-ok">Responde: ${j.ms} ms · altura ${j.height} · ${j.synced ? "sincronizado" : "NO sincronizado"}</span>` : `<span class="msg-bad">No responde: ${esc(j.error)}</span>`;
+    else { out.innerHTML = `<span class="msg-ok">${esc(j.message || "Guardado ✓")}</span>`; setTimeout(load, 1500); }
+  } catch (err) { out.innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; }
+  e.target.disabled = false;
+});
+
+async function load() {
+  const a = document.activeElement;
+  if (a && (a.id === "burl" || a.id === "npw")) return;
+  try { D = await (await fetch("/api/node", { cache: "no-store" })).json(); render(); }
+  catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
+}
+load(); setInterval(load, 60000);
+window.addEventListener("resize", () => D && render());
+</script>
+</body>
+</html>

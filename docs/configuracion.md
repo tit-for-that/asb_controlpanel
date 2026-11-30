@@ -1,0 +1,56 @@
+# Configuración
+
+El panel se configura con variables de entorno en su servicio. Para cambiarlas:
+
+```bash
+sudo systemctl edit asb-panel     # añade líneas Environment=NOMBRE=valor en [Service]
+sudo systemctl restart asb-panel
+```
+
+`install.sh` ya fija las principales (puertos, redes, carpeta y servicio del ASB, URL del RPC).
+
+## Panel
+
+| Variable | Por defecto | Qué es |
+|---|---|---|
+| `PANEL_PORT` | `8090` | Puerto HTTP. Con HTTPS activo solo redirige y sirve `/ca.crt` |
+| `PANEL_TLS_PORT` | `8443` | Puerto HTTPS |
+| `PANEL_TLS` | `1` | `0` desactiva HTTPS y sirve todo por HTTP en `PANEL_PORT` (no recomendado) |
+| `PANEL_TLS_DIR` | `panel/tls` | Carpeta con `server.crt`, `server.key` y `ca.crt` |
+| `PANEL_BIND` | `0.0.0.0` | Dirección en la que escucha |
+| `PANEL_ALLOW` | `192.168.0.0/16,127.0.0.0/8,::1/128` | Redes que pueden conectar; las demás se cortan sin respuesta |
+
+Contraseñas, en la carpeta `panel/` con permisos 600:
+- `panel-password`: contraseña para entrar al panel. Si no existe, se usa la del RPC.
+- `rpc-password`: contraseña de `asb-controller`. También se pide para las acciones que cambian algo.
+
+## ASB
+
+| Variable | Por defecto | Qué es |
+|---|---|---|
+| `ASB_HOME` | `~/asb` | Carpeta con `config.toml` y `data/` |
+| `ASB_CONFIG_FILE` | `$ASB_HOME/config.toml` | |
+| `ASB_LOG_FILE` | `$ASB_HOME/data/logs/swap-all.log` | |
+| `ASB_BTC_DB` | `$ASB_HOME/data/wallet/wallet-post-bdk-1.0/wallet-db.sqlite` | Base de datos de la wallet BTC (solo lectura) |
+| `ASB_SERVICE` | `asb` | Servicio systemd del ASB |
+| `ASB_RPC_URL` | `http://127.0.0.1:9944` | RPC del ASB |
+| `ASB_RPC_PASSWORD_FILE` | `panel/rpc-password` | |
+| `ASB_BIN` | `/usr/local/bin/asb` | Para leer la versión instalada |
+| `ORCHESTRATOR_BIN` | `$ASB_HOME/orchestrator` | Ídem |
+
+## Minado y carteras
+
+| Variable | Por defecto | Qué es |
+|---|---|---|
+| `WALLETS_DIR` | `~/wallets` | Colección de carteras BTC/XMR minadas |
+| `MONERO_CLI` | autodetectado | Ruta de `monero-wallet-cli` (PATH, o `~/Descargas`, `~/Downloads`, `/opt`) |
+| `VANITY_PROCS` | núcleos − 2 | Procesos para el minado por CPU |
+| `VANITY_ENGINE` | `auto` | `cpu` fuerza la CPU aunque haya GPU |
+
+## Avisos
+
+| Variable | Por defecto | Qué es |
+|---|---|---|
+| `AVISOS` | `1` | `0` desactiva los avisos |
+| `SIMPLEX_PORT` | `5225` | Puerto local de la API de `simplex-chat` |
+| `SIMPLEX_SERVICE` | `simplex-bot` | Servicio del bot (para mostrar su estado) |

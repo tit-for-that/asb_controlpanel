@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swaps · Panel ASB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .kpis { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+  tr.swap { cursor: pointer; }
+  tr.swap:hover td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+  tr.detail td { background: var(--bg); }
+  .grid-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px 24px; padding: 6px 2px; }
+  .grid-detail div span { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .grid-detail div code { overflow-wrap: anywhere; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  .mercy { margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>ASB</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtTime = (ts) => { if (!ts) return "—"; const d = new Date(typeof ts === "number" ? ts * 1000 : ts); return isNaN(d) ? esc(ts) : d.toLocaleString("es-ES"); };
+
+// Clasifica el estado en: en curso / completado / reembolsado / retenido / fallido
+function kind(state) {
+  const s = String(state || "").toLowerCase();
+  if (/withheld/.test(s)) return ["retenido", "warn"];
+  if (/mercy/.test(s)) return ["depósito devuelto", "ok"];
+  if (/redeemed|done|complete/.test(s) && !/refund/.test(s)) return ["completado", "ok"];
+  if (/refund|cancel/.test(s)) return ["reembolsado", "warn"];
+  if (/punish|abort|fail|error/.test(s)) return ["fallido", "bad"];
+  return ["en curso", "ok"];
+}
+const pick = (o, ...keys) => { for (const k of keys) if (o[k] !== undefined && o[k] !== null) return o[k]; return undefined; };
+const stateOf = (s) => { const v = pick(s, "state", "status", "swap_state"); return typeof v === "object" ? JSON.stringify(v) : v; };
+function amount(v, unit, div) {
+  if (v === undefined || v === null) return "—";
+  if (typeof v === "number") return `${(v / div).toFixed(unit === "BTC" ? 8 : 12).replace(/\.?0+$/, "")} ${unit}`;
+  return esc(v);
+}
+
+let DATA = null, open = new Set(), filter = "todos";
+
+function render() {
+  const d = DATA;
+  let html = "";
+  if (!d.configured) { $("#app").innerHTML = `<section class="card wide"><div class="notice">RPC sin configurar.</div></section>`; return; }
+  if (d.error) { $("#app").innerHTML = `<section class="card wide"><span class="pill bad">error</span><div class="detail">${esc(d.error)}</div></section>`; return; }
+  const swaps = d.swaps.slice().sort((a, b) => String(pick(b, "start_date") || "").localeCompare(String(pick(a, "start_date") || "")));
+  const counts = {};
+  swaps.forEach(s => { const k = kind(stateOf(s))[0]; counts[k] = (counts[k] || 0) + 1; });
+  const tile = (t, v) => `<section class="card"><h2>${t}</h2><div class="big">${v}</div></section>`;
+  html += `<div class="kpis">${tile("Total", swaps.length)}${tile("En curso", counts["en curso"] || 0)}${tile("Completados", counts["completado"] || 0)}
+    ${tile("Reembolsados", counts["reembolsado"] || 0)}${tile("Depósito retenido", counts["retenido"] || 0)}</div>`;
+
+  const shown = swaps.filter(s => filter === "todos" || kind(stateOf(s))[0] === filter);
+  const filt = ["todos", "en curso", "completado", "reembolsado", "retenido", "fallido"]
+    .map(f => `<button class="btn${f === filter ? " primary" : ""}" data-filter="${f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("");
+
+  let table;
+  if (!swaps.length) table = '<p class="empty">Todavía no hay swaps. Aparecerán aquí en cuanto un cliente haga el primero.</p>';
+  else if (!shown.length) table = '<p class="empty">Ningún swap con ese estado.</p>';
+  else table = `<div class="scroll"><table><thead><tr><th>Fecha</th><th>ID</th><th>BTC</th><th>XMR</th><th>Precio</th><th>Estado</th></tr></thead><tbody>
+    ${shown.map(s => {
+      const id = String(pick(s, "swap_id", "id") || "");
+      const st = stateOf(s), [k, c] = kind(st);
+      const row = `<tr class="swap" data-id="${esc(id)}"><td class="mono" style="white-space:nowrap">${fmtTime(pick(s, "start_date"))}</td>
+        <td class="mono">${esc(id.slice(0, 8))}…</td><td class="mono">${amount(pick(s, "btc_amount"), "BTC", 1e8)}</td>
+        <td class="mono">${amount(pick(s, "xmr_amount"), "XMR", 1e12)}</td><td class="mono">${esc(pick(s, "exchange_rate") ?? "—")}</td>
+        <td><span class="pill ${c}">${esc(k)}</span> <span class="sub">${esc(st || "")}</span></td></tr>`;
+      if (!open.has(id)) return row;
+      const fields = Object.entries(s).map(([key, v]) => `<div><span>${esc(key)}</span><code>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</code></div>`).join("");
+      const mercy = k === "retenido" ? `<div class="mercy"><b>Depósito anti-spam retenido.</b>
+          <input type="password" class="field" id="pw-${esc(id)}" placeholder="Contraseña de asb-controller">
+          <button class="btn primary" data-mercy="${esc(id)}">Devolver depósito</button><span id="m-${esc(id)}"></span></div>` : "";
+      return row + `<tr class="detail"><td colspan="6"><div class="grid-detail">${fields}</div>${mercy}</td></tr>`;
+    }).join("")}</tbody></table></div><p class="sub">Pulsa en un swap para ver todos sus datos.</p>`;
+
+  html += `<section class="card wide"><h2>Historial de swaps</h2><div class="filters">${filt}</div>${table}</section>`;
+  $("#app").innerHTML = html;
+  $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")} · se refresca cada 20 s`;
+}
+
+document.addEventListener("click", async (e) => {
+  const f = e.target.dataset.filter;
+  if (f) { filter = f; return render(); }
+  const m = e.target.dataset.mercy;
+  if (m) {
+    const pw = $("#pw-" + CSS.escape(m)).value, out = $("#m-" + CSS.escape(m));
+    if (!pw) { out.innerHTML = '<span class="msg-bad">Escribe la contraseña.</span>'; return; }
+    if (!confirm(`¿Devolver el depósito anti-spam del swap ${m.slice(0, 8)}…?\n\nEl BTC retenido se libera para el cliente. No se puede deshacer.`)) return;
+    e.target.disabled = true; out.textContent = "Enviando…";
+    try {
+      const r = await fetch("/api/grant-mercy", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ password: pw, swap_id: m }) });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error);
+      out.innerHTML = '<span class="msg-ok">Depósito devuelto ✓</span>'; setTimeout(load, 2000);
+    } catch (err) { out.innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; e.target.disabled = false; }
+    return;
+  }
+  const tr = e.target.closest("tr.swap");
+  if (tr) { const id = tr.dataset.id; open.has(id) ? open.delete(id) : open.add(id); render(); }
+});
+
+async function load() {
+  if (document.activeElement && document.activeElement.type === "password") return; // no borrar lo que se está escribiendo
+  try { DATA = await (await fetch("/api/swaps", { cache: "no-store" })).json(); render(); }
+  catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
+}
+load(); setInterval(load, 20000);
+</script>
+</body>
+</html>

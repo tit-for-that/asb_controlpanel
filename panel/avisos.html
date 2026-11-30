@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avisos · Panel ASB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .qr { background: #fff; border-radius: 10px; padding: 10px; width: 240px; max-width: 100%; }
+  .qr svg { width: 100%; height: auto; display: block; }
+  .ev { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .frm { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .hist td:first-child { white-space: nowrap; color: var(--muted); }
+  .hist td:last-child { white-space: pre-wrap; }
+  ol.steps { padding-left: 20px; margin: 8px 0; } ol.steps li { margin: 4px 0; }
+  .link { font-size: 11px; overflow-wrap: anywhere; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>ASB</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtDate = (t) => t ? new Date(t * 1000).toLocaleString("es-ES") : "—";
+let D = null, editing = false;
+
+async function post(body, needPw = true) {
+  if (needPw) {
+    const pw = $("#pw").value;
+    if (!pw) { msg("Escribe la contraseña de asb-controller", false); $("#pw").focus(); return null; }
+    body.password = pw;
+  }
+  const r = await fetch("/api/avisos", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
+  if (!r.ok) { msg(j.error || "Error", false); return null; }
+  return j;
+}
+function msg(t, ok = true) { const m = $("#msg"); if (m) { m.textContent = t; m.className = ok ? "msg-ok" : "msg-bad"; } }
+
+function botCard(d) {
+  const svc = d.service_active === "active";
+  const pill = d.connected ? '<span class="pill ok">Conectado</span>'
+    : svc ? '<span class="pill warn">Arrancando…</span>' : '<span class="pill bad">Parado</span>';
+  return `<section class="card"><h2>Bot de SimpleX</h2>${pill}
+    <dl style="margin-top:12px"><dt>Servicio</dt><dd class="mono">simplex-bot: ${esc(d.service_active)}</dd>
+    ${d.queued ? `<dt>En cola</dt><dd>${d.queued} aviso(s) pendientes de enviar</dd>` : ""}</dl>
+    ${!d.connected && d.error ? `<div class="sub" style="margin-top:8px">${esc(d.error)}</div>` : ""}
+    ${!svc ? `<div class="notice" style="margin-top:10px">El servicio no está en marcha. Arráncalo en el terminal:<pre>sudo systemctl start simplex-bot</pre></div>` : ""}
+  </section>`;
+}
+
+function phoneCard(d) {
+  let body;
+  if (d.pending) {
+    body = `<p>Escanea este código con la app de SimpleX (<b>+</b> → <b>Escanear / pegar enlace</b>):</p>
+      <div class="qr">${d.pending.qr}</div>
+      <p class="link mono">${esc(d.pending.link)}</p>
+      <p class="sub">Enlace de un solo uso: cuando un móvil lo use, deja de valer. Caduca a las ${new Date(d.pending.expires * 1000).toLocaleTimeString("es-ES")}.
+      Esta página se actualiza sola al conectar.</p>`;
+  } else if (d.owner) {
+    body = `<span class="pill ok">Vinculado</span>
+      <dl style="margin-top:12px"><dt>Contacto</dt><dd>${esc(d.owner.name)}</dd><dt>Desde</dt><dd>${fmtDate(d.owner.since)}</dd></dl>
+      <div class="frm"><button class="btn primary" id="test">Enviar prueba</button>
+      <button class="btn" id="relink">Vincular otro móvil</button><button class="btn" id="unlink">Desvincular</button></div>`;
+  } else {
+    body = `${d.unlinked_by_phone ? `<div class="notice">El móvil borró el chat con el bot el ${fmtDate(d.unlinked_by_phone)}: ya no está vinculado.</div>` : ""}
+      <span class="pill warn">Sin vincular</span>
+      <ol class="steps"><li>Instala SimpleX Chat en el móvil (App Store, Google Play o F-Droid).</li>
+      <li>Pulsa <b>Vincular móvil</b> y escanea el código.</li><li>Recibirás un mensaje de bienvenida del bot.</li></ol>
+      <div class="frm"><button class="btn primary" id="link" ${d.connected ? "" : "disabled"}>Vincular móvil</button></div>`;
+  }
+  return `<section class="card span2"><h2>Tu móvil</h2>${body}</section>`;
+}
+
+function settingsCard(d) {
+  const s = d.settings;
+  const evs = Object.entries(d.events).map(([k, t]) =>
+    `<label class="ev"><input type="checkbox" data-ev="${k}" ${s.events[k] ? "checked" : ""}> ${esc(t)}</label>`).join("");
+  return `<section class="card span2"><h2>Qué avisar</h2>${evs}
+    <div class="frm"><label>Saldo XMR mínimo <input class="field" id="xmr_min" type="number" step="0.1" min="0" value="${esc(s.xmr_min)}" style="width:90px"> XMR</label>
+    <label>Disco al <input class="field" id="disk_pct" type="number" min="50" max="99" value="${esc(s.disk_pct)}" style="width:70px"> %</label></div>
+    <label class="ev" style="margin-top:10px"><input type="checkbox" id="detail" ${s.detail ? "checked" : ""}> Incluir importes y direcciones en los mensajes</label>
+    <p class="sub">Los mensajes van cifrados de extremo a extremo, pero quedan guardados en el móvil. Nunca se envían claves, seeds ni contraseñas.</p>
+  </section>`;
+}
+
+function historyCard(d) {
+  const rows = d.history.map(h => `<tr><td>${fmtDate(h.t)}</td><td>${esc(h.text)}</td></tr>`).join("");
+  return `<section class="card wide"><h2>Últimos avisos</h2>${rows ? `<div class="scroll"><table class="hist">${rows}</table></div>` : '<div class="empty">Todavía no hay avisos.</div>'}
+    <p class="sub">Órdenes que entiende el bot (solo lectura): <code>/estado</code>, <code>/saldo</code>, <code>/swaps</code>, <code>/ayuda</code>.</p></section>`;
+}
+
+function render(d) {
+  const pw = $("#pw") ? $("#pw").value : "";
+  $("#app").innerHTML = botCard(d) + phoneCard(d) + settingsCard(d)
+    + `<section class="card wide"><div class="frm" style="margin-top:0"><input type="password" class="field" id="pw" placeholder="Contraseña de asb-controller (para vincular, desvincular o guardar)" style="min-width:320px" autocomplete="current-password">
+       <button class="btn primary" id="save">Guardar avisos</button><span id="msg"></span></div></section>`
+    + historyCard(d);
+  $("#pw").value = pw;
+  const on = (id, fn) => { const e = $("#" + id); if (e) e.onclick = fn; };
+  on("link", async () => { const j = await post({ action: "link" }); if (j) load(); });
+  on("relink", async () => {
+    if (!confirm("Se generará un enlace nuevo. Cuando otro móvil lo use, el actual dejará de recibir avisos. ¿Seguir?")) return;
+    const j = await post({ action: "link" }); if (j) load();
+  });
+  on("unlink", async () => {
+    if (!confirm("El móvil dejará de recibir avisos y se borrará el contacto del bot. ¿Seguir?")) return;
+    const j = await post({ action: "unlink" }); if (j) { msg("Desvinculado"); load(); }
+  });
+  on("test", async () => { const j = await post({ action: "test" }, false); if (j) msg(j.message, j.ok); });
+  on("save", async () => {
+    const events = {};
+    document.querySelectorAll("[data-ev]").forEach(c => events[c.dataset.ev] = c.checked);
+    const j = await post({ action: "save", settings: { events, xmr_min: $("#xmr_min").value, disk_pct: $("#disk_pct").value, detail: $("#detail").checked } });
+    if (j) { editing = false; msg("Guardado"); }
+  });
+}
+
+async function load() {
+  try {
+    const r = await fetch("/api/avisos", { cache: "no-store" });
+    D = await r.json();
+    render(D);
+    $("#meta").textContent = "Actualizado " + new Date().toLocaleTimeString("es-ES");
+  } catch (e) { $("#meta").textContent = "Error: " + e; }
+}
+$("#app").addEventListener("input", (e) => { if (e.target.id !== "pw") editing = true; });
+load();
+// Mientras se espera a que el móvil escanee, o el bot arranca, refresca solo (sin pisar lo que estés editando).
+setInterval(() => { if (!editing && D && (D.pending || !D.connected)) load(); }, 3000);
+setInterval(() => { if (!editing) load(); }, 30000);
+</script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Updates · Panel ASB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .kpis { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .notes { font-size: 13px; line-height: 1.55; }
+  .notes h3, .notes h4 { font-size: 13px; margin: 12px 0 4px; }
+  .notes ul { margin: 4px 0; padding-left: 20px; }
+  .notes li { margin: 2px 0; }
+  .notes code { font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .rel { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
+  .rel:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+  .relhead { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .relhead b { font-size: 16px; }
+  pre.cmd { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; font-size: 12px; overflow-x: auto; white-space: pre; }
+  ol.steps li { margin: 6px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>ASB</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtDate = (s) => s ? new Date(typeof s === "number" ? s * 1000 : s).toLocaleString("es-ES") : "—";
+
+// Markdown mínimo para las notas de versión (títulos, listas, `código`, **negrita**, enlaces como texto).
+function md(text) {
+  const inline = (t) => esc(t).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  let html = "", inList = false;
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const l = raw.trimEnd();
+    const li = l.match(/^\s*[-*]\s+(.*)$/);
+    if (li) { if (!inList) { html += "<ul>"; inList = true; } html += `<li>${inline(li[1])}</li>`; continue; }
+    if (inList) { html += "</ul>"; inList = false; }
+    const h = l.match(/^(#{1,4})\s+(.*)$/);
+    if (h) html += `<h4>${inline(h[2])}</h4>`;
+    else if (l.trim()) html += `<p style="margin:6px 0">${inline(l)}</p>`;
+  }
+  return html + (inList ? "</ul>" : "");
+}
+
+let CUR = "actual", CFG = "config.toml", BIN = "/usr/local/bin/asb";
+function steps(r, blockers) {
+  const v = r.tag;
+  const pre = blockers && blockers.length ? `<li><b>Antes de nada, quita estas líneas de <code>${esc(CFG)}</code></b> (sección <code>[maker]</code>); con ellas la versión ${esc(v)} no arranca:
+      <pre class="cmd">${blockers.map(b => esc(b.key.split(".").pop())).join("\n")}</pre>
+      Con un solo comando (deja copia en config.toml.bak):
+      <pre class="cmd">sed -i.bak ${blockers.map(b => `-e '/^${esc(b.key.split(".").pop())} *=/d'`).join(" ")} ${esc(CFG)}</pre>
+      La versión instalada (${esc(CUR)}) arranca igual sin ellas: ese cambio se puede hacer ya.</li>` : "";
+  return `<ol class="steps">${pre}
+    <li>Descarga el binario y su firma${r.asb_tar ? "" : " <span class='pill warn'>aún no publicados</span>"}:
+      <pre class="cmd">mkdir -p ~/asb-update && cd ~/asb-update
+curl -LO https://github.com/eigenwallet/core/releases/download/${esc(v)}/asb_${esc(v)}_Linux_x86_64.tar
+curl -LO https://github.com/eigenwallet/core/releases/download/${esc(v)}/asb_${esc(v)}_Linux_x86_64.tar.asc
+curl -LO https://github.com/eigenwallet/core/releases/download/${esc(v)}/asb-controller_${esc(v)}_Linux_x86_64.tar</pre></li>
+    <li>Comprueba la firma (necesitas haber importado antes la clave pública del proyecto con <code>gpg --import</code>):
+      <pre class="cmd">gpg --verify asb_${esc(v)}_Linux_x86_64.tar.asc asb_${esc(v)}_Linux_x86_64.tar</pre></li>
+    <li>Extrae e instala, con el ASB parado:
+      <pre class="cmd">mkdir -p asb_${esc(v)} && tar -xf asb_${esc(v)}_Linux_x86_64.tar -C asb_${esc(v)}
+mkdir -p asb-controller_${esc(v)} && tar -xf asb-controller_${esc(v)}_Linux_x86_64.tar -C asb-controller_${esc(v)}
+sudo systemctl stop asb
+sudo cp ${esc(BIN)} ${esc(BIN)}.bak-${esc(CUR)}
+sudo install -m 755 asb_${esc(v)}/asb ${esc(BIN)}
+sudo install -m 755 asb-controller_${esc(v)}/asb-controller /usr/local/bin/asb-controller
+sudo systemctl start asb
+asb --version</pre></li>
+    <li>Comprueba en la página <a href="/">Estado</a> que el ASB arranca y en <a href="/logs">Logs</a> que no hay errores. Para volver atrás: <code>sudo cp ${esc(BIN)}.bak-${esc(CUR)} ${esc(BIN)}</code> y reinicia.</li>
+  </ol>
+  <p class="sub">Antes de actualizar, mira en <a href="/swaps">Swaps</a> que no haya ninguno en curso.</p>`;
+}
+
+function render(d) {
+  const inst = d.installed || {}, lat = d.latest;
+  CUR = inst.asb || "actual"; CFG = d.config_file || CFG; BIN = d.asb_bin || BIN;
+  const status = d.error && !lat ? `<span class="pill bad">no se pudo comprobar</span>`
+    : d.update_available ? `<span class="pill warn">hay versión nueva</span>` : `<span class="pill ok">al día</span>`;
+  let html = `<div class="kpis">
+    <section class="card"><h2>Versión instalada</h2><div class="big">${esc(inst.asb || "—")}</div><div class="sub">${esc(d.asb_bin || "asb")}</div></section>
+    <section class="card"><h2>Última versión estable</h2><div class="big">${esc(lat ? lat.tag : "—")}</div><div class="sub">${lat ? "publicada " + fmtDate(lat.published) : ""}</div></section>
+    <section class="card"><h2>Estado</h2>${status}<div class="sub" style="margin-top:8px">Comprobado ${fmtDate(d.checked)}${d.error ? " · último error: " + esc(d.error) : ""}</div>
+      <div style="margin-top:10px"><button class="btn" id="check">Comprobar ahora</button></div></section>
+  </div>`;
+
+  if (d.config_blockers && d.config_blockers.length) {
+    html += `<section class="card wide"><div class="alert" style="border-left:3px solid var(--bad);background:color-mix(in srgb,var(--bad) 9%,transparent);padding:10px 14px;border-radius:4px">
+      <b>Tu config.toml no es compatible con ${esc(d.newer[0].tag)}.</b> Tiene ${d.config_blockers.map(b => `<code>${esc(b.key)}</code>`).join(" y ")},
+      que esa versión ya no acepta: el ASB no arrancaría. Quítalas antes de actualizar (ver el primer paso abajo).</div></section>`;
+  }
+  if (d.newer && d.newer.length) {
+    html += `<section class="card wide"><h2>Novedades desde tu versión (${esc(inst.asb)})</h2>
+      ${d.newer.map(r => `<div class="rel"><div class="relhead"><b>${esc(r.tag)}</b><span class="sub">${fmtDate(r.published)}</span>
+        ${r.asb_tar ? '<span class="pill ok">binario Linux disponible</span>' : '<span class="pill warn">binario Linux aún no publicado</span>'}
+        <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Ver en GitHub →</a></div>
+        <div class="notes">${md(r.notes) || '<p class="empty">Sin notas.</p>'}</div></div>`).join("")}
+    </section>`;
+    html += `<section class="card wide"><h2>Cómo actualizar a ${esc(d.newer[0].tag)}</h2>${steps(d.newer[0], d.config_blockers)}</section>`;
+  } else if (lat) {
+    html += `<section class="card wide"><h2>Tu versión: ${esc(lat.tag)}</h2><div class="notes">${md(lat.notes)}</div></section>`;
+  }
+  if (d.preview) html += `<section class="card wide"><h2>Versión de pruebas</h2><p class="sub">Hay una versión <b>${esc(d.preview.tag)}</b> (prerelease, ${fmtDate(d.preview.published)}). No se recomienda para un ASB con fondos reales.</p></section>`;
+  html += `<section class="card wide"><p class="sub" style="margin:0">Fuente: <a href="${esc(d.releases_page)}" target="_blank" rel="noopener noreferrer">${esc(d.releases_page)}</a>. El panel comprueba cada hora como máximo; el menú marca «Updates ●» cuando hay versión nueva.</p></section>`;
+  $("#app").innerHTML = html;
+  $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")}`;
+}
+
+async function load(force) {
+  try { render(await (await fetch("/api/updates" + (force ? "?force=1" : ""), { cache: "no-store" })).json()); }
+  catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
+}
+document.addEventListener("click", (e) => { if (e.target.id === "check") { e.target.disabled = true; e.target.textContent = "Comprobando…"; load(true); } });
+load(false);
+</script>
+</body>
+</html>
