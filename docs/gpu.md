@@ -16,6 +16,31 @@ La GPU puede estar en la misma máquina que el panel o en otra (ver «GPU en red
 
 En Ubuntu, con los módulos ya compilados de la propia distribución (sin DKMS ni entorno gráfico), mira [`scripts/instalar-nvidia.sh`](../scripts/instalar-nvidia.sh). Ajusta la rama del driver (580 en el ejemplo) a la que soporte tu tarjeta y tu versión de Ubuntu, y reinicia.
 
+### Debian 13 (trixie)
+
+1. Activa `contrib non-free non-free-firmware` en los repositorios. En el formato clásico (`/etc/apt/sources.list`):
+   ```bash
+   sudo sed -i -E '/^deb(-src)? https?:/ s/ main( .*)?$/ main contrib non-free non-free-firmware/' /etc/apt/sources.list
+   sudo sed -i 's/^deb cdrom:/# deb cdrom:/' /etc/apt/sources.list
+   ```
+   Si tu sistema usa `/etc/apt/sources.list.d/debian.sources`, cambia allí la línea `Components:`.
+2. Instala el driver **propietario** (`nvidia-kernel-dkms`) y CUDA:
+   ```bash
+   sudo apt update && sudo apt install -y linux-headers-amd64 nvidia-kernel-dkms firmware-nvidia-gsp nvidia-smi libcuda1 nvidia-cuda-toolkit
+   ```
+3. Si el sistema tiene escritorio y solo vas a usar la GPU para calcular, arranca sin él: `sudo systemctl set-default multi-user.target`.
+4. Reinicia y comprueba con `nvidia-smi` y `nvcc --version`.
+
+> **No uses `nvidia-open-kernel-dkms` (driver 550.163.01) con kernels 6.12.100 o posteriores.** No compila: `nv-pci.c: error: too few arguments to function 'pci_resize_resource'` y `apt` termina con *Se encontraron errores al procesar: nvidia-open-kernel-dkms*. Es el [bug de Debian #1143204](https://bugs.debian.org/1143204): el kernel añadió un argumento a esa función y el módulo *open* aún no lo tiene en cuenta. El módulo propietario del mismo driver sí compila y funciona igual con las RTX recientes. Si ya instalaste el *open*, cámbialo con:
+> ```bash
+> sudo apt install -y nvidia-kernel-dkms nvidia-open-kernel-dkms-
+> sudo dkms status    # debe decir «installed», no «added»
+> ```
+
+Probado con Debian 13, kernel 6.12.118, driver 550.163.01, CUDA 12.4 y una RTX 6000 Ada.
+
+### En cualquier sistema
+
 Comprueba que funciona con `nvidia-smi` y `nvcc --version`.
 
 ## 2. Compilar y verificar
