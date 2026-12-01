@@ -1763,22 +1763,107 @@ def xmr_wallet_files(dest_dir, spend_hex, restore_height):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# Altura Monero conocida, para estimarla sin nodo: bloque 3818629 el 2026-12-01 19:47 UTC; un bloque cada 120 s.
+XMR_CHECKPOINT = (3818629, 1796154420)
+
+
+def xmr_height_estimate(ts=None):
+    """Altura aproximada de la cadena Monero en el momento ts, siempre algo por debajo de la real
+    (margen de 1 día más un 2 % del tiempo desde el punto conocido). Para la altura de inicio de una
+    wallet nueva basta con no pasarse: empezar unos bloques antes solo cuesta segundos."""
+    h0, t0 = XMR_CHECKPOINT
+    blocks = ((ts or time.time()) - t0) / 120
+    return max(0, int(h0 + blocks - 720 - abs(blocks) * 0.02))
+
+
+def _xmr_keys_checked(d):
+    kf = d / "keys.json"
+    if not kf.exists():
+        raise EditError("Esta cartera Monero no la creó el panel: no tiene sus claves para rehacer los archivos")
+    k = json.loads(kf.read_text())
+    if VC.xmr_address(bytes.fromhex(k["spend_key"])) != k["address"]:
+        raise EditError("La clave guardada no corresponde a la dirección de la cartera Monero (archivo dañado)")
+    return k
+
+
+def _xmr_fixed_height(d, k):
+    """Altura de inicio guardada; si es 0 (cartera minada sin nodo al que preguntar), la del día en que se creó."""
+    h = int(k.get("restore_height") or 0)
+    if h:
+        return h
+    info = json.loads((d / "info.json").read_text())
+    return xmr_height_estimate(info.get("created") or (d / "keys.json").stat().st_mtime)
+
+
+def _save_xmr_height(d, k, h):
+    k["restore_height"] = h
+    _write_secret(d / "keys.json", k)
+    info = json.loads((d / "info.json").read_text())
+    info["restore_height"] = h
+    (d / "info.json").write_text(json.dumps(info))
+
+
 def ensure_xmr_files(wid):
     """Crea los archivos de wallet de una cartera Monero que se guardó sin ellos (faltaba monero-wallet-cli)."""
     d = _wdir("xmr", wid)
     if (d / "asb-wallet.keys").exists():
         return
-    kf = d / "keys.json"
-    if not kf.exists():
+    if not (d / "keys.json").exists():
         raise EditError("Esta cartera Monero no tiene archivos de wallet ni claves para crearlos")
-    k = json.loads(kf.read_text())
-    if VC.xmr_address(bytes.fromhex(k["spend_key"])) != k["address"]:
-        raise EditError("La clave guardada no corresponde a la dirección de la cartera Monero (archivo dañado)")
-    xmr_wallet_files(d, k["spend_key"], int(k.get("restore_height") or 0))
+    k = _xmr_keys_checked(d)
+    h = _xmr_fixed_height(d, k)
+    xmr_wallet_files(d, k["spend_key"], h)
+    if h != int(k.get("restore_height") or 0):
+        _save_xmr_height(d, k, h)
     info = json.loads((d / "info.json").read_text())
     info["files"] = True
     info.pop("files_error", None)
     (d / "info.json").write_text(json.dumps(info))
+
+
+def fix_xmr_height(wid):
+    """Rehace los archivos de una cartera Monero minada que se guardó con altura de inicio 0: con altura 0 la
+    wallet revisa la cadena entera desde 2014 (horas de CPU y GB de descargas) sin poder encontrar nada,
+    porque la clave no existía antes de minarla. Si la usa el ASB, se para, se cambian sus archivos
+    (los anteriores quedan en backups/) y vuelve a arrancar solo."""
+    d = _wdir("xmr", wid)
+    k = _xmr_keys_checked(d)
+    if int(k.get("restore_height") or 0):
+        raise EditError(f"Esta cartera ya tiene altura de inicio ({k['restore_height']}); no hace falta corregirla")
+    h = _xmr_fixed_height(d, k)
+    active = wallets_state().get("xmr_active") == wid
+    if active and active_swaps():
+        raise EditError("Hay swaps en curso. No se cambia la wallet del ASB.")
+    tmp = d / ".altura"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(mode=0o700)
+    try:
+        xmr_wallet_files(tmp, k["spend_key"], h)  # antes de parar el ASB: tarda unos segundos
+        if active:
+            live = asb_data_dir() / "monero" / "wallets"
+            bk = HERE / "backups" / f"xmr-altura-{time.strftime('%Y%m%d-%H%M%S')}"
+            bk.mkdir(mode=0o700, parents=True)
+            _stop_asb_and_wait()
+            for f in ("asb-wallet", "asb-wallet.keys", "asb-wallet.address.txt"):
+                if (live / f).exists():
+                    os.replace(live / f, bk / f)
+            for f in ("asb-wallet", "asb-wallet.keys"):
+                os.replace(tmp / f, live / f)
+        else:
+            for f in ("asb-wallet", "asb-wallet.keys"):
+                os.replace(tmp / f, d / f)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    _save_xmr_height(d, k, h)
+    with open(HERE / "backups" / "cambios.log", "a") as fh:
+        fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "wallet_xmr_altura": wid, "altura": h,
+                             "activa": active, "copia": bk.name if active else None}) + "\n")
+    _cache["t"] = 0
+    hs = f"{h:,}".replace(",", ".")
+    if active:
+        return {"ok": True, "message": f"Altura de inicio corregida a {hs}. El ASB vuelve a arrancar en unos 10 s y sincroniza "
+                                       f"desde ahí (minutos, no horas). Los archivos anteriores están en backups/{bk.name}."}
+    return {"ok": True, "message": f"Altura de inicio corregida a {hs}."}
 
 
 def save_mined_wallet(r):
@@ -1805,7 +1890,9 @@ def save_mined_wallet(r):
         if act:
             pr = probe_node(act)
             h = max(0, (pr.get("height") or 0) - 20) if pr.get("ok") else None
-        info["restore_height"] = h or 0
+        if not h:  # sin nodo al que preguntar: por la fecha (nunca 0, que haría revisar la cadena entera)
+            h = xmr_height_estimate()
+        info["restore_height"] = h
         _write_secret(d / "keys.json", {"address": r["value"], "spend_key": sk.hex(), "view_key": vk.hex(), "restore_height": info["restore_height"]})
         try:
             xmr_wallet_files(d, sk.hex(), info["restore_height"])
@@ -2673,6 +2760,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                     return self._json(200, use_btc_wallet(wid) if kind == "btc" else use_xmr_wallet(wid))
                 if a == "use_internal_btc":
                     return self._json(200, set_redeem_address(""))
+                if a == "fix_height" and kind == "xmr":
+                    return self._json(200, fix_xmr_height(wid))
                 if a == "reveal":
                     return self._json(200, reveal_wallet(kind, wid))
                 if a == "trash":
