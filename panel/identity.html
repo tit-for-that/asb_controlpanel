@@ -290,7 +290,10 @@ function render() {
   const keepFocus = document.activeElement && document.activeElement.dataset ? [document.activeElement.dataset.k, document.activeElement.dataset.f, document.activeElement.selectionStart] : null;
   const keepId = document.activeElement && document.activeElement.id && document.activeElement.id.startsWith("g-") ? [document.activeElement.id, document.activeElement.selectionStart] : null;
   const pw = $("#pw") ? $("#pw").value : "";
+  const keepPw = ($("#pw") || {}).value || "", keepMsg = ($("#msg") || {}).innerHTML || "";
   $("#app").innerHTML = html;
+  if ($("#pw")) $("#pw").value = keepPw;
+  if ($("#msg")) $("#msg").innerHTML = keepMsg;
   if (pw) $("#pw").value = pw;
   if (keepFocus && keepFocus[0]) { const el = document.querySelector(`[data-k="${keepFocus[0]}"][data-f="${keepFocus[1]}"]`); if (el) { el.focus(); if (el.setSelectionRange && keepFocus[2] != null) el.setSelectionRange(keepFocus[2], keepFocus[2]); } }
   if (keepId) { const el = document.getElementById(keepId[0]); if (el) { el.focus(); if (el.setSelectionRange && keepId[1] != null) try { el.setSelectionRange(keepId[1], keepId[1]); } catch (_) {} } }
@@ -307,7 +310,14 @@ document.addEventListener("input", (e) => {
 });
 
 async function post(body, needPw) {
-  if (needPw) { body.password = $("#pw").value; if (!body.password) throw new Error("Escribe la contraseña de asb-controller abajo."); }
+  if (needPw) {
+    body.password = $("#pw").value;
+    if (!body.password) {
+      body.password = prompt("Contraseña de asb-controller (la del RPC del ASB, no la de entrar al panel):") || "";
+      if (!body.password) throw new Error("Hace falta la contraseña de asb-controller.");
+      $("#pw").value = body.password;
+    }
+  }
   const r = await fetch("/api/identity", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
   const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status); return j;
 }
@@ -352,6 +362,7 @@ document.addEventListener("click", async (e) => {
       if (f.xmr) lines.push(`• Wallet Monero del ASB → ${f.xmr.value.slice(0, 20)}…\n   (la actual vuelve a Carteras; su XMR deja de estar a la venta hasta que vuelvas a ella)`);
       if (!confirm(`¿Aplicar el grupo «${g.word}»?\n\n${lines.join("\n")}\n\nSe comprueba todo antes de cambiar nada, se guarda copia de lo anterior y el ASB se para una vez (unos 10 s).`)) return;
       msg.innerHTML = "Aplicando…";
+      e.target.disabled = true; e.target.textContent = "Aplicando…";
       const r = await post({ action: "apply_group", id: g.id }, true);
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
     } else if (act === "cancel") {
@@ -404,8 +415,14 @@ document.addEventListener("click", async (e) => {
       const r = await post({ action: "restore", name: e.target.dataset.name }, true);
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
     }
+    // Las acciones de grupo están lejos del mensaje: el resultado se avisa también en una ventana.
+    if (act === "apply_group" || act === "delete_group") alert(msg.textContent);
     setTimeout(load, 800);
-  } catch (err) { if (msg) msg.innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; else alert(err.message); }
+  } catch (err) {
+    if (msg) msg.innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`;
+    if (!msg || /group/.test(act)) alert(err.message);
+    if (/group/.test(act)) setTimeout(load, 800);  // vuelve a activar el botón
+  }
 });
 
 let JOB_EXPECTED = null, HOLD = false;
