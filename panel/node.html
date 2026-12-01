@@ -113,8 +113,7 @@ document.addEventListener("click", async (e) => {
             : act === "set_primary" ? (($("#purl") || {}).value || "").trim() : (($("#burl") || {}).value || "").trim();
   if ((act === "test" || act === "set_primary") && !url) { out.innerHTML = '<span class="msg-bad">Escribe la URL del nodo.</span>'; return; }
   if (!($("#npw") || {}).value) {
-    if (act === "test") { out.innerHTML = '<span class="msg-bad">Escribe la contraseña.</span>'; return; }
-    const p2 = prompt("Contraseña de asb-controller:");
+    const p2 = await askRpcPassword();
     if (!p2) return;
     $("#npw") && ($("#npw").value = p2);
   }

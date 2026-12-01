@@ -313,7 +313,7 @@ async function post(body, needPw) {
   if (needPw) {
     body.password = $("#pw").value;
     if (!body.password) {
-      body.password = prompt("Contraseña de asb-controller (la del RPC del ASB, no la de entrar al panel):") || "";
+      body.password = await askRpcPassword() || "";
       if (!body.password) throw new Error("Hace falta la contraseña de asb-controller.");
       $("#pw").value = body.password;
     }

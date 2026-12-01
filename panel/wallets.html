@@ -131,10 +131,10 @@ function destBox(extAddr, err, canEdit) {
 async function saveDest() {
   const mode = document.querySelector('input[name=dmode]:checked')?.value;
   const address = mode === "ext" ? ($("#daddr")?.value || "").trim() : "";
-  const password = $("#dpw").value;
   const msg = $("#dmsg");
   if (mode === "ext" && !address) { msg.innerHTML = '<span class="msg-bad">Escribe la dirección.</span>'; return; }
-  if (!password) { msg.innerHTML = '<span class="msg-bad">Escribe la contraseña.</span>'; return; }
+  const password = $("#dpw").value || await askRpcPassword();
+  if (!password) return;
   const q = mode === "ext"
     ? `¿Enviar el BTC de los swaps a esta dirección?\n\n${address.slice(0, 8)} … ${address.slice(-8)}\n\nComprueba el principio y el final en tu monedero.`
     : "¿Volver a cobrar en la wallet interna del ASB?";

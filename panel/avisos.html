@@ -33,8 +33,9 @@ let D = null, editing = false;
 
 async function post(body, needPw = true) {
   if (needPw) {
-    const pw = $("#pw").value;
-    if (!pw) { msg("Escribe la contraseña de asb-controller", false); $("#pw").focus(); return null; }
+    const pw = $("#pw").value || await askRpcPassword();
+    if (!pw) return null;
+    $("#pw").value = pw;
     body.password = pw;
   }
   const r = await fetch("/api/avisos", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });

@@ -96,8 +96,8 @@ document.addEventListener("click", async (e) => {
   if (f) { filter = f; return render(); }
   const m = e.target.dataset.mercy;
   if (m) {
-    const pw = $("#pw-" + CSS.escape(m)).value, out = $("#m-" + CSS.escape(m));
-    if (!pw) { out.innerHTML = '<span class="msg-bad">Escribe la contraseña.</span>'; return; }
+    const pw = $("#pw-" + CSS.escape(m)).value || await askRpcPassword(), out = $("#m-" + CSS.escape(m));
+    if (!pw) return;
     if (!confirm(`¿Devolver el depósito anti-spam del swap ${m.slice(0, 8)}…?\n\nEl BTC retenido se libera para el cliente. No se puede deshacer.`)) return;
     e.target.disabled = true; out.textContent = "Enviando…";
     try {

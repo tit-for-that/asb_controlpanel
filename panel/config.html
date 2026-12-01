@@ -236,8 +236,9 @@ async function onClick(e) {
   if (id === "edit") { editing = true; changes = {}; lastSaved = null; render(DATA); }
   if (id === "cancel") { editing = false; changes = {}; render(DATA); }
   if (id === "save") {
-    password = $("#pw").value;
-    if (!password) { $("#smsg").textContent = "Escribe la contraseña."; return; }
+    password = $("#pw").value || await askRpcPassword() || "";
+    if (!password) return;
+    $("#pw").value = password;
     e.target.disabled = true; $("#smsg").textContent = "Guardando…";
     try {
       lastSaved = await post("/api/config", { password, changes });
@@ -247,7 +248,7 @@ async function onClick(e) {
     } catch (err) { $("#smsg").textContent = err.message; e.target.disabled = false; }
   }
   if (id === "fixobs" || id === "restart2") {
-    const pw = password || prompt("Contraseña de asb-controller (la del RPC del ASB, no la de entrar al panel):");
+    const pw = password || await askRpcPassword();
     if (!pw) return;
     e.target.disabled = true;
     try {
