@@ -30,12 +30,12 @@ yesd() { local a; read -r -p "  $1 [S/n]: " a; [[ ! "$a" =~ ^[nN] ]]; }
 . "$HERE/lib-sistema.sh"
 
 [ "$(id -u)" -ne 0 ] || die "Ejecútalo con tu usuario normal, no como root."
-for c in curl gpg tar python3 sudo; do command -v "$c" >/dev/null || die "Falta «$c» ($(pkg_hint curl gnupg python))"; done
+for c in curl gpg tar python3 sudo; do command -v "$c" >/dev/null || die "Falta «${c}» ($(pkg_hint curl gnupg python))"; done
 case "$(uname -m)" in x86_64) ARCH=x86_64 ;; aarch64|arm64) ARCH=aarch64 ;; *) die "Arquitectura no soportada: $(uname -m)" ;; esac
 PLAT=Linux; es_mac && PLAT=Darwin   # nombre del sistema en los archivos de las releases de eigenwallet
 
 if svc_exists "$ASB_SERVICE"; then
-  warn "Ya existe el servicio «$ASB_SERVICE»."
+  warn "Ya existe el servicio «${ASB_SERVICE}»."
   yes "¿Seguir de todas formas (solo para actualizar binarios o rehacer la configuración)?" || exit 0
 fi
 
@@ -235,7 +235,7 @@ PY
 fi
 
 # ------------------------------------------------------------------------------------------------ 5. servicio
-say "ASB · 5/5 · Servicio «$ASB_SERVICE»"
+say "ASB · 5/5 · Servicio «${ASB_SERVICE}»"
 if es_mac; then
   for v in "$ASB_HOME" "$BIN_DIR"; do [[ "$v" != *" "* ]] || die "Las rutas no pueden llevar espacios en macOS: $v"; done
   # shellcheck disable=SC2086

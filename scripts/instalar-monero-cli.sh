@@ -26,7 +26,7 @@ case "$OS-$(uname -m)" in
   *) die "Sistema no soportado: $OS $(uname -m)" ;;
 esac
 if es_mac; then
-  for c in curl gpg tar bzip2; do command -v "$c" >/dev/null || die "Falta «$c» (brew install gnupg)"; done
+  for c in curl gpg tar bzip2; do command -v "$c" >/dev/null || die "Falta «${c}» (brew install gnupg)"; done
 else
   for c in curl gpg tar bzip2 sha256sum; do
     command -v "$c" >/dev/null || { sudo apt-get install -y curl gnupg tar bzip2 coreutils >/dev/null && break; }

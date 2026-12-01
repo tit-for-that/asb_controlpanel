@@ -31,12 +31,12 @@ fi
 ok "openssl"
 if es_mac; then
   [ "$(uname -m)" = arm64 ] || warn "Este Mac no es Apple Silicon: debería funcionar, pero solo se ha probado en Apple Silicon"
-  for c in curl launchctl sudo; do command -v "$c" >/dev/null || die "Falta «$c»"; done
+  for c in curl launchctl sudo; do command -v "$c" >/dev/null || die "Falta «${c}»"; done
   sudo -v || die "Tu usuario necesita ser administrador (se usa sudo para instalar los programas en /usr/local/bin)"
   ok "launchd (servicios de tu usuario, en ~/Library/LaunchAgents)"
 else
   command -v systemctl >/dev/null || die "Hace falta systemd"
-  for c in curl ip ss sudo; do command -v "$c" >/dev/null || die "Falta «$c» (sudo apt install curl iproute2 sudo)"; done
+  for c in curl ip ss sudo; do command -v "$c" >/dev/null || die "Falta «${c}» (sudo apt install curl iproute2 sudo)"; done
   sudo -v || die "Tu usuario necesita sudo (en Debian: su -c 'usermod -aG sudo $ME' y vuelve a entrar)"
   ok "systemd"
 fi
@@ -47,7 +47,7 @@ ASB_SERVICE="$(ask "Nombre del servicio del ASB" "asb")"
 ASB_RPC_PORT="${ASB_RPC_PORT:-9944}"
 ASB_JUST_INSTALLED=0
 if ! svc_exists "$ASB_SERVICE"; then
-  warn "No hay ningún ASB instalado como servicio «$ASB_SERVICE»."
+  warn "No hay ningún ASB instalado como servicio «${ASB_SERVICE}»."
   if yes "¿Instalarlo ahora? (descarga la última versión de eigenwallet, verifica su firma y lo configura)"; then
     ASB_HOME="$(ask "Carpeta del ASB" "$HOME/asb")"; ASB_HOME="${ASB_HOME/#\~/$HOME}"
     ASB_HOME="$ASB_HOME" ASB_HOME_FIXED=1 ASB_SERVICE="$ASB_SERVICE" ASB_RPC_PORT="$ASB_RPC_PORT" PANEL_APP="$APP" \
@@ -62,7 +62,7 @@ fi
 if svc_exists "$ASB_SERVICE"; then
   ok "servicio $ASB_SERVICE encontrado"
   SU="$(svc_user "$ASB_SERVICE")"
-  [ -z "$SU" ] || [ "$SU" = "$ME" ] || warn "El ASB se ejecuta como «$SU» y el panel lo hará como «$ME»: para reiniciar el ASB desde el panel tienen que ser el mismo usuario"
+  [ -z "$SU" ] || [ "$SU" = "$ME" ] || warn "El ASB se ejecuta como «${SU}» y el panel lo hará como «${ME}»: para reiniciar el ASB desde el panel tienen que ser el mismo usuario"
 else
   warn "No existe el servicio $ASB_SERVICE: el panel no podrá mostrar su estado ni reiniciarlo"
 fi
