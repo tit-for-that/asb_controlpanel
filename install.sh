@@ -176,3 +176,12 @@ echo "  Abre:  https://${LAN_IP:-IP-DE-ESTE-EQUIPO}:$TLS_PORT"
 echo "  Para que el navegador no avise, instala la autoridad en tus equipos: http://${LAN_IP:-IP}:$PORT/ca.crt"
 echo "  (huella: $(openssl x509 -in "$APP/tls/ca.crt" -noout -fingerprint -sha256 | cut -d= -f2))"
 echo "  Instrucciones: README.md → «Instalar la autoridad en tus equipos»"
+echo
+if [ "$ASB_JUST_INSTALLED" = 1 ] && [ -s "$APP/rpc-password" ]; then
+  echo "  Contraseña de asb-controller (la piden los cambios en el panel: configuración, nodo, swaps…):"
+  echo
+  echo "    $(cat "$APP/rpc-password")"
+  echo
+  warn "Es distinta de la contraseña para entrar al panel. Guárdala en tu gestor de contraseñas."
+fi
+echo "  Para ver la contraseña de asb-controller más tarde:  cat $APP/rpc-password"

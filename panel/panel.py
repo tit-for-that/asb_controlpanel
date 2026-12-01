@@ -170,7 +170,7 @@ def log_summary():
 
 
 CONFIG_FILE = Path(os.environ.get("ASB_CONFIG_FILE", str(ASB_HOME / "config.toml")))
-SECRET_KEY = re.compile(r"pass|secret|token|seed|mnemonic|private|auth", re.I)
+SECRET_KEY = re.compile(r"pass|secret|token|seed|mnemonic|private|auth|api_key", re.I)
 
 
 def mask(obj, key=""):
@@ -219,7 +219,14 @@ def config_data():
     except Exception:  # noqa: BLE001
         out["exec_start"] = None
     out["market"] = market_from_log()
-    out["editable"] = {k: v[0:3] for k, v in EDITABLE.items()}
+    eff = effective_config()
+    out["effective"] = mask(eff) if eff else None
+    try:
+        cur = tomllib.loads(CONFIG_FILE.read_text())
+    except Exception:  # noqa: BLE001
+        cur = {}
+    out["editable"] = {k: list(v) for k, v in edit_specs(eff, cur).items()}
+    out["readonly"] = sorted(READONLY)
     out["can_edit"] = PASSWORD_FILE.exists()
     if PASSWORD_FILE.exists():
         out["external_redeem"] = rpc_call("get_external_bitcoin_redeem_address",
@@ -335,24 +342,111 @@ def wallets_data():
 
 
 # ---------------------------------------------------------------- edición ---
-# Solo estas claves se pueden cambiar desde el panel. Red, nodos, rutas y URLs
-# quedan fuera a propósito: un error ahí deja el ASB sin arrancar.
-# (tipo, mínimo, máximo)
-EDITABLE = {
+# Se puede cambiar cualquier clave que el ASB conozca, esté o no en config.toml (las que faltan
+# usan el valor por defecto del ASB). Solo quedan fuera la carpeta de datos y las redes: cambiarlas
+# deja al ASB sin sus wallets. Todo cambio pasa antes por `asb config` y se guarda copia.
+READONLY = {"data.dir", "bitcoin.network", "monero.network"}
+URL_RE = re.compile(r"^(https?|wss?|tcp|ssl)://[^\s\"'\\]+$")
+# (tipo, mínimo, máximo). Las claves que no están aquí toman el tipo del valor que da el ASB.
+SCHEMA = {
+    "network.listen": ("maddrs", None, None),
+    "network.rendezvous_point": ("maddrs", None, None),
+    "network.external_addresses": ("maddrs", None, None),
+    "network.prometheus_port": ("int", 1, 65535),
+    "bitcoin.electrum_rpc_urls": ("urls", None, None),
+    "bitcoin.target_block": ("int", 1, 1008),
+    "bitcoin.finality_confirmations": ("int", 1, 100),
+    "bitcoin.use_mempool_space_fee_estimation": ("bool", None, None),
+    "monero.daemon_url": ("nodeurl", None, None),
+    "monero.finality_confirmations": ("int", 1, 1000),
+    "monero.trusted_daemon": ("bool", None, None),
+    "monero.lock_rebuild_confirmations": ("int", 1, 1000),
+    "monero.lock_construction_cooldown_secs": ("int", 0, 86400),
+    "tor.hidden_service_num_intro_points": ("int", 1, 20),
+    "tor.max_concurrent_rend_requests": ("int", 1, 10000),
+    "tor.wormhole_max_concurrent_rend_requests": ("int", 1, 10000),
+    "tor.wormhole_num_intro_points": ("int", 1, 20),
+    "tor.wormhole_swap_freshness_hours": ("int", 1, 87600),
     "maker.min_buy_btc": ("float", 0.0001, 100),
     "maker.max_buy_btc": ("float", 0.0001, 100),
     "maker.ask_spread": ("float", 0, 1),
     "maker.developer_tip": ("float", 0, 0.2),
     "maker.btc_swap_fee_rate_multiplier": ("float", 1, 3),
     "maker.btc_redeem_base_fee_multiplier": ("decstr", 1, 10),
-    "maker.price_ticker_source_kraken_enabled": ("bool", None, None),
-    "maker.price_ticker_source_bitfinex_enabled": ("bool", None, None),
     "maker.price_ticker_validity_duration_secs": ("int", 10, 86400),
     "maker.price_ticker_rest_poll_interval_exolix_secs": ("int", 1, 3600),
+    "maker.price_ticker_source_exolix_api_key": ("secret", None, None),
+    "maker.external_bitcoin_redeem_address": ("btcaddr", None, None),
+    "maker.wallet_snapshot_cache_ttl_secs": ("int", 0, 3600),
+    "maker.hermes_funding_amount_piconero": ("int", 0, 10**13),
+    "maker.hermes_min_swap_amount": ("float", 0, 100),
     "maker.refund_policy.anti_spam_deposit_ratio": ("float", 0, 0.2),
-    "bitcoin.target_block": ("int", 1, 1008),
-    "bitcoin.use_mempool_space_fee_estimation": ("bool", None, None),
 }
+
+
+def flatten(obj, prefix=""):
+    out = {}
+    for k, v in (obj or {}).items():
+        full = f"{prefix}.{k}" if prefix else k
+        if isinstance(v, dict):
+            out.update(flatten(v, full))
+        else:
+            out[full] = v
+    return out
+
+
+def edit_specs(eff, cur):
+    """Claves editables y su tipo: todas las del ASB (eff) y las del archivo (cur), menos READONLY."""
+    vals = {**flatten(cur), **flatten(eff)}
+    specs = {}
+    for k, v in vals.items():
+        if k in READONLY:
+            continue
+        if k in SCHEMA:
+            specs[k] = SCHEMA[k]
+        elif SECRET_KEY.search(k) and not k.endswith(("_url", "_urls")):
+            specs[k] = ("secret", None, None)
+        elif isinstance(v, bool):
+            specs[k] = ("bool", None, None)
+        elif isinstance(v, int):
+            specs[k] = ("int", 0, None)
+        elif isinstance(v, float):
+            specs[k] = ("float", 0, None)
+        elif isinstance(v, list):
+            specs[k] = ("urls", None, None) if k.endswith("_urls") else ("list", None, None)
+        elif k.endswith("_url"):
+            specs[k] = ("url", None, None)
+        else:
+            specs[k] = ("str", None, None)
+    return specs
+
+
+_eff_cache = {"key": None, "val": None}
+
+
+def effective_config():
+    """La configuración que usa de verdad el ASB (con sus valores por defecto), según `asb config`.
+    Se guarda en caché mientras no cambien config.toml ni el binario del ASB."""
+    try:
+        st, bst = CONFIG_FILE.stat(), os.stat(ASB_BIN)
+    except OSError:
+        return None
+    key = (st.st_mtime_ns, st.st_size, bst.st_mtime_ns, bst.st_size)
+    if _eff_cache["key"] == key:
+        return _eff_cache["val"]
+    val = None
+    try:
+        r = subprocess.run([ASB_BIN, "--config", str(CONFIG_FILE), "config"], capture_output=True, text=True, timeout=60)
+        m = re.search(r"^\{\s*$", r.stdout, re.M)
+        if r.returncode == 0 and m:
+            val = json.loads(r.stdout[m.start():])
+            if not isinstance(val, dict):
+                val = None
+    except Exception:  # noqa: BLE001
+        val = None
+    _eff_cache.update(key=key, val=val)
+    return val
+
 
 _edit_lock = threading.Lock()
 
@@ -369,8 +463,35 @@ def check_password(pw):
     return hmac.compare_digest(pw.encode(), PASSWORD_FILE.read_text().strip().encode())
 
 
-def coerce(key, value):
-    kind, lo, hi = EDITABLE[key]
+def coerce(key, value, spec):
+    kind, lo, hi = spec
+    if kind in ("urls", "maddrs", "list"):
+        if isinstance(value, str):
+            value = [x.strip() for x in re.split(r"[\n,]", value) if x.strip()]
+        if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+            raise EditError(f"{key}: tiene que ser una lista")
+        value = [x.strip() for x in value if x.strip()]
+        for x in value:
+            if kind == "urls" and not URL_RE.match(x):
+                raise EditError(f"{key}: URL no válida ({x})")
+            if kind == "maddrs" and not re.match(r"^/[^\s\"'\\]+$", x):
+                raise EditError(f"{key}: dirección no válida, tiene que empezar por / ({x})")
+            if re.search(r"[\s\"\\]", x) or "***" in x:
+                raise EditError(f"{key}: valor no válido ({x})")
+        return value
+    if kind in ("str", "url", "secret", "nodeurl", "btcaddr"):
+        if not isinstance(value, str):
+            raise EditError(f"{key}: tiene que ser texto")
+        v = value.strip()
+        if not v or len(v) > 1000 or "***" in v or re.search(r"[\x00-\x1f]", v):
+            raise EditError(f"{key}: valor no válido")
+        if kind == "url" and not URL_RE.match(v):
+            raise EditError(f"{key}: URL no válida")
+        if kind == "nodeurl" and not re.match(r"^https?://[^\s\"'\\]+$", v):
+            raise EditError(f"{key}: la URL debe empezar por http:// o https:// y no llevar espacios ni comillas")
+        if kind == "btcaddr":
+            v = validate_btc_mainnet(v)
+        return v
     try:
         if kind == "bool":
             if isinstance(value, bool):
@@ -382,14 +503,16 @@ def coerce(key, value):
             v = float(str(value).strip().replace(",", "."))
     except (ValueError, TypeError):
         raise EditError(f"{key}: valor no válido ({value!r})")
-    if v < lo or v > hi:
-        raise EditError(f"{key}: debe estar entre {lo} y {hi}")
+    if (lo is not None and v < lo) or (hi is not None and v > hi):
+        raise EditError(f"{key}: debe estar entre {lo} y {hi if hi is not None else '∞'}")
     if kind == "decstr":
         return f"{v:.2f}"
     return v
 
 
 def toml_literal(v):
+    if isinstance(v, list):
+        return "[" + ", ".join(json.dumps(x) for x in v) + "]"
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, str):
@@ -399,26 +522,58 @@ def toml_literal(v):
     return str(v)
 
 
+def _value_end(lines, i):
+    """Última línea del valor que empieza en lines[i] (los arrays pueden ocupar varias)."""
+    depth, j = 0, i
+    while j < len(lines):
+        txt = lines[j] if j > i else lines[j].split("=", 1)[1]
+        txt = re.sub(r'"(?:[^"\\]|\\.)*"|\'[^\']*\'', "", txt).split("#", 1)[0]
+        depth += txt.count("[") - txt.count("]")
+        if depth <= 0:
+            return j
+        j += 1
+    return len(lines) - 1
+
+
 def apply_changes(text, changes):
-    """Cambia valores línea a línea, conservando comentarios y orden."""
+    """Cambia, añade o quita (valor None) claves conservando comentarios y orden.
+    Las que no estaban se añaden al final de su tabla, que se crea si falta."""
     lines = text.splitlines(keepends=True)
-    table = ""
-    pending = dict(changes)
-    for i, line in enumerate(lines):
-        s = line.strip()
-        m = re.match(r"^\[([A-Za-z0-9_.\-]+)\]\s*(#.*)?$", s)
-        if m:
-            table = m.group(1)
-            continue
-        m = re.match(r"^(\s*)([A-Za-z0-9_\-]+)(\s*=\s*)(.*?)(\s*)$", line.rstrip("\r\n"))
-        if not m:
-            continue
-        full = f"{table}.{m.group(2)}" if table else m.group(2)
-        if full in pending:
-            nl = line[len(line.rstrip("\r\n")):]
-            lines[i] = f"{m.group(1)}{m.group(2)}{m.group(3)}{toml_literal(pending.pop(full))}{nl}"
-    if pending:
-        raise EditError("No se encontraron en config.toml: " + ", ".join(pending))
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    for full, val in changes.items():
+        table, key = full.rsplit(".", 1) if "." in full else ("", full)
+        cur, header, hit = "", (0 if table == "" else None), None
+        i = 0
+        while i < len(lines):
+            st = lines[i].strip()
+            m = re.match(r"^\[([A-Za-z0-9_.\-]+)\]\s*(#.*)?$", st)
+            if m:
+                cur = m.group(1)
+                if cur == table and header is None:
+                    header = i + 1
+                i += 1
+                continue
+            m = re.match(r"^(\s*)([A-Za-z0-9_\-]+)(\s*=\s*)", lines[i])
+            if m and cur == table:
+                end = _value_end(lines, i)
+                if m.group(2) == key:
+                    hit = (i, end, m)
+                    break
+                header = end + 1  # las nuevas van tras la última clave de su tabla
+                i = end
+            i += 1
+        if hit:
+            i, j, m = hit
+            if val is None:
+                del lines[i:j + 1]
+            else:
+                lines[i:j + 1] = [f"{m.group(1)}{key}{m.group(3)}{toml_literal(val)}\n"]
+        elif val is not None:
+            if header is None:
+                lines += ["\n", f"[{table}]\n"]
+                header = len(lines)
+            lines.insert(header, f"{key} = {toml_literal(val)}\n")
     return "".join(lines)
 
 
@@ -480,36 +635,52 @@ def asb_validate(text):
         tmp.unlink(missing_ok=True)
     if r.returncode != 0:
         out = re.sub(r"\x1b\[[0-9;]*m", "", (r.stderr or "") + (r.stdout or ""))
-        err = next((l for l in out.splitlines() if l.startswith("Error:")), out.strip().splitlines()[-1:] or ["error desconocido"])
-        err = err if isinstance(err, str) else err[0]
+        lines = [l.strip() for l in out.splitlines() if l.strip()]
+        if "Caused by:" in lines:  # la causa concreta (p. ej. «missing field `min_buy_btc`») es lo útil
+            err = " · ".join(l.lstrip("0123456789: ") for l in lines[lines.index("Caused by:") + 1:][:3])
+        else:
+            err = next((l for l in lines if l.startswith("Error:")), (lines[-1:] or ["error desconocido"])[0])
+        err = err.replace("missing field", "falta la clave")
         raise EditError("El ASB no acepta este cambio: " + scrub(err.replace("Error: ", "")))
 
 
 def save_config(changes):
+    """changes: {clave: valor nuevo, o None para quitarla del archivo (vuelve al valor por defecto)}."""
     import tomllib
     if not isinstance(changes, dict) or not changes:
         raise EditError("No hay cambios")
-    clean = {}
-    for k, v in changes.items():
-        if k not in EDITABLE:
-            raise EditError(f"{k} no se puede editar desde el panel")
-        clean[k] = coerce(k, v)
     with _edit_lock:
         old = CONFIG_FILE.read_text()
         cur = tomllib.loads(old)
+        specs = edit_specs(effective_config(), cur)
+        clean = {}
+        for k, v in changes.items():
+            if k not in specs:
+                raise EditError(f"{k} no se puede editar desde el panel")
+            clean[k] = None if v is None else coerce(k, v, specs[k])
+        flat = flatten(cur)
+        clean = {k: v for k, v in clean.items() if not (v is None and k not in flat)}  # quitar lo que no está: nada que hacer
+        if not clean:
+            raise EditError("No hay cambios")
 
-        def get(key):
-            o = cur
-            for p in key.split("."):
-                o = o.get(p, {}) if isinstance(o, dict) else {}
-            return o
+        def now(key):
+            return clean[key] if key in clean else flat.get(key)
 
-        mn = clean.get("maker.min_buy_btc", get("maker.min_buy_btc"))
-        mx = clean.get("maker.max_buy_btc", get("maker.max_buy_btc"))
+        mn, mx = now("maker.min_buy_btc"), now("maker.max_buy_btc")
         if isinstance(mn, (int, float)) and isinstance(mx, (int, float)) and mn > mx:
             raise EditError("El mínimo no puede ser mayor que el máximo")
+        node_changed = "monero.daemon_url" in clean and clean["monero.daemon_url"] != flat.get("monero.daemon_url")
+        if node_changed and clean["monero.daemon_url"]:
+            r = probe_node(clean["monero.daemon_url"])
+            if not r["ok"]:
+                raise EditError("Ese nodo Monero no responde ahora mismo; no se cambia: " + r.get("error", ""))
+            if r.get("synced") is False:
+                raise EditError("Ese nodo Monero responde pero no está sincronizado; no se cambia")
         new = apply_changes(old, clean)
-        tomllib.loads(new)  # si no es TOML válido, no se escribe nada
+        got = flatten(tomllib.loads(new))  # si no es TOML válido, no se escribe nada
+        for k, v in clean.items():
+            if (k in got) == (v is None) or (v is not None and got[k] != v):
+                raise EditError(f"No se pudo escribir {k} de forma segura en config.toml; edítalo a mano")
         asb_validate(new)
         backups = HERE / "backups"
         backups.mkdir(mode=0o700, exist_ok=True)
@@ -520,7 +691,18 @@ def save_config(changes):
         tmp.write_text(new)
         os.chmod(tmp, CONFIG_FILE.stat().st_mode & 0o777)
         os.replace(tmp, CONFIG_FILE)
-        changed = {k: {"antes": get(k), "ahora": v} for k, v in clean.items()}
+        if node_changed:  # que la página Nodo sepa cuál es ahora el principal
+            s = node_settings()
+            nu = clean["monero.daemon_url"] or ""
+            if nu != s.get("backup_url"):
+                s["primary_url"] = nu
+                save_node_settings(s)
+
+        def shown(k, v):
+            if v is None:
+                return "(por defecto)"
+            return "*** oculto ***" if specs[k][0] == "secret" else (scrub(v) if isinstance(v, str) else v)
+        changed = {k: {"antes": shown(k, flat.get(k)), "ahora": shown(k, v)} for k, v in clean.items()}
         with open(backups / "cambios.log", "a") as f:
             f.write(json.dumps({"fecha": stamp, "cambios": changed}, ensure_ascii=False, default=str) + "\n")
     return {"ok": True, "backup": f"backups/config-{stamp}.toml", "changed": changed}

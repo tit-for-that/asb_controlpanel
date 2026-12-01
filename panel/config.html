@@ -27,6 +27,13 @@
   input.edit:focus { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); border-color: var(--accent); }
   input.edit.changed, label.changed { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 5px; }
   input[type=password].edit { width: 220px; font-family: inherit; }
+  input.edit.wide { width: min(460px, 100%); }
+  textarea.edit { font: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; width: min(560px, 100%);
+                  padding: 5px 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg); color: var(--text); resize: vertical; }
+  textarea.edit.changed { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+  .tag.def { color: var(--muted); border-color: var(--line); font-weight: 500; }
+  .nullv { color: var(--muted); font-style: italic; }
+  button.mini { font-size: 11px; font-weight: 500; padding: 2px 7px; margin-left: 6px; }
   tr.editable td.key::after { content: " ✎"; color: var(--accent); }
   .savebar { position: sticky; bottom: 0; z-index: 5; grid-column: 1 / -1; background: var(--card); border: 1px solid var(--accent);
              border-radius: 10px; padding: 12px 16px; box-shadow: 0 -6px 24px rgba(0,0,0,.35); }
@@ -71,6 +78,27 @@ const DESC = {
   "tor.register_hidden_service": "Publicar el ASB como servicio .onion.",
   "tor.hidden_service_num_intro_points": "Puntos de introducción del servicio .onion (más = más disponibilidad).",
   "tor.max_concurrent_rend_requests": "Máximo de conexiones entrantes simultáneas por Tor que se atienden.",
+  "tor.wormhole_enabled": "Servicio .onion adicional y efímero para cada swap (wormhole).",
+  "tor.wormhole_max_concurrent_rend_requests": "Máximo de conexiones simultáneas por cada wormhole.",
+  "tor.wormhole_num_intro_points": "Puntos de introducción de cada wormhole.",
+  "tor.wormhole_swap_freshness_hours": "Horas que se mantiene el wormhole de un swap.",
+  "network.prometheus_port": "Puerto para métricas Prometheus (sin valor = desactivado).",
+  "monero.lock_rebuild_confirmations": "Confirmaciones antes de reconstruir la transacción de bloqueo XMR si hace falta.",
+  "monero.lock_construction_cooldown_secs": "Segundos de espera entre intentos de construir el bloqueo XMR.",
+  "maker.price_ticker_ws_url_kraken": "WebSocket de precios de Kraken.",
+  "maker.price_ticker_ws_url_bitfinex": "WebSocket de precios de Bitfinex.",
+  "maker.price_ticker_rest_url_kucoin": "API de precios de KuCoin.",
+  "maker.price_ticker_rest_url_exolix": "API de precios de Exolix.",
+  "maker.price_ticker_source_kraken_enabled": "Usar Kraken como fuente de precio.",
+  "maker.price_ticker_source_bitfinex_enabled": "Usar Bitfinex como fuente de precio.",
+  "maker.price_ticker_source_kucoin_enabled": "Usar KuCoin como fuente de precio.",
+  "maker.price_ticker_source_exolix_api_key": "Clave de la API de Exolix (sin valor = no se usa Exolix).",
+  "maker.price_ticker_rest_poll_interval_exolix_secs": "Cada cuántos segundos se consulta Exolix.",
+  "maker.external_bitcoin_redeem_address": "Dirección BTC externa donde cobrar los swaps (sin valor = wallet interna).",
+  "maker.wallet_snapshot_cache_ttl_secs": "Segundos que se reutiliza el estado de las wallets.",
+  "maker.hermes_enabled": "Activar Hermes.",
+  "maker.hermes_funding_amount_piconero": "Cantidad para Hermes, en piconero (1 XMR = 10¹² piconero).",
+  "maker.hermes_min_swap_amount": "Swap mínimo para usar Hermes.",
   "maker.min_buy_btc": "Cantidad mínima de BTC por swap.",
   "maker.max_buy_btc": "Cantidad máxima de BTC por swap.",
   "maker.ask_spread": "Margen sobre el precio de mercado (0.02 = 2 %).",
@@ -82,6 +110,7 @@ const DESC = {
 };
 
 function fmt(v) {
+  if (v === null || v === undefined) return '<span class="nullv">sin valor</span>';
   if (v === true || v === false) return `<span class="bool-${v}">${v ? "sí" : "no"}</span>`;
   if (Array.isArray(v)) return v.length ? `<ul class="vals">${v.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : '<span class="empty">vacío</span>';
   if (v === "*** oculto ***") return `<span class="hidden">oculto</span>`;
@@ -91,14 +120,32 @@ function fmt(v) {
 // ---- estado de edición
 let DATA = null, editing = false, changes = {}, lastSaved = null, password = "";
 
+const LISTS = ["urls", "maddrs", "list"], HIDDEN = ["secret", "nodeurl"];
+const inFile = (full) => { let o = DATA.config; for (const p of full.split(".")) o = o?.[p]; return o !== undefined; };
+
 function editor(full, v) {
-  const spec = DATA.editable[full];
-  const cur = full in changes ? changes[full] : v;
-  const cls = full in changes ? " changed" : "";
-  if (spec[0] === "bool")
-    return `<label class="${cls.trim()}" style="padding:2px 4px"><input type="checkbox" data-key="${esc(full)}" ${cur ? "checked" : ""}> ${cur ? "sí" : "no"}</label>`;
-  const hint = spec[1] !== null ? `${spec[1]} – ${spec[2]}` : "";
-  return `<input class="edit${cls}" data-key="${esc(full)}" value="${esc(cur)}" inputmode="decimal" title="Rango: ${esc(hint)}"> <span class="sub">${esc(hint)}</span>`;
+  const spec = DATA.editable[full], kind = spec[0];
+  const has = full in changes, cur = has ? changes[full] : v;
+  const cls = has ? " changed" : "";
+  const reset = inFile(full) && !(has && changes[full] === null)
+    ? `<button class="mini" data-reset="${esc(full)}" title="Quita la clave de config.toml: el ASB usará su valor por defecto">${full === "monero.daemon_url" ? "quitar (pool público)" : "↺ por defecto"}</button>` : "";
+  if (has && cur === null)
+    return `<span class="nullv">se quitará del archivo (valor por defecto del ASB)</span><button class="mini" data-undo="${esc(full)}">deshacer</button>`;
+  if (kind === "bool")
+    return `<label class="${cls.trim()}" style="padding:2px 4px"><input type="checkbox" data-key="${esc(full)}" ${cur ? "checked" : ""}> ${cur ? "sí" : "no"}</label>${reset}`;
+  if (LISTS.includes(kind)) {
+    const txt = Array.isArray(cur) ? cur.join("\n") : String(cur ?? "");
+    return `<textarea class="edit${cls}" data-key="${esc(full)}" rows="${Math.min(10, Math.max(2, txt.split("\n").length + 1))}" spellcheck="false">${esc(txt)}</textarea>
+      <div class="sub">uno por línea</div>${reset}`;
+  }
+  if (HIDDEN.includes(kind)) {
+    const now = v === null || v === undefined ? "sin valor" : (v === "*** oculto ***" ? "oculto" : v);
+    return `<input class="edit wide${cls}" data-key="${esc(full)}" value="${has ? esc(cur) : ""}" placeholder="actual: ${esc(now)} · escribe uno nuevo para cambiarlo" autocomplete="off" spellcheck="false">${reset}`;
+  }
+  const wide = ["str", "url", "btcaddr"].includes(kind) ? " wide" : "";
+  const hint = spec[1] !== null && spec[1] !== undefined ? `${spec[1]} – ${spec[2] ?? "∞"}` : "";
+  return `<input class="edit${wide}${cls}" data-key="${esc(full)}" value="${esc(cur ?? "")}" ${wide ? 'spellcheck="false"' : 'inputmode="decimal"'} ${hint ? `title="Rango: ${esc(hint)}"` : ""}>
+    ${hint ? `<span class="sub">${esc(hint)}</span>` : ""}${reset}`;
 }
 
 function kvTable(prefix, obj) {
@@ -107,12 +154,21 @@ function kvTable(prefix, obj) {
   return `<div class="scroll"><table class="kv"><tbody>${rows.map(([k, v]) => {
     const full = prefix + "." + k;
     const ed = editing && DATA.editable[full];
-    return `<tr class="${ed ? "editable" : ""}"><td class="key">${esc(k)}</td><td class="value">${ed ? editor(full, v) : fmt(v)}</td><td class="desc">${esc(DESC[full] || "")}</td></tr>`;
+    const def = DATA.effective && !inFile(full) ? ' <span class="tag def" title="No está en config.toml: es el valor por defecto del ASB">por defecto</span>' : "";
+    const ro = editing && (DATA.readonly || []).includes(full) ? " (no se cambia desde el panel: cambiarlo deja al ASB sin sus wallets)" : "";
+    return `<tr class="${ed ? "editable" : ""}"><td class="key">${esc(k)}${def}</td><td class="value">${ed ? editor(full, v) : fmt(v)}</td><td class="desc">${esc((DESC[full] || "") + ro)}</td></tr>`;
   }).join("")}</tbody></table></div>`;
 }
 
+// Lo que usa de verdad el ASB: config.toml más sus valores por defecto.
+function merged() {
+  const deep = (a, b) => { const o = { ...(a || {}) }; for (const [k, v] of Object.entries(b || {}))
+    o[k] = v && typeof v === "object" && !Array.isArray(v) ? deep(o[k], v) : v; return o; };
+  return DATA.effective ? deep(DATA.effective, DATA.config) : DATA.config;
+}
+
 function original(full) {
-  let o = DATA.config;
+  let o = merged();
   for (const p of full.split(".")) o = o?.[p];
   return o;
 }
@@ -120,8 +176,15 @@ function original(full) {
 function onInput(e) {
   const el = e.target, key = el.dataset.key;
   if (!key) return;
-  const v = el.type === "checkbox" ? el.checked : el.value.trim();
-  if (String(v) === String(original(key))) delete changes[key]; else changes[key] = v;
+  const kind = DATA.editable[key][0];
+  let v = el.type === "checkbox" ? el.checked : el.value.trim();
+  const o = original(key);
+  if (LISTS.includes(kind)) {
+    v = v.split("\n").map(x => x.trim()).filter(Boolean);
+    if (v.join("\n") === (Array.isArray(o) ? o : []).join("\n")) delete changes[key]; else changes[key] = v;
+  } else if (HIDDEN.includes(kind)) {
+    if (!v) delete changes[key]; else changes[key] = v;
+  } else if (String(v) === String(o ?? "")) delete changes[key]; else changes[key] = v;
   if (el.type === "checkbox") render(DATA); else { el.classList.toggle("changed", key in changes); renderBar(); }
 }
 
@@ -142,13 +205,13 @@ function renderBar() {
   if (lastSaved) {
     h += `<div class="msg-ok"><b>Guardado.</b> Copia del archivo anterior en <code>panel/${esc(lastSaved.backup)}</code>.
       Los cambios no se aplican hasta reiniciar el ASB.</div>
-      <div class="diff">${Object.entries(lastSaved.changed).map(([k, c]) => `${esc(k)}: ${esc(c.antes)} → <b>${esc(c.ahora)}</b>`).join("<br>")}</div>
+      <div class="diff">${Object.entries(lastSaved.changed).map(([k, c]) => `${esc(k)}: ${esc(Array.isArray(c.antes) ? c.antes.join(", ") : c.antes)} → <b>${esc(Array.isArray(c.ahora) ? c.ahora.join(", ") : c.ahora)}</b>`).join("<br>")}</div>
       <div class="toolbar" style="margin-top:10px"><button class="primary" id="restart">Reiniciar ASB ahora</button>
       <span class="sub">Comprueba antes que no haya swaps en curso.</span><span id="rmsg"></span></div>`;
   } else {
     const w = warnings();
     h += `<div class="toolbar"><b>${n ? `${n} cambio${n > 1 ? "s" : ""} sin guardar` : "Modo edición"}</b>
-      <span class="sub">${n ? "" : "Los campos con ✎ se pueden cambiar."}</span>
+      <span class="sub">${n ? "" : "Los campos con ✎ se pueden cambiar. «↺ por defecto» quita la clave del archivo."}</span>
       <span style="flex:1"></span>
       <input type="password" class="edit" id="pw" placeholder="Contraseña de asb-controller" autocomplete="new-password" value="${esc(password)}">
       <button class="primary" id="save" ${n ? "" : "disabled"}>Guardar</button><button id="cancel">Cancelar</button></div>
@@ -166,6 +229,8 @@ async function post(url, body) {
 
 async function onClick(e) {
   const id = e.target.id;
+  if (e.target.dataset.reset) { changes[e.target.dataset.reset] = null; render(DATA); return; }
+  if (e.target.dataset.undo) { delete changes[e.target.dataset.undo]; render(DATA); return; }
   if (id === "edit") { editing = true; changes = {}; lastSaved = null; render(DATA); }
   if (id === "cancel") { editing = false; changes = {}; render(DATA); }
   if (id === "save") {
@@ -204,7 +269,7 @@ function stat(title, big, sub, extra = "") {
 
 function render(d) {
   if (d.error) { $("#app").innerHTML = `<section class="card wide"><span class="pill bad">error</span><div class="detail">${esc(d.error)}</div></section>`; return; }
-  const c = d.config, mk = c.maker || {}, bt = c.bitcoin || {}, rp = mk.refund_policy || {};
+  const c = merged(), mk = c.maker || {}, bt = c.bitcoin || {}, rp = mk.refund_policy || {};
   const mkt = num(d.market.average_ask), ask = num(d.market.ask_price);
   const real = mkt && ask ? ask / mkt - 1 : NaN;
   let html = "";
@@ -239,7 +304,7 @@ function render(d) {
 
   const head = editing ? "" : `<section class="card wide"><div class="toolbar">
       ${d.can_edit ? `<button class="primary" id="edit">Editar configuración</button>
-        <span class="sub">Se pueden cambiar límites, margen, comisiones, propina, fuentes de precio y depósito anti-spam. Antes de guardar se hace una copia del archivo.</span>`
+        <span class="sub">Se puede cambiar cualquier parámetro, esté o no en config.toml (salvo la carpeta de datos y las redes). El ASB comprueba el cambio antes de guardarlo y se hace una copia del archivo.</span>`
       : `<span class="sub">Para editar hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span>`}</div></section>`;
   html = head + html + (editing ? `<section class="savebar" id="savebar"></section>` : "");
 
@@ -247,7 +312,7 @@ function render(d) {
   $("#app").innerHTML = html;
   window.scrollTo(0, y);
   renderBar();
-  $("#meta").textContent = `${d.file} · modificado ${d.modified} · solo lectura (las credenciales se ocultan)`;
+  $("#meta").textContent = `${d.file} · modificado ${d.modified} · ${d.effective ? "con los valores por defecto del ASB" : "solo lo que hay en el archivo"} · las credenciales se ocultan`;
 }
 
 fetch("/api/config", { cache: "no-store" }).then(r => r.json()).then(d => { DATA = d; render(d); })
