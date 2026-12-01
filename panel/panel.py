@@ -5,6 +5,7 @@ Sirve una página en la red local con: estado del servicio, saldos, swaps,
 quote actual y avisos recientes del log. Nunca llama a métodos que revelen
 seeds ni a métodos que muevan fondos.
 """
+import calendar
 import json
 import os
 import re
@@ -13,6 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -104,6 +106,75 @@ def track_onion(r):
     if key != _onion["key"]:
         _onion.update(key=key, since=int(time.time()))
     res["since"] = _onion["since"]
+    res["incoming"] = tor_incoming()
+
+
+# Conexiones que de verdad llegan por Tor. El estado de arti («Bootstrapping», «DegradedReachable»…) no basta:
+# arti vuelve a «Bootstrapping» cada vez que renueva sus puntos de entrada y publica la descripción nueva,
+# y con una conexión lenta eso pasa a menudo, aunque los clientes sigan llegando. Lo que cuenta es si entran
+# conexiones al .onion: el ASB (5.0.x) las anota en tracing-libp2p*.log como «Connection established» con
+# «Listener … /onion3/». Esos archivos ocupan ~65 MB por hora, así que se leen por partes y solo lo nuevo.
+_tin = {"pos": {}, "ok": deque(), "fail": deque(), "t": 0, "has_logs": False}
+_tin_lock = threading.Lock()
+TOR_WINDOW = 3600
+
+
+def _iso_epoch(line):
+    try:
+        return calendar.timegm(time.strptime(line[14:33].decode(), "%Y-%m-%dT%H:%M:%S"))  # {"timestamp":"2026-…
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
+def tor_incoming():
+    """{count, last, rend_fail, window} de la última hora, o None si el ASB no escribe tracing-libp2p*.log."""
+    with _tin_lock:
+        now = time.time()
+        if now - _tin["t"] >= 30:
+            _tin["t"] = now
+            files = sorted(LOG_DIR.glob("tracing-libp2p*.log"))
+            _tin["has_logs"] = bool(files)
+            for f in files:
+                try:
+                    st = f.stat()
+                except OSError:
+                    continue
+                pos = _tin["pos"].get(f.name)
+                if pos is None and st.st_mtime < now - TOR_WINDOW - 300:
+                    _tin["pos"][f.name] = st.st_size  # archivo viejo: no hace falta leerlo
+                    continue
+                pos = pos or 0
+                if st.st_size < pos:
+                    pos = 0
+                try:
+                    with open(f, "rb") as fh:
+                        fh.seek(pos)
+                        rest = b""
+                        while True:
+                            chunk = fh.read(8 << 20)
+                            if not chunk:
+                                break
+                            lines = (rest + chunk).split(b"\n")
+                            rest = lines.pop()
+                            for ln in lines:
+                                if b'"Connection established"' in ln and b"Listener" in ln and b"/onion3/" in ln:
+                                    t = _iso_epoch(ln)
+                                    t and _tin["ok"].append(t)
+                                elif b"Problem while accepting rendezvous request" in ln:
+                                    t = _iso_epoch(ln)
+                                    t and _tin["fail"].append(t)
+                        _tin["pos"][f.name] = fh.tell() - len(rest)
+                except OSError:
+                    continue
+            for gone in set(_tin["pos"]) - {f.name for f in files}:
+                del _tin["pos"][gone]
+            for q in (_tin["ok"], _tin["fail"]):
+                while q and q[0] < now - TOR_WINDOW:
+                    q.popleft()
+        if not _tin["has_logs"]:
+            return None
+        return {"count": len(_tin["ok"]), "last": _tin["ok"][-1] if _tin["ok"] else None,
+                "rend_fail": len(_tin["fail"]), "window": TOR_WINDOW}
 
 
 def service_status():

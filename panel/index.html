@@ -27,7 +27,23 @@ function torCard(on) {
   const mins = v.since ? Math.floor((Date.now() / 1000 - v.since) / 60) : null;
   const dur = mins === null ? "" : mins < 1 ? "desde hace menos de 1 min" : mins < 120 ? `desde hace ${mins} min` : `desde hace ${Math.floor(mins / 60)} h`;
   let pill, text;
-  if (!v.reachable) {
+  const inc = v.incoming;  // conexiones que de verdad entraron por Tor en la última hora (null si el ASB no las anota)
+  const ago = inc && inc.last ? Math.max(0, Math.floor((Date.now() / 1000 - inc.last) / 60)) : null;
+  const agoTxt = ago === null ? "" : ago < 1 ? "hace menos de 1 min" : ago < 120 ? `hace ${ago} min` : `hace ${Math.floor(ago / 60)} h`;
+  const failTxt = inc && inc.rend_fail ? ` ${inc.rend_fail} intentos de clientes no llegaron a completarse (normal con conexiones lentas: el cliente lo reintenta).` : "";
+  if (inc && inc.count > 0) {
+    pill = `<span class="pill ok">Accesible · ${inc.count} conexiones por Tor en la última hora</span>`;
+    text = `Los clientes llegan al ASB por Tor; la última conexión entró ${agoTxt}.${failTxt}`
+      + (!v.reachable || p ? ` Tor dice «${v.state || "?"}» porque está renovando su publicación (pasa a menudo); las anteriores siguen valiendo y la gente sigue entrando.` : "");
+    return `<section class="card"><h2>Servicio Tor</h2>${pill}
+      <p class="sub" style="margin:8px 0 0">${esc(text)}</p>
+      ${p ? `<details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Detalle técnico</summary>
+        <div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(p)}</div></details>` : ""}</section>`;
+  }
+  if (inc && !v.reachable) {
+    pill = `<span class="pill bad">No accesible</span>`;
+    text = `Ninguna conexión ha entrado por Tor en la última hora y Tor dice «${v.state || "?"}».${failTxt} Si sigue así, revisa la conexión a internet y el log del ASB.`;
+  } else if (!v.reachable) {
     pill = `<span class="pill bad">No accesible</span>`;
     text = "Los clientes no pueden encontrar el ASB por Tor ahora mismo. Si dura más de unos minutos, revisa la conexión a internet y el log del ASB.";
   } else if (v.state === "Running" && !p) {
