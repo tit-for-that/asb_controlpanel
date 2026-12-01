@@ -14,18 +14,26 @@
   input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); border-color: var(--accent); }
   button { font: inherit; font-weight: 650; width: 100%; padding: 10px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
   button:disabled { opacity: .6; }
+  .user { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  label.keep { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); margin: 0 0 14px; cursor: pointer; }
+  label.keep input { width: auto; margin: 0; }
   #msg { color: var(--bad); font-size: 13px; min-height: 18px; margin-top: 10px; }
 </style>
 </head>
 <body>
-<form class="box" id="f">
+<form class="box" id="f" method="post" action="/login">
   <h1>Panel <span>ASB</span></h1>
   <div class="sub">Escribe la contraseña del panel.</div>
-  <input type="password" id="pw" autocomplete="current-password" autofocus placeholder="Contraseña">
+  <input type="text" name="username" id="user" class="user" value="panel-asb" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
+  <input type="password" name="password" id="pw" autocomplete="current-password" autofocus placeholder="Contraseña">
+  <label class="keep"><input type="checkbox" id="keep"> Guardar la contraseña en este navegador</label>
   <button id="b">Entrar</button>
   <div id="msg"></div>
 </form>
 <script>
+const keep = document.getElementById("keep");
+keep.checked = localStorage.getItem("asb_keep_pw") === "1";
+keep.addEventListener("change", () => localStorage.setItem("asb_keep_pw", keep.checked ? "1" : "0"));
 document.getElementById("f").addEventListener("submit", async (e) => {
   e.preventDefault();
   const b = document.getElementById("b"), msg = document.getElementById("msg");
@@ -35,6 +43,10 @@ document.getElementById("f").addEventListener("submit", async (e) => {
       body: JSON.stringify({ password: document.getElementById("pw").value }) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || "Error");
+    if (keep.checked && window.PasswordCredential && navigator.credentials) {
+      // Chrome, Edge…: le pide al gestor de contraseñas del navegador que la guarde (el navegador pregunta antes).
+      try { await navigator.credentials.store(new PasswordCredential(e.target)); } catch (_) {}
+    }
     location.href = "/";
   } catch (err) { msg.textContent = err.message; b.disabled = false; }
 });
