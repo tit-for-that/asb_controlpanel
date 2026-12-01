@@ -150,7 +150,7 @@ function renderBar() {
     h += `<div class="toolbar"><b>${n ? `${n} cambio${n > 1 ? "s" : ""} sin guardar` : "Modo edición"}</b>
       <span class="sub">${n ? "" : "Los campos con ✎ se pueden cambiar."}</span>
       <span style="flex:1"></span>
-      <input type="password" class="edit" id="pw" placeholder="Contraseña de asb-controller" autocomplete="current-password" value="${esc(password)}">
+      <input type="password" class="edit" id="pw" placeholder="Contraseña de asb-controller" autocomplete="new-password" value="${esc(password)}">
       <button class="primary" id="save" ${n ? "" : "disabled"}>Guardar</button><button id="cancel">Cancelar</button></div>
       ${w.map(x => `<div class="alert">${esc(x)}</div>`).join("")}<div id="smsg" class="msg-bad" style="margin-top:6px"></div>`;
   }

@@ -2379,7 +2379,11 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         if not check_password(data.get("password", "")):
             _fails.setdefault(ip, []).append(time.time())
             time.sleep(1.5)
-            return self._json(401, {"error": "Contraseña incorrecta"})
+            if not PASSWORD_FILE.exists():
+                return self._json(401, {"error": "No hay contraseña de asb-controller guardada en el panel (rpc-password): vuelve a ejecutar install.sh"})
+            if login_ok(str(data.get("password", ""))):
+                return self._json(401, {"error": "Esa es la contraseña para entrar al panel. Aquí hace falta la de asb-controller (la del RPC del ASB)"})
+            return self._json(401, {"error": "Contraseña de asb-controller incorrecta"})
         try:
             if path == "/api/config":
                 return self._json(200, save_config(data.get("changes")))

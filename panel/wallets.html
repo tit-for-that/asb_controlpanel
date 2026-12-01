@@ -121,7 +121,7 @@ function destBox(extAddr, err, canEdit) {
       <span><b>Dirección externa</b><span class="sub">El BTC va directo a tu monedero (recomendado: una dirección nueva sin usar).</span></span></label>
     ${mode === "ext" ? `<input class="field mono" id="daddr" placeholder="bc1… / 1… / 3…" value="${esc(extAddr || "")}" autocomplete="off" spellcheck="false">` : ""}
     <div class="actions">
-      <input type="password" class="field" id="dpw" placeholder="Contraseña de asb-controller" autocomplete="current-password">
+      <input type="password" class="field" id="dpw" placeholder="Contraseña de asb-controller" autocomplete="new-password">
       <button class="go" id="dsave">Guardar destino</button><span id="dmsg"></span>
     </div>
     <div class="hint">Se aplica al momento, sin reiniciar, y también queda guardado en config.toml. Afecta a los swaps nuevos.</div>

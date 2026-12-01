@@ -100,7 +100,7 @@ function historyCard(d) {
 function render(d) {
   const pw = $("#pw") ? $("#pw").value : "";
   $("#app").innerHTML = botCard(d) + phoneCard(d) + settingsCard(d)
-    + `<section class="card wide"><div class="frm" style="margin-top:0"><input type="password" class="field" id="pw" placeholder="Contraseña de asb-controller (para vincular, desvincular o guardar)" style="min-width:320px" autocomplete="current-password">
+    + `<section class="card wide"><div class="frm" style="margin-top:0"><input type="password" class="field" id="pw" placeholder="Contraseña de asb-controller (para vincular, desvincular o guardar)" style="min-width:320px" autocomplete="new-password">
        <button class="btn primary" id="save">Guardar avisos</button><span id="msg"></span></div></section>`
     + historyCard(d);
   $("#pw").value = pw;

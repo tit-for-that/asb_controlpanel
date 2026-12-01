@@ -81,7 +81,7 @@ function render() {
       if (!open.has(id)) return row;
       const fields = Object.entries(s).map(([key, v]) => `<div><span>${esc(key)}</span><code>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</code></div>`).join("");
       const mercy = k === "retenido" ? `<div class="mercy"><b>Depósito anti-spam retenido.</b>
-          <input type="password" class="field" id="pw-${esc(id)}" placeholder="Contraseña de asb-controller">
+          <input type="password" class="field" id="pw-${esc(id)}" placeholder="Contraseña de asb-controller" autocomplete="new-password">
           <button class="btn primary" data-mercy="${esc(id)}">Devolver depósito</button><span id="m-${esc(id)}"></span></div>` : "";
       return row + `<tr class="detail"><td colspan="6"><div class="grid-detail">${fields}</div>${mercy}</td></tr>`;
     }).join("")}</tbody></table></div><p class="sub">Pulsa en un swap para ver todos sus datos.</p>`;

@@ -272,7 +272,7 @@ function render() {
           : r.wallet ? '<span class="pill ok">guardada en Carteras</span>' : r.wallet_error ? `<span class="pill bad" title="${esc(r.wallet_error)}">error al guardar</span>` : ""}
           <button class="btn" data-act="delete" data-id="${esc(r.id)}">Borrar</button></td></tr>`).join("")}
       </tbody></table></div>` : '<p class="empty">Todavía no has minado nada.</p>'}
-    <div class="frm"><input type="password" class="field" id="pw" placeholder="Contraseña de asb-controller (para aplicar, borrar o restaurar)" style="min-width:320px"><span id="msg"></span></div>
+    <div class="frm"><input type="password" class="field" id="pw" placeholder="Contraseña de asb-controller (para aplicar, borrar o restaurar)" style="min-width:320px" autocomplete="new-password"><span id="msg"></span></div>
   </section>`;
 
   html += walletsCard(d.wallets);
