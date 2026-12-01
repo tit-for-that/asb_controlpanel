@@ -141,7 +141,7 @@ function groupFormCard() {
   </section>`;
 }
 const GST = { running: ["minando", "warn"], done: ["completo", "ok"], partial: ["incompleto", "warn"], cancelled: ["cancelado", "bad"] };
-const IST = { pending: "en espera", running: "minando…", cancelled: "cancelado", failed: "no válido" };
+const IST = { pending: "en espera", running: "minando…", cancelled: "cancelado", failed: "falló" };
 function groupsCard(gs) {
   if (!gs || !gs.length) return "";
   const resById = Object.fromEntries((D.results || []).map(r => [r.id, r]));
@@ -153,7 +153,9 @@ function groupsCard(gs) {
       const v = i.status === "found" ? mark((i.value || "") + (i.kind === "onion" ? ".onion" : ""), { kind: i.kind, text: i.text, pos: i.pos, icase: i.icase })
         : `<span class="sub">${esc(IST[i.status] || i.status)}${i.error ? " · " + esc(i.error) : ""}</span>`;
       const gone = i.status === "found" && i.kind !== "btc" && i.kind !== "xmr" && !r ? ' <span class="pill bad">resultado borrado</span>' : "";
-      return `<tr><td>${KLABEL[i.kind]}</td><td class="v">${v}${gone}</td></tr>`;
+      const retry = g.status !== "running" && i.status !== "found" && i.status !== "running"
+        ? ` <button class="btn" style="padding:2px 10px;font-size:12px;margin-left:8px" data-act="retry_group_item" data-id="${esc(g.id)}" data-kind="${esc(i.kind)}">Reintentar</button>` : "";
+      return `<tr><td>${KLABEL[i.kind]}</td><td class="v">${v}${gone}${retry}</td></tr>`;
     }).join("");
     return `<div class="grp"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <b class="mono" style="font-size:15px">«${esc(g.word)}»</b><span class="pill ${cls}">${esc(lbl)}</span>
@@ -332,6 +334,11 @@ document.addEventListener("click", async (e) => {
     } else if (act === "cancel_group") {
       if (!confirm("¿Cancelar el grupo? Lo ya encontrado se conserva.")) return;
       await post({ action: "cancel_group", id: e.target.dataset.id });
+    } else if (act === "retry_group_item") {
+      const g = D.groups.find(x => x.id === e.target.dataset.id), it = g && g.items.find(i => i.kind === e.target.dataset.kind);
+      if (it && it.seconds > 86400 && !confirm(`Esto puede tardar ${fmtDur(it.seconds)} ${engineText()}. ¿Empezar igualmente?`)) return;
+      await post({ action: "retry_group_item", id: e.target.dataset.id, kind: e.target.dataset.kind });
+      msg.innerHTML = `<span class="msg-ok">Reintentando ${esc(KLABEL[e.target.dataset.kind] || "")}: si sale, se añade al grupo.</span>`;
     } else if (act === "delete_group") {
       if (!confirm("¿Borrar este grupo? Sus resultados y carteras se conservan.")) return;
       const r = await post({ action: "delete_group", id: e.target.dataset.id }, true);

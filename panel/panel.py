@@ -2077,6 +2077,36 @@ def cancel_group(gid):
     return {"ok": True}
 
 
+def retry_group_item(gid, kind):
+    """Vuelve a minar un tipo del grupo que no se encontró (falló o se canceló); si sale, queda en el grupo."""
+    with _group_lock:
+        gs = groups_load()
+        g = next((x for x in gs if x["id"] == gid), None)
+        if not g:
+            raise EditError("Grupo no encontrado")
+        if g["status"] == "running":
+            raise EditError("Este grupo ya se está minando")
+        if any(x["status"] == "running" for x in gs):
+            raise EditError("Ya hay otro grupo minándose. Espera a que termine o cancélalo.")
+        j = job_state()
+        if j and j.get("status") == "running":
+            raise EditError("Ya hay un minado en marcha. Espera a que termine o cancélalo.")
+        it = next((i for i in g["items"] if i["kind"] == kind), None)
+        if not it:
+            raise EditError("Ese tipo no está en el grupo")
+        if it["status"] == "found":
+            raise EditError("Ese ya está encontrado")
+        check_pattern(it["kind"], it["text"], it["pos"], it["icase"])
+        for k in ("error", "job_id"):
+            it.pop(k, None)
+        it["status"] = "pending"
+        g["status"] = "running"
+        g.pop("finished", None)
+        groups_save(gs)
+        group_tick()
+    return {"ok": True}
+
+
 def delete_group(gid):
     with _group_lock:
         gs = groups_load()
@@ -2554,10 +2584,12 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
 
         if not self._session():
             return self._json(401, {"error": "Sesión caducada", "login": True})
-        if path == "/api/identity" and data.get("action") in ("start", "cancel", "start_group", "cancel_group"):
+        if path == "/api/identity" and data.get("action") in ("start", "cancel", "start_group", "cancel_group", "retry_group_item"):
             try:
                 if data["action"] == "start_group":
                     return self._json(200, start_group(data.get("word"), data.get("items")))
+                if data["action"] == "retry_group_item":
+                    return self._json(200, retry_group_item(str(data.get("id")), str(data.get("kind"))))
                 if data["action"] == "cancel_group":
                     return self._json(200, cancel_group(str(data.get("id"))))
                 if data["action"] == "cancel":
