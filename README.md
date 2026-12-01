@@ -30,7 +30,7 @@ Diseño de seguridad:
 ## Requisitos
 
 - Linux con **systemd** (Debian 12/13 o Ubuntu 22.04+), **Python 3.11+** con `python3-cryptography`, `openssl` y `curl`.
-- O **macOS** (Apple Silicon), con Homebrew: los servicios son LaunchAgents de tu usuario. **En pruebas** → [docs/macos.md](docs/macos.md).
+- O **macOS** (Apple Silicon), con Homebrew: los servicios son LaunchAgents de tu usuario → [docs/macos.md](docs/macos.md).
 - El **ASB de eigenwallet**. Si no lo tienes, **el instalador lo instala y configura por ti** (ver abajo). Si ya lo tienes, debe ser un servicio systemd (por defecto `asb`, con `Restart=always`; en macOS, el LaunchAgent `org.asb-panel.asb`) con el **RPC activado** y su contraseña de `asb-controller`.
 - El panel debe ejecutarse con **el mismo usuario que el ASB**: así puede reiniciarlo y leer sus logs sin ser root.
 

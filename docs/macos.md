@@ -1,8 +1,6 @@
 # macOS (Apple Silicon)
 
-El panel y el ASB funcionan también en un Mac. Probado en Apple Silicon; en un Mac Intel debería funcionar igual.
-
-> **Estado: en pruebas.** Esta parte se ha escrito y probado simulando macOS en Linux. Si algo falla en tu Mac, abre un issue con lo que muestra el instalador.
+El panel y el ASB funcionan también en un Mac. Probado en Apple Silicon; en un Mac Intel debería funcionar igual (sin probar). Si algo falla en tu Mac, abre un issue con lo que muestra el instalador.
 
 ## Diferencias con Linux
 
