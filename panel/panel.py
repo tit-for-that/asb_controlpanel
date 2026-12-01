@@ -1721,6 +1721,9 @@ def find_monero_cli():
     found = shutil.which("monero-wallet-cli")
     if found:
         return found
+    mine = Path.home() / "monero-cli" / "monero-wallet-cli"  # donde lo deja scripts/instalar-monero-cli.sh
+    if mine.exists():
+        return str(mine)
     for base in (Path.home() / "Descargas", Path.home() / "Downloads", Path("/opt"), Path.home()):
         hits = sorted(base.glob("monero*/**/monero-wallet-cli"), reverse=True) if base.is_dir() else []
         if hits:
@@ -1729,6 +1732,14 @@ def find_monero_cli():
 
 
 MONERO_CLI = find_monero_cli()
+
+
+def monero_cli():
+    """Ruta actual de monero-wallet-cli; si no estaba al arrancar el panel, la vuelve a buscar (sin reiniciar)."""
+    global MONERO_CLI
+    if not Path(MONERO_CLI).exists():
+        MONERO_CLI = find_monero_cli()
+    return MONERO_CLI
 DEFAULT_RATE = {"peer": 27000, "onion": 27000, "btc": 10000, "xmr": 12000}
 
 
@@ -1762,12 +1773,12 @@ def save_wallets_state(st):
 
 def xmr_wallet_files(dest_dir, spend_hex, restore_height):
     """Crea asb-wallet(.keys) con contraseña vacía (la que usa el ASB) con monero-wallet-cli sin conexión."""
-    if not Path(MONERO_CLI).exists():
-        raise EditError("No encuentro monero-wallet-cli para crear los archivos de la wallet")
+    if not Path(monero_cli()).exists():
+        raise EditError("No encuentro monero-wallet-cli para crear los archivos de la wallet. Instálalo con scripts/instalar-monero-cli.sh")
     tmp = dest_dir / ".gen"
     tmp.mkdir(mode=0o700, exist_ok=True)
     try:
-        r = subprocess.run([MONERO_CLI, "--offline", "--generate-from-spend-key", str(tmp / "asb-wallet"), "--password", "",
+        r = subprocess.run([monero_cli(), "--offline", "--generate-from-spend-key", str(tmp / "asb-wallet"), "--password", "",
                             "--log-file", str(tmp / "cli.log"), "--mnemonic-language", "English"],
                            input=f"{spend_hex}\n{restore_height}\n", capture_output=True, text=True, timeout=120)
         out = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
@@ -1779,6 +1790,24 @@ def xmr_wallet_files(dest_dir, spend_hex, restore_height):
         return out
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def ensure_xmr_files(wid):
+    """Crea los archivos de wallet de una cartera Monero que se guardó sin ellos (faltaba monero-wallet-cli)."""
+    d = _wdir("xmr", wid)
+    if (d / "asb-wallet.keys").exists():
+        return
+    kf = d / "keys.json"
+    if not kf.exists():
+        raise EditError("Esta cartera Monero no tiene archivos de wallet ni claves para crearlos")
+    k = json.loads(kf.read_text())
+    if VC.xmr_address(bytes.fromhex(k["spend_key"])) != k["address"]:
+        raise EditError("La clave guardada no corresponde a la dirección de la cartera Monero (archivo dañado)")
+    xmr_wallet_files(d, k["spend_key"], int(k.get("restore_height") or 0))
+    info = json.loads((d / "info.json").read_text())
+    info["files"] = True
+    info.pop("files_error", None)
+    (d / "info.json").write_text(json.dumps(info))
 
 
 def save_mined_wallet(r):
@@ -1861,7 +1890,7 @@ def list_wallets():
             out[kind].append(info)
     out["btc_external"] = ext
     out["xmr_active"] = st.get("xmr_active")
-    out["monero_cli"] = Path(MONERO_CLI).exists()
+    out["monero_cli"] = Path(monero_cli()).exists()
     out["dir"] = str(WALLETS_DIR)
     return out
 
@@ -1891,8 +1920,7 @@ def use_xmr_wallet(wid, stopped=False, orig_addr=None):
     stopped=True: lo llama apply_group con el ASB ya parado (orig_addr se leyó antes de pararlo)."""
     target = _wdir("xmr", wid)
     tinfo = json.loads((target / "info.json").read_text())
-    if not (target / "asb-wallet.keys").exists():
-        raise EditError("Esta cartera no tiene archivos de wallet (¿falta monero-wallet-cli?)")
+    ensure_xmr_files(wid)
     if not stopped and active_swaps():
         raise EditError("Hay swaps en curso. No se cambia la wallet.")
     st = wallets_state()
@@ -2167,8 +2195,8 @@ def apply_group(gid):
             wid = (r or {}).get("wallet") or it.get("wallet")
             if not wid or not (_wdir(kind, wid) / "info.json").exists():
                 raise EditError(f"La cartera {KIND_NAMES[kind]} del grupo no está en Carteras")
-            if kind == "xmr" and not (_wdir("xmr", wid) / "asb-wallet.keys").exists():
-                raise EditError("La cartera Monero del grupo no tiene archivos de wallet (¿falta monero-wallet-cli?)")
+            if kind == "xmr":
+                ensure_xmr_files(wid)  # si se minó sin monero-wallet-cli, los crea ahora
             plan[kind] = wid
     # Comprobaciones (con el ASB en marcha): swaps, condiciones del Peer ID, claves correctas.
     if not PASSWORD_FILE.exists():

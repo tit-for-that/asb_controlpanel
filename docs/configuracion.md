@@ -43,7 +43,7 @@ Contraseñas, en la carpeta `panel/` con permisos 600:
 | Variable | Por defecto | Qué es |
 |---|---|---|
 | `WALLETS_DIR` | `~/wallets` | Colección de carteras BTC/XMR minadas |
-| `MONERO_CLI` | autodetectado | Ruta de `monero-wallet-cli` (PATH, o `~/Descargas`, `~/Downloads`, `/opt`) |
+| `MONERO_CLI` | autodetectado | Ruta de `monero-wallet-cli` (PATH, o `~/monero-cli`, `~/Descargas`, `~/Downloads`, `/opt`) |
 | `VANITY_PROCS` | núcleos − 2 | Procesos para el minado por CPU |
 | `VANITY_ENGINE` | `auto` | `auto`: GPU local, si no la remota, si no la CPU. `local`, `remote` o `cpu` fuerzan una (si falla, siempre se sigue en la CPU) |
 | `GPU_REMOTE_FILE` | `panel/gpu-remote.json` | Enlace con la GPU remota (lo crea `gpu_remote.py enlazar`) |

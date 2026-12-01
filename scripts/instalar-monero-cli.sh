@@ -1,0 +1,57 @@
+#!/bin/bash
+# Instala monero-wallet-cli (paquete oficial «Monero CLI» de getmonero.org) en ~/monero-cli.
+# El panel lo usa, sin conexión, para crear los archivos de wallet de las direcciones Monero minadas.
+#
+# Comprueba la firma GPG de hashes.txt con la clave de binaryFate (huella fijada abajo) y el SHA-256
+# del archivo descargado antes de descomprimir nada. No necesita sudo (solo para instalar gpg/bzip2 si faltan).
+#
+# Uso:  scripts/instalar-monero-cli.sh
+set -euo pipefail
+
+DEST="${MONERO_CLI_DIR:-$HOME/monero-cli}"
+HASHES_URL="https://www.getmonero.org/downloads/hashes.txt"
+KEY_URL="https://raw.githubusercontent.com/monero-project/monero/master/utils/gpg_keys/binaryfate.asc"
+KEY_FPR="81AC591FE9C4B65C5806AFC3F0AF4D462A0BDF92"  # binaryFate, firma los binarios oficiales de Monero
+ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+die()  { printf '  \033[31m✗ %s\033[0m\n' "$*"; exit 1; }
+
+[ "$(id -u)" -ne 0 ] || die "No lo ejecutes como root: usa tu usuario normal."
+case "$(uname -m)" in
+  x86_64) ARCH=linux-x64 ;;
+  aarch64) ARCH=linux-armv8 ;;
+  *) die "Arquitectura no soportada: $(uname -m)" ;;
+esac
+for c in curl gpg tar bzip2 sha256sum; do
+  command -v "$c" >/dev/null || { sudo apt-get install -y curl gnupg tar bzip2 coreutils >/dev/null && break; }
+done
+
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+export GNUPGHOME="$TMP/gnupg"; mkdir -m 700 "$GNUPGHOME"
+
+curl -fsSL --max-time 60 "$KEY_URL" -o "$TMP/key.asc" || die "No se pudo descargar la clave de firma"
+gpg --quiet --import "$TMP/key.asc" 2>/dev/null
+curl -fsSL --max-time 60 "$HASHES_URL" -o "$TMP/hashes.txt" || die "No se pudo descargar hashes.txt"
+# VALIDSIG ... <huella de la clave primaria> al final: no depende del idioma de gpg.
+gpg --status-fd 1 --verify "$TMP/hashes.txt" 2>/dev/null | grep -q "^\[GNUPG:\] VALIDSIG .* $KEY_FPR\$" \
+  || die "La firma de hashes.txt no es de binaryFate ($KEY_FPR). No se instala nada."
+ok "hashes.txt firmado por binaryFate"
+
+LINE="$(grep -E "^[0-9a-f]{64}  monero-$ARCH-v[0-9.]+\.tar\.bz2\$" "$TMP/hashes.txt" | head -1)"
+[ -n "$LINE" ] || die "hashes.txt no trae el paquete monero-$ARCH"
+SUM="${LINE%% *}"; FILE="${LINE##* }"; VER="${FILE#monero-$ARCH-}"; VER="${VER%.tar.bz2}"
+if [ -x "$DEST/monero-wallet-cli" ] && "$DEST/monero-wallet-cli" --version 2>/dev/null | grep -q "${VER#v}"; then
+  ok "monero-wallet-cli $VER ya instalado en $DEST"; exit 0
+fi
+
+echo "  Descargando $FILE (unos 85 MB)…"
+curl -fL --max-time 900 --progress-bar "https://downloads.getmonero.org/cli/$FILE" -o "$TMP/$FILE" || die "No se pudo descargar $FILE"
+echo "$SUM  $TMP/$FILE" | sha256sum -c --quiet - || die "El SHA-256 de $FILE no coincide con hashes.txt. No se instala nada."
+ok "SHA-256 correcto"
+
+mkdir -p "$TMP/x" && tar -xjf "$TMP/$FILE" -C "$TMP/x"
+BIN="$(find "$TMP/x" -type f -name monero-wallet-cli | head -1)"
+[ -n "$BIN" ] || die "El paquete no contiene monero-wallet-cli"
+rm -rf "$DEST.new" && mkdir -p "$DEST.new" && cp -a "$(dirname "$BIN")"/. "$DEST.new"/
+rm -rf "$DEST" && mv "$DEST.new" "$DEST"
+ok "monero-wallet-cli $VER instalado en $DEST"
+"$DEST/monero-wallet-cli" --version | head -1

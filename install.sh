@@ -145,6 +145,15 @@ sleep 3
 systemctl is-active --quiet asb-panel && ok "asb-panel en marcha" || { journalctl -u asb-panel -n 20 --no-pager; die "asb-panel no arrancó"; }
 
 say "6/6 · Extras opcionales"
+if command -v monero-wallet-cli >/dev/null || [ -x "$HOME/monero-cli/monero-wallet-cli" ] \
+   || compgen -G "$HOME/Descargas/monero*/**/monero-wallet-cli" >/dev/null || compgen -G "$HOME/Downloads/monero*/**/monero-wallet-cli" >/dev/null \
+   || compgen -G "/opt/monero*/**/monero-wallet-cli" >/dev/null; then
+  ok "monero-wallet-cli encontrado"
+elif yes "¿Instalar monero-wallet-cli (oficial de getmonero.org, firma comprobada)? Hace falta para usar las direcciones Monero minadas en el ASB"; then
+  "$REPO/scripts/instalar-monero-cli.sh" || warn "No se instaló monero-wallet-cli (más tarde: scripts/instalar-monero-cli.sh)"
+else
+  warn "Sin monero-wallet-cli, las direcciones Monero minadas no se podrán usar en el ASB (más tarde: scripts/instalar-monero-cli.sh)"
+fi
 if command -v nvcc >/dev/null && command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then
   if yes "Hay GPU NVIDIA y CUDA. ¿Compilar el minero GPU (direcciones e identidades personalizadas)?"; then
     "$APP/gpu/build.sh" && ok "Minero GPU listo" || warn "No se pudo compilar el minero GPU (el minado irá por CPU)"

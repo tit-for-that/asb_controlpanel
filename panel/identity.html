@@ -213,7 +213,7 @@ function walletsCard(w) {
     <td>${esc(x.label || "")}${x.original ? ' <span class="tag">original</span>' : ""}</td>
     <td class="v">${mark(x.address || "—", { kind, text: x.mined ? x.label : "", pos: "start", icase: true })}</td>
     <td>${x.active ? `<span class="pill ok">${kind === "btc" ? "destino de cobro" : "en uso por el ASB"}</span>` : ""}
-        ${kind === "xmr" && !x.active && x.files === false ? '<span class="pill warn">sin archivos</span>' : ""}</td>
+        ${kind === "xmr" && !x.active && x.files === false ? '<span class="pill warn" title="Se crearán al usarla, si monero-wallet-cli está instalado">sin archivos</span>' : ""}</td>
     <td style="white-space:nowrap">
       ${!x.active ? `<button class="btn primary" data-act="use_wallet" data-kind="${kind}" data-id="${esc(x.id)}" data-addr="${esc(x.address || "")}">${kind === "btc" ? "Usar para cobrar" : "Usar en el ASB"}</button>` : ""}
       ${x.original ? "" : `<button class="btn" data-act="reveal" data-kind="${kind}" data-id="${esc(x.id)}">Ver claves</button>`}
@@ -223,7 +223,8 @@ function walletsCard(w) {
   return `<section class="card wide"><h2>Carteras</h2>
     <p class="sub" style="margin-top:-4px">Guardadas en <code>${esc(w.dir)}</code> (solo accesible para tu usuario). La wallet que usa el ASB sigue en la carpeta <code>data/monero/wallets/</code> del ASB: al cambiar, la actual vuelve aquí y la elegida pasa allí.</p>
     <h2 style="margin-top:14px">Monero</h2>${table(w.xmr, "xmr")}
-    ${!w.monero_cli ? '<div class="warnbox">No encuentro monero-wallet-cli: las wallets Monero nuevas se guardarán solo como claves, sin archivos para el ASB.</div>' : ""}
+    ${!w.monero_cli ? '<div class="warnbox">No encuentro monero-wallet-cli: las wallets Monero minadas se guardan solo como claves, sin archivos para el ASB.
+      Instálalo con <code>scripts/instalar-monero-cli.sh</code> (no hace falta reiniciar el panel): los archivos que falten se crearán al usar o aplicar la cartera.</div>' : ""}
     <h2 style="margin-top:18px">Bitcoin</h2>${table(w.btc, "btc")}
     <div class="sub" style="margin-top:6px">Destino de cobro actual: ${w.btc_external ? `<code>${esc(w.btc_external)}</code> <button class="btn" data-act="use_internal_btc">Volver a la wallet interna</button>` : "wallet interna del ASB"}</div>
     <div id="reveal"></div>
