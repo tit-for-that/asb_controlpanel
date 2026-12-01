@@ -32,6 +32,14 @@
   .qrrow { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
   img.qr { background: #fff; border-radius: 8px; padding: 6px; flex: none; }
   .dest { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-top: 6px; background: var(--bg); }
+  .wd { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-top: 6px; background: var(--bg); display: grid; gap: 8px; }
+  .wd .row2 { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .wd .field { flex: 1 1 200px; }
+  .wdconf { border: 2px solid var(--warn); border-radius: 10px; padding: 14px; margin-top: 8px; background: color-mix(in srgb, var(--warn) 6%, var(--bg)); }
+  .wdconf .big { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .chunks { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; letter-spacing: .02em; overflow-wrap: anywhere; line-height: 1.7; }
+  .chunks b { color: var(--accent); }
+  .wdok { border: 1px solid var(--ok); border-radius: 8px; padding: 12px; margin-top: 8px; }
   .opt { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
   .opt input { margin-top: 3px; accent-color: var(--coin); }
   .opt b { display: block; }
@@ -183,6 +191,8 @@ function btcCard(d) {
     </div>
     <div class="label">Destino del BTC de los swaps</div>
     ${destBox(extAddr, ext.err, d.rpc_configured)}
+    <div class="label">Retirar BTC</div>
+    ${withdrawBox(d)}
     <div class="label">Historial</div>
     ${db.error ? `<div class="detail">${esc(db.error)}</div>` : txs.length ? `<div class="scroll"><table><thead><tr><th>Fecha</th><th>Recibido</th><th>Estado</th><th>Txid</th></tr></thead><tbody>${rows}</tbody></table></div>`
       : '<p class="empty">Todavía no hay transacciones. El BTC llegará cuando completes swaps.</p>'}
@@ -194,13 +204,149 @@ function btcCard(d) {
   </section>`;
 }
 
+// ----------------------------------------------------------------- retiradas ---
+let WDP = null, WDR = null, WDT = null;   // revisión pendiente, resultado, temporizador
+const WDF = { sel: null, addr: "", amt: "", all: false };   // lo escrito en el formulario (sobrevive al redibujar)
+const chunks = (a) => { const g = a.match(/.{1,4}/g) || []; return g.map((c, i) => i < 2 || i >= g.length - 2 ? `<b>${esc(c)}</b>` : esc(c)).join(" "); };
+const txLink = (txid, net) => `https://mempool.space/${net === "testnet" ? "testnet/" : net === "signet" ? "signet/" : ""}tx/${encodeURIComponent(txid)}`;
+
+function withdrawBox(d) {
+  const w = d.withdraw || {};
+  if (!w.enabled) return `<div class="hint">Las retiradas desde el panel están <b>desactivadas</b>. Para activarlas hay que añadir <code>PANEL_WITHDRAW=1</code> al servicio del panel (ver <code>docs/retiradas.md</code>). Mientras, se puede retirar con <code>asb-controller withdraw-btc</code>.</div>`;
+  if (!d.rpc_configured) return '<div class="hint">Hace falta la contraseña del RPC configurada en el panel.</div>';
+  if (WDR) return `<div class="wdok"><b class="msg-ok">Enviado ✓</b> ${esc(WDR.amount)} BTC
+      <div class="copyrow" style="margin-top:6px"><span class="mono" style="overflow-wrap:anywhere">${esc(WDR.txid || "")}</span>${WDR.txid ? copyBtn(WDR.txid) : ""}</div>
+      <div class="hint">${WDR.txid ? `<a href="${txLink(WDR.txid, WDR.network)}" target="_blank" rel="noopener noreferrer">Ver en mempool.space</a> (se abre fuera del panel) · ` : ""}La transacción tarda unos minutos en aparecer y en confirmarse.</div>
+      <div style="margin-top:8px"><button class="btn" data-wd="done">Cerrar</button></div></div>`;
+  const book = (w.addresses || []).filter(a => a.kind === "btc");
+  const sel = WDF.sel;
+  const other = !w.allowlist_only && (sel === "__otra" || !book.length);
+  const rules = [w.allowlist_only ? "solo a direcciones de la libreta" : null,
+    w.daily_limit_btc != null ? `límite ${w.daily_limit_btc} BTC en 24 h (usado ${w.used_24h_btc})` : null].filter(Boolean).join(" · ");
+  const form = `<div class="wd" id="wd">
+    ${book.length || w.allowlist_only ? `<select class="field" id="wdsel">${book.map(a => `<option value="${esc(a.address)}"${sel === a.address ? " selected" : ""}>${esc(a.label)} · ${esc(a.address.slice(0, 10))}…${esc(a.address.slice(-6))}</option>`).join("")}
+      ${!w.allowlist_only ? `<option value="__otra"${other ? " selected" : ""}>Otra dirección…</option>` : ""}</select>` : ""}
+    ${w.allowlist_only && !book.length ? '<div class="hint msg-bad">Solo se permite retirar a la libreta y está vacía: añade una dirección abajo.</div>' : ""}
+    ${other ? `<input class="field mono" id="wdaddr" placeholder="${w.network === "mainnet" ? "bc1… / 1… / 3…" : "tb1… / m… / n… / 2…"}" value="${esc(WDF.addr)}" autocomplete="off" spellcheck="false">` : ""}
+    <div class="row2"><input class="field" id="wdamt" inputmode="decimal" placeholder="Cantidad en BTC (mín. ${esc(w.min_btc)})" value="${esc(WDF.amt)}" ${WDF.all ? "disabled" : ""} autocomplete="off">
+      <label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="wdall" ${WDF.all ? "checked" : ""}> Todo el saldo</label>
+      <button class="go" data-wd="preview">Revisar</button></div>
+    <div class="hint">${rules ? esc(rules) + ". " : ""}Red: ${esc(w.network)}. Primero se revisa; nada se envía hasta que confirmes con la contraseña.</div>
+    <span id="wdmsg"></span></div>`;
+  if (!WDP) return form;
+  const left = Math.max(0, Math.round((WDP.until - Date.now()) / 1000));
+  return form + `<div class="wdconf" id="wdconf">
+    <div class="sub">Vas a enviar</div><div class="big">${WDP.all ? "Todo el saldo" : esc(WDP.amount) + " BTC"}</div>
+    <div class="sub" style="margin-top:8px">a${WDP.label ? ` <b>${esc(WDP.label)}</b> (libreta)` : " una dirección <b>que no está en tu libreta</b>"}:</div>
+    <div class="chunks">${chunks(WDP.address)}</div>
+    <div class="hint">Comprueba en tu monedero, como mínimo, los grupos resaltados del principio y del final.</div>
+    <div class="grid3" style="margin-top:8px">
+      <div class="mini"><div class="l">Saldo ahora</div><div class="v">${esc(WDP.balance)}</div></div>
+      <div class="mini"><div class="l">Saldo después</div><div class="v">${WDP.all ? "0" : "≈ " + esc(WDP.after)}</div></div>
+      <div class="mini"><div class="l">Red</div><div class="v">${esc(WDP.network)}</div></div></div>
+    <div class="hint">${esc(WDP.fee_note)} Una vez enviada, una transacción de Bitcoin no se puede deshacer.</div>
+    <div class="row2" style="margin-top:10px"><button class="go" data-wd="send" ${left ? "" : "disabled"}>Enviar${left ? ` (${left} s)` : ": caducado"}</button>
+      <button class="btn" data-wd="cancel">Cancelar</button><span id="wdmsg2"></span></div></div>`;
+}
+
+function bookCard(d) {
+  const w = d.withdraw || {};
+  if (!w.enabled || !d.rpc_configured) return "";
+  const book = (w.addresses || []).filter(a => a.kind === "btc");
+  const hist = (w.history || []).map(h => `<tr><td class="mono" style="white-space:nowrap">${fmtTime(h.t)}</td>
+      <td class="mono">${h.sats != null ? coins(h.sats, 1e8, 8) + " BTC" : "todo"}</td>
+      <td class="mono" title="${esc(h.address)}">${esc((h.label ? h.label + " · " : "") + (h.address || "").slice(0, 10))}…</td>
+      <td>${h.ok ? `<a class="mono" href="${txLink(h.txid, w.network)}" target="_blank" rel="noopener noreferrer">${esc((h.txid || "").slice(0, 10))}…</a>` : `<span class="msg-bad">${esc((h.error || "falló").slice(0, 80))}</span>`}</td></tr>`).join("");
+  return `<section class="card wide" id="wdbook"><h2>Retiradas: libreta y reglas</h2>
+    <div class="scroll"><table><thead><tr><th>Nombre</th><th>Dirección BTC</th><th>Añadida</th><th></th></tr></thead><tbody>
+      ${book.map(a => `<tr><td>${esc(a.label)}</td><td class="mono">${esc(a.address)} ${copyBtn(a.address)}</td><td class="mono">${fmtTime(a.added)}</td>
+        <td><button class="btn" data-wd="rm" data-addr="${esc(a.address)}">Quitar</button></td></tr>`).join("") || '<tr><td colspan="4" class="empty">Ninguna todavía.</td></tr>'}
+    </tbody></table></div>
+    <div class="wd"><b style="font-size:13px">Añadir dirección de confianza</b>
+      <div class="row2"><input class="field" id="bklabel" placeholder="Nombre (p. ej. «Sparrow frío»)" maxlength="40" style="flex:0 1 220px">
+        <input class="field mono" id="bkaddr" placeholder="Dirección BTC" autocomplete="off" spellcheck="false">
+        <button class="go" data-wd="add">Añadir</button></div><span id="bkmsg"></span></div>
+    <div class="wd"><b style="font-size:13px">Reglas</b>
+      <label class="sub" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rlonly" ${w.allowlist_only ? "checked" : ""}> Solo permitir retiradas a direcciones de la libreta</label>
+      <div class="row2"><input class="field" id="rllim" inputmode="decimal" placeholder="Sin límite" value="${w.daily_limit_btc ?? ""}" style="flex:0 1 160px"><span class="sub">BTC como máximo en 24 horas (vacío = sin límite)</span>
+        <button class="go" data-wd="rules">Guardar reglas</button></div><span id="rlmsg"></span>
+      <div class="hint">Cada cambio pide la contraseña de asb-controller, queda registrado y, si relajas las reglas o añades una dirección, se avisa por SimpleX.</div></div>
+    <div class="label">Últimas retiradas desde el panel</div>
+    ${hist ? `<div class="scroll"><table><thead><tr><th>Fecha</th><th>Cantidad</th><th>Destino</th><th>Transacción</th></tr></thead><tbody>${hist}</tbody></table></div>` : '<p class="empty">Ninguna.</p>'}
+  </section>`;
+}
+
+const WD_WHY = { preview_btc: "Para revisar la retirada (todavía no se envía nada).", send_btc: "Para ENVIAR la retirada de BTC.",
+  add_address: "Para añadir una dirección de confianza a la libreta.", remove_address: "Para quitar una dirección de la libreta.", set_rules: "Para cambiar las reglas de retirada." };
+async function wdPost(body, msgSel) {
+  const password = await askRpcPassword(WD_WHY[body.action] || "");
+  if (!password) return null;
+  const m = $(msgSel); if (m) m.textContent = "…";
+  const r = await fetch("/api/withdraw", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ ...body, password }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { if ($(msgSel)) $(msgSel).innerHTML = `<span class="msg-bad">${esc(j.error || "HTTP " + r.status)}</span>`; return null; }
+  return j;
+}
+
+function wdTick() {
+  clearInterval(WDT);
+  WDT = setInterval(() => { if (!WDP) return clearInterval(WDT); const b = document.querySelector('[data-wd="send"]'); if (!b) return;
+    const left = Math.max(0, Math.round((WDP.until - Date.now()) / 1000)); b.textContent = left ? `Enviar (${left} s)` : "Enviar: caducado"; b.disabled = !left; }, 1000);
+}
+
+document.addEventListener("click", async (e) => {
+  const act = e.target.dataset?.wd;
+  if (!act) return;
+  const w = (LAST && LAST.withdraw) || {};
+  if (act === "preview") {
+    const sel = $("#wdsel")?.value;
+    const address = sel && sel !== "__otra" ? sel : ($("#wdaddr")?.value || "").trim();
+    const amount = $("#wdall")?.checked ? "todo" : ($("#wdamt")?.value || "").trim();
+    if (!address) return void ($("#wdmsg").innerHTML = '<span class="msg-bad">Falta la dirección.</span>');
+    if (!amount) return void ($("#wdmsg").innerHTML = '<span class="msg-bad">Falta la cantidad (o marca «Todo el saldo»).</span>');
+    formBusy = true;
+    const j = await wdPost({ action: "preview_btc", address, amount }, "#wdmsg");
+    if (!j) return;
+    WDP = { ...j, amountIn: amount, until: Date.now() + j.expires_in * 1000 };
+    render(LAST); wdTick();
+    $("#wdconf")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  } else if (act === "send" && WDP) {
+    if (!confirm(`Último paso: ¿enviar ${WDP.all ? "TODO el saldo" : WDP.amount + " BTC"} a\n${WDP.address}?\n\nNo se puede deshacer.`)) return;
+    e.target.disabled = true;
+    const j = await wdPost({ action: "send_btc", address: WDP.address, amount: WDP.amountIn, token: WDP.token }, "#wdmsg2");
+    if (!j) { e.target.disabled = false; return; }
+    WDP = null; WDR = j; render(LAST); load();
+  } else if (act === "cancel") { WDP = null; formBusy = false; render(LAST); }
+  else if (act === "done") { WDR = null; WDF.addr = WDF.amt = ""; WDF.all = false; formBusy = false; load(); }
+  else if (act === "add") {
+    const address = ($("#bkaddr")?.value || "").trim(), label = ($("#bklabel")?.value || "").trim();
+    if (!address) return void ($("#bkmsg").innerHTML = '<span class="msg-bad">Falta la dirección.</span>');
+    if (!confirm(`¿Añadir a la libreta de confianza?\n\n${label || "sin nombre"}\n${address}\n\nComprueba que es tuya: a partir de ahora se podrá retirar ahí.`)) return;
+    if (await wdPost({ action: "add_address", address, label }, "#bkmsg")) { formBusy = false; load(); }
+  } else if (act === "rm") {
+    if (!confirm("¿Quitar esta dirección de la libreta?")) return;
+    if (await wdPost({ action: "remove_address", address: e.target.dataset.addr }, "#bkmsg")) load();
+  } else if (act === "rules") {
+    if (await wdPost({ action: "set_rules", allowlist_only: $("#rlonly").checked, daily_limit_btc: ($("#rllim").value || "").trim() }, "#rlmsg")) {
+      formBusy = false; await load(); $("#rlmsg") && ($("#rlmsg").innerHTML = '<span class="msg-ok">Guardado ✓</span>'); }
+  }
+});
+function wdSave() { WDF.sel = $("#wdsel")?.value ?? WDF.sel; WDF.addr = $("#wdaddr")?.value ?? WDF.addr; WDF.amt = $("#wdamt")?.value ?? WDF.amt; WDF.all = !!$("#wdall")?.checked; }
+document.addEventListener("input", (e) => { if (e.target.closest?.("#wd, #wdbook")) { formBusy = true; if (e.target.closest("#wd")) wdSave(); } });
+document.addEventListener("change", (e) => {
+  if (e.target.id === "wdsel" || e.target.id === "wdall") { wdSave(); render(LAST); }
+});
+
 let LAST = null;
 function render(d) {
   LAST = d;
   let html = "";
   if (!d.rpc_configured) html += `<section class="card wide"><div class="notice">RPC sin configurar: los saldos y la dirección necesitan la contraseña en <code>~/asb-panel/rpc-password</code>.</div></section>`;
   html += `<div class="wallets">${xmrCard(d)}${btcCard(d)}</div>`;
-  html += `<section class="card wide"><div class="sub">El panel nunca muestra seeds ni claves privadas y no puede mover fondos. Lo único que se puede cambiar aquí es el destino del cobro BTC, con contraseña.</div></section>`;
+  html += bookCard(d);
+  html += `<section class="card wide"><div class="sub">El panel nunca muestra seeds ni claves privadas de la wallet del ASB. ${(d.withdraw || {}).enabled
+    ? "Las retiradas de BTC están activadas: van en dos pasos (revisar y enviar), con la contraseña de asb-controller, y quedan registradas y avisadas por SimpleX."
+    : "No puede mover fondos: lo único que se puede cambiar aquí es el destino del cobro BTC, con contraseña."}</div></section>`;
   $("#app").innerHTML = html;
   $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")} · se refresca cada 30 s`;
 }

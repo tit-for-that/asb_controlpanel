@@ -40,3 +40,4 @@ wallets/
 
 # Entorno virtual del panel (macOS)
 panel/.venv/
+panel/retiradas.json

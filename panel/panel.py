@@ -632,7 +632,112 @@ def wallets_data():
     }
     out["unreserved_xmr"] = q.get("unreserved_xmr_balance")
     out["quote_time"] = q.get("timestamp")
+    out["withdraw"] = withdraw_info()
     return out
+
+
+# -------------------------------------------------------------- retiradas ---
+# Reglas en retiradas.py. Aquí solo se habla con el ASB y se avisa. Desactivadas salvo PANEL_WITHDRAW=1.
+def btc_network():
+    return str(flatten(effective_config() or {}).get("bitcoin.network") or "Mainnet").lower()
+
+
+def withdraw_info():
+    s = WD.settings()
+    return {"enabled": RT.ENABLED, "network": btc_network(), "allowlist_only": s["allowlist_only"],
+            "daily_limit_btc": s["daily_limit_btc"], "used_24h_btc": RT.fmt_btc(WD.used_24h("btc")),
+            "addresses": s["addresses"], "history": WD.history(10), "min_btc": RT.fmt_btc(RT.MIN_SATS)}
+
+
+def _notify(text):
+    try:
+        AVISOS.send(text)
+    except Exception:  # noqa: BLE001  (sin bot de avisos no pasa nada)
+        pass
+
+
+def _log_change(entry):
+    (HERE / "backups").mkdir(mode=0o700, exist_ok=True)
+    with open(HERE / "backups" / "cambios.log", "a") as fh:
+        fh.write(json.dumps(dict(entry, fecha=time.strftime("%Y%m%d-%H%M%S"))) + "\n")
+
+
+def _btc_request(data):
+    """(dirección, satoshis o None = todo) desde lo que manda la página, ya validado."""
+    addr = RT.validate_btc(str(data.get("address") or ""), btc_network())
+    amt = str(data.get("amount") or "").strip().lower()
+    sats = None if amt in ("todo", "all", "max") else RT.btc_to_sats(amt)
+    if sats is not None and sats < RT.MIN_SATS:
+        raise RT.WithdrawError(f"El mínimo es {RT.fmt_btc(RT.MIN_SATS)} BTC")
+    return addr, sats
+
+
+def withdraw_action(data):
+    try:
+        return _withdraw_action(data)
+    except RT.WithdrawError as e:
+        raise EditError(str(e)) from None
+
+
+def _withdraw_action(data):
+    if not RT.ENABLED:
+        raise RT.WithdrawError("Las retiradas desde el panel están desactivadas. Se activan con PANEL_WITHDRAW=1 en el servicio del panel (ver docs/retiradas.md).")
+    a = data.get("action")
+    pw = PASSWORD_FILE.read_text().strip()
+    if a in ("preview_btc", "send_btc"):
+        addr, sats = _btc_request(data)
+        sw = active_swaps()
+        if sw:
+            raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para retirar")
+        bal = _rpc_num("bitcoin_balance")
+        if bal is None:
+            raise RT.WithdrawError("No se pudo leer el saldo BTC del ASB")
+        if sats is not None and sats > bal:
+            raise RT.WithdrawError(f"No hay tanto: el saldo es {RT.fmt_btc(bal)} BTC")
+        if sats is None and bal < RT.MIN_SATS:
+            raise RT.WithdrawError("No hay saldo suficiente para retirar")
+        s = WD.check("btc", addr, sats if sats is not None else bal)
+        params = {"kind": "btc", "address": addr, "sats": sats}
+        book = next((x["label"] for x in s["addresses"] if x["address"] == addr), None)
+        if a == "preview_btc":
+            return {"ok": True, "token": WD.issue(params), "address": addr, "label": book, "network": btc_network(),
+                    "sats": sats, "amount": RT.fmt_btc(sats) if sats is not None else None, "all": sats is None,
+                    "balance": RT.fmt_btc(bal), "after": RT.fmt_btc(bal - sats) if sats is not None else "0.00000000",
+                    "expires_in": RT.TOKEN_TTL,
+                    "fee_note": ("La comisión la calcula el ASB según la red y se descuenta de lo enviado." if sats is None
+                                 else "La comisión la calcula el ASB según la red y se paga aparte, del saldo que queda.")}
+        WD.redeem(data.get("token"), params)
+        r = rpc_call("withdraw_btc", pw, [addr, sats])
+        if "error" in r:
+            WD.record({"kind": "btc", "ok": False, "address": addr, "sats": sats, "error": r["error"][:300]})
+            raise RT.WithdrawError("El ASB no hizo la retirada: " + r["error"])
+        res = r.get("result") or {}
+        sent, txid = int(res.get("amount") or sats or 0), res.get("txid")
+        WD.record({"kind": "btc", "ok": True, "address": addr, "sats": sent, "txid": txid, "label": book})
+        _log_change({"retirada_btc": addr, "sats": sent, "txid": txid})
+        _notify(f"💸 Retirada BTC desde el panel: {RT.fmt_btc(sent)} BTC a {addr[:12]}…{addr[-6:]}" + (f" ({book})" if book else "") + f"\ntx {txid}")
+        _cache["t"] = 0
+        return {"ok": True, "txid": txid, "sats": sent, "amount": RT.fmt_btc(sent), "network": btc_network()}
+    if a == "add_address":
+        addr = RT.validate_btc(str(data.get("address") or ""), btc_network())
+        WD.add_address("btc", addr, str(data.get("label") or ""))
+        _log_change({"libreta_añadida": addr})
+        _notify(f"📒 Nueva dirección de confianza para retiradas: {addr[:12]}…{addr[-6:]}")
+        return {"ok": True}
+    if a == "remove_address":
+        WD.remove_address(str(data.get("address") or ""))
+        _log_change({"libreta_quitada": str(data.get("address"))})
+        return {"ok": True}
+    if a == "set_rules":
+        before = WD.settings()
+        s = WD.set_rules(data.get("allowlist_only"), data.get("daily_limit_btc", "keep"))
+        _log_change({"reglas_retirada": {"solo_libreta": s["allowlist_only"], "limite_24h_btc": s["daily_limit_btc"]}})
+        if (before["allowlist_only"] and not s["allowlist_only"]) or (s["daily_limit_btc"] or 1e9) > (before["daily_limit_btc"] or 1e9) \
+                or (before["daily_limit_btc"] is not None and s["daily_limit_btc"] is None):
+            _notify("⚠️ Se han relajado las reglas de retirada del panel: "
+                    f"solo libreta {'sí' if s['allowlist_only'] else 'no'}, límite 24 h {s['daily_limit_btc'] or 'sin límite'}")
+        return {"ok": True, "rules": {"allowlist_only": s["allowlist_only"], "daily_limit_btc": s["daily_limit_btc"]}}
+    raise RT.WithdrawError("Acción desconocida")
 
 
 # ---------------------------------------------------------------- edición ---
@@ -1566,6 +1671,8 @@ import vanity_core as VC  # noqa: E402
 import gpu_remote as GR  # noqa: E402
 import service as SVC  # noqa: E402  (systemd o launchd)
 import conexiones as CX  # noqa: E402
+import retiradas as RT  # noqa: E402
+WD = RT.Rules(HERE)
 
 VANITY_DIR = HERE / "vanity"
 VANITY_PROCS = int(os.environ.get("VANITY_PROCS", str(max(1, (os.cpu_count() or 4) - 2))))
@@ -3037,6 +3144,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         try:
             if path == "/api/config":
                 return self._json(200, save_config(data.get("changes")))
+            if path == "/api/withdraw":
+                return self._json(200, withdraw_action(data))
             if path == "/api/redeem-address":
                 return self._json(200, set_redeem_address(str(data.get("address") or "").strip()))
             if path == "/api/restart":
