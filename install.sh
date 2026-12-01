@@ -1,7 +1,8 @@
 #!/bin/bash
 # Instalador del panel web del ASB (eigenwallet). Ejecútalo con tu usuario normal (el mismo que ejecuta el ASB):
 #   ./install.sh
-# Pide lo necesario, instala el ASB si no lo hay, crea el servicio asb-panel (systemd) y genera el certificado HTTPS.
+# Pide lo necesario, instala el ASB si no lo hay, crea el servicio asb-panel y genera el certificado HTTPS.
+# Linux: servicios systemd. macOS (Apple Silicon o Intel): LaunchAgents de tu usuario (ver docs/macos.md).
 # Se puede volver a ejecutar para cambiar la configuración: no borra los datos del panel.
 set -euo pipefail
 
@@ -14,26 +15,38 @@ warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 die()  { printf '  \033[31m✗ %s\033[0m\n' "$*"; exit 1; }
 ask()  { local q="$1" def="${2:-}" a; read -r -p "  $q${def:+ [$def]}: " a; echo "${a:-$def}"; }
 yes()  { local a; read -r -p "  $1 [s/N]: " a; [[ "$a" =~ ^[sSyY] ]]; }
+. "$REPO/scripts/lib-sistema.sh"
 
 [ "$(id -u)" -ne 0 ] || die "No lo ejecutes como root: usa tu usuario normal (se pedirá sudo cuando haga falta)."
 
 say "1/6 · Requisitos"
-command -v python3 >/dev/null || die "Falta python3"
-python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' || die "Hace falta Python 3.11 o superior"
+command -v python3 >/dev/null || die "Falta python3 ($(pkg_hint python))"
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' || die "Hace falta Python 3.11 o superior ($(pkg_hint python); en macOS, que el de Homebrew vaya primero en el PATH)"
 ok "Python $(python3 -c 'import platform; print(platform.python_version())')"
-command -v openssl >/dev/null || die "Falta openssl (sudo apt install openssl)"
+OPENSSL="$(openssl_bin || true)"; export OPENSSL
+[ -n "$OPENSSL" ] || die "Falta openssl ($(pkg_hint openssl))"
+if es_mac; then
+  "$OPENSSL" version | grep -q "^OpenSSL 3" || die "Hace falta OpenSSL 3 (el de macOS es LibreSSL): brew install openssl@3"
+fi
 ok "openssl"
-command -v systemctl >/dev/null || die "Hace falta systemd"
-for c in curl ip ss sudo; do command -v "$c" >/dev/null || die "Falta «$c» (sudo apt install curl iproute2 sudo)"; done
-sudo -v || die "Tu usuario necesita sudo (en Debian: su -c 'usermod -aG sudo $ME' y vuelve a entrar)"
-ok "systemd"
+if es_mac; then
+  [ "$(uname -m)" = arm64 ] || warn "Este Mac no es Apple Silicon: debería funcionar, pero solo se ha probado en Apple Silicon"
+  for c in curl launchctl sudo; do command -v "$c" >/dev/null || die "Falta «$c»"; done
+  sudo -v || die "Tu usuario necesita ser administrador (se usa sudo para instalar los programas en /usr/local/bin)"
+  ok "launchd (servicios de tu usuario, en ~/Library/LaunchAgents)"
+else
+  command -v systemctl >/dev/null || die "Hace falta systemd"
+  for c in curl ip ss sudo; do command -v "$c" >/dev/null || die "Falta «$c» (sudo apt install curl iproute2 sudo)"; done
+  sudo -v || die "Tu usuario necesita sudo (en Debian: su -c 'usermod -aG sudo $ME' y vuelve a entrar)"
+  ok "systemd"
+fi
 command -v sqlite3 >/dev/null || python3 -c 'import sqlite3' || die "Falta el módulo sqlite3 de Python"
 
 say "2/6 · ASB"
-ASB_SERVICE="$(ask "Nombre del servicio systemd del ASB" "asb")"
+ASB_SERVICE="$(ask "Nombre del servicio del ASB" "asb")"
 ASB_RPC_PORT="${ASB_RPC_PORT:-9944}"
 ASB_JUST_INSTALLED=0
-if ! systemctl cat "$ASB_SERVICE" >/dev/null 2>&1; then
+if ! svc_exists "$ASB_SERVICE"; then
   warn "No hay ningún ASB instalado como servicio «$ASB_SERVICE»."
   if yes "¿Instalarlo ahora? (descarga la última versión de eigenwallet, verifica su firma y lo configura)"; then
     ASB_HOME="$(ask "Carpeta del ASB" "$HOME/asb")"; ASB_HOME="${ASB_HOME/#\~/$HOME}"
@@ -46,9 +59,9 @@ if [ "$ASB_JUST_INSTALLED" = 0 ]; then
   ASB_HOME="$(ask "Carpeta del ASB (la que tiene config.toml)" "$HOME/asb")"; ASB_HOME="${ASB_HOME/#\~/$HOME}"
 fi
 [ -f "$ASB_HOME/config.toml" ] && ok "config.toml encontrado" || warn "No encuentro $ASB_HOME/config.toml (el panel funcionará, pero sin datos hasta que exista)"
-if systemctl cat "$ASB_SERVICE" >/dev/null 2>&1; then
+if svc_exists "$ASB_SERVICE"; then
   ok "servicio $ASB_SERVICE encontrado"
-  SU="$(systemctl show "$ASB_SERVICE" -p User --value)"
+  SU="$(svc_user "$ASB_SERVICE")"
   [ -z "$SU" ] || [ "$SU" = "$ME" ] || warn "El ASB se ejecuta como «$SU» y el panel lo hará como «$ME»: para reiniciar el ASB desde el panel tienen que ser el mismo usuario"
 else
   warn "No existe el servicio $ASB_SERVICE: el panel no podrá mostrar su estado ni reiniciarlo"
@@ -89,7 +102,7 @@ if [ ! -s "$APP/panel-password" ] || yes "Ya hay contraseña del panel. ¿Cambia
 fi
 PORT="$(ask "Puerto HTTP (solo redirige a HTTPS)" "8090")"
 TLS_PORT="$(ask "Puerto HTTPS" "8443")"
-LAN_IP="$(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | grep -v '^172\.17\.' | head -1 || true)"
+LAN_IP="$(lan_ip)"
 case "$LAN_IP" in 192.168.*) NET=192.168.0.0/16 ;; 10.*) NET=10.0.0.0/8 ;; 172.*) NET=172.16.0.0/12 ;; *) NET=192.168.0.0/16 ;; esac
 ALLOW="$(ask "Redes que pueden entrar (separadas por comas)" "$NET")"
 ALLOW="$ALLOW,127.0.0.0/8,::1/128"
@@ -130,24 +143,33 @@ UMask=0077
 WantedBy=multi-user.target
 EOF
 )
-echo "$UNIT" | sudo tee /etc/systemd/system/asb-panel.service >/dev/null
-if sudo ufw status 2>/dev/null | grep -qE "Status: active|Estado: activo"; then
+if es_mac; then
+  for v in "$APP" "$ASB_HOME" "$RPC_URL" "$ALLOW"; do [[ "$v" != *" "* ]] || die "Las rutas no pueden llevar espacios en macOS: $v"; done
+  svc_write_plist asb-panel "$APP" 5 \
+    "PANEL_PORT=$PORT PANEL_TLS_PORT=$TLS_PORT PANEL_ALLOW=$ALLOW ASB_HOME=$ASB_HOME ASB_SERVICE=$ASB_SERVICE ASB_RPC_URL=$RPC_URL" \
+    "$(command -v python3)" -I "$APP/panel.py"
+else
+  echo "$UNIT" | sudo tee /etc/systemd/system/asb-panel.service >/dev/null
+fi
+if ! es_mac && sudo ufw status 2>/dev/null | grep -qE "Status: active|Estado: activo"; then
   for n in ${ALLOW//,/ }; do
     case "$n" in 127.*|::1*) ;; *) sudo ufw allow from "$n" to any port "$PORT" proto tcp >/dev/null
                                    sudo ufw allow from "$n" to any port "$TLS_PORT" proto tcp >/dev/null ;; esac
   done
   ok "Cortafuegos (ufw): puertos $PORT y $TLS_PORT abiertos solo a $ALLOW"
 fi
-sudo systemctl daemon-reload
-sudo systemctl enable asb-panel >/dev/null 2>&1
-sudo systemctl restart asb-panel
+svc_start asb-panel
 sleep 3
-systemctl is-active --quiet asb-panel && ok "asb-panel en marcha" || { journalctl -u asb-panel -n 20 --no-pager; die "asb-panel no arrancó"; }
+svc_is_active asb-panel && ok "asb-panel en marcha" || { svc_logs asb-panel 20; die "asb-panel no arrancó"; }
+if es_mac; then
+  warn "Si el cortafuegos de macOS está activado, permite las conexiones entrantes a python3 (Ajustes → Red → Cortafuegos)"
+fi
 
 say "6/6 · Extras opcionales"
 if command -v monero-wallet-cli >/dev/null || [ -x "$HOME/monero-cli/monero-wallet-cli" ] \
    || compgen -G "$HOME/Descargas/monero*/**/monero-wallet-cli" >/dev/null || compgen -G "$HOME/Downloads/monero*/**/monero-wallet-cli" >/dev/null \
-   || compgen -G "/opt/monero*/**/monero-wallet-cli" >/dev/null; then
+   || compgen -G "/opt/monero*/**/monero-wallet-cli" >/dev/null \
+   || [ -x /Applications/monero-wallet-gui.app/Contents/MacOS/monero-wallet-cli ]; then
   ok "monero-wallet-cli encontrado"
 elif yes "¿Instalar monero-wallet-cli (oficial de getmonero.org, firma comprobada)? Hace falta para usar las direcciones Monero minadas en el ASB"; then
   "$REPO/scripts/instalar-monero-cli.sh" || warn "No se instaló monero-wallet-cli (más tarde: scripts/instalar-monero-cli.sh)"
@@ -167,7 +189,7 @@ if [ ! -x "$APP/gpu/vanity_gpu" ]; then
   elif yes "¿Usar la GPU de otra máquina? (servidor asb-gpu-worker: ver docs/gpu.md)"; then
     read -r -s -p "  Pega el código de enlace (asbgpu://…; no se muestra): " CODE; echo
     if python3 -I "$APP/gpu_remote.py" enlazar "$CODE"; then
-      sudo systemctl restart asb-panel; ok "GPU remota enlazada"
+      svc_restart asb-panel; ok "GPU remota enlazada"
     else
       warn "No se pudo enlazar. Más tarde: python3 panel/gpu_remote.py enlazar 'CÓDIGO'"
     fi
@@ -177,13 +199,13 @@ if [ ! -x "$APP/gpu/vanity_gpu" ]; then
   fi
 fi
 if yes "¿Instalar el bot de SimpleX para recibir avisos en el móvil?"; then
-  "$REPO/scripts/instalar-simplex-bot.sh" && sudo systemctl restart asb-panel || warn "No se instaló el bot de SimpleX"
+  "$REPO/scripts/instalar-simplex-bot.sh" && svc_restart asb-panel || warn "No se instaló el bot de SimpleX"
 fi
 
 say "Listo"
 echo "  Abre:  https://${LAN_IP:-IP-DE-ESTE-EQUIPO}:$TLS_PORT"
 echo "  Para que el navegador no avise, instala la autoridad en tus equipos: http://${LAN_IP:-IP}:$PORT/ca.crt"
-echo "  (huella: $(openssl x509 -in "$APP/tls/ca.crt" -noout -fingerprint -sha256 | cut -d= -f2))"
+echo "  (huella: $("$OPENSSL" x509 -in "$APP/tls/ca.crt" -noout -fingerprint -sha256 | cut -d= -f2))"
 echo "  Instrucciones: README.md → «Instalar la autoridad en tus equipos»"
 echo
 if [ "$ASB_JUST_INSTALLED" = 1 ] && [ -s "$APP/rpc-password" ]; then
@@ -194,3 +216,9 @@ if [ "$ASB_JUST_INSTALLED" = 1 ] && [ -s "$APP/rpc-password" ]; then
   warn "Es distinta de la contraseña para entrar al panel. Guárdala en tu gestor de contraseñas."
 fi
 echo "  Para ver la contraseña de asb-controller más tarde:  cat $APP/rpc-password"
+if es_mac; then
+  echo
+  [ "$(pmset -g 2>/dev/null | awk '$1=="sleep"{print $2}')" = 0 ] \
+    || warn "El Mac se duerme solo: el ASB debe estar siempre encendido. Desactiva el reposo: sudo pmset -a sleep 0 (ver docs/macos.md)"
+  warn "Los servicios son de tu usuario: funcionan mientras tu sesión esté abierta (activa el inicio de sesión automático si el Mac se reinicia)"
+fi

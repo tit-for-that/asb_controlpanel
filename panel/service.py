@@ -130,3 +130,21 @@ def exec_line(name):
 
 def is_active(name):
     return info(name).get("active") or "?"
+
+
+def commands(name):
+    """Comandos de terminal para parar y arrancar el servicio (para mostrarlos en las páginas)."""
+    if MANAGER == "launchd":
+        label = LAUNCHD_PREFIX + name
+        return {"stop": f"launchctl bootout gui/$(id -u)/{label}",
+                "start": f"launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/{label}.plist",
+                "logs": f"tail -f ~/Library/Logs/asb-panel/{name}.log"}
+    return {"stop": f"sudo systemctl stop {name}", "start": f"sudo systemctl start {name}", "logs": f"journalctl -u {name} -f"}
+
+
+def platform():
+    """Sistema y arquitectura con los nombres de los archivos de las releases de eigenwallet (Linux/Darwin, x86_64/aarch64)."""
+    import platform as pf
+    m = pf.machine().lower()
+    return {"os": "Darwin" if sys.platform == "darwin" else "Linux",
+            "arch": "aarch64" if m in ("arm64", "aarch64") else "x86_64", "manager": MANAGER}

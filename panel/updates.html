@@ -51,7 +51,8 @@ function md(text) {
   return html + (inList ? "</ul>" : "");
 }
 
-let CUR = "actual", CFG = "config.toml", BIN = "/usr/local/bin/asb";
+let CUR = "actual", CFG = "config.toml", BIN = "/usr/local/bin/asb", PLAT = "Linux_x86_64", MAC = false,
+    STOP = "sudo systemctl stop asb", START = "sudo systemctl start asb";
 function steps(r, blockers) {
   const v = r.tag;
   const pre = blockers && blockers.length ? `<li><b>Antes de nada, quita estas líneas de <code>${esc(CFG)}</code></b> (sección <code>[maker]</code>); con ellas la versión ${esc(v)} no arranca:
@@ -62,19 +63,20 @@ function steps(r, blockers) {
   return `<ol class="steps">${pre}
     <li>Descarga el binario y su firma${r.asb_tar ? "" : " <span class='pill warn'>aún no publicados</span>"}:
       <pre class="cmd">mkdir -p ~/asb-update && cd ~/asb-update
-curl -LO https://github.com/eigenwallet/core/releases/download/${esc(v)}/asb_${esc(v)}_Linux_x86_64.tar
-curl -LO https://github.com/eigenwallet/core/releases/download/${esc(v)}/asb_${esc(v)}_Linux_x86_64.tar.asc
-curl -LO https://github.com/eigenwallet/core/releases/download/${esc(v)}/asb-controller_${esc(v)}_Linux_x86_64.tar</pre></li>
+curl -LO https://github.com/eigenwallet/core/releases/download/${esc(v)}/asb_${esc(v)}_${PLAT}.tar
+curl -LO https://github.com/eigenwallet/core/releases/download/${esc(v)}/asb_${esc(v)}_${PLAT}.tar.asc
+curl -LO https://github.com/eigenwallet/core/releases/download/${esc(v)}/asb-controller_${esc(v)}_${PLAT}.tar</pre></li>
     <li>Comprueba la firma (necesitas haber importado antes la clave pública del proyecto con <code>gpg --import</code>):
-      <pre class="cmd">gpg --verify asb_${esc(v)}_Linux_x86_64.tar.asc asb_${esc(v)}_Linux_x86_64.tar</pre></li>
+      <pre class="cmd">gpg --verify asb_${esc(v)}_${PLAT}.tar.asc asb_${esc(v)}_${PLAT}.tar</pre></li>
     <li>Extrae e instala, con el ASB parado:
-      <pre class="cmd">mkdir -p asb_${esc(v)} && tar -xf asb_${esc(v)}_Linux_x86_64.tar -C asb_${esc(v)}
-mkdir -p asb-controller_${esc(v)} && tar -xf asb-controller_${esc(v)}_Linux_x86_64.tar -C asb-controller_${esc(v)}
-sudo systemctl stop asb
+      <pre class="cmd">mkdir -p asb_${esc(v)} && tar -xf asb_${esc(v)}_${PLAT}.tar -C asb_${esc(v)}
+mkdir -p asb-controller_${esc(v)} && tar -xf asb-controller_${esc(v)}_${PLAT}.tar -C asb-controller_${esc(v)}
+${esc(STOP)}
 sudo cp ${esc(BIN)} ${esc(BIN)}.bak-${esc(CUR)}
 sudo install -m 755 asb_${esc(v)}/asb ${esc(BIN)}
-sudo install -m 755 asb-controller_${esc(v)}/asb-controller /usr/local/bin/asb-controller
-sudo systemctl start asb
+sudo install -m 755 asb-controller_${esc(v)}/asb-controller /usr/local/bin/asb-controller${MAC ? `
+codesign -v ${esc(BIN)} || sudo codesign --force --sign - ${esc(BIN)}` : ""}
+${esc(START)}
 asb --version</pre></li>
     <li>Comprueba en la página <a href="/">Estado</a> que el ASB arranca y en <a href="/logs">Logs</a> que no hay errores. Para volver atrás: <code>sudo cp ${esc(BIN)}.bak-${esc(CUR)} ${esc(BIN)}</code> y reinicia.</li>
   </ol>
@@ -84,6 +86,8 @@ asb --version</pre></li>
 function render(d) {
   const inst = d.installed || {}, lat = d.latest;
   CUR = inst.asb || "actual"; CFG = d.config_file || CFG; BIN = d.asb_bin || BIN;
+  if (d.platform) { PLAT = `${d.platform.os}_${d.platform.arch}`; MAC = d.platform.os === "Darwin"; }
+  if (d.commands) { STOP = d.commands.stop; START = d.commands.start; }
   const status = d.error && !lat ? `<span class="pill bad">no se pudo comprobar</span>`
     : d.update_available ? `<span class="pill warn">hay versión nueva</span>` : `<span class="pill ok">al día</span>`;
   let html = `<div class="kpis">

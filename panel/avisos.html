@@ -53,7 +53,7 @@ function botCard(d) {
     <dl style="margin-top:12px"><dt>Servicio</dt><dd class="mono">simplex-bot: ${esc(d.service_active)}</dd>
     ${d.queued ? `<dt>En cola</dt><dd>${d.queued} aviso(s) pendientes de enviar</dd>` : ""}</dl>
     ${!d.connected && d.error ? `<div class="sub" style="margin-top:8px">${esc(d.error)}</div>` : ""}
-    ${!svc ? `<div class="notice" style="margin-top:10px">El servicio no está en marcha. Arráncalo en el terminal:<pre>sudo systemctl start simplex-bot</pre></div>` : ""}
+    ${!svc ? `<div class="notice" style="margin-top:10px">El servicio no está en marcha. Arráncalo en el terminal:<pre>${esc(d.start_cmd || "sudo systemctl start simplex-bot")}</pre></div>` : ""}
   </section>`;
 }
 

@@ -18,6 +18,7 @@ die()  { printf '  \033[31m✗ %s\033[0m\n' "$*"; exit 1; }
 ask()  { local q="$1" def="${2:-}" a; read -r -p "  $q${def:+ [$def]}: " a; echo "${a:-$def}"; }
 
 [ "$(id -u)" -ne 0 ] || die "No lo ejecutes como root: usa tu usuario normal (se pedirá sudo cuando haga falta)."
+[ "$(uname -s)" = Linux ] || die "El servidor de GPU necesita Linux con una GPU NVIDIA y CUDA. En un Mac, enlaza el panel con la GPU de otra máquina (docs/gpu.md)."
 
 say "1/4 · Requisitos"
 command -v python3 >/dev/null || die "Falta python3"

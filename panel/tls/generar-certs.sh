@@ -11,8 +11,14 @@ set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
 
-private_ips() { ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 |
-  grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | grep -v '^172\.17\.' || true; }
+# En macOS: ifconfig y OpenSSL 3 de Homebrew (el openssl del sistema es LibreSSL). Se puede fijar con OPENSSL=…
+all_ips() { if [ "$(uname -s)" = Darwin ]; then ifconfig | awk '/inet /{print $2}'; else ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1; fi; }
+private_ips() { all_ips | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | grep -v '^172\.17\.' || true; }
+if [ -z "${OPENSSL:-}" ]; then
+  OPENSSL=openssl
+  for p in /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl; do [ "$(uname -s)" = Darwin ] && [ -x "$p" ] && OPENSSL="$p" && break; done
+fi
+openssl() { command "$OPENSSL" "$@"; }  # «command»: no se llama a sí misma
 IP="${1:-$(private_ips | head -1)}"
 case "$IP" in
   192.168.*) NET="192.168.0.0/255.255.0.0" ;;

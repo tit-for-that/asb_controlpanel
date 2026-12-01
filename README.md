@@ -30,17 +30,18 @@ Diseño de seguridad:
 ## Requisitos
 
 - Linux con **systemd** (Debian 12/13 o Ubuntu 22.04+), **Python 3.11+**, `openssl` y `curl`.
-- El **ASB de eigenwallet**. Si no lo tienes, **el instalador lo instala y configura por ti** (ver abajo). Si ya lo tienes, debe ser un servicio systemd (por defecto `asb`, con `Restart=always`) con el **RPC activado** y su contraseña de `asb-controller`.
+- O **macOS** (Apple Silicon), con Homebrew: los servicios son LaunchAgents de tu usuario. **En pruebas** → [docs/macos.md](docs/macos.md).
+- El **ASB de eigenwallet**. Si no lo tienes, **el instalador lo instala y configura por ti** (ver abajo). Si ya lo tienes, debe ser un servicio systemd (por defecto `asb`, con `Restart=always`; en macOS, el LaunchAgent `org.asb-panel.asb`) con el **RPC activado** y su contraseña de `asb-controller`.
 - El panel debe ejecutarse con **el mismo usuario que el ASB**: así puede reiniciarlo y leer sus logs sin ser root.
 
 Opcional:
-- **monero-wallet-cli** para crear archivos de wallet de las direcciones Monero minadas. `install.sh` ofrece instalarlo (o más tarde: `scripts/instalar-monero-cli.sh`, que descarga el paquete oficial de getmonero.org y comprueba su firma). Se detecta en el PATH, en `~/monero-cli`, `~/Descargas`, `~/Downloads` y `/opt`; o fija `MONERO_CLI`. Si una cartera se minó sin él, sus archivos se crean al usarla o aplicarla.
+- **monero-wallet-cli** para crear archivos de wallet de las direcciones Monero minadas. `install.sh` ofrece instalarlo (o más tarde: `scripts/instalar-monero-cli.sh`, que descarga el paquete oficial de getmonero.org y comprueba su firma). Se detecta en el PATH, en `~/monero-cli`, `~/Descargas`, `~/Downloads`, `/opt` y la app Monero GUI de macOS; o fija `MONERO_CLI`. Si una cartera se minó sin él, sus archivos se crean al usarla o aplicarla.
 - **GPU NVIDIA + CUDA** para minar direcciones miles de veces más rápido, en el mismo equipo o en otro de la red (**GPU en red**: una GPU para varias VM o contenedores) → [docs/gpu.md](docs/gpu.md).
 - **SimpleX Chat** en el móvil para los avisos.
 
 ## Instalación
 
-En un **Debian 13 / Ubuntu 24.04+ recién instalado**, primero lo básico:
+En **macOS**, sigue [docs/macos.md](docs/macos.md). En un **Debian 13 / Ubuntu 24.04+ recién instalado**, primero lo básico:
 
 ```bash
 sudo apt update && sudo apt install -y git curl openssl python3 iproute2 gnupg

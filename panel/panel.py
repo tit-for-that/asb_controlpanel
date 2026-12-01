@@ -1692,6 +1692,9 @@ def find_monero_cli():
     mine = Path.home() / "monero-cli" / "monero-wallet-cli"  # donde lo deja scripts/instalar-monero-cli.sh
     if mine.exists():
         return str(mine)
+    app = Path("/Applications/monero-wallet-gui.app/Contents/MacOS/monero-wallet-cli")  # Monero GUI en macOS
+    if app.exists():
+        return str(app)
     for base in (Path.home() / "Descargas", Path.home() / "Downloads", Path("/opt"), Path.home()):
         hits = sorted(base.glob("monero*/**/monero-wallet-cli"), reverse=True) if base.is_dir() else []
         if hits:
@@ -2326,6 +2329,7 @@ def updates_data(force=False):
     newer.sort(key=lambda r: ver_tuple(r["tag"]), reverse=True)
     blockers = config_blockers(ver_tuple(newer[0]["tag"])) if newer else []
     return {"installed": inst, "config_file": str(CONFIG_FILE), "asb_bin": ASB_BIN, "latest": latest, "newer": newer, "update_available": bool(newer), "config_blockers": blockers,
+            "platform": SVC.platform(), "commands": SVC.commands(SERVICE),
             "checked": cache.get("checked"), "error": cache.get("error"), "releases_page": RELEASES_PAGE,
             "preview": next((r for r in cache.get("releases", []) if r["prerelease"]), None)}
 
@@ -2366,6 +2370,7 @@ AVISOS = AV.Avisos(HERE, {
 def avisos_data():
     st = AVISOS.status()
     st["service_active"] = SVC.is_active(AVISOS_SERVICE)
+    st["start_cmd"] = SVC.commands(AVISOS_SERVICE)["start"]
     if st["pending"]:
         st["pending"]["qr"] = qr_svg(st["pending"]["link"]).decode()
     return st

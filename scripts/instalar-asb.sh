@@ -4,7 +4,7 @@
 #   2. verifica su firma GPG con las claves del proyecto (incluidas en scripts/eigenwallet-release-keys.asc)
 #   3. hace las mismas preguntas que el asistente del ASB y escribe config.toml
 #   4. genera la contraseña de asb-controller (RPC) y su verificador rpc-auth
-#   5. crea el servicio systemd «asb», lo arranca y espera a que responda
+#   5. crea el servicio «asb» (systemd en Linux, LaunchAgent org.asb-panel.asb en macOS), lo arranca y espera a que responda
 # Uso: scripts/instalar-asb.sh   (con tu usuario normal; pide sudo para instalar binarios y el servicio)
 # Variables opcionales: ASB_VERSION (p. ej. 5.0.6; por defecto la última estable), ASB_HOME (~/asb),
 #   PANEL_APP (carpeta panel/: ahí deja rpc-password para el panel), ASB_SERVICE (asb), ASB_RPC_PORT (9944)
@@ -27,12 +27,14 @@ die()  { printf '  \033[31m✗ %s\033[0m\n' "$*"; exit 1; }
 ask()  { local q="$1" def="${2:-}" a; read -r -p "  $q${def:+ [$def]}: " a; echo "${a:-$def}"; }
 yes()  { local a; read -r -p "  $1 [s/N]: " a; [[ "$a" =~ ^[sSyY] ]]; }
 yesd() { local a; read -r -p "  $1 [S/n]: " a; [[ ! "$a" =~ ^[nN] ]]; }
+. "$HERE/lib-sistema.sh"
 
 [ "$(id -u)" -ne 0 ] || die "Ejecútalo con tu usuario normal, no como root."
-for c in curl gpg tar python3 sudo; do command -v "$c" >/dev/null || die "Falta «$c» (sudo apt install curl gnupg tar python3 sudo)"; done
+for c in curl gpg tar python3 sudo; do command -v "$c" >/dev/null || die "Falta «$c» ($(pkg_hint curl gnupg python))"; done
 case "$(uname -m)" in x86_64) ARCH=x86_64 ;; aarch64|arm64) ARCH=aarch64 ;; *) die "Arquitectura no soportada: $(uname -m)" ;; esac
+PLAT=Linux; es_mac && PLAT=Darwin   # nombre del sistema en los archivos de las releases de eigenwallet
 
-if systemctl cat "$ASB_SERVICE" >/dev/null 2>&1; then
+if svc_exists "$ASB_SERVICE"; then
   warn "Ya existe el servicio «$ASB_SERVICE»."
   yes "¿Seguir de todas formas (solo para actualizar binarios o rehacer la configuración)?" || exit 0
 fi
@@ -49,7 +51,7 @@ ok "Versión $VERSION"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 for t in asb asb-controller; do
   for ext in tar tar.asc; do
-    f="${t}_${VERSION}_Linux_${ARCH}.$ext"
+    f="${t}_${VERSION}_${PLAT}_${ARCH}.$ext"
     curl -fsSL --proto '=https' -o "$TMP/$f" "https://github.com/eigenwallet/core/releases/download/$VERSION/$f" || die "No se pudo descargar $f"
   done
 done
@@ -60,7 +62,7 @@ say "ASB · 2/5 · Firma GPG"
 export GNUPGHOME="$TMP/gnupg"; mkdir -m 700 "$GNUPGHOME"
 gpg -q --import "$KEYS" 2>/dev/null
 for t in asb asb-controller; do
-  f="$TMP/${t}_${VERSION}_Linux_${ARCH}.tar"
+  f="$TMP/${t}_${VERSION}_${PLAT}_${ARCH}.tar"
   # VALIDSIG <huella de la subclave> ... <huella de la clave principal>: se exige una de las principales fijadas.
   primary="$(gpg --status-fd 1 --verify "$f.asc" "$f" 2>/dev/null | awk '$2=="VALIDSIG"{print $NF}')"
   [ -n "$primary" ] && [[ " $TRUSTED_FPRS " == *" $primary "* ]] || die "Firma NO válida para $t: no se instala nada"
@@ -107,8 +109,12 @@ fi
 
 # ------------------------------------------------------------------------------------------------ 4. instalación
 say "ASB · 4/5 · Instalación"
+es_mac && sudo mkdir -p "$BIN_DIR"   # en los Mac con Apple Silicon /usr/local/bin puede no existir
 sudo install -m 755 "$TMP/asb" "$BIN_DIR/asb"
 sudo install -m 755 "$TMP/asb-controller" "$BIN_DIR/asb-controller"
+if es_mac; then  # Apple Silicon no ejecuta binarios sin firma de código; si no la traen, firma local (ad hoc)
+  for t in asb asb-controller; do codesign -v "$BIN_DIR/$t" 2>/dev/null || sudo codesign --force --sign - "$BIN_DIR/$t"; done
+fi
 ok "asb y asb-controller en $BIN_DIR ($($BIN_DIR/asb --version 2>/dev/null | head -1))"
 mkdir -p "$ASB_HOME/data"; chmod 700 "$ASB_HOME" "$ASB_HOME/data"
 
@@ -230,6 +236,12 @@ fi
 
 # ------------------------------------------------------------------------------------------------ 5. servicio
 say "ASB · 5/5 · Servicio «$ASB_SERVICE»"
+if es_mac; then
+  for v in "$ASB_HOME" "$BIN_DIR"; do [[ "$v" != *" "* ]] || die "Las rutas no pueden llevar espacios en macOS: $v"; done
+  # shellcheck disable=SC2086
+  svc_write_plist "$ASB_SERVICE" "$ASB_HOME" 10 "" \
+    "$BIN_DIR/asb" $NETFLAG --config "$CONFIG" start --rpc-bind-host 127.0.0.1 --rpc-bind-port "$ASB_RPC_PORT" --rpc-auth-file "$AUTH"
+else
 sudo tee "/etc/systemd/system/$ASB_SERVICE.service" >/dev/null <<EOF
 [Unit]
 Description=eigenwallet ASB ($NET)
@@ -248,9 +260,8 @@ UMask=0077
 [Install]
 WantedBy=multi-user.target
 EOF
-sudo systemctl daemon-reload
-sudo systemctl enable "$ASB_SERVICE" >/dev/null 2>&1
-sudo systemctl restart "$ASB_SERVICE"
+fi
+svc_start "$ASB_SERVICE"
 echo "  Arrancando (la primera vez crea la seed, las wallets y la .onion; puede tardar unos minutos)…"
 HDR="$TMP/hdr"; (umask 077; printf 'Authorization: Bearer %s\n' "$(cat "$PWFILE")" > "$HDR")
 PEER=""
@@ -258,13 +269,13 @@ for i in $(seq 1 90); do
   PEER="$(curl -s -H @"$HDR" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"peer_id","params":{}}' \
     "http://127.0.0.1:$ASB_RPC_PORT" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["peer_id"])' 2>/dev/null || true)"
   [ -n "$PEER" ] && break
-  systemctl is-active --quiet "$ASB_SERVICE" || { journalctl -u "$ASB_SERVICE" -n 30 --no-pager; die "El ASB se ha parado"; }
+  svc_is_active "$ASB_SERVICE" || { svc_logs "$ASB_SERVICE" 30; die "El ASB se ha parado"; }
   sleep 4
 done
 if [ -n "$PEER" ]; then
   ok "ASB en marcha. Peer ID: $PEER"
 else
-  warn "El ASB sigue arrancando (el RPC aún no responde). Mira: journalctl -u $ASB_SERVICE -f"
+  warn "El ASB sigue arrancando (el RPC aún no responde). Mira: $(svc_logs_cmd "$ASB_SERVICE")"
 fi
 echo
 echo "  IMPORTANTE: la seed del ASB está en $ASB_HOME/data/seed.pem. Haz copia de seguridad de $ASB_HOME/data en un sitio seguro."

@@ -4,6 +4,7 @@
 #
 # Comprueba la firma GPG de hashes.txt con la clave de binaryFate (huella fijada abajo) y el SHA-256
 # del archivo descargado antes de descomprimir nada. No necesita sudo (solo para instalar gpg/bzip2 si faltan).
+# Linux (x86_64, aarch64) y macOS (Apple Silicon, Intel).
 #
 # Uso:  scripts/instalar-monero-cli.sh
 set -euo pipefail
@@ -14,16 +15,23 @@ KEY_URL="https://raw.githubusercontent.com/monero-project/monero/master/utils/gp
 KEY_FPR="81AC591FE9C4B65C5806AFC3F0AF4D462A0BDF92"  # binaryFate, firma los binarios oficiales de Monero
 ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 die()  { printf '  \033[31m✗ %s\033[0m\n' "$*"; exit 1; }
+. "$(cd "$(dirname "$0")" && pwd)/lib-sistema.sh"
 
 [ "$(id -u)" -ne 0 ] || die "No lo ejecutes como root: usa tu usuario normal."
-case "$(uname -m)" in
-  x86_64) ARCH=linux-x64 ;;
-  aarch64) ARCH=linux-armv8 ;;
-  *) die "Arquitectura no soportada: $(uname -m)" ;;
+case "$OS-$(uname -m)" in
+  Linux-x86_64) ARCH=linux-x64 ;;
+  Linux-aarch64) ARCH=linux-armv8 ;;
+  Darwin-arm64) ARCH=mac-armv8 ;;
+  Darwin-x86_64) ARCH=mac-x64 ;;
+  *) die "Sistema no soportado: $OS $(uname -m)" ;;
 esac
-for c in curl gpg tar bzip2 sha256sum; do
-  command -v "$c" >/dev/null || { sudo apt-get install -y curl gnupg tar bzip2 coreutils >/dev/null && break; }
-done
+if es_mac; then
+  for c in curl gpg tar bzip2; do command -v "$c" >/dev/null || die "Falta «$c» (brew install gnupg)"; done
+else
+  for c in curl gpg tar bzip2 sha256sum; do
+    command -v "$c" >/dev/null || { sudo apt-get install -y curl gnupg tar bzip2 coreutils >/dev/null && break; }
+  done
+fi
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 export GNUPGHOME="$TMP/gnupg"; mkdir -m 700 "$GNUPGHOME"
@@ -45,7 +53,7 @@ fi
 
 echo "  Descargando $FILE (unos 85 MB)…"
 curl -fL --max-time 900 --progress-bar "https://downloads.getmonero.org/cli/$FILE" -o "$TMP/$FILE" || die "No se pudo descargar $FILE"
-echo "$SUM  $TMP/$FILE" | sha256sum -c --quiet - || die "El SHA-256 de $FILE no coincide con hashes.txt. No se instala nada."
+sha256_ok "$SUM" "$TMP/$FILE" || die "El SHA-256 de $FILE no coincide con hashes.txt. No se instala nada."
 ok "SHA-256 correcto"
 
 mkdir -p "$TMP/x" && tar -xjf "$TMP/$FILE" -C "$TMP/x"
