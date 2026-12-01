@@ -1,17 +1,49 @@
 // Menú común y manejo de sesión caducada. Cada página tiene <nav id="nav"></nav>.
 (function () {
-  const items = [["/", "Estado"], ["/swaps", "Swaps"], ["/wallets", "Wallets"], ["/nodo", "Nodo"], ["/identidad", "Identidad"], ["/logs", "Logs"], ["/updates", "Updates"], ["/avisos", "Avisos"], ["/config", "Configuración"]];
+  // Dos grupos: la página principal de cada uno es el enlace; la flecha abre el resto.
+  const groups = [
+    { main: ["/", "Estado"], items: [["/swaps", "Swaps"], ["/wallets", "Wallets"], ["/nodo", "Nodo"], ["/identidad", "Identidad"]] },
+    { main: ["/config", "Configuración"], items: [["/avisos", "Avisos"], ["/updates", "Updates"], ["/logs", "Logs"]] },
+  ];
   const here = location.pathname.replace(/\.html$/, "").replace(/\/index$/, "/") || "/";
   const nav = document.getElementById("nav");
   if (nav) {
-    nav.innerHTML = items.map(([h, t]) => `<a href="${h}"${h === here ? ' class="active"' : ""}>${t}</a>`).join("")
-      + '<a href="/logout" class="logout" title="Cerrar sesión">Salir</a>';
+    const link = ([h, t], cls) => `<a href="${h}" class="${cls}${h === here ? " active" : ""}"${h === here ? ' aria-current="page"' : ""}>${t}</a>`;
+    nav.innerHTML = groups.map((g, i) => {
+      const on = [g.main, ...g.items].some(([h]) => h === here);
+      return `<div class="ng${on ? " active" : ""}">
+        ${link(g.main, "ng-main")}<button type="button" class="ng-tog" aria-expanded="false" aria-controls="ngm${i}" aria-label="Más páginas de ${g.main[1]}">▾</button>
+        <div class="ng-menu" id="ngm${i}">${g.items.map(it => link(it, "")).join("")}</div></div>`;
+    }).join("") + '<a href="/logout" class="logout" title="Cerrar sesión">Salir</a>';
+    const close = except => nav.querySelectorAll(".ng.open").forEach(g => {
+      if (g !== except) { g.classList.remove("open"); g.querySelector(".ng-tog").setAttribute("aria-expanded", "false"); }
+    });
+    nav.addEventListener("click", e => {
+      const b = e.target.closest(".ng-tog");
+      if (!b) return;
+      const g = b.parentElement, open = !g.classList.contains("open");
+      close(g);
+      g.classList.toggle("open", open);
+      b.setAttribute("aria-expanded", String(open));
+      if (open) g.querySelector(".ng-menu a")?.focus({ preventScroll: true });
+    });
+    document.addEventListener("click", e => { if (!nav.contains(e.target)) close(); });
+    document.addEventListener("keydown", e => {
+      if (e.key !== "Escape") return;
+      const g = nav.querySelector(".ng.open");
+      if (g) { close(); g.querySelector(".ng-tog").focus(); }
+    });
+    nav.addEventListener("focusout", e => { if (!nav.contains(e.relatedTarget)) close(); });
   }
-  // Marca "Updates ●" si hay versión nueva del ASB (la comprobación está en caché en el servidor).
+  // Marca "Updates ●" (y el grupo Configuración) si hay versión nueva del ASB (la comprobación está en caché en el servidor).
   if (nav && location.pathname !== "/login") {
     fetch("/api/updates", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(d => {
-      const a = nav.querySelector('a[href="/updates"]');
-      if (d && d.update_available && a) { a.innerHTML = 'Updates <span style="color:var(--warn)">●</span>'; a.title = "Versión nueva: " + d.newer[0].tag; }
+      const a = nav.querySelector('a[href="/updates"]'), m = nav.querySelector('a[href="/config"]');
+      if (d && d.update_available && a) {
+        const dot = ' <span style="color:var(--warn)" aria-label="versión nueva">●</span>';
+        a.innerHTML = "Updates" + dot; a.title = "Versión nueva: " + d.newer[0].tag;
+        if (m) { m.innerHTML = "Configuración" + dot; m.title = a.title; }
+      }
     }).catch(() => {});
   }
   // Contraseña de asb-controller: diálogo propio (no prompt()) con un formulario de usuario + contraseña,
