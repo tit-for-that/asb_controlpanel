@@ -37,3 +37,6 @@ __pycache__/
 seed*
 wallets/
 .env
+
+# Entorno virtual del panel (macOS)
+panel/.venv/

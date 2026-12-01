@@ -41,6 +41,27 @@ else
   ok "systemd"
 fi
 command -v sqlite3 >/dev/null || python3 -c 'import sqlite3' || die "Falta el módulo sqlite3 de Python"
+# El panel necesita el paquete «cryptography» (claves ed25519 y secp256k1 del minado y de la identidad).
+# Linux: el de la distribución. macOS: el Python de Homebrew no deja instalar paquetes con pip,
+# así que se crea un entorno virtual solo para el panel en panel/.venv (no se sube a git).
+PY="$(command -v python3)"
+if ! "$PY" -I -c 'import cryptography' 2>/dev/null; then
+  if es_mac; then
+    VENV="$APP/.venv"
+    if ! "$VENV/bin/python3" -I -c 'import cryptography' 2>/dev/null; then
+      echo "  Instalando «cryptography» para el panel en $VENV (desde PyPI)…"
+      rm -rf "$VENV"
+      python3 -m venv "$VENV" || die "No se pudo crear el entorno virtual $VENV"
+      "$VENV/bin/python3" -m pip install -q --disable-pip-version-check --only-binary :all: "cryptography>=42" \
+        || die "No se pudo instalar cryptography (¿sin internet?)"
+    fi
+    PY="$VENV/bin/python3"
+  else
+    sudo apt-get install -y python3-cryptography >/dev/null || die "No se pudo instalar python3-cryptography"
+  fi
+  "$PY" -I -c 'import cryptography' 2>/dev/null || die "Falta el paquete cryptography de Python"
+fi
+ok "cryptography $("$PY" -I -c 'import cryptography; print(cryptography.__version__)')"
 
 say "2/6 · ASB"
 ASB_SERVICE="$(ask "Nombre del servicio del ASB" "asb")"
@@ -128,7 +149,7 @@ StartLimitIntervalSec=0
 [Service]
 User=$ME
 WorkingDirectory=$APP
-ExecStart=$(command -v python3) -I $APP/panel.py
+ExecStart=$PY -I $APP/panel.py
 Environment=PANEL_PORT=$PORT
 Environment=PANEL_TLS_PORT=$TLS_PORT
 Environment=PANEL_ALLOW=$ALLOW
@@ -147,7 +168,7 @@ if es_mac; then
   for v in "$APP" "$ASB_HOME" "$RPC_URL" "$ALLOW"; do [[ "$v" != *" "* ]] || die "Las rutas no pueden llevar espacios en macOS: $v"; done
   svc_write_plist asb-panel "$APP" 5 \
     "PANEL_PORT=$PORT PANEL_TLS_PORT=$TLS_PORT PANEL_ALLOW=$ALLOW ASB_HOME=$ASB_HOME ASB_SERVICE=$ASB_SERVICE ASB_RPC_URL=$RPC_URL" \
-    "$(command -v python3)" -I "$APP/panel.py"
+    "$PY" -I "$APP/panel.py"
 else
   echo "$UNIT" | sudo tee /etc/systemd/system/asb-panel.service >/dev/null
 fi
@@ -185,10 +206,10 @@ else
 fi
 if [ ! -x "$APP/gpu/vanity_gpu" ]; then
   if [ -f "$APP/gpu-remote.json" ]; then
-    ok "GPU remota ya enlazada ($(python3 -I "$APP/gpu_remote.py" probar 2>&1 || true))"
+    ok "GPU remota ya enlazada ($("$PY" -I "$APP/gpu_remote.py" probar 2>&1 || true))"
   elif yes "¿Usar la GPU de otra máquina? (servidor asb-gpu-worker: ver docs/gpu.md)"; then
     read -r -s -p "  Pega el código de enlace (asbgpu://…; no se muestra): " CODE; echo
-    if python3 -I "$APP/gpu_remote.py" enlazar "$CODE"; then
+    if "$PY" -I "$APP/gpu_remote.py" enlazar "$CODE"; then
       svc_restart asb-panel; ok "GPU remota enlazada"
     else
       warn "No se pudo enlazar. Más tarde: python3 panel/gpu_remote.py enlazar 'CÓDIGO'"

@@ -31,6 +31,7 @@ Todo lo demás es igual: las páginas, el HTTPS con tu autoridad, el minado por 
    ```
    El instalador es el mismo que en Linux:
    - Si no hay ASB, descarga la versión para macOS de eigenwallet, comprueba su firma y lo instala en `/usr/local/bin` (pide tu contraseña de administrador para eso).
+   - Crea un entorno virtual solo para el panel (`panel/.venv`) con el paquete `cryptography` de PyPI: el Python de Homebrew no deja instalar paquetes con `pip`.
    - Crea los LaunchAgents del ASB y del panel y los arranca.
    - Ofrece instalar `monero-wallet-cli` (paquete oficial para Mac de getmonero.org, con la firma comprobada) y el bot de SimpleX.
 3. Abre `https://IP-DEL-MAC:8443` e instala la autoridad en tus equipos (README → «Instalar la autoridad en tus equipos»).
@@ -75,4 +76,5 @@ Su carpeta (`~/asb`, con la seed y las wallets) no se borra: hazlo a mano solo s
 
 - **«killed: 9» al arrancar `asb` o `simplex-chat`**: Apple Silicon no ejecuta binarios sin firma de código. El instalador les pone una firma local si no la traen. A mano: `sudo codesign --force --sign - /usr/local/bin/asb`.
 - **El panel no se ve desde otros equipos**: revisa el cortafuegos de macOS (*Ajustes del Sistema → Red → Cortafuegos → Opciones*) y permite `python3`.
+- **El panel no arranca tras actualizar Python con Homebrew** (`brew upgrade`): el entorno virtual apunta a la versión anterior. Vuelve a ejecutar `./install.sh`; si el entorno no funciona, lo crea de nuevo.
 - **`Hace falta OpenSSL 3`**: el `openssl` de macOS es LibreSSL. Instala `brew install openssl@3`; el instalador lo busca solo.

@@ -2,7 +2,7 @@
 
 Panel web para administrar un **ASB de [eigenwallet](https://github.com/eigenwallet/core)** (el proveedor de liquidez de los atomic swaps BTC ↔ XMR) desde el navegador, en tu red local.
 
-> *English summary: a self-hosted, LAN-only web control panel for an eigenwallet ASB (BTC↔XMR atomic swap maker): status, swaps, wallets, Monero node failover, config editing, update checks, vanity Peer ID / .onion / BTC / XMR mining (CPU or NVIDIA GPU), and end-to-end encrypted alerts via a SimpleX bot. Python standard library only, HTTPS with its own name-constrained CA. UI in Spanish.*
+> *English summary: a self-hosted, LAN-only web control panel for an eigenwallet ASB (BTC↔XMR atomic swap maker): status, swaps, wallets, Monero node failover, config editing, update checks, vanity Peer ID / .onion / BTC / XMR mining (CPU or NVIDIA GPU), and end-to-end encrypted alerts via a SimpleX bot. Python standard library plus `cryptography`, HTTPS with its own name-constrained CA. UI in Spanish.*
 
 **Proyecto independiente**: no está afiliado a eigenwallet. Úsalo bajo tu responsabilidad (licencia MIT, sin garantía).
 
@@ -25,11 +25,11 @@ Diseño de seguridad:
 - **Solo lectura por RPC**, salvo acciones concretas (cambiar la dirección de cobro, devolver depósitos), siempre con contraseña.
 - **HTTPS** con una autoridad propia limitada a tu red privada, y acceso **solo desde la red local** (configurable).
 - Antes de cualquier cambio en el ASB comprueba que no haya swaps en curso y **guarda copia** de lo anterior.
-- Sin dependencias externas: solo la biblioteca estándar de Python (y `qrcode`, incluida).
+- Casi sin dependencias: la biblioteca estándar de Python, `qrcode` (incluida) y `cryptography` (de la distribución en Linux; en macOS, en un entorno virtual del panel que crea el instalador).
 
 ## Requisitos
 
-- Linux con **systemd** (Debian 12/13 o Ubuntu 22.04+), **Python 3.11+**, `openssl` y `curl`.
+- Linux con **systemd** (Debian 12/13 o Ubuntu 22.04+), **Python 3.11+** con `python3-cryptography`, `openssl` y `curl`.
 - O **macOS** (Apple Silicon), con Homebrew: los servicios son LaunchAgents de tu usuario. **En pruebas** → [docs/macos.md](docs/macos.md).
 - El **ASB de eigenwallet**. Si no lo tienes, **el instalador lo instala y configura por ti** (ver abajo). Si ya lo tienes, debe ser un servicio systemd (por defecto `asb`, con `Restart=always`; en macOS, el LaunchAgent `org.asb-panel.asb`) con el **RPC activado** y su contraseña de `asb-controller`.
 - El panel debe ejecutarse con **el mismo usuario que el ASB**: así puede reiniciarlo y leer sus logs sin ser root.
@@ -44,7 +44,7 @@ Opcional:
 En **macOS**, sigue [docs/macos.md](docs/macos.md). En un **Debian 13 / Ubuntu 24.04+ recién instalado**, primero lo básico:
 
 ```bash
-sudo apt update && sudo apt install -y git curl openssl python3 iproute2 gnupg
+sudo apt update && sudo apt install -y git curl openssl python3 python3-cryptography iproute2 gnupg
 ```
 
 En Debian, si al instalar pusiste contraseña a root, tu usuario no tiene `sudo`. Añádelo con `su -c "apt install -y sudo && usermod -aG sudo $USER"` y vuelve a iniciar sesión.
