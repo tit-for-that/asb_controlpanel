@@ -327,6 +327,75 @@ def conexiones_data(public=False):
     }
 
 
+# ------------------------------------------------------------------ mercado ---
+# Makers activos con su precio y cantidades: el registro público que usa la app de eigenwallet (y su
+# documentación). Solo trae los makers que conoce ese registro; la app además pregunta a los puntos de
+# encuentro de la red P2P, así que puede ver alguno más.
+MARKET_URL = os.environ.get("MAKERS_REGISTRY_URL", "https://api.unstoppableswap.net/api/list")
+_mkt = {"t": 0, "v": None, "err": None}
+_mkt_lock = threading.Lock()
+
+
+def _sats(v):
+    """Cantidad de bitcoin del ASB/registro -> BTC (acepta satoshis o «0.0065 BTC»)."""
+    if isinstance(v, (int, float)):
+        return v / 1e8
+    m = re.match(r"^\s*([\d.]+)\s*BTC", str(v or ""))
+    return float(m.group(1)) if m else None
+
+
+def _maddr_route(a):
+    a = a or ""
+    m = re.match(r"^/onion3/([a-z2-7]{56}):(\d+)", a)
+    if m:
+        return "tor", f"{m.group(1)[:10]}….onion"
+    m = re.match(r"^/(?:dns4?|dns6|ip4|ip6)/([^/]+)/tcp/(\d+)(/wss)?", a)
+    return ("directa", f"{m.group(1)}:{m.group(2)}{' (wss)' if m.group(3) else ''}") if m else ("directa", a[:60])
+
+
+def market_data(force=False):
+    with _mkt_lock:
+        if force or not _mkt["v"] or time.time() - _mkt["t"] > 120:
+            try:
+                req = urllib.request.Request(MARKET_URL, headers={"User-Agent": "panel-asb"})
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    lst = json.loads(r.read().decode())
+                if not isinstance(lst, list):
+                    raise ValueError("respuesta inesperada del registro")
+                _mkt.update(t=time.time(), v=lst, err=None)
+            except Exception as e:  # noqa: BLE001
+                _mkt.update(err=scrub(str(e))[:200], t=time.time() if not _mkt["v"] else _mkt["t"])
+        lst, err, fetched = _mkt["v"] or [], _mkt["err"], _mkt["t"]
+    LOGIDX.update()
+    market = LOGIDX.market[-1][1] if LOGIDX.market else None
+    flat = flatten(effective_config() or {})
+    testnet = str(flat.get("bitcoin.network", "Mainnet")).lower() != "mainnet"
+    m = ((status().get("rpc") or {}).get("methods") or {})
+    mine = ((m.get("peer_id") or {}).get("result") or {}).get("peer_id")
+    q = (m.get("get_current_quote") or {}).get("result") or {}
+    makers = []
+    for x in lst:
+        if bool(x.get("testnet")) != testnet:
+            continue
+        price = _sats(x.get("price"))
+        via, where = _maddr_route(x.get("multiAddr"))
+        makers.append({"peer": x.get("peerId"), "addr": x.get("multiAddr"), "via": via, "where": where,
+                       "price": price, "min": _sats(x.get("minSwapAmount")), "max": _sats(x.get("maxSwapAmount")),
+                       "markup": round((price / market - 1) * 100, 2) if price and market else None,
+                       "version": x.get("version"), "age_days": int(x["age"] / 86400) if isinstance(x.get("age"), (int, float)) else None,
+                       "recommended": bool(x.get("recommended")), "relevancy": x.get("relevancy"),
+                       "mine": bool(mine) and x.get("peerId") == mine, "in_registry": True})
+    if mine and not any(k["mine"] for k in makers) and q.get("price") is not None:
+        price = _sats(q.get("price"))
+        makers.append({"peer": mine, "addr": None, "via": "tor", "where": "tu ASB", "price": price,
+                       "min": _sats(q.get("min_quantity")), "max": _sats(q.get("max_quantity")),
+                       "markup": round((price / market - 1) * 100, 2) if price and market else None,
+                       "version": None, "age_days": None, "recommended": False, "relevancy": None,
+                       "mine": True, "in_registry": False})
+    return {"makers": makers, "market": market, "fetched": int(fetched) if fetched else None, "error": err,
+            "source": MARKET_URL, "testnet": testnet}
+
+
 def libp2p_state():
     """Conexiones P2P abiertas (según el log) y los últimos eventos."""
     _libp2p_scan()
@@ -2744,7 +2813,7 @@ PUBLIC = {"/login", "/style.css", "/favicon.ico", "/favicon.svg", "/ca.crt"}
 PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html", "/wallets": "wallets.html",
          "/swaps": "swaps.html", "/nodo": "node.html", "/logs": "logs.html", "/login": "login.html",
          "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html",
-         "/conexiones": "conexiones.html"}
+         "/conexiones": "conexiones.html", "/mercado": "mercado.html"}
 
 
 # ------------------------------------------------------------------ HTTPS ---
@@ -2885,6 +2954,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/swaps": swaps_data,
             "/api/node": node_data,
             "/api/conexiones": lambda: conexiones_data(qs.get("publica", ["0"])[0] == "1"),
+            "/api/mercado": lambda: market_data(qs.get("force", ["0"])[0] == "1"),
             "/api/identity": identity_data,
             "/api/avisos": avisos_data,
             "/api/updates": lambda: updates_data(qs.get("force", ["0"])[0] == "1"),

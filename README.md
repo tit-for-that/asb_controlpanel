@@ -15,6 +15,7 @@ Panel web para administrar un **ASB de [eigenwallet](https://github.com/eigenwal
 | **Wallets** | Wallets del ASB, dirección de cobro BTC externa, QR de depósito |
 | **Nodo** | Salud del nodo Monero (latencia, sincronización, historial) y cambio a un nodo de reserva |
 | **Conexiones** | Todas las conexiones del ASB y si van por Tor: clientes que llegan al .onion, relés de Tor, nodo Monero, Electrum, fuentes de precio y puntos de encuentro; IP local y de internet |
+| **Mercado** | Makers activos con su precio, markup sobre el mercado, mínimo y máximo, como la lista de la app de eigenwallet (registro público), y en qué puesto queda tu ASB |
 | **Identidad** | Minado de **Peer ID**, **.onion**, direcciones **Bitcoin** (bc1q) y **Monero** personalizadas, sueltas o **en grupo** (una palabra en las cuatro), y aplicarlas al ASB |
 | **Logs** | Registro del ASB filtrable |
 | **Updates** | Avisa de versiones nuevas del ASB y da los pasos para actualizar (con verificación de firma) |

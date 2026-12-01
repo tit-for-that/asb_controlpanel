@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mercado · Panel ASB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .kpis { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .kpi .big { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .bar { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+  .makers { grid-column: 1 / -1; display: grid; gap: 12px; }
+  .mk { display: grid; grid-template-columns: 44px 1fr auto; gap: 14px; align-items: start; padding: 14px 16px; }
+  .mk.mine { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .mk .id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; color: var(--text); }
+  .mk .ad { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; margin-top: 3px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .chip.good { border-color: color-mix(in srgb, var(--ok) 55%, transparent); color: var(--ok); }
+  .chip.warn { border-color: color-mix(in srgb, var(--warn) 55%, transparent); color: var(--warn); }
+  .chip.acc { border-color: var(--accent); color: var(--accent); }
+  .chip.tor { border-color: color-mix(in srgb, #9b6cc0 60%, transparent); color: #c9a0e0; }
+  @media (prefers-color-scheme: light) { .chip.tor { color: #6b2f8a; } }
+  .rank { font-size: 22px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; min-width: 36px; }
+  svg.ava { width: 44px; height: 44px; border-radius: 8px; background: var(--bg); }
+  .note { font-size: 12px; color: var(--muted); }
+  @media (max-width: 560px) { .kpis { grid-template-columns: 1fr 1fr; gap: 10px; } .kpi .big { font-size: 20px; } .mk { grid-template-columns: 36px 1fr; } .rank { display: none; } svg.ava { width: 36px; height: 36px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>ASB</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const btc = (v, d = 6) => v == null ? "—" : Number(v).toFixed(d);
+let D = null, SORT = localStorage.getItem("mk_sort") || "price";
+
+// Icono 5×5 simétrico a partir del Peer ID (solo para distinguirlos de un vistazo)
+function ava(peer) {
+  let h = 2166136261;
+  for (const c of String(peer)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  const hue = h % 360, fg = `hsl(${hue} 55% 58%)`, fg2 = `hsl(${(hue + 40) % 360} 45% 42%)`;
+  let cells = "", x = h;
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) {
+    x = Math.imul(x ^ (x >>> 13), 1274126177) >>> 0;
+    if (x % 2) { const col = x % 5 === 0 ? fg2 : fg;
+      cells += `<rect x="${4 + c * 7}" y="${4 + r * 7}" width="7" height="7" fill="${col}"/>`;
+      if (c < 2) cells += `<rect x="${4 + (4 - c) * 7}" y="${4 + r * 7}" width="7" height="7" fill="${col}"/>`; }
+  }
+  return `<svg class="ava" viewBox="0 0 43 43" aria-hidden="true">${cells}</svg>`;
+}
+
+function sorted(list) {
+  const k = { price: m => m.price ?? 1e9, markup: m => m.markup ?? 1e9, max: m => -(m.max ?? 0), min: m => m.min ?? 1e9 }[SORT];
+  return list.slice().sort((a, b) => k(a) - k(b));
+}
+
+function card(m, i) {
+  const mk = m.markup == null ? "" : `<span class="chip ${m.markup < 0 ? "good" : m.markup > 3 ? "warn" : ""}">${m.markup > 0 ? "+" : ""}${m.markup.toFixed(2)}% sobre mercado</span>`;
+  return `<section class="card mk${m.mine ? " mine" : ""}">
+    ${ava(m.peer)}
+    <div><div class="id">${esc(m.peer)}</div>
+      <div class="ad">${m.addr ? esc(m.addr) : "tu ASB (no aparece en el registro público)"}</div>
+      <div class="chips">
+        <span class="chip"><b>${btc(m.price, 8)}</b> BTC/XMR</span>${mk}
+        <span class="chip">${btc(m.min)} – ${btc(m.max)} BTC</span>
+        <span class="chip ${m.via === "tor" ? "tor" : ""}">${m.via === "tor" ? "Tor" : "directa"} · ${esc(m.where)}</span>
+        ${m.version ? `<span class="chip">v${esc(m.version)}</span>` : ""}
+        ${m.age_days != null ? `<span class="chip">${m.age_days} días en el registro</span>` : ""}
+        ${m.recommended ? '<span class="chip good">recomendado</span>' : ""}
+        ${m.mine ? '<span class="chip acc">tu ASB</span>' : ""}
+      </div></div>
+    <div class="rank">#${i + 1}</div></section>`;
+}
+
+function render() {
+  const d = D, list = sorted(d.makers || []);
+  const byPrice = (d.makers || []).filter(m => m.price).slice().sort((a, b) => a.price - b.price);
+  const me = byPrice.findIndex(m => m.mine);
+  const liq = (d.makers || []).reduce((s, m) => s + (m.max || 0), 0);
+  const kp = `<div class="kpis">
+    <section class="card kpi"><h2>Makers activos</h2><div class="big">${(d.makers || []).filter(m => m.in_registry).length}</div><div class="sub">en el registro público</div></section>
+    <section class="card kpi"><h2>Mejor precio</h2><div class="big">${byPrice[0] ? btc(byPrice[0].price, 8) : "—"}</div><div class="sub">BTC por XMR${byPrice[0] && byPrice[0].markup != null ? ` · ${byPrice[0].markup > 0 ? "+" : ""}${byPrice[0].markup.toFixed(2)}%` : ""}</div></section>
+    <section class="card kpi"><h2>Mercado</h2><div class="big">${d.market ? btc(d.market, 8) : "—"}</div><div class="sub">precio de referencia de tu ASB</div></section>
+    <section class="card kpi"><h2>Tu ASB</h2><div class="big">${me >= 0 ? `#${me + 1} de ${byPrice.length}` : "—"}</div><div class="sub">${me >= 0 ? `por precio${byPrice[me].in_registry ? "" : " (no está en el registro)"}` : "sin cotización ahora"}</div></section>
+    <section class="card kpi"><h2>Liquidez</h2><div class="big">${btc(liq, 3)}</div><div class="sub">BTC: suma de los máximos</div></section>
+  </div>`;
+  const bar = `<div class="bar"><div class="seg" role="group" aria-label="Ordenar">
+      ${[["price", "Precio"], ["markup", "Markup"], ["max", "Máximo"], ["min", "Mínimo"]].map(([k, t]) => `<button data-sort="${k}" class="${SORT === k ? "on" : ""}">${t}</button>`).join("")}
+    </div><button class="btn" data-act="reload">Actualizar</button></div>`;
+  const err = d.error ? `<div class="notice" style="grid-column:1/-1">No se pudo consultar el registro: ${esc(d.error)}${d.makers.length ? " (se muestra la última lista)" : ""}</div>` : "";
+  $("#app").innerHTML = kp + bar + err + `<div class="makers">${list.map(card).join("") || '<p class="empty">Ningún maker en el registro.</p>'}</div>`
+    + `<p class="note" style="grid-column:1/-1">Lista del registro público que usa la app de eigenwallet (<span class="mono">${esc(d.source)}</span>). La app, además, pregunta a los puntos de encuentro de la red P2P y puede ver algún maker más. Precio en BTC por cada XMR que vende el maker: cuanto más bajo, mejor para quien compra XMR. Markup frente al precio de mercado que usa tu ASB.</p>`;
+  $("#meta").textContent = `Registro consultado ${d.fetched ? new Date(d.fetched * 1000).toLocaleTimeString("es-ES") : "—"} · se refresca cada 2 min`;
+}
+
+async function load(force) {
+  try {
+    const r = await fetch("/api/mercado" + (force ? "?force=1" : ""), { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    D = await r.json(); render();
+  } catch (e) { $("#meta").textContent = "Error al cargar: " + e.message; }
+}
+document.addEventListener("click", e => {
+  const s = e.target.closest("[data-sort]");
+  if (s) { SORT = s.dataset.sort; localStorage.setItem("mk_sort", SORT); render(); return; }
+  if (e.target.dataset.act === "reload") { e.target.disabled = true; e.target.textContent = "Actualizando…"; load(true); }
+});
+load(); setInterval(() => load(false), 120000);
+</script>
+</body>
+</html>
