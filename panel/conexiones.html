@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conexiones · Panel ASB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .kpis { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .kpi .big { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .twocol { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; grid-column: 1 / -1; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+  .via { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+  .via.tor { background: color-mix(in srgb, #7d4698 28%, transparent); color: #c9a0e0; }
+  .via.dir { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+  .via.lan { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+  @media (prefers-color-scheme: light) { .via.tor { color: #6b2f8a; } }
+  td .sub { margin: 2px 0 0; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+  dl.kv dt { color: var(--muted); font-size: 13px; } dl.kv dd { margin: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>ASB</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ago = (t) => { if (!t) return "—"; const m = Math.max(0, Math.floor((Date.now() / 1000 - t) / 60));
+  return m < 1 ? "hace <1 min" : m < 120 ? `hace ${m} min` : m < 2880 ? `hace ${Math.floor(m / 60)} h` : `hace ${Math.floor(m / 1440)} d`; };
+const short = (p) => p ? `${p.slice(0, 12)}…${p.slice(-6)}` : "—";
+const viaTag = (v) => v === "tor" ? '<span class="via tor">Tor</span>' : v === "lan" ? '<span class="via lan">red local</span>' : '<span class="via dir">directa</span>';
+let D = null, PUB = null;
+
+// Dirección libp2p -> {ruta, texto}
+function route(addr) {
+  const a = String(addr || "");
+  let m;
+  if ((m = a.match(/^\/onion3\/([a-z2-7]{56}):(\d+)/))) return { via: "tor", txt: `${m[1].slice(0, 10)}….onion:${m[2]}` };
+  if ((m = a.match(/^\/dns[46]?\/([^/]+)\/tcp\/(\d+)(\/wss)?/))) return { via: "dir", txt: `${m[1]}:${m[2]}${m[3] ? " (wss)" : ""}` };
+  if ((m = a.match(/^\/ip[46]\/([^/]+)\/tcp\/(\d+)/))) return { via: /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)/.test(m[1]) ? "lan" : "dir", txt: `${m[1]}:${m[2]}` };
+  return { via: "dir", txt: a.slice(0, 60) };
+}
+
+function kpis(d) {
+  const p = d.p2p || {}, open = p.open || [], torOpen = open.filter(c => route(c.addr).via === "tor").length;
+  const s = d.sockets || [], torS = s.filter(r => r.via === "tor").length;
+  const inc = d.asb.onion.incoming || (p.has_logs ? { count: p.incoming_1h, last: null } : null);
+  return `<div class="kpis">
+    <section class="card kpi"><h2>Conexiones P2P</h2><div class="big">${d.asb.active_connections ?? open.length}</div>
+      <div class="sub">${open.length ? `${torOpen} por Tor · ${open.length - torOpen} directas` : "según el ASB"}</div></section>
+    <section class="card kpi"><h2>Entrantes por Tor · 1 h</h2><div class="big">${inc ? inc.count : (p.incoming_1h ?? "—")}</div>
+      <div class="sub">${inc && inc.last ? `última ${ago(inc.last)}` : "clientes que llegaron al .onion"}</div></section>
+    <section class="card kpi"><h2>Conexiones de red</h2><div class="big">${s.length}</div>
+      <div class="sub">${torS} a relés de Tor · ${s.length - torS} directas</div></section>
+    <section class="card kpi"><h2>Servicio .onion</h2><div class="big" style="font-size:18px;margin-top:8px">${inc && inc.count ? '<span class="pill ok">accesible</span>' : d.asb.onion.reachable ? '<span class="pill ok">accesible</span>' : d.asb.onion.state ? '<span class="pill warn">' + esc(d.asb.onion.state) + "</span>" : "—"}</div>
+      <div class="sub">${d.asb.onion.state ? "Tor dice: " + esc(d.asb.onion.state) : ""}</div></section>
+  </div>`;
+}
+
+function netCard(d) {
+  const n = d.net || {};
+  const pub = PUB ? `${PUB.ipv4 ? `<div class="mono">${esc(PUB.ipv4)}</div>` : ""}${PUB.ipv6 ? `<div class="mono">${esc(PUB.ipv6)}</div>` : ""}${!PUB.ipv4 && !PUB.ipv6 ? "no se pudo consultar" : `<div class="sub">vía ${esc(PUB.via || "?")}</div>`}`
+    : `<button class="btn" data-act="pub">Consultar</button>`;
+  return `<section class="card"><h2>Red del equipo</h2><dl class="kv">
+    <dt>Equipo</dt><dd class="mono">${esc(n.hostname)}</dd>
+    <dt>IP local</dt><dd>${(n.ips || []).map(i => `<div class="mono">${esc(i.ip)} <span class="sub">(${esc(i.iface)})</span></div>`).join("") || "—"}</dd>
+    <dt>Puerta de enlace</dt><dd class="mono">${esc(n.gateway || "—")}</dd>
+    <dt>IP de internet</dt><dd>${pub}</dd></dl>
+    <p class="note">La IP de internet se consulta solo al pulsar «Consultar»: a api.ipify.org o, si tu DNS lo bloquea, directamente al DNS de OpenDNS. Es la IP de tu conexión, no la que ven los clientes: ellos llegan por Tor y no la conocen.</p></section>`;
+}
+
+function asbCard(d) {
+  const a = d.asb || {};
+  const ma = (a.multiaddresses || []).map(x => { const r = route(x); return `<div>${viaTag(r.via)} <span class="mono">${esc(x)}</span></div>`; }).join("");
+  const ls = (a.listen || []).map(l => `<div><span class="mono">${esc(l.ip)}:${l.port}</span> · ${esc(l.what)}${l.local_only ? ' <span class="via lan">solo este equipo</span>' : ' <span class="via dir">abierto a la red</span>'}</div>`).join("");
+  return `<section class="card"><h2>Identidad de red del ASB</h2><dl class="kv">
+    <dt>Peer ID</dt><dd class="mono">${esc(a.peer_id || "—")}</dd>
+    <dt>Anuncia</dt><dd>${ma || "—"}</dd>
+    <dt>Escucha en</dt><dd>${ls || (d.asb_running ? "—" : "el ASB no está en marcha")}</dd></dl>
+    <p class="note">Los clientes encuentran el ASB por su dirección .onion (Tor). El puerto P2P directo solo sirve si lo abres en el router, y entonces quien conecte por ahí ve tu IP.</p></section>`;
+}
+
+function nodeCard(d) {
+  const n = d.node || {};
+  const st = n.pool ? '<span class="pill warn">pool público</span>' : n.ok === false ? '<span class="pill bad">no responde</span>'
+    : n.ok ? (n.synced === false ? '<span class="pill warn">sincronizando</span>' : '<span class="pill ok">funcionando</span>') : '<span class="pill">sin datos aún</span>';
+  const srv = (d.servers || []).filter(s => !s.off);
+  const off = (d.servers || []).filter(s => s.off);
+  const row = s => `<tr><td>${esc(s.label)}</td><td class="mono">${esc(s.host)}:${s.port}${s.ips.length && !s.onion ? `<div class="sub">${s.ips.map(esc).join(", ")}</div>` : ""}</td>
+    <td>${s.onion ? viaTag("tor") : s.dns_blocked ? '<span class="pill warn" title="Tu DNS devuelve una IP vacía para este nombre">bloqueado por DNS</span>' : viaTag(s.lan ? "lan" : "dir")}</td>
+    <td>${s.connected ? '<span class="pill ok">conectado</span>' : '<span class="sub">no ahora</span>'}</td></tr>`;
+  return `<section class="card wide"><h2>Nodo Monero y servidores</h2>
+    <div class="twocol" style="margin-bottom:12px"><dl class="kv">
+      <dt>Nodo Monero</dt><dd>${st}${n.using_backup ? ' <span class="pill warn">de reserva</span>' : ""}</dd>
+      <dt>Dirección</dt><dd class="mono">${esc(n.pool ? "nodos públicos que elige el ASB" : n.url || "—")}</dd>
+      <dt>Latencia</dt><dd>${n.ms != null ? n.ms + " ms" : "—"}</dd>
+      <dt>Altura</dt><dd>${n.height != null ? Number(n.height).toLocaleString("es-ES") : "—"}${n.t ? ` <span class="sub">(${ago(n.t)})</span>` : ""}</dd></dl>
+      <p class="note" style="margin:0">El ASB habla con el nodo Monero, Electrum, las fuentes de precio y los puntos de encuentro <b>directamente, sin Tor</b>: esos servidores ven la IP de este equipo. Solo el servicio .onion (los clientes) va por Tor.</p></div>
+    <div class="scroll"><table><thead><tr><th>Para qué</th><th>Servidor</th><th>Ruta</th><th>Estado</th></tr></thead>
+      <tbody>${srv.map(row).join("") || '<tr><td colspan="4" class="empty">Sin datos de la configuración</td></tr>'}</tbody></table></div>
+    ${off.length ? `<p class="note">Desactivadas en la configuración: ${off.map(s => esc(s.label.replace("Precio · ", ""))).join(", ")}.</p>` : ""}
+    ${(d.rendezvous || []).length ? `<h2 style="margin-top:14px">Registro en puntos de encuentro</h2><div class="scroll"><table><thead><tr><th>Punto</th><th>Conexión</th><th>Registro</th></tr></thead><tbody>
+      ${d.rendezvous.map(r => `<tr><td class="mono">${esc((r.address || "—").replace(/\/p2p\/.*/, ""))}</td><td>${r.connection === "Connected" ? '<span class="pill ok">conectado</span>' : `<span class="pill warn">${esc(r.connection)}</span>`}</td><td>${esc(r.registration)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+  </section>`;
+}
+
+function p2pCard(d) {
+  const p = d.p2p || {};
+  if (!p.has_logs) return `<section class="card wide"><h2>Conexiones P2P</h2><p class="empty">Esta versión del ASB no escribe tracing-libp2p*.log, así que no se puede ver la lista.</p></section>`;
+  const open = (p.open || []).slice().reverse();
+  const rows = open.map(c => { const r = route(c.addr);
+    return `<tr><td class="mono" title="${esc(c.peer)}">${esc(short(c.peer))}</td><td>${c.in ? "entrante" : "saliente"}</td><td>${viaTag(r.via)}</td><td class="mono">${esc(r.txt)}</td><td>${ago(c.since)}</td></tr>`; }).join("");
+  const ev = (p.events || []).slice(0, 15).map(e => { const r = route(e.addr);
+    return `<tr><td>${new Date(e.t * 1000).toLocaleTimeString("es-ES")}</td><td>${e.ev === "abre" ? '<span class="pill ok">abre</span>' : '<span class="pill">cierra</span>'}</td><td class="mono" title="${esc(e.peer)}">${esc(short(e.peer))}</td><td>${e.in ? "entrante" : "saliente"} ${viaTag(r.via)}</td><td class="sub">${esc(e.why || "")}</td></tr>`; }).join("");
+  return `<section class="card wide"><h2>Conexiones P2P abiertas · ${open.length}</h2>
+    <div class="scroll"><table><thead><tr><th>Peer</th><th>Sentido</th><th>Ruta</th><th>Dirección</th><th>Desde</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="5" class="empty">Ninguna ahora mismo</td></tr>'}</tbody></table></div>
+    <p class="note">Entrantes: clientes y otros ASB que llegan a tu .onion. Salientes: tu ASB conectando a puntos de encuentro y a otros peers. Lista sacada del log del ASB (desde ${p.log_since ? new Date(p.log_since * 1000).toLocaleTimeString("es-ES") : "—"}); el total de arriba es el que da el propio ASB.${p.rend_fail_1h ? ` En la última hora, ${p.rend_fail_1h} intentos de clientes no llegaron a completarse.` : ""}</p>
+    ${ev ? `<details><summary>Últimos eventos</summary><div class="scroll"><table><tbody>${ev}</tbody></table></div></details>` : ""}</section>`;
+}
+
+function sockCard(d) {
+  const s = d.sockets || [];
+  const rows = s.map(r => `<tr><td>${viaTag(r.via === "tor" ? "tor" : r.net === "red local" ? "lan" : "dir")}</td><td>${esc(r.what)}</td><td class="mono">${esc(r.remote)}:${r.port}</td><td class="sub">${esc(r.net)}</td></tr>`).join("");
+  return `<section class="card wide"><h2>Conexiones de red del proceso asb · ${s.length}</h2>
+    <div class="scroll"><table><thead><tr><th>Ruta</th><th>Qué es</th><th>Destino</th><th>Red</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="4" class="empty">${d.asb_running ? "Ninguna" : "El ASB no está en marcha"}</td></tr>`}</tbody></table></div>
+    <p class="note">Sockets TCP reales del ASB. «Tor» = conexión a un relé de Tor (comprobado con el consenso que guarda el ASB: ${d.tor.relays_known} relés${d.tor.consensus ? ", " + esc(d.tor.consensus) + " UTC" : ""}); por ellas viajan todas las conexiones .onion, cifradas.</p></section>`;
+}
+
+function render() {
+  const d = D;
+  $("#app").innerHTML = kpis(d) + `<div class="twocol">${netCard(d)}${asbCard(d)}</div>` + nodeCard(d) + p2pCard(d) + sockCard(d);
+  $("#meta").textContent = `Actualizado ${new Date(d.generated_at * 1000).toLocaleTimeString("es-ES")} · se refresca cada 30 s`;
+}
+
+async function load(pub) {
+  try {
+    const r = await fetch("/api/conexiones" + (pub ? "?publica=1" : ""), { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    D = await r.json();
+    if (D.public) PUB = D.public;
+    render();
+  } catch (e) { $("#meta").textContent = "Error al cargar: " + e.message; }
+}
+document.addEventListener("click", e => {
+  if (e.target.dataset.act === "pub") { e.target.disabled = true; e.target.textContent = "Consultando…"; load(true); }
+});
+load(); setInterval(() => load(false), 30000);
+</script>
+</body>
+</html>

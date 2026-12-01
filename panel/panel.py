@@ -114,9 +114,12 @@ def track_onion(r):
 # y con una conexión lenta eso pasa a menudo, aunque los clientes sigan llegando. Lo que cuenta es si entran
 # conexiones al .onion: el ASB (5.0.x) las anota en tracing-libp2p*.log como «Connection established» con
 # «Listener … /onion3/». Esos archivos ocupan ~65 MB por hora, así que se leen por partes y solo lo nuevo.
-_tin = {"pos": {}, "ok": deque(), "fail": deque(), "t": 0, "has_logs": False}
+_tin = {"pos": {}, "ok": deque(), "fail": deque(), "t": 0, "has_logs": False,
+        "open": {}, "events": deque(maxlen=60), "since": None}
 _tin_lock = threading.Lock()
 TOR_WINDOW = 3600
+_EP_RE = re.compile(r"(Listener|Dialer) \{ (?:local_addr: (\S+), send_back_addr: (\S+?)|address: (\S+?))(?: \}|,)")
+_PEER_RE = re.compile(r'PeerId\(\\?"([1-9A-HJ-NP-Za-km-z]+)\\?"\)')
 
 
 def _iso_epoch(line):
@@ -126,55 +129,217 @@ def _iso_epoch(line):
         return None
 
 
-def tor_incoming():
-    """{count, last, rend_fail, window} de la última hora, o None si el ASB no escribe tracing-libp2p*.log."""
+def _endpoint(text):
+    """(clave, entrante?, dirección remota) de un «Listener {…}» / «Dialer {…}» de libp2p."""
+    m = _EP_RE.search(text)
+    if not m:
+        return None, None, None
+    if m.group(1) == "Listener":
+        return f"L|{m.group(2)}|{m.group(3)}", True, m.group(3)
+    return f"D|{m.group(4)}", False, m.group(4)
+
+
+def _close_reason(text):
+    for k, v in (("EndReceived", "el otro lado cerró"), ("CircuitClosed", "circuito de Tor cerrado"), ("KeepAliveTimeout", "sin actividad"),
+                 ("ConnectionReset", "conexión reiniciada"), ("NotConnected", "desconectado"), ("TimedOut", "tiempo agotado")):
+        if k in text:
+            return v
+    return "cerrada"
+
+
+def _libp2p_line(ln):
+    """Procesa una línea de tracing-libp2p*.log que interese (con _tin_lock tomado)."""
+    if b'"Connection established"' in ln:
+        t = _iso_epoch(ln)
+        try:
+            fl = json.loads(ln)["fields"]
+        except (ValueError, KeyError):
+            return
+        key, inc, addr = _endpoint(fl.get("endpoint", ""))
+        peer = fl.get("peer")
+        if not (t and key and peer):
+            return
+        _tin["open"].setdefault((peer, key), []).append(t)
+        _tin["events"].append({"t": t, "ev": "abre", "peer": peer, "in": inc, "addr": addr})
+        if inc and "/onion3/" in addr:
+            _tin["ok"].append(t)
+    elif b'"Connection closed' in ln:
+        t = _iso_epoch(ln)
+        try:
+            msg = json.loads(ln)["fields"].get("message", "")
+        except (ValueError, KeyError):
+            return
+        key, inc, addr = _endpoint(msg.split("Connected {", 1)[-1])
+        pm = _PEER_RE.search(msg)
+        if not (t and key and pm):
+            return
+        lst = _tin["open"].get((pm.group(1), key))
+        if lst:
+            lst.pop(0)
+            if not lst:
+                del _tin["open"][(pm.group(1), key)]
+        _tin["events"].append({"t": t, "ev": "cierra", "peer": pm.group(1), "in": inc, "addr": addr, "why": _close_reason(msg)})
+    elif b"Problem while accepting rendezvous request" in ln:
+        t = _iso_epoch(ln)
+        if t:
+            _tin["fail"].append(t)
+
+
+def _libp2p_scan():
+    """Lee lo nuevo de tracing-libp2p*.log (la primera vez, todo lo que guarda el ASB: ~6 h, ~0,4 s)."""
     with _tin_lock:
         now = time.time()
-        if now - _tin["t"] >= 30:
-            _tin["t"] = now
-            files = sorted(LOG_DIR.glob("tracing-libp2p*.log"))
-            _tin["has_logs"] = bool(files)
-            for f in files:
-                try:
-                    st = f.stat()
-                except OSError:
-                    continue
-                pos = _tin["pos"].get(f.name)
-                if pos is None and st.st_mtime < now - TOR_WINDOW - 300:
-                    _tin["pos"][f.name] = st.st_size  # archivo viejo: no hace falta leerlo
-                    continue
-                pos = pos or 0
-                if st.st_size < pos:
-                    pos = 0
-                try:
-                    with open(f, "rb") as fh:
-                        fh.seek(pos)
-                        rest = b""
-                        while True:
-                            chunk = fh.read(8 << 20)
-                            if not chunk:
-                                break
-                            lines = (rest + chunk).split(b"\n")
-                            rest = lines.pop()
-                            for ln in lines:
-                                if b'"Connection established"' in ln and b"Listener" in ln and b"/onion3/" in ln:
-                                    t = _iso_epoch(ln)
-                                    t and _tin["ok"].append(t)
-                                elif b"Problem while accepting rendezvous request" in ln:
-                                    t = _iso_epoch(ln)
-                                    t and _tin["fail"].append(t)
-                        _tin["pos"][f.name] = fh.tell() - len(rest)
-                except OSError:
-                    continue
-            for gone in set(_tin["pos"]) - {f.name for f in files}:
-                del _tin["pos"][gone]
-            for q in (_tin["ok"], _tin["fail"]):
-                while q and q[0] < now - TOR_WINDOW:
-                    q.popleft()
+        if now - _tin["t"] < 30:
+            return
+        _tin["t"] = now
+        files = sorted(LOG_DIR.glob("tracing-libp2p*.log"))
+        _tin["has_logs"] = bool(files)
+        for f in files:
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            pos = _tin["pos"].get(f.name) or 0
+            if st.st_size < pos:
+                pos = 0
+            if _tin["since"] is None:
+                _tin["since"] = _iso_epoch(f.open("rb").readline()) if st.st_size else None
+            try:
+                with open(f, "rb") as fh:
+                    fh.seek(pos)
+                    rest = b""
+                    while True:
+                        chunk = fh.read(8 << 20)
+                        if not chunk:
+                            break
+                        lines = (rest + chunk).split(b"\n")
+                        rest = lines.pop()
+                        for ln in lines:
+                            if b"Connection " in ln or b"rendezvous request" in ln:
+                                _libp2p_line(ln)
+                    _tin["pos"][f.name] = fh.tell() - len(rest)
+            except OSError:
+                continue
+        for gone in set(_tin["pos"]) - {f.name for f in files}:
+            del _tin["pos"][gone]
+        for q in (_tin["ok"], _tin["fail"]):
+            while q and q[0] < now - TOR_WINDOW:
+                q.popleft()
+        # Si el ASB se reinició, las conexiones de antes ya no existen
+        started = SVC.started(SERVICE)
+        if started:
+            for k in [k for k, v in _tin["open"].items() if v[-1] < started - 5]:
+                del _tin["open"][k]
+
+
+def tor_incoming():
+    """{count, last, rend_fail, window} de la última hora, o None si el ASB no escribe tracing-libp2p*.log."""
+    _libp2p_scan()
+    with _tin_lock:
         if not _tin["has_logs"]:
             return None
         return {"count": len(_tin["ok"]), "last": _tin["ok"][-1] if _tin["ok"] else None,
                 "rend_fail": len(_tin["fail"]), "window": TOR_WINDOW}
+
+
+def conexiones_data(public=False):
+    """Todo lo de la página Conexiones: red del equipo, identidad de red del ASB, nodos y servidores,
+    conexiones P2P y sockets del proceso con su destino y si van por Tor. Sin contraseñas."""
+    st = status()
+    m = (st.get("rpc") or {}).get("methods") or {}
+    res = lambda k: (m.get(k) or {}).get("result")  # noqa: E731
+    pid = SVC.pid(SERVICE)
+    flat = flatten(effective_config() or {})
+    eps = CX.config_endpoints(flat)
+    dns = CX.resolve(sorted({e["host"] for e in eps}))
+    relays = CX.tor_relays(asb_data_dir() / "tor" / "cache" / "dir_blobs")
+    listen = CX.listening(pid)
+    listen_ports = {p for _h, p in listen if p}
+    rpc_port = int((re.search(r":(\d+)", RPC_URL) or [0, 0])[1])
+    socks = CX.sockets(pid)
+    pool = not active_daemon_url()
+
+    by_ip = {}
+    for e in eps:
+        for ip in dns.get(e["host"], []) or ([e["host"]] if re.match(r"^[\d.]+$|:", e["host"]) else []):
+            by_ip.setdefault((ip, e["port"]), set()).add(e["label"] + (f" · {e['host']}" if e["host"] not in ip else ""))
+    rows = []
+    for la, lp, ra, rp in socks:
+        if (ra, rp) in relays["map"]:
+            what, via = f"Tor · relé {relays['map'][(ra, rp)]}", "tor"
+        elif lp in listen_ports and lp != rpc_port:
+            what, via = "Entrante directa al puerto P2P (sin Tor)", "directa"
+        elif (ra, rp) in by_ip:
+            what, via = " / ".join(sorted(by_ip[(ra, rp)])), "directa"
+        elif pool and rp in (18081, 18089):
+            what, via = "Nodo Monero del pool público", "directa"
+        elif lp == rpc_port or rp == rpc_port:
+            continue  # el propio panel hablando con el RPC
+        else:
+            what, via = "Sin identificar", "directa"
+        rows.append({"local": f"{la}:{lp}", "remote": ra, "port": rp, "what": what, "via": via,
+                     "net": "red local" if CX.is_private(ra) else "internet"})
+    rows.sort(key=lambda r: (r["via"] != "tor", r["what"], r["remote"]))
+
+    servers = []
+    seen = set()
+    for e in eps:
+        k = (e["label"], e["host"], e["port"])
+        if k in seen or e["label"] == e["key"].split(".")[-1]:
+            continue
+        seen.add(k)
+        ips = dns.get(e["host"], [])
+        src = re.match(r"Precio · (\w+)", e["label"])
+        off = bool(src) and flat.get(f"maker.price_ticker_source_{src.group(1).lower()}_enabled") is False
+        servers.append({"label": e["label"], "host": e["host"], "port": e["port"], "onion": e["onion"], "off": off,
+                        "ips": ips[:4], "dns_blocked": bool(ips) and all(CX.is_blackhole(i) for i in ips),
+                        "lan": bool(ips) and all(CX.is_private(i) for i in ips),
+                        "connected": any(r["remote"] in ips and r["port"] == e["port"] for r in rows)})
+    servers.sort(key=lambda s: (s["label"], s["host"]))
+
+    nd = node_data()
+    act = active_daemon_url()
+    base = split_url(act)[0] if act else None
+    last = (nd.get("backup" if nd.get("using_backup") else "primary") or {}).get("last") or {}
+    node = {"pool": pool, "url": scrub(base) if base else None, "using_backup": nd.get("using_backup"), "trusted": nd.get("trusted"),
+            "ok": last.get("ok"), "ms": last.get("ms"), "height": last.get("height"), "synced": last.get("synced"), "t": last.get("t")}
+
+    lp2p = libp2p_state()
+    reg = (res("registration_status") or {}).get("registrations") or []
+    on = res("onion_service_status") or {}
+    return {
+        "generated_at": int(time.time()),
+        "asb_running": bool(pid),
+        "net": CX.network_info(),
+        "public": CX.public_ip() if public else None,
+        "asb": {"peer_id": (res("peer_id") or {}).get("peer_id"),
+                "multiaddresses": (res("multiaddresses") or {}).get("multiaddresses") or [],
+                "active_connections": (res("active_connections") or {}).get("connections"),
+                "onion": {"state": on.get("state"), "reachable": on.get("reachable"), "incoming": on.get("incoming")},
+                "listen": [{"ip": h, "port": p, "what": "RPC del ASB (asb-controller)" if p == rpc_port else "P2P (conexiones directas, sin Tor)",
+                            "local_only": h in ("127.0.0.1", "::1")} for h, p in listen]},
+        "rendezvous": [{"address": r.get("address"), "connection": r.get("connection"), "registration": r.get("registration")} for r in reg],
+        "node": node,
+        "servers": servers,
+        "p2p": lp2p,
+        "sockets": rows,
+        "tor": {"relays_known": relays["count"], "consensus": relays["valid_after"]},
+    }
+
+
+def libp2p_state():
+    """Conexiones P2P abiertas (según el log) y los últimos eventos."""
+    _libp2p_scan()
+    with _tin_lock:
+        conns = []
+        for (peer, key), ts in _tin["open"].items():
+            inc = key.startswith("L|")
+            addr = key.split("|")[-1]
+            for t in ts:
+                conns.append({"peer": peer, "in": inc, "addr": addr, "since": t})
+        conns.sort(key=lambda c: c["since"])
+        return {"has_logs": _tin["has_logs"], "open": conns, "events": list(_tin["events"])[-40:][::-1],
+                "log_since": _tin["since"], "incoming_1h": len(_tin["ok"]), "rend_fail_1h": len(_tin["fail"])}
 
 
 def service_status():
@@ -1331,6 +1496,7 @@ sys.path.insert(0, str(HERE))  # con python3 -I la carpeta del script no está e
 import vanity_core as VC  # noqa: E402
 import gpu_remote as GR  # noqa: E402
 import service as SVC  # noqa: E402  (systemd o launchd)
+import conexiones as CX  # noqa: E402
 
 VANITY_DIR = HERE / "vanity"
 VANITY_PROCS = int(os.environ.get("VANITY_PROCS", str(max(1, (os.cpu_count() or 4) - 2))))
@@ -2577,7 +2743,8 @@ def blocked(ip):
 PUBLIC = {"/login", "/style.css", "/favicon.ico", "/favicon.svg", "/ca.crt"}
 PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html", "/wallets": "wallets.html",
          "/swaps": "swaps.html", "/nodo": "node.html", "/logs": "logs.html", "/login": "login.html",
-         "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html"}
+         "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html",
+         "/conexiones": "conexiones.html"}
 
 
 # ------------------------------------------------------------------ HTTPS ---
@@ -2717,6 +2884,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/wallets": wallets_data,
             "/api/swaps": swaps_data,
             "/api/node": node_data,
+            "/api/conexiones": lambda: conexiones_data(qs.get("publica", ["0"])[0] == "1"),
             "/api/identity": identity_data,
             "/api/avisos": avisos_data,
             "/api/updates": lambda: updates_data(qs.get("force", ["0"])[0] == "1"),

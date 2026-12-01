@@ -2,7 +2,7 @@
 (function () {
   // Dos grupos: la página principal de cada uno es el enlace; la flecha abre el resto.
   const groups = [
-    { main: ["/", "Estado"], items: [["/swaps", "Swaps"], ["/wallets", "Wallets"], ["/nodo", "Nodo"], ["/identidad", "Identidad"]] },
+    { main: ["/", "Estado"], items: [["/swaps", "Swaps"], ["/wallets", "Wallets"], ["/nodo", "Nodo"], ["/conexiones", "Conexiones"], ["/identidad", "Identidad"]] },
     { main: ["/config", "Configuración"], items: [["/avisos", "Avisos"], ["/updates", "Updates"], ["/logs", "Logs"]] },
   ];
   const here = location.pathname.replace(/\.html$/, "").replace(/\/index$/, "/") || "/";
