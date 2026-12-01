@@ -87,11 +87,11 @@ const DESC = {
   "monero.lock_construction_cooldown_secs": "Segundos de espera entre intentos de construir el bloqueo XMR.",
   "maker.price_ticker_ws_url_kraken": "WebSocket de precios de Kraken.",
   "maker.price_ticker_ws_url_bitfinex": "WebSocket de precios de Bitfinex.",
-  "maker.price_ticker_rest_url_kucoin": "API de precios de KuCoin.",
   "maker.price_ticker_rest_url_exolix": "API de precios de Exolix.",
   "maker.price_ticker_source_kraken_enabled": "Usar Kraken como fuente de precio.",
   "maker.price_ticker_source_bitfinex_enabled": "Usar Bitfinex como fuente de precio.",
-  "maker.price_ticker_source_kucoin_enabled": "Usar KuCoin como fuente de precio.",
+  "maker.price_ticker_source_hyperliquid_enabled": "Usar Hyperliquid como fuente de precio.",
+  "maker.price_ticker_rest_url_hyperliquid": "API de precios de Hyperliquid.",
   "maker.price_ticker_source_exolix_api_key": "Clave de la API de Exolix (sin valor = no se usa Exolix).",
   "maker.price_ticker_rest_poll_interval_exolix_secs": "Cada cuántos segundos se consulta Exolix.",
   "maker.external_bitcoin_redeem_address": "Dirección BTC externa donde cobrar los swaps (sin valor = wallet interna).",
@@ -149,7 +149,9 @@ function editor(full, v) {
 }
 
 function kvTable(prefix, obj) {
-  const rows = Object.entries(obj).filter(([, v]) => !(v && typeof v === "object" && !Array.isArray(v)));
+  // KuCoin y HTX ya no funcionan: el panel no los muestra y los deja siempre desactivados.
+  const OBSOLETE = /^maker\.price_ticker_(source_(kucoin|htx)_enabled|rest_url_(kucoin|htx))$/;
+  const rows = Object.entries(obj).filter(([k, v]) => !(v && typeof v === "object" && !Array.isArray(v)) && !OBSOLETE.test(prefix + "." + k));
   if (!rows.length) return "";
   return `<div class="scroll"><table class="kv"><tbody>${rows.map(([k, v]) => {
     const full = prefix + "." + k;
@@ -244,6 +246,26 @@ async function onClick(e) {
       render(DATA);
     } catch (err) { $("#smsg").textContent = err.message; e.target.disabled = false; }
   }
+  if (id === "fixobs" || id === "restart2") {
+    const pw = password || prompt("Contraseña de asb-controller (la del RPC del ASB, no la de entrar al panel):");
+    if (!pw) return;
+    e.target.disabled = true;
+    try {
+      if (id === "fixobs") {
+        lastSaved = await post("/api/config", { password: pw, changes: {} });
+        password = pw; editing = true; changes = {};
+        DATA = await (await fetch("/api/config", { cache: "no-store" })).json();
+        render(DATA);
+      } else {
+        if (!confirm("¿Reiniciar el ASB ahora? Estará sin servicio unos segundos.")) { e.target.disabled = false; return; }
+        const r = await post("/api/restart", { password: pw });
+        password = pw;
+        $("#r2msg").innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
+        setTimeout(async () => { DATA = await (await fetch("/api/config", { cache: "no-store" })).json(); render(DATA); }, 15000);
+      }
+    } catch (err) { alert(err.message); e.target.disabled = false; }
+    return;
+  }
   if (id === "restart") {
     if (!confirm("¿Reiniciar el ASB ahora? Estará sin servicio unos segundos.")) return;
     e.target.disabled = true; $("#rmsg").textContent = "Reiniciando…";
@@ -287,7 +309,8 @@ function render(d) {
   if (d.external_redeem) {
     const r = d.external_redeem;
     const v = r.error ? `<span class="pill bad">error</span>` : (r.result && (r.result.address || r.result.external_bitcoin_redeem_address)) || null;
-    html += stat("Dirección de cobro BTC", v ? `<span class="mono" style="font-size:13px;overflow-wrap:anywhere">${typeof v === "string" ? esc(v) : v}</span>` : "Wallet interna",
+    html += r.error ? stat("Dirección de cobro BTC", `<span class="pill bad">error</span>`, "no se pudo consultar al ASB")
+      : stat("Dirección de cobro BTC", v ? `<span class="mono" style="font-size:13px;overflow-wrap:anywhere">${esc(v)}</span>` : "Wallet interna",
       v ? "el BTC de los swaps va a esta dirección externa" : "el BTC de los swaps se queda en la wallet del ASB");
   }
 
@@ -302,7 +325,13 @@ function render(d) {
 
   if (d.exec_start) html += `<section class="card wide"><h2>Arranque del servicio</h2><div class="addr mono">${esc(d.exec_start)}</div></section>`;
 
-  const head = editing ? "" : `<section class="card wide"><div class="toolbar">
+  const notices = editing ? "" : (d.obsolete_on && d.obsolete_on.length && d.can_edit ? `<section class="card wide"><div class="alert" style="margin-top:0">
+      <b>${d.obsolete_on.map(k => /kucoin/.test(k) ? "KuCoin" : "HTX").join(" y ")} ${d.obsolete_on.length > 1 ? "están activados" : "está activado"}</b> como fuente de precio y ya no funciona: solo llena el log de errores.
+      <div class="toolbar" style="margin-top:8px"><button class="primary" id="fixobs">Desactivar</button><span class="sub">Lo pone a <code>false</code> en config.toml (con copia) y luego podrás reiniciar el ASB.</span></div></div></section>` : "")
+    + (d.pending_restart && d.can_edit ? `<section class="card wide"><div class="alert" style="margin-top:0;border-left-color:var(--warn);background:color-mix(in srgb, var(--warn) 9%, transparent)">
+      <b>Hay cambios guardados en config.toml que el ASB todavía no usa:</b> se guardaron después de su último arranque y no se aplican hasta reiniciarlo.
+      <div class="toolbar" style="margin-top:8px"><button class="primary" id="restart2">Reiniciar ASB ahora</button><span class="sub">Unos segundos sin servicio. No se reinicia si hay swaps en curso.</span><span id="r2msg"></span></div></div></section>` : "");
+  const head = editing ? "" : notices + `<section class="card wide"><div class="toolbar">
       ${d.can_edit ? `<button class="primary" id="edit">Editar configuración</button>
         <span class="sub">Se puede cambiar cualquier parámetro, esté o no en config.toml (salvo la carpeta de datos y las redes). El ASB comprueba el cambio antes de guardarlo y se hace una copia del archivo.</span>`
       : `<span class="sub">Para editar hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span>`}</div></section>`;

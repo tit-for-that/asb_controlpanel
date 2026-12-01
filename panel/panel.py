@@ -242,6 +242,8 @@ def config_data():
         cur = {}
     out["editable"] = {k: list(v) for k, v in edit_specs(eff, cur).items()}
     out["readonly"] = sorted(READONLY)
+    out["obsolete_on"] = sorted(obsolete_forced(eff, cur))
+    out["pending_restart"] = config_pending_restart()
     out["can_edit"] = PASSWORD_FILE.exists()
     if PASSWORD_FILE.exists():
         out["external_redeem"] = rpc_call("get_external_bitcoin_redeem_address",
@@ -361,6 +363,28 @@ def wallets_data():
 # usan el valor por defecto del ASB). Solo quedan fuera la carpeta de datos y las redes: cambiarlas
 # deja al ASB sin sus wallets. Todo cambio pasa antes por `asb config` y se guarda copia.
 READONLY = {"data.dir", "bitcoin.network", "monero.network"}
+# Fuentes de precio que ya no funcionan (KuCoin, HTX): el panel no las muestra y las deja siempre desactivadas.
+OBSOLETE_KEY = re.compile(r"^maker\.price_ticker_(source_(kucoin|htx)_enabled|rest_url_(kucoin|htx))$")
+OBSOLETE_SWITCH = re.compile(r"^maker\.price_ticker_source_(kucoin|htx)_enabled$")
+
+
+def obsolete_forced(eff, cur):
+    """Las fuentes obsoletas que el ASB instalado conoce y que siguen activadas (o sin poner: por defecto, activadas)."""
+    vals = {**flatten(eff), **flatten(cur)}
+    return {k: False for k, v in vals.items() if OBSOLETE_SWITCH.match(k) and v is not False}
+
+
+def config_pending_restart():
+    """True si config.toml cambió después del último arranque del ASB (los cambios aún no se usan)."""
+    try:
+        mono = int(subprocess.run(["systemctl", "show", SERVICE, "-p", "ExecMainStartTimestampMonotonic", "--value"],
+                                  capture_output=True, text=True, timeout=5).stdout.strip() or 0)
+        if not mono:
+            return False
+        started = time.time() - (time.monotonic() - mono / 1e6)
+        return CONFIG_FILE.stat().st_mtime > started + 2
+    except Exception:  # noqa: BLE001
+        return False
 URL_RE = re.compile(r"^(https?|wss?|tcp|ssl)://[^\s\"'\\]+$")
 # (tipo, mínimo, máximo). Las claves que no están aquí toman el tipo del valor que da el ASB.
 SCHEMA = {
@@ -415,7 +439,7 @@ def edit_specs(eff, cur):
     vals = {**flatten(cur), **flatten(eff)}
     specs = {}
     for k, v in vals.items():
-        if k in READONLY:
+        if k in READONLY or OBSOLETE_KEY.match(k):
             continue
         if k in SCHEMA:
             specs[k] = SCHEMA[k]
@@ -662,12 +686,13 @@ def asb_validate(text):
 def save_config(changes):
     """changes: {clave: valor nuevo, o None para quitarla del archivo (vuelve al valor por defecto)}."""
     import tomllib
-    if not isinstance(changes, dict) or not changes:
+    if not isinstance(changes, dict):
         raise EditError("No hay cambios")
     with _edit_lock:
         old = CONFIG_FILE.read_text()
         cur = tomllib.loads(old)
-        specs = edit_specs(effective_config(), cur)
+        eff = effective_config()
+        specs = edit_specs(eff, cur)
         clean = {}
         for k, v in changes.items():
             if k not in specs:
@@ -675,6 +700,9 @@ def save_config(changes):
             clean[k] = None if v is None else coerce(k, v, specs[k])
         flat = flatten(cur)
         clean = {k: v for k, v in clean.items() if not (v is None and k not in flat)}  # quitar lo que no está: nada que hacer
+        forced = obsolete_forced(eff, cur)
+        clean.update(forced)
+        specs.update({k: ("bool", None, None) for k in forced})
         if not clean:
             raise EditError("No hay cambios")
 
