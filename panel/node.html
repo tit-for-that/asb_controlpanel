@@ -43,7 +43,7 @@ function render() {
   const tile = (t, v, s = "") => `<section class="card"><h2>${t}</h2><div class="big">${v}</div><div class="sub">${s}</div></section>`;
   const errs = d.health_errors.counts.reduce((a, c) => a + c, 0);
   let html = `<div class="kpis">
-    ${tile("Nodo en uso", nodeStatus(p), d.using_backup ? "usando el nodo de <b>respaldo</b>" : "nodo principal")}
+    ${tile("Nodo en uso", d.pool ? '<span class="pill">pool público</span>' : nodeStatus(p), d.pool ? "nodos públicos elegidos por el ASB" : d.using_backup ? "usando el nodo de <b>respaldo</b>" : "nodo principal")}
     ${tile("Latencia ahora", ms(p.last && p.last.ms), p.last ? "comprobado " + new Date(p.last.t * 1000).toLocaleTimeString("es-ES") : "")}
     ${tile("Disponibilidad 24 h", p.h24 && p.h24.uptime !== null ? p.h24.uptime + " %" : "—", p.h24 ? `${p.h24.fails} fallos en ${p.h24.samples} comprobaciones` : "")}
     ${tile("Latencia media / p95", p.h24 && p.h24.ms_avg !== null ? `${p.h24.ms_avg} / ${p.h24.ms_p95} ms` : "—", "últimas 24 h")}
@@ -58,9 +58,11 @@ function render() {
     <p class="sub">Cada fallo es un "Monero daemon RPC health check failed" en el log del ASB: no pudo pedir la altura al nodo y no generó la quote en ese momento.
       Muchos fallos con latencia baja suelen indicar que el nodo corta conexiones (por ejemplo, por límite de conexiones o de tiempo).</p></section>`;
 
+  const primTxt = d.primary_url ? `<div class="nodeurl">${esc(d.primary_url)}</div>`
+    : `<div>Pool de nodos públicos del ASB</div><div class="sub">Sin <code>daemon_url</code>: el ASB elige nodos públicos por su cuenta. El panel no puede medir su latencia.</div>`;
   html += `<section class="card wide"><h2>Nodos</h2><div class="twocol">
-    <div><h2>Principal ${!d.using_backup ? '<span class="tag">en uso</span>' : ""}</h2>
-      <div class="nodeurl">${esc(d.primary_url || "—")}</div>
+    <div><h2>Principal ${!d.using_backup ? '<span class="tag">en uso</span>' : ""} ${!d.pool && !d.using_backup && d.trusted ? '<span class="tag">de confianza</span>' : ""}</h2>
+      ${primTxt}
       ${d.using_backup && d.can_edit ? `<div class="form"><button class="btn" data-act="use_primary">Volver al principal</button></div>` : ""}</div>
     <div><h2>Respaldo ${d.using_backup ? '<span class="tag">en uso</span>' : ""}</h2>
       ${d.backup_url ? `<div class="nodeurl">${esc(d.backup_url)}</div>
@@ -68,14 +70,21 @@ function render() {
         ${!d.using_backup && d.can_edit ? `<div class="form"><button class="btn" data-act="use_backup">Cambiar al respaldo</button></div>` : ""}`
       : '<p class="empty">Sin nodo de respaldo.</p>'}</div>
   </div>
-  ${d.can_edit ? `<div style="margin-top:18px"><h2>Configurar nodo de respaldo</h2>
+  ${d.can_edit ? `<div style="margin-top:18px">
+    <div class="form"><input type="password" class="field" id="npw" placeholder="Contraseña de asb-controller" autocomplete="off"><span class="sub">para cualquier cambio de esta tarjeta</span></div>
+    <h2 style="margin-top:16px">Cambiar el nodo principal</h2>
+    <div class="form"><input class="field url" id="purl" placeholder="http://usuario:clave@host:18089 (o http://host:18081)" autocomplete="off" spellcheck="false">
+      <button class="btn" data-act="test" data-src="purl">Probar</button></div>
+    <div class="form"><label class="sub"><input type="checkbox" id="ptrust"> Es un nodo mío y de confianza (<code>trusted_daemon</code>)</label></div>
+    <div class="form"><button class="btn primary" data-act="set_primary">Guardar y usar</button>
+      ${!d.pool ? `<button class="btn" data-act="set_pool">Volver al pool público</button>` : ""}<span id="pmsg"></span></div>
+    <h2 style="margin-top:16px">Nodo de respaldo</h2>
     <div class="form"><input class="field url" id="burl" placeholder="http://usuario:clave@host:18089 (o http://host:18081)" autocomplete="off" spellcheck="false">
-      <button class="btn" data-act="test">Probar</button></div>
-    <div class="form"><input type="password" class="field" id="npw" placeholder="Contraseña de asb-controller">
-      <button class="btn primary" data-act="set_backup">Guardar respaldo</button>
+      <button class="btn" data-act="test" data-src="burl">Probar</button></div>
+    <div class="form"><button class="btn primary" data-act="set_backup">Guardar respaldo</button>
       ${d.backup_url ? `<button class="btn" data-act="clear_backup">Quitar respaldo</button>` : ""}<span id="nmsg"></span></div>
-    <p class="sub">El panel vigila también el respaldo. Cambiar de nodo edita <code>daemon_url</code> en config.toml (con copia) y reinicia el ASB; no se hace si hay swaps en curso.
-      El cambio es manual: el panel no cambia de nodo solo.</p></div>` : ""}
+    <p class="sub">Cambiar el nodo en uso edita <code>daemon_url</code> en config.toml, lo valida con el propio ASB, guarda una copia en <code>backups/</code> y reinicia el ASB
+      (unos segundos sin servicio). No se hace si el nodo no responde, si no está sincronizado o si hay swaps en curso. El panel no cambia de nodo solo.</p></div>` : ""}
   </section>`;
 
   $("#app").innerHTML = html;
@@ -94,36 +103,39 @@ function render() {
   $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")} · se refresca cada 60 s`;
 }
 
+const RESTARTS = ["use_backup", "use_primary", "set_primary", "set_pool"];
 document.addEventListener("click", async (e) => {
   const act = e.target.dataset.act;
   if (!act) return;
-  const out = $("#nmsg") || { set innerHTML(v) { alert(v.replace(/<[^>]+>/g, "")); } };
-  const url = ($("#burl") || {}).value || "";
-  const pw = ($("#npw") || {}).value || "";
-  if (act === "test") {
-    if (!url) { out.innerHTML = '<span class="msg-bad">Escribe la URL del nodo.</span>'; return; }
-    if (!pw) { out.innerHTML = '<span class="msg-bad">Escribe la contraseña.</span>'; return; }
-  } else if (!pw) {
+  const forPrimary = ["set_primary", "set_pool"].includes(act) || (act === "test" && e.target.dataset.src === "purl");
+  const out = $(forPrimary ? "#pmsg" : "#nmsg") || { set innerHTML(v) { alert(v.replace(/<[^>]+>/g, "")); } };
+  const url = act === "test" ? (($("#" + e.target.dataset.src) || {}).value || "").trim()
+            : act === "set_primary" ? (($("#purl") || {}).value || "").trim() : (($("#burl") || {}).value || "").trim();
+  if ((act === "test" || act === "set_primary") && !url) { out.innerHTML = '<span class="msg-bad">Escribe la URL del nodo.</span>'; return; }
+  if (!($("#npw") || {}).value) {
+    if (act === "test") { out.innerHTML = '<span class="msg-bad">Escribe la contraseña.</span>'; return; }
     const p2 = prompt("Contraseña de asb-controller:");
     if (!p2) return;
     $("#npw") && ($("#npw").value = p2);
   }
   const password = ($("#npw") || {}).value;
-  const body = { password, action: act === "clear_backup" ? "set_backup" : act, url: act === "clear_backup" ? "" : url };
-  if ((act === "use_backup" || act === "use_primary") && !confirm("Esto edita config.toml y reinicia el ASB (unos segundos sin servicio). ¿Seguir?")) return;
+  const body = { password, action: act === "clear_backup" ? "set_backup" : act, url: act === "clear_backup" || act === "set_pool" ? "" : url };
+  if (act === "set_primary") body.trusted = !!($("#ptrust") || {}).checked;
+  const what = act === "set_pool" ? "quita daemon_url de config.toml (el ASB usará nodos públicos)" : "edita config.toml";
+  if (RESTARTS.includes(act) && !confirm(`Esto ${what} y reinicia el ASB (unos segundos sin servicio). ¿Seguir?`)) return;
   e.target.disabled = true; out.innerHTML = "…";
   try {
     const r = await fetch("/api/node", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
     const j = await r.json(); if (!r.ok) throw new Error(j.error);
     if (act === "test") out.innerHTML = j.ok ? `<span class="msg-ok">Responde: ${j.ms} ms · altura ${j.height} · ${j.synced ? "sincronizado" : "NO sincronizado"}</span>` : `<span class="msg-bad">No responde: ${esc(j.error)}</span>`;
-    else { out.innerHTML = `<span class="msg-ok">${esc(j.message || "Guardado ✓")}</span>`; setTimeout(load, 1500); }
+    else { out.innerHTML = `<span class="msg-ok">${esc(j.message || "Guardado ✓")}</span>`; if ($("#purl")) $("#purl").value = ""; setTimeout(load, 2500); }
   } catch (err) { out.innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; }
   e.target.disabled = false;
 });
 
 async function load() {
   const a = document.activeElement;
-  if (a && (a.id === "burl" || a.id === "npw")) return;
+  if (a && ["burl", "purl", "npw", "ptrust"].includes(a.id)) return;
   try { D = await (await fetch("/api/node", { cache: "no-store" })).json(); render(); }
   catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
 }

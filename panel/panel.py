@@ -422,6 +422,46 @@ def apply_changes(text, changes):
     return "".join(lines)
 
 
+def set_monero_node(text, url, trusted=None):
+    """Pone (o quita, si url es None) monero.daemon_url en config.toml, aunque la línea no exista.
+    Sin daemon_url el ASB usa su «pool» de nodos públicos. trusted (True/False) fija trusted_daemon."""
+    lines = text.splitlines(keepends=True)
+    table, start, end = "", None, len(lines)
+    for i, line in enumerate(lines):
+        m = re.match(r"^\[([A-Za-z0-9_.\-]+)\]\s*(#.*)?$", line.strip())
+        if m:
+            if table == "monero" and start is not None:
+                end = i
+                break
+            table = m.group(1)
+            if table == "monero":
+                start = i
+    if start is None:  # no hay tabla [monero]: se añade al final
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        lines += ["\n", "[monero]\n"]
+        start, end = len(lines) - 1, len(lines)
+    want = {}
+    if url is not None:
+        want["daemon_url"] = toml_literal(url)
+    if trusted is not None:
+        want["trusted_daemon"] = toml_literal(bool(trusted))
+    out, i = lines[:start + 1], start + 1
+    body = lines[start + 1:end]
+    kept = []
+    for line in body:
+        m = re.match(r"^(\s*)([A-Za-z0-9_\-]+)(\s*=\s*)(.*?)(\s*)$", line.rstrip("\r\n"))
+        key = m.group(2) if m else None
+        if key == "daemon_url" and url is None:
+            continue  # se quita: vuelve al pool público
+        if key in want:
+            nl = line[len(line.rstrip("\r\n")):] or "\n"
+            line = f"{m.group(1)}{key}{m.group(3)}{want.pop(key)}{nl}"
+        kept.append(line)
+    new_lines = [f"{k} = {v}\n" for k, v in want.items()]  # las que no existían, justo bajo [monero]
+    return "".join(out + new_lines + kept + lines[end:])
+
+
 ASB_BIN = os.environ.get("ASB_BIN", "/usr/local/bin/asb")
 
 
@@ -838,8 +878,14 @@ def node_data():
     s = node_settings()
     act = active_daemon_url()
     using_backup = bool(s.get("backup_url")) and act == s.get("backup_url")
-    out = {"active_url": scrub(act or ""), "using_backup": using_backup,
-           "backup_url": scrub(s.get("backup_url") or ""), "primary_url": scrub(s.get("primary_url") or act or ""),
+    import tomllib
+    try:
+        trusted = bool(tomllib.loads(CONFIG_FILE.read_text()).get("monero", {}).get("trusted_daemon"))
+    except Exception:  # noqa: BLE001
+        trusted = False
+    prim = s.get("primary_url") if s.get("primary_url") is not None else (act or "")
+    out = {"active_url": scrub(act or ""), "using_backup": using_backup, "pool": not act, "trusted": trusted,
+           "backup_url": scrub(s.get("backup_url") or ""), "primary_url": scrub(prim) if prim else "",
            "health_errors": LOGIDX.health_per_hour(24), "can_edit": PASSWORD_FILE.exists()}
     for role, hist in _node_hist.items():
         last = hist[-1] if hist else None
@@ -871,36 +917,61 @@ def node_action(data):
             if not s.get("backup_url"):
                 raise EditError("No hay nodo de respaldo configurado")
             if act != s["backup_url"]:
-                s["primary_url"] = act
+                s["primary_url"] = act or ""  # "" = el pool público
             target = s["backup_url"]
         else:
-            if not s.get("primary_url"):
+            if s.get("primary_url") is None:
                 raise EditError("No hay nodo principal guardado")
             target = s["primary_url"]
+        return switch_node(target or None, s, "Nodo cambiado. ")
+    if action == "set_primary":
+        url = str(data.get("url") or "").strip()
+        if not url:
+            raise EditError("Escribe la URL del nodo (o usa «Volver al pool público»)")
+        if not re.match(r"^https?://[^\s\"'\\]+$", url):
+            raise EditError("La URL debe empezar por http:// o https:// y no llevar espacios ni comillas")
+        trusted = data.get("trusted")
+        s["primary_url"] = url
+        return switch_node(url, s, "Nodo principal guardado y en uso. ",
+                           trusted=bool(trusted) if isinstance(trusted, bool) else None)
+    if action == "set_pool":
+        s["primary_url"] = ""
+        return switch_node(None, s, "Ahora el ASB usa el pool de nodos públicos. ", trusted=False)
+    raise EditError("Acción no válida")
+
+
+def switch_node(target, s, msg, trusted=None):
+    """Escribe el nodo en config.toml (target None = pool público), lo valida con el ASB, guarda copia
+    y reinicia el ASB. No hace nada si el nodo no responde o hay swaps en curso."""
+    import tomllib
+    if target:
         r = probe_node(target)
         if not r["ok"]:
             raise EditError("Ese nodo no responde ahora mismo; no se cambia: " + r.get("error", ""))
-        import tomllib
-        restart_check_only()  # si hay swaps en curso no se toca nada
-        with _edit_lock:
-            old = CONFIG_FILE.read_text()
-            new = apply_changes(old, {"monero.daemon_url": target})
-            tomllib.loads(new)
-            asb_validate(new)
-            backups = HERE / "backups"
-            backups.mkdir(mode=0o700, exist_ok=True)
-            stamp = time.strftime("%Y%m%d-%H%M%S")
-            (backups / f"config-{stamp}.toml").write_text(old)
-            os.chmod(backups / f"config-{stamp}.toml", 0o600)
-            tmp = CONFIG_FILE.with_suffix(".toml.panel-tmp")
-            tmp.write_text(new)
-            os.chmod(tmp, CONFIG_FILE.stat().st_mode & 0o777)
-            os.replace(tmp, CONFIG_FILE)
-        save_node_settings(s)
-        _node_hist["primary"].clear()
-        res = restart_asb()
-        return {"ok": True, "message": "Nodo cambiado. " + res["message"]}
-    raise EditError("Acción no válida")
+        if r.get("synced") is False:
+            raise EditError("Ese nodo responde pero no está sincronizado; no se cambia")
+    restart_check_only()  # si hay swaps en curso no se toca nada
+    with _edit_lock:
+        old = CONFIG_FILE.read_text()
+        new = set_monero_node(old, target, trusted)
+        if new == old:
+            save_node_settings(s)
+            return {"ok": True, "message": "config.toml ya tenía ese nodo: no hace falta reiniciar el ASB."}
+        tomllib.loads(new)
+        asb_validate(new)
+        backups = HERE / "backups"
+        backups.mkdir(mode=0o700, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        (backups / f"config-{stamp}.toml").write_text(old)
+        os.chmod(backups / f"config-{stamp}.toml", 0o600)
+        tmp = CONFIG_FILE.with_suffix(".toml.panel-tmp")
+        tmp.write_text(new)
+        os.chmod(tmp, CONFIG_FILE.stat().st_mode & 0o777)
+        os.replace(tmp, CONFIG_FILE)
+    save_node_settings(s)
+    _node_hist["primary"].clear()
+    res = restart_asb()
+    return {"ok": True, "message": msg + res["message"]}
 
 
 def active_swaps():
