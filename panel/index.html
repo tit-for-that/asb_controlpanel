@@ -20,6 +20,35 @@ const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtTime = (ts) => { if (!ts) return "—"; const d = new Date(ts); return isNaN(d) ? esc(ts) : d.toLocaleString("es-ES"); };
 
+// Tarjeta del servicio .onion: un resumen claro; el error técnico de arti queda plegado.
+function torCard(on) {
+  if (on.err) return `<section class="card"><h2>Servicio Tor</h2><span class="pill bad">error</span><div class="detail">${esc(on.err)}</div></section>`;
+  const v = on.v || {}, p = String(v.problem || "");
+  const mins = v.since ? Math.floor((Date.now() / 1000 - v.since) / 60) : null;
+  const dur = mins === null ? "" : mins < 1 ? "desde hace menos de 1 min" : mins < 120 ? `desde hace ${mins} min` : `desde hace ${Math.floor(mins / 60)} h`;
+  let pill, text;
+  if (!v.reachable) {
+    pill = `<span class="pill bad">No accesible</span>`;
+    text = "Los clientes no pueden encontrar el ASB por Tor ahora mismo. Si dura más de unos minutos, revisa la conexión a internet y el log del ASB.";
+  } else if (v.state === "Running" && !p) {
+    pill = `<span class="pill ok">Funcionando · accesible</span>`;
+    text = "";
+  } else {
+    const tries = (p.match(/Single\(\d+\)/g) || []).length;
+    const what = /DescriptorUpload/.test(p) ? "La última publicación del .onion en la red Tor no se completó" : "Tor avisa de un problema";
+    const why = /CircTimeout|Timeout/.test(p) ? " porque los circuitos tardaron demasiado" : "";
+    const long = mins !== null && mins >= 30;
+    pill = `<span class="pill ${long ? "warn" : ""}">Accesible · con avisos</span>`;
+    text = `${what}${why}${tries ? ` (${tries} intentos)` : ""}. El servicio sigue accesible y lo reintenta solo; las publicaciones anteriores siguen valiendo.`
+      + (long ? " Lleva así más de 30 minutos: si sigue, revisa la conexión y que la hora del equipo esté sincronizada." : "");
+  }
+  return `<section class="card"><h2>Servicio Tor</h2>${pill}
+    ${text ? `<p class="sub" style="margin:8px 0 0">${esc(text)}</p>` : ""}
+    ${dur && (p || !v.reachable) ? `<p class="sub" style="margin:4px 0 0">${esc(v.state || "")} ${dur}</p>` : ""}
+    ${p ? `<details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Detalle técnico</summary>
+      <div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(p)}</div></details>` : ""}</section>`;
+}
+
 function val(r) {
   if (!r) return { err: "sin datos" };
   if (r.error) return { err: r.error };
@@ -143,11 +172,7 @@ function render(d) {
     html += balanceCard("Saldo Bitcoin", m.bitcoin_balance, 1e8, "BTC", 8, "sats");
     html += balanceCard("Saldo Monero", m.monero_balance, 1e12, "XMR", 12, "piconero");
     html += rpcCard("Conexiones activas", m.active_connections);
-    const on = val(m.onion_service_status);
-    const onOk = !on.err && on.v && on.v.state === "Running" && on.v.reachable;
-    html += `<section class="card"><h2>Servicio Tor</h2>${on.err ? `<span class="pill bad">error</span><div class="detail">${esc(on.err)}</div>`
-      : `<span class="pill ${onOk ? "ok" : "warn"}">${esc(on.v.state)}${on.v.reachable ? " · accesible" : " · no accesible"}</span>
-         ${on.v.problem ? `<div class="detail">${esc(on.v.problem)}</div>` : ""}`}</section>`;
+    html += torCard(val(m.onion_service_status));
 
     const addr = val(m.monero_address);
     const pid = val(m.peer_id);

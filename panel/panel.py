@@ -88,7 +88,22 @@ def rpc_all():
         threads.append(t)
     for t in threads:
         t.join(20)
+    track_onion(out.get("onion_service_status"))
     return {"configured": True, "methods": out}
+
+
+_onion = {"key": None, "since": None}
+
+
+def track_onion(r):
+    """Apunta desde cuándo el servicio .onion está en su estado actual (para no alarmar por fallos pasajeros)."""
+    res = (r or {}).get("result")
+    if not isinstance(res, dict):
+        return
+    key = (res.get("state"), bool(res.get("reachable")), bool(res.get("problem")))
+    if key != _onion["key"]:
+        _onion.update(key=key, since=int(time.time()))
+    res["since"] = _onion["since"]
 
 
 def service_status():
