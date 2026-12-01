@@ -32,7 +32,9 @@ Contraseñas, en la carpeta `panel/` con permisos 600:
 | `ASB_CONFIG_FILE` | `$ASB_HOME/config.toml` | |
 | `ASB_LOG_FILE` | `$ASB_HOME/data/logs/swap-all.log` | |
 | `ASB_BTC_DB` | `$ASB_HOME/data/wallet/wallet-post-bdk-1.0/wallet-db.sqlite` | Base de datos de la wallet BTC (solo lectura) |
-| `ASB_SERVICE` | `asb` | Servicio systemd del ASB |
+| `ASB_SERVICE` | `asb` | Servicio del ASB (unidad systemd, o etiqueta launchd sin el prefijo) |
+| `ASB_SERVICE_MANAGER` | `systemd` en Linux, `launchd` en macOS | Gestor de servicios que usa el panel para ver, parar y reiniciar el ASB |
+| `ASB_LAUNCHD_PREFIX` | `org.asb-panel.` | Prefijo de las etiquetas launchd (macOS): `org.asb-panel.asb`, `org.asb-panel.simplex-bot` |
 | `ASB_RPC_URL` | `http://127.0.0.1:9944` | RPC del ASB |
 | `ASB_RPC_PASSWORD_FILE` | `panel/rpc-password` | |
 | `ASB_BIN` | `/usr/local/bin/asb` | Para leer la versión instalada |

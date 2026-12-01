@@ -107,30 +107,7 @@ def track_onion(r):
 
 
 def service_status():
-    try:
-        out = subprocess.run(
-            ["systemctl", "show", SERVICE, "-p", "ActiveState,SubState,NRestarts,ActiveEnterTimestamp,MainPID"],
-            capture_output=True, text=True, timeout=5,
-        ).stdout
-        info = dict(line.split("=", 1) for line in out.strip().splitlines() if "=" in line)
-    except Exception as e:  # noqa: BLE001
-        return {"error": str(e)}
-    pid = info.get("MainPID", "0")
-    mem = None
-    if pid and pid != "0":
-        try:
-            for line in Path(f"/proc/{pid}/status").read_text().splitlines():
-                if line.startswith("VmRSS:"):
-                    mem = line.split(":", 1)[1].strip()
-        except OSError:
-            pass
-    return {
-        "active": info.get("ActiveState"),
-        "sub": info.get("SubState"),
-        "restarts": info.get("NRestarts"),
-        "since": info.get("ActiveEnterTimestamp"),
-        "memory": mem,
-    }
+    return SVC.status(SERVICE)
 
 
 def tail_lines(path, max_bytes=600_000):
@@ -226,13 +203,8 @@ def config_data():
         out["config"] = mask(tomllib.loads(CONFIG_FILE.read_text()))
     except Exception as e:  # noqa: BLE001
         out["error"] = scrub(str(e))
-    try:
-        es = subprocess.run(["systemctl", "show", SERVICE, "-p", "ExecStart"],
-                            capture_output=True, text=True, timeout=5).stdout
-        m = re.search(r"argv\[\]=([^;]+)", es)
-        out["exec_start"] = scrub(m.group(1).strip()) if m else None
-    except Exception:  # noqa: BLE001
-        out["exec_start"] = None
+    ex = SVC.exec_line(SERVICE)
+    out["exec_start"] = scrub(ex) if ex else None
     out["market"] = market_from_log()
     eff = effective_config()
     out["effective"] = mask(eff) if eff else None
@@ -377,12 +349,8 @@ def obsolete_forced(eff, cur):
 def config_pending_restart():
     """True si config.toml cambió después del último arranque del ASB (los cambios aún no se usan)."""
     try:
-        mono = int(subprocess.run(["systemctl", "show", SERVICE, "-p", "ExecMainStartTimestampMonotonic", "--value"],
-                                  capture_output=True, text=True, timeout=5).stdout.strip() or 0)
-        if not mono:
-            return False
-        started = time.time() - (time.monotonic() - mono / 1e6)
-        return CONFIG_FILE.stat().st_mtime > started + 2
+        started = SVC.started(SERVICE)
+        return bool(started) and CONFIG_FILE.stat().st_mtime > started + 2
     except Exception:  # noqa: BLE001
         return False
 URL_RE = re.compile(r"^(https?|wss?|tcp|ssl)://[^\s\"'\\]+$")
@@ -835,13 +803,12 @@ def restart_asb(force=False):
             active = [s for s in (lst or []) if not FINISHED.search(json.dumps(s))]
             if active and not force:
                 raise EditError(f"Hay {len(active)} swap(s) que podrían estar en curso. No se reinicia.")
-    pid = subprocess.run(["systemctl", "show", "-p", "MainPID", "--value", SERVICE],
-                         capture_output=True, text=True, timeout=5).stdout.strip()
-    if not pid or pid == "0":
+    pid = SVC.pid(SERVICE)
+    if not pid:
         raise EditError("El servicio ASB no está en marcha")
-    os.kill(int(pid), 15)
+    os.kill(pid, 15)
     _cache["t"] = 0
-    return {"ok": True, "message": "ASB parado; systemd lo vuelve a arrancar en unos 10 segundos."}
+    return {"ok": True, "message": f"ASB parado; {SVC.NAME} lo vuelve a arrancar en unos 10 segundos."}
 
 
 # ------------------------------------------------------------ índice de log ---
@@ -1292,6 +1259,7 @@ import shutil
 sys.path.insert(0, str(HERE))  # con python3 -I la carpeta del script no está en sys.path
 import vanity_core as VC  # noqa: E402
 import gpu_remote as GR  # noqa: E402
+import service as SVC  # noqa: E402  (systemd o launchd)
 
 VANITY_DIR = HERE / "vanity"
 VANITY_PROCS = int(os.environ.get("VANITY_PROCS", str(max(1, (os.cpu_count() or 4) - 2))))
@@ -1901,15 +1869,15 @@ def use_btc_wallet(wid):
 
 
 def _stop_asb_and_wait():
-    """Para el proceso del ASB y espera a que termine. systemd lo relanza a los 10 s (RestartSec)."""
-    pid = subprocess.run(["systemctl", "show", "-p", "MainPID", "--value", SERVICE], capture_output=True, text=True, timeout=5).stdout.strip()
-    if not pid or pid == "0":
+    """Para el proceso del ASB y espera a que termine. systemd/launchd lo relanza a los 10 s."""
+    pid = SVC.pid(SERVICE)
+    if not pid:
         return
-    os.kill(int(pid), 15)
+    os.kill(pid, 15)
     for _ in range(80):
         time.sleep(0.1)
         try:
-            os.kill(int(pid), 0)
+            os.kill(pid, 0)
         except OSError:
             return
     raise EditError("El ASB no se detuvo a tiempo; no se ha cambiado nada")
@@ -2220,7 +2188,7 @@ def apply_group(gid):
     if "btc" in plan:
         use_btc_wallet(plan["btc"])
         done.append("destino de cobro BTC")
-    # 2) Lo demás con el ASB parado una sola vez; systemd lo vuelve a arrancar a los 10 s.
+    # 2) Lo demás con el ASB parado una sola vez; systemd/launchd lo vuelve a arrancar a los 10 s.
     if any(k in plan for k in ("peer", "onion", "xmr")):
         cur = current_identity()
         orig_addr = None
@@ -2397,11 +2365,7 @@ AVISOS = AV.Avisos(HERE, {
 
 def avisos_data():
     st = AVISOS.status()
-    try:
-        st["service_active"] = subprocess.run(["systemctl", "is-active", AVISOS_SERVICE], capture_output=True,
-                                              text=True, timeout=5).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        st["service_active"] = "?"
+    st["service_active"] = SVC.is_active(AVISOS_SERVICE)
     if st["pending"]:
         st["pending"]["qr"] = qr_svg(st["pending"]["link"]).decode()
     return st
