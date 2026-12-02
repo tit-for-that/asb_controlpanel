@@ -25,7 +25,7 @@ class TorIncoming(unittest.TestCase):
     def scan(self, lines, now):
         with tempfile.TemporaryDirectory() as d:
             Path(d, "tracing-libp2p.2026-12-02-05.log").write_text("\n".join(lines) + "\n")
-            app._tin.update(pos={}, ok=app.deque(), fail=app.deque(), inc_fail=app.deque(), rtt=app.deque(), t=0,
+            app._tin.update(pos={}, ok=app.deque(), fail=app.deque(), inc_fail=app.deque(), rtt=app.deque(), conn=app.deque(), t=0,
                             open={}, since=None)
             with patch.object(app, "LOG_DIR", Path(d)), patch.object(app.time, "time", return_value=now), \
                     patch.object(app.SVC, "started", return_value=None):
@@ -53,6 +53,30 @@ class TorIncoming(unittest.TestCase):
         self.assertEqual(r["rtt_med"], 0.45)
         self.assertFalse(r["rtt_slow"])
         self.assertEqual(r["inc_fail"], 0)
+
+    def test_logs_de_conexion(self):
+        now = 1796190000
+        lines = [line(now - 100, "Incoming connection failed: Transport(Select(ProtocolError(IoError(EndReceived(MISC)))))"),
+                 line(now - 90, "Problem while accepting rendezvous request: Could not connect rendezvous circuit."),
+                 line(now - 80, "Dial error: Transport(Left(Client(Error { detail: ObtainHsCircuit { hsid: HsId([…]wyd.onion), "
+                                "cause: DescriptorDownload(RetryError { errors: [CircTimeout(None)] }) } })))"),
+                 line(now - 70, "Connection attempt to peer failed with Transport([(/dns4/rendezvous.example.org/tcp/443/wss, ResolveError)])"),
+                 line(now - 60, "Connection established", peer="12D3KooWabcdefgh",
+                      endpoint=f"Listener {{ local_addr: {ONION}, send_back_addr: {ONION} }}"),
+                 line(now - 50, "ping succeeded", rtt="2.5s")]
+        self.scan(lines, now)
+        with patch.object(app.time, "time", return_value=now), patch.object(app, "_tor_scan"), \
+                patch.object(app, "_libp2p_scan"):
+            d = app.conn_logs_data({"hours": ["1"]})
+        tot = {c["key"]: c["total"] for c in d["cats"]}
+        self.assertEqual((tot["in_fail"], tot["rend_fail"], tot["hs_dial_fail"], tot["dial_fail"], tot["in_ok"]), (1, 1, 1, 1, 1))
+        why = {c["key"]: dict(c["reasons"]) for c in d["cats"]}
+        self.assertIn("negociando protocolo · el cliente cerró", why["in_fail"])
+        self.assertIn("no se pudo bajar la descripción (circuitos lentos)", why["hs_dial_fail"])
+        self.assertIn("el DNS no encuentra el nombre", why["dial_fail"])
+        hs = [e for e in d["events"] if e["cat"] == "hs_dial_fail"][0]
+        self.assertEqual(hs["who"], "…wyd.onion")
+        self.assertEqual([b["rtt"] for b in d["buckets"] if b["rtt"]], [2.5])
 
 
 class XmrWalletFiles(unittest.TestCase):

@@ -117,7 +117,7 @@ def track_onion(r):
 # y con una conexión lenta eso pasa a menudo, aunque los clientes sigan llegando. Lo que cuenta es si entran
 # conexiones al .onion: el ASB (5.0.x) las anota en tracing-libp2p*.log como «Connection established» con
 # «Listener … /onion3/». Esos archivos ocupan ~65 MB por hora, así que se leen por partes y solo lo nuevo.
-_tin = {"pos": {}, "ok": deque(), "fail": deque(), "inc_fail": deque(), "rtt": deque(), "t": 0, "has_logs": False,
+_tin = {"pos": {}, "ok": deque(), "fail": deque(), "inc_fail": deque(), "rtt": deque(), "conn": deque(), "t": 0, "has_logs": False,
         "open": {}, "events": deque(maxlen=60), "since": None}
 _tin_lock = threading.Lock()
 TOR_WINDOW = 3600
@@ -125,6 +125,8 @@ TOR_WINDOW = 3600
 # la red Tor para este ASB. La app de los clientes corta la conexión a los 10 s, así que con pings de
 # varios segundos (CPU saturada, conexión lenta) muchos clientes no llegan aunque el .onion esté publicado.
 RTT_WINDOW = 600
+# Página Logs → Conexiones: eventos de conexión de las últimas horas (lo que guarda el ASB, unas 6 h).
+CONN_WINDOW = 6 * 3600
 RTT_SLOW = 3.0
 _RTT_RE = re.compile(rb'"rtt":"([\d.]+)(ns|\xc2\xb5s|us|ms|s)"')
 _RTT_UNIT = {b"ns": 1e-9, b"\xc2\xb5s": 1e-6, b"us": 1e-6, b"ms": 1e-3, b"s": 1.0}
@@ -157,6 +159,42 @@ def _close_reason(text):
     return "cerrada"
 
 
+def _conn_ev(t, cat, why="", who=""):
+    """Apunta un evento para la página Logs → Conexiones (con _tin_lock tomado)."""
+    if t:
+        _tin["conn"].append((t, cat, why, who))
+
+
+def _fail_reason(msg):
+    """Fase y motivo de una conexión entrante que se cayó, en palabras."""
+    stage = ("negociando protocolo" if "Select(" in msg else "saludo cifrado" if "Apply(" in msg
+             else "abriendo el circuito" if "AcceptStream" in msg else "")
+    why = ("circuito de Tor cerrado" if "CircuitClosed" in msg else "el cliente cerró" if "EndReceived" in msg
+           else "conexión reiniciada" if "ConnectionReset" in msg else "tiempo agotado" if "Timeout" in msg or "TimedOut" in msg
+           else "otro")
+    return f"{stage} · {why}" if stage else why
+
+
+def _hs_dial_reason(msg):
+    m = re.search(r"HsId\(\[[^\]]*\](\w+\.onion)\)", msg)
+    who = "…" + m.group(1) if m else ""
+    why = ("no se pudo bajar la descripción" if "DescriptorDownload" in msg
+           else "el rendezvous no se completó a tiempo" if "RendezvousCompletionTimeout" in msg
+           else "punto de introducción falló" if "Intro" in msg else "circuito lento" if "CircTimeout" in msg else "otro")
+    if "CircTimeout" in msg and "DescriptorDownload" in msg:
+        why += " (circuitos lentos)"
+    return why, who
+
+
+def _dial_reason(msg):
+    m = re.search(r"/dns[46]?/([^/]+)/", msg) or re.search(r"/onion3/(\w{8})", msg)
+    who = m.group(1) if m else ""
+    why = ("el DNS no encuentra el nombre" if "ResolveError" in msg else "tiempo agotado" if "Timeout" in msg or "TimedOut" in msg
+           else "conexión rechazada" if "ConnectionRefused" in msg else "TLS" if "Tls" in msg or "tls" in msg
+           else "circuito de Tor" if "Circ" in msg else "otro")
+    return why, who
+
+
 def _libp2p_line(ln):
     """Procesa una línea de tracing-libp2p*.log que interese (con _tin_lock tomado)."""
     if b'"Connection established"' in ln:
@@ -173,6 +211,9 @@ def _libp2p_line(ln):
         _tin["events"].append({"t": t, "ev": "abre", "peer": peer, "in": inc, "addr": addr})
         if inc and "/onion3/" in addr:
             _tin["ok"].append(t)
+            _conn_ev(t, "in_ok", "", peer[-8:])
+        elif not inc:
+            _conn_ev(t, "out_ok", "", addr[:60])
     elif b'"Connection closed' in ln:
         t = _iso_epoch(ln)
         try:
@@ -189,6 +230,7 @@ def _libp2p_line(ln):
             if not lst:
                 del _tin["open"][(pm.group(1), key)]
         _tin["events"].append({"t": t, "ev": "cierra", "peer": pm.group(1), "in": inc, "addr": addr, "why": _close_reason(msg)})
+        _conn_ev(t, "closed", _close_reason(msg), pm.group(1)[-8:])
     elif b'"ping succeeded"' in ln:
         m = _RTT_RE.search(ln)
         t = _iso_epoch(ln)
@@ -199,10 +241,29 @@ def _libp2p_line(ln):
         t = _iso_epoch(ln)
         if t:
             _tin["inc_fail"].append(t)
+            _conn_ev(t, "in_fail", _fail_reason(ln.decode("utf-8", "replace")))
     elif b"Problem while accepting rendezvous request" in ln:
         t = _iso_epoch(ln)
         if t:
             _tin["fail"].append(t)
+            m = re.search(rb"rendezvous request: ([^\"]{0,80})", ln)
+            _conn_ev(t, "rend_fail", m.group(1).decode("utf-8", "replace").rstrip(".") if m else "")
+    elif b"Failed to upgrade inbound stream" in ln:
+        m = re.search(rb'"upgrade":"([^"]*)"', ln)
+        _conn_ev(_iso_epoch(ln), "upgrade_fail", m.group(1).decode() if m else "")
+    elif b'"Ping failure' in ln:
+        m = re.search(rb'"remote_addr":"/onion3/', ln)
+        _conn_ev(_iso_epoch(ln), "ping_fail", "tiempo agotado" if b"Timeout" in ln or b"TimedOut" in ln else "otro",
+                 "entrante" if m else "")
+    elif b'"Dial error: ' in ln and b"ObtainHsCircuit" in ln:
+        why, who = _hs_dial_reason(ln.decode("utf-8", "replace"))
+        _conn_ev(_iso_epoch(ln), "hs_dial_fail", why, who)
+    elif b"Connection attempt to peer failed" in ln:
+        why, who = _dial_reason(ln.decode("utf-8", "replace"))
+        _conn_ev(_iso_epoch(ln), "dial_fail", why, who)
+    elif b"Onion service status changed" in ln:
+        m = re.search(rb'"status":"([^"]*)"', ln)
+        _conn_ev(_iso_epoch(ln), "onion_status", m.group(1).decode() if m else "")
 
 
 def _libp2p_scan():
@@ -236,7 +297,9 @@ def _libp2p_scan():
                         rest = lines.pop()
                         for ln in lines:
                             if (b"Connection " in ln or b"rendezvous request" in ln or b"ping succeeded" in ln
-                                    or b"Incoming connection failed" in ln):
+                                    or b"Incoming connection failed" in ln or b"Ping failure" in ln
+                                    or b"Failed to upgrade inbound" in ln or b"Dial error: " in ln
+                                    or b"Onion service status changed" in ln):
                                 _libp2p_line(ln)
                     _tin["pos"][f.name] = fh.tell() - len(rest)
             except OSError:
@@ -246,8 +309,9 @@ def _libp2p_scan():
         for q in (_tin["ok"], _tin["fail"], _tin["inc_fail"]):
             while q and q[0] < now - TOR_WINDOW:
                 q.popleft()
-        while _tin["rtt"] and _tin["rtt"][0][0] < now - RTT_WINDOW:
-            _tin["rtt"].popleft()
+        for q in (_tin["rtt"], _tin["conn"]):  # 6 h: la tarjeta de Tor usa solo los últimos 10 min
+            while q and q[0][0] < now - CONN_WINDOW:
+                q.popleft()
         # Si el ASB se reinició, las conexiones de antes ya no existen
         started = SVC.started(SERVICE)
         if started:
@@ -280,6 +344,127 @@ def tor_incoming():
                 "rtt_med": round(med, 2) if med is not None else None, "rtt_n": len(rtts),
                 "rtt_slow": med is not None and med >= RTT_SLOW, "rtt_window": RTT_WINDOW,
                 "cpu": cpu_load()}
+
+
+# Eventos de tracing-tor*.log (arti): un archivo por minuto, solo cuando arti tiene algo que contar.
+_ttor = {"pos": {}, "t": 0}
+_TOR_PATTERNS = ((b"Circuit took too long to build", "circ_slow", "circuito de Tor tardó demasiado"),
+                 (b"failed hsdir desc fetch", "hsdir_fail", ""),
+                 (b"Unable to download hidden service descriptor", "hsdir_fail", "ningún directorio respondió"),
+                 (b"took too long", "circ_slow", ""))
+
+
+def _tor_scan():
+    with _tin_lock:
+        now = time.time()
+        if now - _ttor["t"] < 30:
+            return
+        _ttor["t"] = now
+        files = sorted(LOG_DIR.glob("tracing-tor*.log"))
+        for f in files:
+            try:
+                size = f.stat().st_size
+            except OSError:
+                continue
+            pos = _ttor["pos"].get(f.name, 0)
+            if size < pos:
+                pos = 0
+            if size == pos:
+                continue
+            try:
+                with open(f, "rb") as fh:
+                    fh.seek(pos)
+                    data = fh.read()
+            except OSError:
+                continue
+            cut = data.rfind(b"\n") + 1
+            _ttor["pos"][f.name] = pos + cut
+            for ln in data[:cut].split(b"\n"):
+                lvl_warn = b'"level":"WARN"' in ln or b'"level":"ERROR"' in ln
+                for pat, cat, why in _TOR_PATTERNS:
+                    if pat in ln:
+                        if not why:
+                            m = re.search(rb'"error":"([^"]{0,80})', ln)
+                            why = m.group(1).decode("utf-8", "replace") if m else ""
+                            why = re.sub(r"#\d+", "#N", re.sub(r"ed25519:\S+", "…", why))
+                        _conn_ev(_iso_epoch(ln), cat, why)
+                        break
+                else:
+                    if lvl_warn:
+                        m = re.search(rb'"message":"([^"]{0,100})', ln)
+                        _conn_ev(_iso_epoch(ln), "tor_warn", m.group(1).decode("utf-8", "replace") if m else "")
+        for gone in set(_ttor["pos"]) - {f.name for f in files}:
+            del _ttor["pos"][gone]
+
+
+CONN_CATS = [
+    # clave, nombre, grupo, explicación
+    ("in_ok", "Entrantes completadas", "ok", "Clientes que llegaron a tu .onion y conectaron (normalmente piden precio y se van)."),
+    ("in_fail", "Entrantes cortadas", "bad", "Llegaron a tu .onion pero la conexión se cayó antes de completarse: casi siempre un cliente "
+                                             "que se rinde (la app corta a los 10 s) o un circuito de Tor que se cierra."),
+    ("rend_fail", "Rendezvous fallidos", "bad", "El ASB no pudo montar el circuito de vuelta hasta el punto de encuentro que eligió el cliente."),
+    ("upgrade_fail", "Saludos cifrados fallidos", "bad", "La conexión llegó pero se cayó durante el saludo cifrado (noise)."),
+    ("ping_fail", "Pings sin respuesta", "warn", "Un peer ya conectado dejó de contestar al ping."),
+    ("hs_dial_fail", "Salientes a .onion fallidas", "bad", "El propio ASB no pudo conectar con un .onion (puntos de encuentro o peers). "
+                                                         "Es el mismo error que da la app de eigenwallet."),
+    ("dial_fail", "Salientes directas fallidas", "warn", "El ASB no pudo conectar con un punto de encuentro por internet (DNS, TLS, caído)."),
+    ("out_ok", "Salientes completadas", "ok", "Conexiones que abrió el ASB y funcionaron (puntos de encuentro, peers)."),
+    ("circ_slow", "Circuitos lentos (Tor)", "warn", "arti descartó un circuito por tardar más que su límite aprendido."),
+    ("hsdir_fail", "Descripciones no descargadas (Tor)", "bad", "arti no pudo bajar la descripción de un .onion desde los directorios de Tor."),
+    ("tor_warn", "Avisos de Tor", "warn", "Mensajes WARN/ERROR del registro de arti."),
+    ("onion_status", "Cambios de estado del .onion", "info", "Bootstrapping, Running, DegradedReachable…: arti renueva su publicación."),
+    ("closed", "Conexiones cerradas", "info", "Conexiones que terminaron (con su motivo)."),
+]
+
+
+def conn_logs_data(qs):
+    """Página Logs → Conexiones: eventos de conexión del ASB contados por tipo y por franja."""
+    try:
+        hours = max(1, min(int(qs.get("hours", ["3"])[0]), 6))
+    except ValueError:
+        hours = 3
+    cat_f = (qs.get("cat", [""])[0] or "")[:20]
+    _libp2p_scan()
+    _tor_scan()
+    now = int(time.time())
+    since = now - hours * 3600
+    step = 600 if hours <= 3 else 1800
+    start = since - since % step
+    nb = (now - start) // step + 1
+    keys = [c[0] for c in CONN_CATS]
+    buckets = [{"t": start + i * step, "c": dict.fromkeys(keys, 0), "rtt": []} for i in range(nb)]
+    totals = dict.fromkeys(keys, 0)
+    reasons = {k: {} for k in keys}
+    events = []
+    with _tin_lock:
+        evs = [e for e in _tin["conn"] if e[0] >= since]
+        rtts = [(t, v) for t, v in _tin["rtt"] if t >= since]
+        log_since = _tin["since"]
+        has_logs = _tin["has_logs"]
+    for t, cat, why, who in evs:
+        if cat not in totals:
+            continue
+        totals[cat] += 1
+        if why:
+            reasons[cat][why] = reasons[cat].get(why, 0) + 1
+        i = (t - start) // step
+        if 0 <= i < nb:
+            buckets[i]["c"][cat] += 1
+        if cat not in ("closed", "out_ok") and (not cat_f or cat == cat_f):
+            events.append({"t": t, "cat": cat, "why": why, "who": who})
+    for t, v in rtts:
+        i = (t - start) // step
+        if 0 <= i < nb:
+            buckets[i]["rtt"].append(v)
+    for b in buckets:
+        r = sorted(b.pop("rtt"))
+        b["rtt"] = round(r[len(r) // 2], 2) if r else None
+        b["pings"] = len(r)
+    events.sort(key=lambda e: -e["t"])
+    return {"generated_at": now, "hours": hours, "step": step, "has_logs": has_logs, "log_since": log_since,
+            "cats": [{"key": k, "label": l, "group": g, "help": h, "total": totals[k],
+                      "reasons": sorted(reasons[k].items(), key=lambda x: -x[1])[:8]} for k, l, g, h in CONN_CATS],
+            "buckets": buckets, "events": events[:300], "cpu": cpu_load()}
 
 
 def conexiones_data(public=False):
@@ -3637,6 +3822,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/identity/estimate": lambda: _estimate_or_error(qs.get("kind", ["peer"])[0], qs.get("text", ["a"])[0] or "a",
                                                                 qs.get("pos", ["start"])[0], qs.get("icase", ["0"])[0] == "1"),
             "/api/logs": lambda: logs_data(qs),
+            "/api/logs/conexiones": lambda: conn_logs_data(qs),
             "/api/prices": lambda: LOGIDX.prices(*({"7d": (7 * 86400, 3600)}.get(qs.get("range", ["24h"])[0], (86400, 600)))),
         }
         if path in routes:
