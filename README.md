@@ -71,7 +71,7 @@ El instalador:
 
 Después abre `https://IP-DEL-EQUIPO:8443`. El puerto `8090` solo redirige a HTTPS.
 
-Se puede volver a ejecutar `./install.sh` para cambiar la configuración: no borra datos. Para quitarlo: `./uninstall.sh` (deja los datos en su sitio).
+Se puede volver a ejecutar `./install.sh` para actualizar o cambiar la configuración: no borra datos. Si ya hay un panel, pregunta **«¿Usar la configuración existente?»**: con Intro lo deja todo igual y solo actualiza el servicio; con «n» vuelve a preguntar cada cosa. Para quitarlo: `./uninstall.sh` (deja los datos en su sitio).
 
 ### Instalación del ASB
 

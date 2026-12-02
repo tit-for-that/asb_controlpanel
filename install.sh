@@ -3,7 +3,7 @@
 #   ./install.sh
 # Pide lo necesario, instala el ASB si no lo hay, crea el servicio asb-panel y genera el certificado HTTPS.
 # Linux: servicios systemd. macOS (Apple Silicon o Intel): LaunchAgents de tu usuario (ver docs/macos.md).
-# Se puede volver a ejecutar para cambiar la configuración: no borra los datos del panel.
+# Se puede volver a ejecutar: si ya hay un panel, ofrece usar su configuración (Intro) o cambiarla. No borra los datos del panel.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")" && pwd)"
@@ -15,6 +15,7 @@ warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 die()  { printf '  \033[31m✗ %s\033[0m\n' "$*"; exit 1; }
 ask()  { local q="$1" def="${2:-}" a; read -r -p "  $q${def:+ [$def]}: " a; echo "${a:-$def}"; }
 yes()  { local a; read -r -p "  $1 [s/N]: " a; [[ "$a" =~ ^[sSyY] ]]; }
+si()   { local a; read -r -p "  $1 [S/n]: " a; [[ ! "$a" =~ ^[nN] ]]; }   # Intro = sí
 . "$REPO/scripts/lib-sistema.sh"
 
 [ "$(id -u)" -ne 0 ] || die "No lo ejecutes como root: usa tu usuario normal (se pedirá sudo cuando haga falta)."
@@ -63,8 +64,36 @@ if ! "$PY" -I -c 'import cryptography' 2>/dev/null; then
 fi
 ok "cryptography $("$PY" -I -c 'import cryptography; print(cryptography.__version__)')"
 
+# ¿Ya hay un panel instalado? Se leen sus valores para poder reutilizarlos sin volver a preguntar.
+cur_env() {  # valor de una variable del servicio asb-panel (vacío si no está)
+  if es_mac; then
+    /usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:$1" "$(svc_plist asb-panel)" 2>/dev/null || true
+  else
+    systemctl show asb-panel -p Environment --value 2>/dev/null | tr ' ' '\n' | sed -n "s/^$1=//p" | head -1
+  fi
+}
+REUSE=0
+if svc_exists asb-panel; then
+  CUR_SERVICE="$(cur_env ASB_SERVICE)"; CUR_HOME="$(cur_env ASB_HOME)"; CUR_RPC="$(cur_env ASB_RPC_URL)"
+  CUR_PORT="$(cur_env PANEL_PORT)"; CUR_TLS="$(cur_env PANEL_TLS_PORT)"; CUR_ALLOW="$(cur_env PANEL_ALLOW)"
+  if [ -n "$CUR_SERVICE" ] && [ -n "$CUR_HOME" ] && [ -n "$CUR_RPC" ] && [ -n "$CUR_PORT" ] && [ -n "$CUR_TLS" ] && [ -n "$CUR_ALLOW" ]; then
+    say "Configuración existente"
+    echo "  Servicio del ASB   $CUR_SERVICE"
+    echo "  Carpeta del ASB    $CUR_HOME"
+    echo "  RPC del ASB        $CUR_RPC"
+    echo "  Puertos            $CUR_PORT (HTTP) · $CUR_TLS (HTTPS)"
+    echo "  Redes permitidas   $CUR_ALLOW"
+    echo "  Contraseñas, certificado y datos del panel: se conservan"
+    if si "¿Usar la configuración existente? (solo se actualiza el servicio del panel)"; then
+      REUSE=1
+      ASB_SERVICE="$CUR_SERVICE"; ASB_HOME="$CUR_HOME"; RPC_URL="$CUR_RPC"
+      PORT="$CUR_PORT"; TLS_PORT="$CUR_TLS"; ALLOW="$CUR_ALLOW"
+    fi
+  fi
+fi
+
 say "2/6 · ASB"
-ASB_SERVICE="$(ask "Nombre del servicio del ASB" "asb")"
+[ "$REUSE" = 1 ] || ASB_SERVICE="$(ask "Nombre del servicio del ASB" "asb")"
 ASB_RPC_PORT="${ASB_RPC_PORT:-9944}"
 ASB_JUST_INSTALLED=0
 if ! svc_exists "$ASB_SERVICE"; then
@@ -76,7 +105,7 @@ if ! svc_exists "$ASB_SERVICE"; then
     ASB_JUST_INSTALLED=1
   fi
 fi
-if [ "$ASB_JUST_INSTALLED" = 0 ]; then
+if [ "$ASB_JUST_INSTALLED" = 0 ] && [ "$REUSE" = 0 ]; then
   ASB_HOME="$(ask "Carpeta del ASB (la que tiene config.toml)" "$HOME/asb")"; ASB_HOME="${ASB_HOME/#\~/$HOME}"
 fi
 [ -f "$ASB_HOME/config.toml" ] && ok "config.toml encontrado" || warn "No encuentro $ASB_HOME/config.toml (el panel funcionará, pero sin datos hasta que exista)"
@@ -90,10 +119,12 @@ fi
 if [ "$ASB_JUST_INSTALLED" = 1 ]; then
   RPC_URL="http://127.0.0.1:$ASB_RPC_PORT"
   ok "RPC en $RPC_URL con la contraseña recién generada (ya guardada para el panel)"
-else
+elif [ "$REUSE" = 0 ]; then
   RPC_URL="$(ask "URL del RPC del ASB" "http://127.0.0.1:$ASB_RPC_PORT")"
 fi
-if [ "$ASB_JUST_INSTALLED" = 0 ] && { [ ! -s "$APP/rpc-password" ] || yes "Ya hay una contraseña RPC guardada. ¿Cambiarla?"; }; then
+if [ "$REUSE" = 1 ] && [ -s "$APP/rpc-password" ]; then
+  ok "Se conserva la contraseña de asb-controller"
+elif [ "$ASB_JUST_INSTALLED" = 0 ] && { [ ! -s "$APP/rpc-password" ] || yes "Ya hay una contraseña RPC guardada. ¿Cambiarla?"; }; then
   read -r -s -p "  Contraseña de asb-controller (RPC); vacío para saltar: " RPCPW; echo
   if [ -n "$RPCPW" ]; then
     (umask 077; printf '%s\n' "$RPCPW" > "$APP/rpc-password")
@@ -109,7 +140,9 @@ if [ "$ASB_JUST_INSTALLED" = 0 ] && { [ ! -s "$APP/rpc-password" ] || yes "Ya ha
 fi
 
 say "3/6 · Acceso al panel"
-if [ ! -s "$APP/panel-password" ] || yes "Ya hay contraseña del panel. ¿Cambiarla?"; then
+if [ "$REUSE" = 1 ] && [ -s "$APP/panel-password" ]; then
+  ok "Se conserva la contraseña del panel"
+elif [ ! -s "$APP/panel-password" ] || yes "Ya hay contraseña del panel. ¿Cambiarla?"; then
   while true; do
     read -r -s -p "  Contraseña para entrar al panel (mín. 10 caracteres): " P1; echo
     read -r -s -p "  Repítela: " P2; echo
@@ -121,17 +154,21 @@ if [ ! -s "$APP/panel-password" ] || yes "Ya hay contraseña del panel. ¿Cambia
   unset P1 P2
   ok "Contraseña del panel guardada"
 fi
-PORT="$(ask "Puerto HTTP (solo redirige a HTTPS)" "8090")"
-TLS_PORT="$(ask "Puerto HTTPS" "8443")"
 LAN_IP="$(lan_ip)"
-case "$LAN_IP" in 192.168.*) NET=192.168.0.0/16 ;; 10.*) NET=10.0.0.0/8 ;; 172.*) NET=172.16.0.0/12 ;; *) NET=192.168.0.0/16 ;; esac
-ALLOW="$(ask "Redes que pueden entrar (separadas por comas)" "$NET")"
-ALLOW="$ALLOW,127.0.0.0/8,::1/128"
+if [ "$REUSE" = 1 ]; then
+  ok "Puertos $PORT/$TLS_PORT y redes $ALLOW: los de antes"
+else
+  PORT="$(ask "Puerto HTTP (solo redirige a HTTPS)" "8090")"
+  TLS_PORT="$(ask "Puerto HTTPS" "8443")"
+  case "$LAN_IP" in 192.168.*) NET=192.168.0.0/16 ;; 10.*) NET=10.0.0.0/8 ;; 172.*) NET=172.16.0.0/12 ;; *) NET=192.168.0.0/16 ;; esac
+  ALLOW="$(ask "Redes que pueden entrar (separadas por comas)" "$NET")"
+  ALLOW="$ALLOW,127.0.0.0/8,::1/128"
+fi
 python3 -c 'import ipaddress,sys; [ipaddress.ip_network(n.strip()) for n in sys.argv[1].split(",")]' "$ALLOW" || die "Red no válida: $ALLOW"
 
 say "4/6 · Certificado HTTPS"
 chmod 700 "$APP/tls"
-if [ -f "$APP/tls/server.crt" ] && ! yes "Ya hay certificado. ¿Generarlo de nuevo (la autoridad se conserva)?"; then
+if [ -f "$APP/tls/server.crt" ] && { [ "$REUSE" = 1 ] || ! yes "Ya hay certificado. ¿Generarlo de nuevo (la autoridad se conserva)?"; }; then
   ok "Se conserva el certificado actual"
 else
   PANEL_TLS_PORT="$TLS_PORT" "$APP/tls/generar-certs.sh" ${LAN_IP:+"$LAN_IP"}
@@ -201,19 +238,21 @@ if command -v monero-wallet-cli >/dev/null || [ -x "$HOME/monero-cli/monero-wall
    || compgen -G "/opt/monero*/**/monero-wallet-cli" >/dev/null \
    || [ -x /Applications/monero-wallet-gui.app/Contents/MacOS/monero-wallet-cli ]; then
   ok "monero-wallet-cli encontrado"
-elif yes "¿Instalar monero-wallet-cli (oficial de getmonero.org, firma comprobada)? Hace falta para usar las direcciones Monero minadas en el ASB"; then
+elif [ "$REUSE" = 0 ] && yes "¿Instalar monero-wallet-cli (oficial de getmonero.org, firma comprobada)? Hace falta para usar las direcciones Monero minadas en el ASB"; then
   "$REPO/scripts/instalar-monero-cli.sh" || warn "No se instaló monero-wallet-cli (más tarde: scripts/instalar-monero-cli.sh)"
 else
   warn "Sin monero-wallet-cli, las direcciones Monero minadas no se podrán usar en el ASB (más tarde: scripts/instalar-monero-cli.sh)"
 fi
-if command -v nvcc >/dev/null && command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then
+if [ "$REUSE" = 1 ]; then
+  ok "Minado: sin cambios"
+elif command -v nvcc >/dev/null && command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then
   if yes "Hay GPU NVIDIA y CUDA. ¿Compilar el minero GPU (direcciones e identidades personalizadas)?"; then
     "$APP/gpu/build.sh" && ok "Minero GPU listo" || warn "No se pudo compilar el minero GPU (el minado irá por CPU)"
   fi
 else
   ok "Sin GPU NVIDIA/CUDA en este equipo"
 fi
-if [ ! -x "$APP/gpu/vanity_gpu" ]; then
+if [ "$REUSE" = 0 ] && [ ! -x "$APP/gpu/vanity_gpu" ]; then
   if [ -f "$APP/gpu-remote.json" ]; then
     ok "GPU remota ya enlazada ($("$PY" -I "$APP/gpu_remote.py" probar 2>&1 || true))"
   elif yes "¿Usar la GPU de otra máquina? (servidor asb-gpu-worker: ver docs/gpu.md)"; then
@@ -228,7 +267,9 @@ if [ ! -x "$APP/gpu/vanity_gpu" ]; then
     ok "El minado de direcciones usará la CPU"
   fi
 fi
-if yes "¿Instalar el bot de SimpleX para recibir avisos en el móvil?"; then
+if svc_exists simplex-bot; then
+  ok "Bot de SimpleX ya instalado"
+elif [ "$REUSE" = 0 ] && yes "¿Instalar el bot de SimpleX para recibir avisos en el móvil?"; then
   "$REPO/scripts/instalar-simplex-bot.sh" && svc_restart asb-panel || warn "No se instaló el bot de SimpleX"
 fi
 

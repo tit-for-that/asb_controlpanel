@@ -119,4 +119,4 @@ Si el backup viene de otra carpeta o de otro usuario, ajusta solo la carpeta de 
 Si restauras en otro equipo, **para el ASB del equipo original**: dos ASB a la vez con las mismas claves se pisan (mismo Peer ID y mismo .onion).
 
 
-En Linux, vuelve a ejecutar `install.sh` al actualizar una instalación anterior. El instalador concede al usuario del panel permiso para ejecutar únicamente las órdenes de parada y arranque de las unidades del ASB y de SimpleX. En macOS, la restauración usa los LaunchAgents del usuario.
+En Linux, vuelve a ejecutar `install.sh` al actualizar una instalación anterior. Si ya hay un panel instalado, el instalador enseña su configuración y pregunta **«¿Usar la configuración existente?»**: con Intro se conserva todo (puertos, redes, carpeta y servicio del ASB, contraseñas y certificado) y solo se actualiza el servicio del panel. El instalador concede al usuario del panel permiso para ejecutar únicamente las órdenes de parada y arranque de las unidades del ASB y de SimpleX. En macOS, la restauración usa los LaunchAgents del usuario.
