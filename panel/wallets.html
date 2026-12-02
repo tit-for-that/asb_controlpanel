@@ -101,6 +101,8 @@ function xmrCard(d) {
       <div class="hint" style="margin-top:6px">Escanea el QR con tu monedero móvil para depositar.</div></div></div>` : `<span class="pill bad">error</span><div class="detail">${esc(addr.err)}</div>`}
     <div class="hint">Envía XMR aquí para que el ASB pueda ofrecer swaps. Los fondos recibidos tardan 10 bloques (unos 20 min) en desbloquearse.
       ${lg.refresh ? `Última actualización de la wallet: ${fmtTime(lg.refresh.timestamp)}.` : ""}</div>
+    <div class="label">Retirar XMR</div>
+    ${xmrWithdrawBox(d)}
     ${d.paths ? `<div class="label">Archivos de la wallet</div>${fileRows([
       ["Carpeta", d.paths.xmr_dir],
       ["Wallet", d.paths.xmr_wallet, "caché y transacciones"],
@@ -204,6 +206,106 @@ function btcCard(d) {
   </section>`;
 }
 
+// ------------------------------------------------------------- retirar XMR ---
+let XP = null, XR = null;   // revisión pendiente y resultado
+const XF = { sel: null, addr: "", amt: "", all: false };
+let xPoll = null;
+
+function xmrWithdrawBox(d) {
+  const w = d.withdraw || {}, s = w.xmr || {};
+  if (!w.enabled) return `<div class="hint">Las retiradas desde el panel están <b>desactivadas</b> (<code>PANEL_WITHDRAW=1</code>, ver <code>docs/retiradas.md</code>).</div>`;
+  if (!d.rpc_configured) return '<div class="hint">Hace falta la contraseña del RPC configurada en el panel.</div>';
+  if (!w.xmr_rpc) return '<div class="hint">Falta <code>monero-wallet-rpc</code> (viene en el paquete oficial de Monero): instálalo con <code>scripts/instalar-monero-cli.sh</code>.</div>';
+  if (!w.xmr_node) return '<div class="hint">Retirar XMR necesita un nodo Monero tuyo (daemon_url o nodo de reserva en la página Nodo): el panel no sincroniza la wallet con el pool público.</div>';
+  if (XR) return `<div class="wdok"><b class="msg-ok">Enviado ✓</b> ${esc(XR.amount)} XMR (comisión ${esc(XR.fee)})
+      ${(XR.txids || []).map(t => `<div class="copyrow" style="margin-top:6px"><span class="mono" style="overflow-wrap:anywhere">${esc(t)}</span>${copyBtn(t)}</div>`).join("")}
+      <div class="hint">La wallet del ASB verá el gasto cuando la transacción entre en un bloque (unos 2 minutos). El cambio, si lo hay, tarda 10 bloques en desbloquearse.</div>
+      <div style="margin-top:8px"><button class="btn" data-xw="done">Cerrar</button></div></div>`;
+  if (s.state === "preparando") {
+    const secs = s.since ? Math.round(Date.now() / 1000 - s.since) : 0;
+    return `<div class="wd"><span class="pill warn">preparando · ${secs} s</span><div class="hint">${esc(s.msg || "")}</div>
+      <div><button class="btn" data-xw="close">Cancelar</button></div></div>`;
+  }
+  if (s.state !== "lista") return `<div class="wd">
+      ${s.state === "error" ? `<div class="msg-bad">${esc(s.msg)}</div>` : s.msg ? `<div class="hint">${esc(s.msg)}</div>` : ""}
+      <div class="hint">El panel abre su propia copia de la wallet del ASB con monero-wallet-rpc (el ASB sigue funcionando), la sincroniza con tu nodo y calcula la comisión real antes de enviar. La primera vez puede tardar varios minutos.</div>
+      <div><button class="go" data-xw="open">Abrir wallet para retirar</button> <span id="xwmsg"></span></div></div>`;
+  const book = (w.addresses || []).filter(a => a.kind === "xmr");
+  const other = !w.allowlist_only && (XF.sel === "__otra" || !book.length);
+  const rules = [w.allowlist_only ? "solo a direcciones de la libreta" : null,
+    w.daily_limit_xmr != null ? `límite ${w.daily_limit_xmr} XMR en 24 h (usado ${w.used_24h_xmr})` : null].filter(Boolean).join(" · ");
+  const form = `<div class="wd" id="xwd">
+    <div class="row2"><span class="pill ok">wallet lista</span><span class="sub">Desbloqueado: <b>${(s.unlocked / 1e12).toFixed(6)}</b> XMR de ${(s.balance / 1e12).toFixed(6)} · se cierra sola en ${Math.ceil((s.idle_left || 0) / 60)} min sin uso</span>
+      <button class="btn" data-xw="close">Cerrar wallet</button></div>
+    ${book.length || w.allowlist_only ? `<select class="field" id="xwsel">${book.map(a => `<option value="${esc(a.address)}"${XF.sel === a.address ? " selected" : ""}>${esc(a.label)} · ${esc(a.address.slice(0, 8))}…${esc(a.address.slice(-6))}</option>`).join("")}
+      ${!w.allowlist_only ? `<option value="__otra"${other ? " selected" : ""}>Otra dirección…</option>` : ""}</select>` : ""}
+    ${w.allowlist_only && !book.length ? '<div class="hint msg-bad">Solo se permite retirar a la libreta y no tiene direcciones XMR: añade una abajo.</div>' : ""}
+    ${other ? `<input class="field mono" id="xwaddr" placeholder="Dirección Monero (4… / 8…)" value="${esc(XF.addr)}" autocomplete="off" spellcheck="false">` : ""}
+    <div class="row2"><input class="field" id="xwamt" inputmode="decimal" placeholder="Cantidad en XMR (mín. 0.0001)" value="${esc(XF.amt)}" ${XF.all ? "disabled" : ""} autocomplete="off">
+      <label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="xwall" ${XF.all ? "checked" : ""}> Todo lo desbloqueado</label>
+      <button class="go" data-xw="preview">Revisar</button></div>
+    <div class="hint">${rules ? esc(rules) + ". " : ""}Red: ${esc(w.network_xmr)}. Revisar prepara la transacción sin enviarla.</div><span id="xwmsg"></span></div>`;
+  if (!XP) return form;
+  const left = Math.max(0, Math.round((XP.until - Date.now()) / 1000));
+  return form + `<div class="wdconf" id="xwconf">
+    <div class="sub">Vas a enviar</div><div class="big">${esc(XP.amount)} XMR</div>
+    <div class="sub">+ comisión de la red <b>${esc(XP.fee)} XMR</b> (calculada por monero-wallet-rpc)${XP.txs > 1 ? ` · ${XP.txs} transacciones` : ""}</div>
+    <div class="sub" style="margin-top:8px">a${XP.label ? ` <b>${esc(XP.label)}</b> (libreta)` : " una dirección <b>que no está en tu libreta</b>"}:</div>
+    <div class="chunks">${chunks(XP.address)}</div>
+    <div class="hint">Comprueba en tu monedero, como mínimo, los grupos resaltados del principio y del final.</div>
+    <div class="grid3" style="margin-top:8px">
+      <div class="mini"><div class="l">Saldo ahora</div><div class="v">${esc(XP.balance)}</div></div>
+      <div class="mini"><div class="l">Saldo después</div><div class="v">≈ ${esc(XP.after)}</div></div>
+      <div class="mini"><div class="l">Red</div><div class="v">${esc(XP.network)}</div></div></div>
+    <div class="hint">Una transacción de Monero no se puede deshacer.</div>
+    <div class="row2" style="margin-top:10px"><button class="go" data-xw="send" ${left ? "" : "disabled"}>Enviar${left ? ` (${left} s)` : ": caducado"}</button>
+      <button class="btn" data-xw="cancel">Cancelar</button><span id="xwmsg2"></span></div></div>`;
+}
+
+const XW_WHY = { xmr_open: "Para abrir la copia de la wallet Monero del ASB (todavía no se envía nada).", xmr_preview: "Para preparar la retirada de XMR (todavía no se envía nada).",
+  xmr_send: "Para ENVIAR la retirada de XMR.", xmr_close: "Para cerrar la wallet." };
+async function xwPost(body, msgSel) {
+  const password = await askRpcPassword(XW_WHY[body.action] || "");
+  if (!password) return null;
+  const m = $(msgSel); if (m) m.textContent = "…";
+  const r = await fetch("/api/withdraw", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ ...body, password }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { if ($(msgSel)) $(msgSel).innerHTML = `<span class="msg-bad">${esc(j.error || "HTTP " + r.status)}</span>`; return null; }
+  return j;
+}
+function xSave() { XF.sel = $("#xwsel")?.value ?? XF.sel; XF.addr = $("#xwaddr")?.value ?? XF.addr; XF.amt = $("#xwamt")?.value ?? XF.amt; XF.all = !!$("#xwall")?.checked; }
+
+document.addEventListener("click", async (e) => {
+  const act = e.target.dataset?.xw;
+  if (!act) return;
+  if (act === "open") { if (await xwPost({ action: "xmr_open" }, "#xwmsg")) load(); }
+  else if (act === "close") { XP = null; await fetch("/api/withdraw", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
+      body: JSON.stringify({ action: "xmr_close", password: await askRpcPassword(XW_WHY.xmr_close) }) }); formBusy = false; load(); }
+  else if (act === "preview") {
+    xSave();
+    const address = XF.sel && XF.sel !== "__otra" ? XF.sel : XF.addr.trim();
+    const amount = XF.all ? "todo" : XF.amt.trim();
+    if (!address) return void ($("#xwmsg").innerHTML = '<span class="msg-bad">Falta la dirección.</span>');
+    if (!amount) return void ($("#xwmsg").innerHTML = '<span class="msg-bad">Falta la cantidad (o marca «Todo lo desbloqueado»).</span>');
+    formBusy = true; $("#xwmsg").textContent = "Preparando la transacción…";
+    const j = await xwPost({ action: "xmr_preview", address, amount }, "#xwmsg");
+    if (!j) return;
+    XP = { ...j, amountIn: amount, until: Date.now() + j.expires_in * 1000 };
+    render(LAST); $("#xwconf")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    clearInterval(xPoll); xPoll = setInterval(() => { if (!XP) return clearInterval(xPoll); const b = document.querySelector('[data-xw="send"]'); if (!b) return;
+      const left = Math.max(0, Math.round((XP.until - Date.now()) / 1000)); b.textContent = left ? `Enviar (${left} s)` : "Enviar: caducado"; b.disabled = !left; }, 1000);
+  } else if (act === "send" && XP) {
+    if (!confirm(`Último paso: ¿enviar ${XP.amount} XMR (+ ${XP.fee} de comisión) a\n${XP.address}?\n\nNo se puede deshacer.`)) return;
+    e.target.disabled = true;
+    const j = await xwPost({ action: "xmr_send", address: XP.address, amount: XP.amountIn, token: XP.token }, "#xwmsg2");
+    if (!j) { e.target.disabled = false; return; }
+    XP = null; XR = j; render(LAST); load();
+  } else if (act === "cancel") { XP = null; formBusy = false; render(LAST); }
+  else if (act === "done") { XR = null; XF.addr = XF.amt = ""; XF.all = false; formBusy = false; load(); }
+});
+document.addEventListener("input", (e) => { if (e.target.closest?.("#xwd")) { formBusy = true; xSave(); } });
+document.addEventListener("change", (e) => { if (e.target.id === "xwsel" || e.target.id === "xwall") { xSave(); render(LAST); } });
+
 // ----------------------------------------------------------------- retiradas ---
 let WDP = null, WDR = null, WDT = null;   // revisión pendiente, resultado, temporizador
 const WDF = { sel: null, addr: "", amt: "", all: false };   // lo escrito en el formulario (sobrevive al redibujar)
@@ -252,23 +354,26 @@ function withdrawBox(d) {
 function bookCard(d) {
   const w = d.withdraw || {};
   if (!w.enabled || !d.rpc_configured) return "";
-  const book = (w.addresses || []).filter(a => a.kind === "btc");
+  const book = (w.addresses || []);
   const hist = (w.history || []).map(h => `<tr><td class="mono" style="white-space:nowrap">${fmtTime(h.t)}</td>
-      <td class="mono">${h.sats != null ? coins(h.sats, 1e8, 8) + " BTC" : "todo"}</td>
+      <td class="mono">${h.kind === "xmr" ? (h.atomic != null ? (h.atomic / 1e12).toFixed(6) + " XMR" : "todo") : h.sats != null ? coins(h.sats, 1e8, 8) + " BTC" : "todo"}</td>
       <td class="mono" title="${esc(h.address)}">${esc((h.label ? h.label + " · " : "") + (h.address || "").slice(0, 10))}…</td>
-      <td>${h.ok ? `<a class="mono" href="${txLink(h.txid, w.network)}" target="_blank" rel="noopener noreferrer">${esc((h.txid || "").slice(0, 10))}…</a>` : `<span class="msg-bad">${esc((h.error || "falló").slice(0, 80))}</span>`}</td></tr>`).join("");
+      <td>${h.ok ? (h.kind === "xmr" ? `<span class="mono" title="${esc(h.txid || "")}">${esc((h.txid || "").slice(0, 10))}…</span>`
+        : `<a class="mono" href="${txLink(h.txid, w.network)}" target="_blank" rel="noopener noreferrer">${esc((h.txid || "").slice(0, 10))}…</a>`) : `<span class="msg-bad">${esc((h.error || "falló").slice(0, 80))}</span>`}</td></tr>`).join("");
   return `<section class="card wide" id="wdbook"><h2>Retiradas: libreta y reglas</h2>
-    <div class="scroll"><table><thead><tr><th>Nombre</th><th>Dirección BTC</th><th>Añadida</th><th></th></tr></thead><tbody>
-      ${book.map(a => `<tr><td>${esc(a.label)}</td><td class="mono">${esc(a.address)} ${copyBtn(a.address)}</td><td class="mono">${fmtTime(a.added)}</td>
-        <td><button class="btn" data-wd="rm" data-addr="${esc(a.address)}">Quitar</button></td></tr>`).join("") || '<tr><td colspan="4" class="empty">Ninguna todavía.</td></tr>'}
+    <div class="scroll"><table><thead><tr><th>Nombre</th><th>Moneda</th><th>Dirección</th><th>Añadida</th><th></th></tr></thead><tbody>
+      ${book.map(a => `<tr><td>${esc(a.label)}</td><td>${a.kind === "xmr" ? "XMR" : "BTC"}</td><td class="mono" style="overflow-wrap:anywhere">${esc(a.address)} ${copyBtn(a.address)}</td><td class="mono">${fmtTime(a.added)}</td>
+        <td><button class="btn" data-wd="rm" data-addr="${esc(a.address)}">Quitar</button></td></tr>`).join("") || '<tr><td colspan="5" class="empty">Ninguna todavía.</td></tr>'}
     </tbody></table></div>
     <div class="wd"><b style="font-size:13px">Añadir dirección de confianza</b>
-      <div class="row2"><input class="field" id="bklabel" placeholder="Nombre (p. ej. «Sparrow frío»)" maxlength="40" style="flex:0 1 220px">
-        <input class="field mono" id="bkaddr" placeholder="Dirección BTC" autocomplete="off" spellcheck="false">
+      <div class="row2"><select class="field" id="bkkind" style="flex:0 0 90px"><option value="btc">BTC</option><option value="xmr">XMR</option></select>
+        <input class="field" id="bklabel" placeholder="Nombre (p. ej. «Sparrow frío»)" maxlength="40" style="flex:0 1 220px">
+        <input class="field mono" id="bkaddr" placeholder="Dirección" autocomplete="off" spellcheck="false">
         <button class="go" data-wd="add">Añadir</button></div><span id="bkmsg"></span></div>
     <div class="wd"><b style="font-size:13px">Reglas</b>
       <label class="sub" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rlonly" ${w.allowlist_only ? "checked" : ""}> Solo permitir retiradas a direcciones de la libreta</label>
-      <div class="row2"><input class="field" id="rllim" inputmode="decimal" placeholder="Sin límite" value="${w.daily_limit_btc ?? ""}" style="flex:0 1 160px"><span class="sub">BTC como máximo en 24 horas (vacío = sin límite)</span>
+      <div class="row2"><input class="field" id="rllim" inputmode="decimal" placeholder="Sin límite" value="${w.daily_limit_btc ?? ""}" style="flex:0 1 140px"><span class="sub">BTC en 24 h</span>
+        <input class="field" id="rllimx" inputmode="decimal" placeholder="Sin límite" value="${w.daily_limit_xmr ?? ""}" style="flex:0 1 140px"><span class="sub">XMR en 24 h (vacío = sin límite)</span>
         <button class="go" data-wd="rules">Guardar reglas</button></div><span id="rlmsg"></span>
       <div class="hint">Cada cambio pide la contraseña de asb-controller, queda registrado y, si relajas las reglas o añades una dirección, se avisa por SimpleX.</div></div>
     <div class="label">Últimas retiradas desde el panel</div>
@@ -319,15 +424,15 @@ document.addEventListener("click", async (e) => {
   } else if (act === "cancel") { WDP = null; formBusy = false; render(LAST); }
   else if (act === "done") { WDR = null; WDF.addr = WDF.amt = ""; WDF.all = false; formBusy = false; load(); }
   else if (act === "add") {
-    const address = ($("#bkaddr")?.value || "").trim(), label = ($("#bklabel")?.value || "").trim();
+    const address = ($("#bkaddr")?.value || "").trim(), label = ($("#bklabel")?.value || "").trim(), kind = $("#bkkind")?.value || "btc";
     if (!address) return void ($("#bkmsg").innerHTML = '<span class="msg-bad">Falta la dirección.</span>');
     if (!confirm(`¿Añadir a la libreta de confianza?\n\n${label || "sin nombre"}\n${address}\n\nComprueba que es tuya: a partir de ahora se podrá retirar ahí.`)) return;
-    if (await wdPost({ action: "add_address", address, label }, "#bkmsg")) { formBusy = false; load(); }
+    if (await wdPost({ action: "add_address", address, label, kind }, "#bkmsg")) { formBusy = false; load(); }
   } else if (act === "rm") {
     if (!confirm("¿Quitar esta dirección de la libreta?")) return;
     if (await wdPost({ action: "remove_address", address: e.target.dataset.addr }, "#bkmsg")) load();
   } else if (act === "rules") {
-    if (await wdPost({ action: "set_rules", allowlist_only: $("#rlonly").checked, daily_limit_btc: ($("#rllim").value || "").trim() }, "#rlmsg")) {
+    if (await wdPost({ action: "set_rules", allowlist_only: $("#rlonly").checked, daily_limit_btc: ($("#rllim").value || "").trim(), daily_limit_xmr: ($("#rllimx").value || "").trim() }, "#rlmsg")) {
       formBusy = false; await load(); $("#rlmsg") && ($("#rlmsg").innerHTML = '<span class="msg-ok">Guardado ✓</span>'); }
   }
 });
@@ -337,9 +442,11 @@ document.addEventListener("change", (e) => {
   if (e.target.id === "wdsel" || e.target.id === "wdall") { wdSave(); render(LAST); }
 });
 
-let LAST = null;
+let LAST = null, prepT = null;
 function render(d) {
   LAST = d;
+  clearTimeout(prepT);
+  if (((d.withdraw || {}).xmr || {}).state === "preparando") prepT = setTimeout(load, 3000);
   let html = "";
   if (!d.rpc_configured) html += `<section class="card wide"><div class="notice">RPC sin configurar: los saldos y la dirección necesitan la contraseña en <code>~/asb-panel/rpc-password</code>.</div></section>`;
   html += `<div class="wallets">${xmrCard(d)}${btcCard(d)}</div>`;

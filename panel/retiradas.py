@@ -100,6 +100,70 @@ def validate_btc(addr, network="mainnet"):
     raise WithdrawError("No parece una dirección de Bitcoin")
 
 
+# ------------------------------------------------------- direcciones Monero ---
+XMR_NETS = {  # red -> {byte de red: tipo}
+    "mainnet": {18: "normal", 19: "integrada", 42: "subdirección"},
+    "stagenet": {24: "normal", 25: "integrada", 36: "subdirección"},
+    "testnet": {53: "normal", 54: "integrada", 63: "subdirección"},
+}
+_XMR_FULL = {0: 0, 2: 1, 3: 2, 5: 3, 6: 4, 7: 5, 9: 6, 10: 7, 11: 8}  # caracteres de un bloque -> bytes
+
+
+def _xmr_b58decode(s):
+    out = b""
+    for i in range(0, len(s), 11):
+        blk = s[i:i + 11]
+        if len(blk) not in _XMR_FULL:
+            raise WithdrawError("Dirección Monero con una longitud no válida")
+        n = 0
+        for c in blk:
+            if c not in _B58:
+                raise WithdrawError("La dirección Monero tiene caracteres no válidos")
+            n = n * 58 + _B58.index(c)
+        size = _XMR_FULL[len(blk)]
+        if n >= 1 << (8 * size):
+            raise WithdrawError("Dirección Monero no válida")
+        out += n.to_bytes(size, "big")
+    return out
+
+
+def validate_xmr(addr, network="mainnet"):
+    """Comprueba red, tipo y suma de verificación (Keccak) de una dirección Monero."""
+    from vanity_core import keccak256  # Keccak original de Monero (no es el SHA3 de hashlib)
+    net = str(network or "mainnet").lower()
+    a = (addr or "").strip()
+    if not a:
+        raise WithdrawError("Falta la dirección")
+    if len(a) not in (95, 106):
+        raise WithdrawError("Una dirección Monero tiene 95 caracteres (o 106 si es integrada)")
+    raw = _xmr_b58decode(a)
+    if keccak256(raw[:-4])[:4] != raw[-4:]:
+        raise WithdrawError("La suma de verificación no cuadra: revisa que la dirección esté bien copiada")
+    tag = raw[0]
+    for n, tags in XMR_NETS.items():
+        if tag in tags:
+            if n != net:
+                raise WithdrawError(f"Es una dirección de {n}, y tu ASB está en {net}")
+            if tags[tag] == "integrada" and len(raw) != 77 or tags[tag] != "integrada" and len(raw) != 69:
+                raise WithdrawError("Dirección Monero con una longitud no válida para su tipo")
+            return a
+    raise WithdrawError("No parece una dirección de Monero")
+
+
+def xmr_to_atomic(text):
+    try:
+        v = Decimal(str(text).replace(",", ".").strip())
+    except (InvalidOperation, ValueError):
+        raise WithdrawError("Cantidad no válida") from None
+    if v <= 0 or v.as_tuple().exponent < -12:
+        raise WithdrawError("La cantidad tiene que ser positiva y con 12 decimales como mucho")
+    return int(v * 10 ** 12)
+
+
+def fmt_xmr(atomic):
+    return f"{Decimal(int(atomic)) / Decimal(10 ** 12):.12f}".rstrip("0").rstrip(".") or "0"
+
+
 def btc_to_sats(text):
     try:
         v = Decimal(str(text).replace(",", ".").strip())
@@ -129,6 +193,7 @@ class Rules:
             s = {}
         s.setdefault("allowlist_only", False)
         s.setdefault("daily_limit_btc", None)
+        s.setdefault("daily_limit_xmr", None)
         s.setdefault("addresses", [])
         return s
 
@@ -159,8 +224,9 @@ class Rules:
         return out[::-1][:n]
 
     def used_24h(self, kind="btc"):
-        cut = time.time() - 86400
-        return sum(e.get("sats", 0) for e in self.history(200) if e.get("kind") == kind and e.get("ok") and e.get("t", 0) >= cut)
+        """Retirado en las últimas 24 h: satoshis (btc) o unidades atómicas (xmr)."""
+        cut, field = time.time() - 86400, "sats" if kind == "btc" else "atomic"
+        return sum(e.get(field) or 0 for e in self.history(200) if e.get("kind") == kind and e.get("ok") and e.get("t", 0) >= cut)
 
     # Libreta
     def add_address(self, kind, address, label):
@@ -180,26 +246,30 @@ class Rules:
                 raise WithdrawError("Esa dirección no está en la libreta")
             self.save(s)
 
-    def set_rules(self, allowlist_only=None, daily_limit_btc="keep"):
+    def set_rules(self, allowlist_only=None, daily_limit_btc="keep", daily_limit_xmr="keep"):
         with self.lock:
             s = self.settings()
             if allowlist_only is not None:
                 s["allowlist_only"] = bool(allowlist_only)
             if daily_limit_btc != "keep":
                 s["daily_limit_btc"] = None if daily_limit_btc in (None, "") else float(fmt_btc(btc_to_sats(daily_limit_btc)))
+            if daily_limit_xmr != "keep":
+                s["daily_limit_xmr"] = None if daily_limit_xmr in (None, "") else float(fmt_xmr(xmr_to_atomic(daily_limit_xmr)))
             self.save(s)
             return s
 
     # Comprobaciones comunes antes de cualquier retirada
-    def check(self, kind, address, sats):
+    def check(self, kind, address, units):
+        """units: satoshis (btc) o unidades atómicas (xmr) que se van a retirar."""
         s = self.settings()
         if s["allowlist_only"] and not any(a["address"] == address and a["kind"] == kind for a in s["addresses"]):
             raise WithdrawError("Solo se permite retirar a direcciones de la libreta, y esta no está")
-        lim = s.get("daily_limit_btc") if kind == "btc" else None
-        if lim is not None and sats is not None:
+        lim = s.get(f"daily_limit_{kind}")
+        if lim is not None and units is not None:
             used = self.used_24h(kind)
-            if used + sats > btc_to_sats(lim):
-                raise WithdrawError(f"Supera el límite de {lim} BTC en 24 h (ya retirado: {fmt_btc(used)} BTC)")
+            conv, fmt, sym = (btc_to_sats, fmt_btc, "BTC") if kind == "btc" else (xmr_to_atomic, fmt_xmr, "XMR")
+            if used + units > conv(lim):
+                raise WithdrawError(f"Supera el límite de {lim} {sym} en 24 h (ya retirado: {fmt(used)} {sym})")
         return s
 
     # Código de un solo uso entre «revisar» y «enviar»

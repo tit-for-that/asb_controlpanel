@@ -12,10 +12,10 @@ Panel web para administrar un **ASB de [eigenwallet](https://github.com/eigenwal
 |---|---|
 | **Estado** | Servicio del ASB, saldos BTC/XMR, precio ofrecido, conexiones, Tor, errores recientes |
 | **Swaps** | Lista de swaps con su estado; devolver el depósito anti-spam retenido |
-| **Wallets** | Wallets del ASB, dirección de cobro BTC externa, QR de depósito y, si lo activas, retiradas de BTC con libreta y límite |
+| **Wallets** | Wallets del ASB, dirección de cobro BTC externa, QR de depósito y, si lo activas, retiradas de BTC y XMR con libreta y límite |
 | **Nodo** | Salud del nodo Monero (latencia, sincronización, historial) y cambio a un nodo de reserva |
 | **Conexiones** | Todas las conexiones del ASB y si van por Tor: clientes que llegan al .onion, relés de Tor, nodo Monero, Electrum, fuentes de precio y puntos de encuentro; IP local y de internet |
-| **Mercado** | Makers activos con su precio, markup sobre el mercado, mínimo y máximo, como la lista de la app de eigenwallet (registro público), y en qué puesto queda tu ASB |
+| **Mercado** | Makers activos con su precio, markup sobre el mercado, mínimo y máximo, como la lista de la app de eigenwallet (registro público), en qué puesto queda tu ASB y un asistente para comprar XMR con el BTC del ASB |
 | **Identidad** | Minado de **Peer ID**, **.onion**, direcciones **Bitcoin** (bc1q) y **Monero** personalizadas, sueltas o **en grupo** (una palabra en las cuatro), y aplicarlas al ASB |
 | **Logs** | Registro del ASB filtrable |
 | **Updates** | Avisa de versiones nuevas del ASB y da los pasos para actualizar (con verificación de firma) |
@@ -25,7 +25,7 @@ Panel web para administrar un **ASB de [eigenwallet](https://github.com/eigenwal
 Diseño de seguridad:
 - **Nunca muestra seeds ni claves del ASB.** Las únicas claves que se pueden ver son las de las direcciones que mines tú, con contraseña.
 - **Solo lectura por RPC**, salvo acciones concretas (cambiar la dirección de cobro, devolver depósitos), siempre con contraseña.
-- **No mueve fondos**, salvo que actives las retiradas de BTC (`PANEL_WITHDRAW=1`): van en dos pasos (revisar y enviar), con contraseña, libreta de direcciones de confianza, límite diario, registro y aviso por SimpleX → [docs/retiradas.md](docs/retiradas.md).
+- **No mueve fondos**, salvo que actives las retiradas (`PANEL_WITHDRAW=1`, BTC y XMR): van en dos pasos (revisar y enviar), con contraseña, libreta de direcciones de confianza, límite diario, registro y aviso por SimpleX → [docs/retiradas.md](docs/retiradas.md).
 - **HTTPS** con una autoridad propia limitada a tu red privada, y acceso **solo desde la red local** (configurable).
 - Antes de cualquier cambio en el ASB comprueba que no haya swaps en curso y **guarda copia** de lo anterior.
 - Casi sin dependencias: la biblioteca estándar de Python, `qrcode` (incluida) y `cryptography` (de la distribución en Linux; en macOS, en un entorno virtual del panel que crea el instalador).

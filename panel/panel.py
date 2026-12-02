@@ -392,8 +392,15 @@ def market_data(force=False):
                        "markup": round((price / market - 1) * 100, 2) if price and market else None,
                        "version": None, "age_days": None, "recommended": False, "relevancy": None,
                        "mine": True, "in_registry": False})
+    bal = (m.get("bitcoin_balance") or {}).get("result")
+    bal = bal.get("balance") if isinstance(bal, dict) else bal
+    s = WD.settings()
+    buy = {"enabled": RT.ENABLED, "xmr_address": ((m.get("monero_address") or {}).get("result") or {}).get("address"),
+           "btc_balance": RT.fmt_btc(bal) if isinstance(bal, int) else None, "allowlist_only": s["allowlist_only"],
+           "daily_limit_btc": s["daily_limit_btc"], "used_24h_btc": RT.fmt_btc(WD.used_24h("btc")), "network": btc_network(),
+           "rpc_configured": PASSWORD_FILE.exists()}
     return {"makers": makers, "market": market, "fetched": int(fetched) if fetched else None, "error": err,
-            "source": MARKET_URL, "testnet": testnet}
+            "source": MARKET_URL, "testnet": testnet, "buy": buy}
 
 
 def libp2p_state():
@@ -642,11 +649,26 @@ def btc_network():
     return str(flatten(effective_config() or {}).get("bitcoin.network") or "Mainnet").lower()
 
 
+def xmr_network():
+    return str(flatten(effective_config() or {}).get("monero.network") or "Mainnet").lower()
+
+
+def xmr_daemon():
+    """(url sin credenciales, «usuario:contraseña» o None) del nodo con el que sincronizar la copia, o (None, None)."""
+    url = active_daemon_url() or node_settings().get("backup_url") or node_settings().get("primary_url")
+    if not url:
+        return None, None
+    base, user, pw = split_url(url)
+    return base, (f"{urllib.parse.unquote(user)}:{urllib.parse.unquote(pw or '')}" if user else None)
+
+
 def withdraw_info():
     s = WD.settings()
     return {"enabled": RT.ENABLED, "network": btc_network(), "allowlist_only": s["allowlist_only"],
             "daily_limit_btc": s["daily_limit_btc"], "used_24h_btc": RT.fmt_btc(WD.used_24h("btc")),
-            "addresses": s["addresses"], "history": WD.history(10), "min_btc": RT.fmt_btc(RT.MIN_SATS)}
+            "addresses": s["addresses"], "history": WD.history(10), "min_btc": RT.fmt_btc(RT.MIN_SATS),
+            "network_xmr": xmr_network(), "daily_limit_xmr": s["daily_limit_xmr"], "used_24h_xmr": RT.fmt_xmr(WD.used_24h("xmr")),
+            "xmr": XS.status(), "xmr_rpc": Path(XR.find_rpc(monero_cli())).exists(), "xmr_node": bool(xmr_daemon()[0])}
 
 
 def _notify(text):
@@ -670,6 +692,74 @@ def _btc_request(data):
     if sats is not None and sats < RT.MIN_SATS:
         raise RT.WithdrawError(f"El mínimo es {RT.fmt_btc(RT.MIN_SATS)} BTC")
     return addr, sats
+
+
+def _withdraw_xmr(a, data, pw):
+    if a == "xmr_close":
+        return {"ok": True, "xmr": XS.close("cerrada")}
+    if a == "xmr_open":
+        sw = active_swaps()
+        if sw:
+            raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para retirar XMR")
+        url, login = xmr_daemon()
+        if not url:
+            raise RT.WithdrawError("Retirar XMR necesita un nodo Monero configurado (daemon_url o nodo de reserva en la página Nodo): "
+                                   "el panel no sincroniza la wallet con el pool público")
+        exp = (rpc_call("monero_address", pw).get("result") or {}).get("address")
+        try:
+            return {"ok": True, "xmr": XS.open(asb_data_dir() / "monero" / "wallets", url, login, XR.find_rpc(monero_cli()), exp)}
+        except XR.XmrError as e:
+            raise RT.WithdrawError(str(e)) from None
+    addr = RT.validate_xmr(str(data.get("address") or ""), xmr_network())
+    amt = str(data.get("amount") or "").strip().lower()
+    atomic = None if amt in ("todo", "all", "max") else RT.xmr_to_atomic(amt)
+    if atomic is not None and atomic < 10 ** 8:
+        raise RT.WithdrawError("El mínimo es 0.0001 XMR")
+    params = {"kind": "xmr", "address": addr, "atomic": atomic}
+    sw = active_swaps()
+    if sw:
+        raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para retirar XMR")
+    if a == "xmr_preview":
+        st = XS.status()
+        if st["state"] != "lista":
+            raise RT.WithdrawError("Primero abre la wallet (botón «Abrir wallet») y espera a que esté lista")
+        if atomic is not None and atomic > (st["unlocked"] or 0):
+            raise RT.WithdrawError(f"No hay tanto desbloqueado: {RT.fmt_xmr(st['unlocked'] or 0)} XMR")
+        s = WD.check("xmr", addr, atomic if atomic is not None else st["unlocked"])
+        try:
+            prep = XS.prepare_tx(addr, atomic)
+        except XR.XmrError as e:
+            raise RT.WithdrawError("monero-wallet-rpc no pudo preparar la transacción: " + str(e)) from None
+        tok = WD.issue(params)
+        for k in [k for k in _xmr_prepared if k not in WD.pending]:
+            del _xmr_prepared[k]
+        _xmr_prepared[tok] = prep
+        st = XS.status()
+        book = next((x["label"] for x in s["addresses"] if x["address"] == addr), None)
+        total = prep["amount"] + prep["fee"]
+        return {"ok": True, "token": tok, "address": addr, "label": book, "network": xmr_network(), "all": atomic is None,
+                "amount": RT.fmt_xmr(prep["amount"]), "fee": RT.fmt_xmr(prep["fee"]), "total": RT.fmt_xmr(total),
+                "txs": prep["count"], "unlocked": RT.fmt_xmr(st["unlocked"] or 0), "balance": RT.fmt_xmr(st["balance"] or 0),
+                "after": RT.fmt_xmr(max(0, (st["balance"] or 0) - total)), "expires_in": RT.TOKEN_TTL}
+    # xmr_send
+    WD.redeem(data.get("token"), params)
+    prep = _xmr_prepared.pop(str(data.get("token")), None)
+    if not prep:
+        raise RT.WithdrawError("La transacción preparada ya no está: vuelve a revisar")
+    try:
+        txids = XS.relay(prep["metas"])
+    except XR.XmrError as e:
+        WD.record({"kind": "xmr", "ok": False, "address": addr, "atomic": prep["amount"], "error": str(e)[:300]})
+        raise RT.WithdrawError("No se pudo enviar: " + str(e)) from None
+    book = next((x["label"] for x in WD.settings()["addresses"] if x["address"] == addr), None)
+    WD.record({"kind": "xmr", "ok": True, "address": addr, "atomic": prep["amount"], "fee": prep["fee"], "txid": txids[0] if txids else None,
+               "txids": txids, "label": book})
+    _log_change({"retirada_xmr": addr, "xmr": RT.fmt_xmr(prep["amount"]), "txids": txids})
+    _notify(f"💸 Retirada XMR desde el panel: {RT.fmt_xmr(prep['amount'])} XMR a {addr[:10]}…{addr[-6:]}" + (f" ({book})" if book else "")
+            + f"\ntx {', '.join(t or '?' for t in txids)}")
+    XS.close("cerrada tras enviar")
+    _cache["t"] = 0
+    return {"ok": True, "txids": txids, "amount": RT.fmt_xmr(prep["amount"]), "fee": RT.fmt_xmr(prep["fee"])}
 
 
 def withdraw_action(data):
@@ -718,9 +808,13 @@ def _withdraw_action(data):
         _notify(f"💸 Retirada BTC desde el panel: {RT.fmt_btc(sent)} BTC a {addr[:12]}…{addr[-6:]}" + (f" ({book})" if book else "") + f"\ntx {txid}")
         _cache["t"] = 0
         return {"ok": True, "txid": txid, "sats": sent, "amount": RT.fmt_btc(sent), "network": btc_network()}
+    if a in ("xmr_open", "xmr_preview", "xmr_send", "xmr_close"):
+        return _withdraw_xmr(a, data, pw)
     if a == "add_address":
-        addr = RT.validate_btc(str(data.get("address") or ""), btc_network())
-        WD.add_address("btc", addr, str(data.get("label") or ""))
+        kind = "xmr" if data.get("kind") == "xmr" else "btc"
+        addr = (RT.validate_xmr(str(data.get("address") or ""), xmr_network()) if kind == "xmr"
+                else RT.validate_btc(str(data.get("address") or ""), btc_network()))
+        WD.add_address(kind, addr, str(data.get("label") or ""))
         _log_change({"libreta_añadida": addr})
         _notify(f"📒 Nueva dirección de confianza para retiradas: {addr[:12]}…{addr[-6:]}")
         return {"ok": True}
@@ -730,13 +824,16 @@ def _withdraw_action(data):
         return {"ok": True}
     if a == "set_rules":
         before = WD.settings()
-        s = WD.set_rules(data.get("allowlist_only"), data.get("daily_limit_btc", "keep"))
-        _log_change({"reglas_retirada": {"solo_libreta": s["allowlist_only"], "limite_24h_btc": s["daily_limit_btc"]}})
-        if (before["allowlist_only"] and not s["allowlist_only"]) or (s["daily_limit_btc"] or 1e9) > (before["daily_limit_btc"] or 1e9) \
-                or (before["daily_limit_btc"] is not None and s["daily_limit_btc"] is None):
+        s = WD.set_rules(data.get("allowlist_only"), data.get("daily_limit_btc", "keep"), data.get("daily_limit_xmr", "keep"))
+        _log_change({"reglas_retirada": {"solo_libreta": s["allowlist_only"], "limite_24h_btc": s["daily_limit_btc"], "limite_24h_xmr": s["daily_limit_xmr"]}})
+        relaxed = before["allowlist_only"] and not s["allowlist_only"]
+        for k in ("daily_limit_btc", "daily_limit_xmr"):
+            relaxed |= (s[k] or 1e12) > (before[k] or 1e12) or (before[k] is not None and s[k] is None)
+        if relaxed:
             _notify("⚠️ Se han relajado las reglas de retirada del panel: "
-                    f"solo libreta {'sí' if s['allowlist_only'] else 'no'}, límite 24 h {s['daily_limit_btc'] or 'sin límite'}")
-        return {"ok": True, "rules": {"allowlist_only": s["allowlist_only"], "daily_limit_btc": s["daily_limit_btc"]}}
+                    f"solo libreta {'sí' if s['allowlist_only'] else 'no'}, límite 24 h {s['daily_limit_btc'] or 'sin límite'} BTC / "
+                    f"{s['daily_limit_xmr'] or 'sin límite'} XMR")
+        return {"ok": True, "rules": {k: s[k] for k in ("allowlist_only", "daily_limit_btc", "daily_limit_xmr")}}
     raise RT.WithdrawError("Acción desconocida")
 
 
@@ -1673,6 +1770,9 @@ import service as SVC  # noqa: E402  (systemd o launchd)
 import conexiones as CX  # noqa: E402
 import retiradas as RT  # noqa: E402
 WD = RT.Rules(HERE)
+import xmr_retiro as XR  # noqa: E402
+XS = XR.Session(HERE / "xmr-retiro")
+_xmr_prepared = {}
 
 VANITY_DIR = HERE / "vanity"
 VANITY_PROCS = int(os.environ.get("VANITY_PROCS", str(max(1, (os.cpu_count() or 4) - 2))))

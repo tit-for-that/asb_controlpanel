@@ -25,6 +25,17 @@
   .rank { font-size: 22px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; min-width: 36px; }
   svg.ava { width: 44px; height: 44px; border-radius: 8px; background: var(--bg); }
   .note { font-size: 12px; color: var(--muted); }
+  .buy ol { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 12px; }
+  .buy li::marker { font-weight: 700; color: var(--accent); }
+  .buy .row2 { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+  .buy .field { flex: 1 1 220px; }
+  .copyrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .addrbox { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; flex: 1 1 300px; }
+  .wdconf { border: 2px solid var(--warn); border-radius: 10px; padding: 14px; margin-top: 10px; background: color-mix(in srgb, var(--warn) 6%, var(--bg)); }
+  .wdconf .big { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .chunks { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; overflow-wrap: anywhere; line-height: 1.7; }
+  .chunks b { color: var(--accent); }
+  .wdok { border: 1px solid var(--ok); border-radius: 8px; padding: 12px; margin-top: 10px; }
   @media (max-width: 560px) { .kpis { grid-template-columns: 1fr 1fr; gap: 10px; } .kpi .big { font-size: 20px; } .mk { grid-template-columns: 36px 1fr; } .rank { display: none; } svg.ava { width: 36px; height: 36px; } }
 </style>
 </head>
@@ -80,6 +91,55 @@ function card(m, i) {
     <div class="rank">#${i + 1}</div></section>`;
 }
 
+// ------------------------------------------- comprar XMR con la app de eigenwallet ---
+let BP = null, BR = null, BUSY = false;
+const BF = { addr: "", amt: "" };
+const chunks = (a) => { const g = a.match(/.{1,4}/g) || []; return g.map((c, i) => i < 2 || i >= g.length - 2 ? `<b>${esc(c)}</b>` : esc(c)).join(" "); };
+const copyBtn = (v) => `<button class="btn" data-copy="${esc(v)}">Copiar</button>`;
+
+function buyCard(d) {
+  const b = d.buy || {};
+  const best = (d.makers || []).filter(m => m.price && !m.mine).sort((x, y) => x.price - y.price)[0];
+  let send;
+  if (!b.enabled) send = `<div class="note">El envío desde la wallet del ASB necesita las retiradas activadas (<code>PANEL_WITHDRAW=1</code>, ver docs/retiradas.md). Si no, envía el BTC desde otro monedero.</div>`;
+  else if (BR) send = `<div class="wdok"><b class="msg-ok">BTC enviado ✓</b> ${esc(BR.amount)} BTC · <span class="mono" style="overflow-wrap:anywhere">${esc(BR.txid || "")}</span>
+      <div class="note">La app empezará el swap cuando vea el depósito (normalmente con 1 confirmación). Sigue el progreso en la app; el XMR llegará a tu ASB al terminar.</div>
+      <div style="margin-top:8px"><button class="btn" data-buy="done">Cerrar</button></div></div>`;
+  else {
+    send = `<div class="row2"><input class="field mono" id="bdep" placeholder="Dirección de depósito BTC que te da la app" value="${esc(BF.addr)}" autocomplete="off" spellcheck="false"></div>
+      <div class="row2"><input class="field" id="bamt" inputmode="decimal" placeholder="Cantidad de BTC a enviar" value="${esc(BF.amt)}" autocomplete="off" style="flex:0 1 220px">
+        <button class="btn primary" data-buy="preview">Revisar envío</button><span id="bmsg"></span></div>
+      <div class="note">Sale de la wallet BTC del ASB (saldo ${esc(b.btc_balance ?? "—")} BTC), con las mismas reglas que una retirada: revisión, contraseña, ${b.allowlist_only ? "<b>solo direcciones de la libreta</b> (añade antes esta dirección en Wallets, o desactiva esa regla)" : "libreta opcional"}${b.daily_limit_btc != null ? `, límite ${b.daily_limit_btc} BTC/24 h (usado ${esc(b.used_24h_btc)})` : ""}, registro y aviso por SimpleX.</div>`;
+    if (BP) {
+      const left = Math.max(0, Math.round((BP.until - Date.now()) / 1000));
+      send += `<div class="wdconf"><div class="note">Vas a enviar desde la wallet del ASB</div><div class="big">${esc(BP.amount)} BTC</div>
+        <div class="note" style="margin-top:6px">a la dirección de depósito de la app:</div><div class="chunks">${chunks(BP.address)}</div>
+        <div class="note">Compárala con la que muestra la app (como mínimo, los grupos resaltados). Saldo después ≈ ${esc(BP.after)} BTC. ${esc(BP.fee_note)}</div>
+        <div class="row2" style="margin-top:8px"><button class="btn primary" data-buy="send" ${left ? "" : "disabled"}>Enviar${left ? ` (${left} s)` : ": caducado"}</button>
+          <button class="btn" data-buy="cancel">Cancelar</button><span id="bmsg2"></span></div></div>`;
+    }
+  }
+  return `<section class="card wide buy" id="buy"><h2>Comprar XMR para tu ASB</h2>
+    <div class="note">Para reponer liquidez: cambia el BTC que cobra tu ASB por XMR de otro maker con un atomic swap. El swap lo hace la <b>app de eigenwallet</b> (el cliente oficial ya no tiene orden para comprar desde la terminal); el panel te da la dirección de tu ASB y envía el BTC.</div>
+    <ol>
+      <li><b>Elige maker.</b> Abajo tienes la lista por precio${best ? `: ahora el mejor es <span class="mono">${esc(best.peer.slice(0, 14))}…</span> a ${best.price.toFixed(8)} BTC/XMR, de ${best.min} a ${best.max} BTC` : ""}. En la app, en <b>Swap</b>, elige el mismo (o el que prefieras).</li>
+      <li><b>Destino del XMR: tu ASB.</b> En la app, pon como dirección de recepción de Monero la de tu ASB:
+        <div class="copyrow" style="margin-top:6px">${b.xmr_address ? `<div class="addrbox">${esc(b.xmr_address)}</div>${copyBtn(b.xmr_address)}` : '<span class="note">no disponible (¿RPC sin configurar?)</span>'}</div></li>
+      <li><b>Envía el BTC.</b> La app te da una dirección de depósito BTC. Envía una cantidad dentro del mínimo y el máximo del maker (la app descuenta su comisión de red):
+        ${send}</li>
+      <li><b>Espera.</b> El swap tarda de 20 a 60 minutos. Si algo falla, la app te devuelve el BTC (refund) a la dirección de cambio que le indiques: pon una de la wallet del ASB o tuya. El XMR recibido se desbloquea a los 10 bloques y tu ASB podrá venderlo.</li>
+    </ol></section>`;
+}
+
+async function buyPost(body, msgSel, why) {
+  const password = await askRpcPassword(why);
+  if (!password) return null;
+  const r = await fetch("/api/withdraw", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ ...body, password }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { if ($(msgSel)) $(msgSel).innerHTML = `<span class="msg-bad">${esc(j.error || "HTTP " + r.status)}</span>`; return null; }
+  return j;
+}
+
 function render() {
   const d = D, list = sorted(d.makers || []);
   const byPrice = (d.makers || []).filter(m => m.price).slice().sort((a, b) => a.price - b.price);
@@ -96,7 +156,7 @@ function render() {
       ${[["price", "Precio"], ["markup", "Markup"], ["max", "Máximo"], ["min", "Mínimo"]].map(([k, t]) => `<button data-sort="${k}" class="${SORT === k ? "on" : ""}">${t}</button>`).join("")}
     </div><button class="btn" data-act="reload">Actualizar</button></div>`;
   const err = d.error ? `<div class="notice" style="grid-column:1/-1">No se pudo consultar el registro: ${esc(d.error)}${d.makers.length ? " (se muestra la última lista)" : ""}</div>` : "";
-  $("#app").innerHTML = kp + bar + err + `<div class="makers">${list.map(card).join("") || '<p class="empty">Ningún maker en el registro.</p>'}</div>`
+  $("#app").innerHTML = kp + buyCard(d) + bar + err + `<div class="makers">${list.map(card).join("") || '<p class="empty">Ningún maker en el registro.</p>'}</div>`
     + `<p class="note" style="grid-column:1/-1">Lista del registro público que usa la app de eigenwallet (<span class="mono">${esc(d.source)}</span>). La app, además, pregunta a los puntos de encuentro de la red P2P y puede ver algún maker más. Precio en BTC por cada XMR que vende el maker: cuanto más bajo, mejor para quien compra XMR. Markup frente al precio de mercado que usa tu ASB.</p>`;
   $("#meta").textContent = `Registro consultado ${d.fetched ? new Date(d.fetched * 1000).toLocaleTimeString("es-ES") : "—"} · se refresca cada 2 min`;
 }
@@ -108,12 +168,36 @@ async function load(force) {
     D = await r.json(); render();
   } catch (e) { $("#meta").textContent = "Error al cargar: " + e.message; }
 }
-document.addEventListener("click", e => {
+document.addEventListener("input", e => { if (e.target.closest?.("#buy")) { BUSY = true; BF.addr = $("#bdep")?.value ?? BF.addr; BF.amt = $("#bamt")?.value ?? BF.amt; } });
+document.addEventListener("click", async e => {
+  const cp = e.target.dataset?.copy;
+  if (cp) { try { await navigator.clipboard.writeText(cp); } catch { const ta = document.createElement("textarea"); ta.value = cp; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+    const o = e.target.textContent; e.target.textContent = "Copiado ✓"; setTimeout(() => e.target.textContent = o, 1500); return; }
+  const ba = e.target.dataset?.buy;
+  if (ba === "preview") {
+    if (!BF.addr.trim() || !BF.amt.trim()) return void ($("#bmsg").innerHTML = '<span class="msg-bad">Falta la dirección o la cantidad.</span>');
+    BUSY = true;
+    const j = await buyPost({ action: "preview_btc", address: BF.addr.trim(), amount: BF.amt.trim() }, "#bmsg", "Para revisar el envío de BTC a la app (todavía no se envía nada).");
+    if (!j) return;
+    BP = { ...j, amountIn: BF.amt.trim(), until: Date.now() + j.expires_in * 1000 }; render();
+    const tick = setInterval(() => { if (!BP) return clearInterval(tick); const b = document.querySelector('[data-buy="send"]'); if (!b) return;
+      const l = Math.max(0, Math.round((BP.until - Date.now()) / 1000)); b.textContent = l ? `Enviar (${l} s)` : "Enviar: caducado"; b.disabled = !l; }, 1000);
+    return;
+  }
+  if (ba === "send" && BP) {
+    if (!confirm(`¿Enviar ${BP.amount} BTC desde la wallet del ASB a la dirección de depósito de la app?\n${BP.address}\n\nNo se puede deshacer.`)) return;
+    e.target.disabled = true;
+    const j = await buyPost({ action: "send_btc", address: BP.address, amount: BP.amountIn, token: BP.token }, "#bmsg2", "Para ENVIAR el BTC a la app de eigenwallet.");
+    if (!j) { e.target.disabled = false; return; }
+    BP = null; BR = j; render(); return;
+  }
+  if (ba === "cancel") { BP = null; BUSY = false; render(); return; }
+  if (ba === "done") { BR = null; BF.addr = BF.amt = ""; BUSY = false; load(false); return; }
   const s = e.target.closest("[data-sort]");
   if (s) { SORT = s.dataset.sort; localStorage.setItem("mk_sort", SORT); render(); return; }
   if (e.target.dataset.act === "reload") { e.target.disabled = true; e.target.textContent = "Actualizando…"; load(true); }
 });
-load(); setInterval(() => load(false), 120000);
+load(); setInterval(() => { if (!BUSY) load(false); }, 120000);
 </script>
 </body>
 </html>
