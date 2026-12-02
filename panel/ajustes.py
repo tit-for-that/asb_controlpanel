@@ -3,6 +3,7 @@
 - login: pedir la contraseña para entrar al panel.
 - asb_password: pedir la de asb-controller para las acciones normales (editar config, reiniciar, nodo…).
   Mover fondos, cambiar a dónde van, ver claves y cambiar estos ajustes la piden SIEMPRE.
+- xmr_sync: sincronizar en segundo plano las carteras Monero (saldo en Wallets), con el nodo del ASB.
 - withdraw_btc / withdraw_xmr: retiradas desde el panel. Sin valor guardado se usa PANEL_WITHDRAW;
   con PANEL_WITHDRAW=0 en el servicio quedan bloqueadas y la página no puede activarlas.
 """
@@ -43,6 +44,7 @@ class Settings:
     def get(self):
         d, env = self._raw(), env_withdraw()
         out = {"login": d.get("login") is not False, "asb_password": d.get("asb_password") is not False,
+               "xmr_sync": d.get("xmr_sync") is not False,
                "withdraw_locked": env is False}
         for k in ("withdraw_btc", "withdraw_xmr"):
             v = d.get(k)
@@ -52,7 +54,7 @@ class Settings:
     def set(self, changes):
         with self.lock:
             d = self._raw()
-            for k in ("login", "asb_password", "withdraw_btc", "withdraw_xmr"):
+            for k in ("login", "asb_password", "xmr_sync", "withdraw_btc", "withdraw_xmr"):
                 if k in changes and isinstance(changes[k], bool):
                     d[k] = changes[k]
             tmp = self.file.with_suffix(".tmp")

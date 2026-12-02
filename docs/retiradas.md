@@ -2,31 +2,51 @@
 
 El panel puede sacar el BTC y el XMR de las wallets del ASB a direcciones tuyas, y ayudarte a **comprar XMR** con el BTC del ASB para reponer liquidez. Está **desactivado por defecto**: mientras no lo actives en **Configuración → Panel**, el panel no puede mover fondos.
 
-## Cómo funciona
+## Todas las carteras
 
-1. En **Wallets → Retirar BTC** eliges el destino (de tu libreta o, si lo permites, otra dirección) y la cantidad, o «Todo el saldo».
-2. **Revisar**: el panel comprueba la dirección (suma de verificación y red: no deja enviar a una dirección de testnet desde mainnet ni al revés), el saldo, las reglas y que **no haya swaps en curso**. Te enseña un resumen con la dirección en grupos de 4 caracteres (compara al menos los del principio y del final con tu monedero) y el saldo antes y después.
-3. **Enviar**: con la contraseña de asb-controller y en los 5 minutos siguientes. El código de la revisión sirve una sola vez y solo para los mismos datos: si cambias algo, hay que volver a revisar.
+Al final de la página **Wallets**, la tabla **Todas las carteras** muestra con su saldo:
+- la **wallet interna BTC** del ASB;
+- las **direcciones BTC minadas**;
+- la **wallet Monero del ASB**;
+- las **carteras Monero minadas**.
 
-El envío lo hace el propio ASB (`withdraw_btc` de su RPC), igual que `asb-controller withdraw-btc`. La comisión la calcula el ASB según la red: con «Todo el saldo» se descuenta de lo enviado; con una cantidad, se paga aparte.
+Elige una fila y aparece debajo el formulario para retirar sus fondos.
+
+- **Saldo**: lo que tiene la cartera, incluido lo pendiente. **Disponible**: lo que se puede enviar ya (BTC confirmado, o XMR desbloqueado).
+- **Actualizar saldos** vuelve a preguntar los saldos en ese momento.
+
+### De dónde salen los saldos
+
+- **BTC interna**: del propio ASB.
+- **BTC minadas**: del **servidor Electrum del ASB** (`electrum_rpc_urls`). El panel solo le pregunta por esas direcciones.
+- **Monero**: un solo `monero-wallet-rpc` del paquete oficial (lo instala `scripts/instalar-monero-cli.sh`) sincroniza cada 10 minutos todas las carteras, una tras otra, con el **nodo Monero del ASB** (`daemon_url`, o el nodo de reserva de la página Nodo).
+  - **No descarga la cadena ni ocupa espacio**: cada wallet pide al nodo solo los bloques nuevos. En disco solo hay la caché de cada wallet, unos pocos MB.
+  - Trabaja con **copias** en `panel/xmr-sync/` (permisos 700): nunca toca los archivos del ASB ni los de tu colección.
+  - El ASB sigue funcionando todo el rato.
+  - Se puede desactivar en **Configuración → Panel → Carteras**.
+
+## Cómo se retira
+
+1. Elige la cartera en la tabla, el destino (de tu libreta o, si lo permites, otra dirección) y la cantidad, o «Todo».
+2. **Revisar** prepara la transacción **sin enviarla**. El panel comprueba:
+   - la dirección: suma de verificación, y que sea de la misma red (no deja enviar a testnet desde mainnet ni al revés);
+   - el saldo y las reglas;
+   - si sales de la wallet del ASB, que **no haya swaps en curso**.
+
+   Te enseña la **comisión**, la dirección en grupos de 4 caracteres (compara al menos los del principio y del final con tu monedero) y el saldo antes y después.
+3. **Enviar**: con la contraseña de asb-controller y en los 5 minutos siguientes. Se envía exactamente la transacción revisada, que no sale del servidor. Si cambias algo, hay que volver a revisar.
+
+Quién construye cada envío:
+- **BTC interna**: el propio ASB (`withdraw_btc`), igual que `asb-controller withdraw-btc`. La comisión la calcula el ASB.
+- **BTC minadas**: el panel construye y firma la transacción con la clave de la dirección (segwit, comprobada con los vectores de prueba de BIP143), verifica la firma y la emite por el servidor Electrum.
+  - Eliges la velocidad: rápida, normal o económica, según la estimación del servidor.
+  - Si hay cambio, vuelve a la misma dirección.
+  - RBF activado: se puede acelerar desde otro monedero.
+- **Monero**: la prepara `monero-wallet-rpc` sobre la copia, con la **comisión real**.
+  - La cartera original ve el gasto cuando la transacción entra en un bloque (unos 2 minutos).
+  - El cambio, si lo hay, tarda 10 bloques (unos 20 minutos) en desbloquearse, como en cualquier wallet Monero.
 
 Cada retirada queda en `panel/backups/retiradas.jsonl` y en `cambios.log`, y se avisa por SimpleX si tienes el bot vinculado.
-
-## Retirar XMR
-
-El ASB no tiene orden para enviar XMR y su wallet está abierta mientras funciona. Por eso el panel usa **su propia copia de la wallet del ASB** (mismas claves) en `panel/xmr-retiro/` (permisos 700) y la abre con `monero-wallet-rpc`, del paquete oficial de Monero (lo instala `scripts/instalar-monero-cli.sh`). **El ASB sigue funcionando todo el rato.**
-
-1. En **Wallets → Retirar XMR**, pulsa **Abrir wallet para retirar**. El panel copia la wallet (la primera vez, o si ha cambiado), arranca `monero-wallet-rpc` solo en `127.0.0.1` con una contraseña aleatoria y la sincroniza con tu nodo. La primera vez puede tardar varios minutos; después, segundos.
-2. Elige destino y cantidad, o «Todo lo desbloqueado», y pulsa **Revisar**: la transacción se prepara **sin enviarla** y ves la **comisión real**.
-3. **Enviar**, con la contraseña y en los 5 minutos siguientes. Se envía exactamente la transacción revisada (no viaja a la página: se queda en el servidor).
-
-La wallet se cierra al enviar, al pulsar «Cerrar wallet» o tras 15 minutos sin uso. Las contraseñas de `monero-wallet-rpc` van en un archivo de configuración con permisos 600 que se borra en cuanto arranca: nunca aparecen en la lista de procesos.
-
-Necesita un **nodo Monero tuyo** (`daemon_url`, o el nodo de reserva de la página Nodo): con el pool público no se puede sincronizar la copia.
-
-Ten en cuenta:
-- La wallet del ASB ve el gasto cuando la transacción entra en un bloque (unos 2 minutos). Por eso no se permite retirar con swaps en curso.
-- El cambio, si lo hay, tarda 10 bloques (unos 20 minutos) en desbloquearse, como en cualquier wallet Monero.
 
 ## Comprar XMR para tu ASB
 

@@ -16,6 +16,10 @@ Aunque desactives la segunda, la contraseña de asb-controller se pide **siempre
 
 Así nadie puede mover tus fondos sin ella.
 
+## Carteras
+
+**Sincronizar las carteras Monero en segundo plano** (activado por defecto) mantiene al día el saldo de todas las carteras Monero (la del ASB y las minadas) en **Wallets → Todas las carteras**, con el nodo Monero del ASB, cada 10 minutos. Detalles en [retiradas.md](retiradas.md#todas-las-carteras).
+
 ## Retiradas desde el panel
 
 Las retiradas de **BTC** y de **XMR** se activan por separado. El funcionamiento está en [retiradas.md](retiradas.md).

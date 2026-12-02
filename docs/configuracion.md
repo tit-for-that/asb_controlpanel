@@ -26,7 +26,8 @@ sudo systemctl restart asb-panel
 Contraseñas, en la carpeta `panel/` con permisos 600:
 - `panel-password`: contraseña para entrar al panel. Si no existe, se usa la del RPC.
 - `rpc-password`: contraseña de `asb-controller`. También se pide para las acciones que cambian algo.
-- `ajustes.json`: lo que eliges en **Configuración → Panel** (retiradas y qué contraseñas se piden).
+- `ajustes.json`: lo que eliges en **Configuración → Panel** (retiradas, contraseñas y sincronización de carteras Monero).
+- `xmr-sync/`: copias de las wallets Monero que sincroniza el panel para la tabla «Todas las carteras» (permisos 700).
 
 Las dos contraseñas se cambian desde **Configuración → Panel** ([panel.md](panel.md)).
 

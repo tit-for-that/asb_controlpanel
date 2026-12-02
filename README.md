@@ -12,7 +12,7 @@ Panel web para administrar un **ASB de [eigenwallet](https://github.com/eigenwal
 |---|---|
 | **Estado** | Servicio del ASB, saldos BTC/XMR, precio ofrecido, conexiones, Tor, errores recientes |
 | **Swaps** | Lista de swaps con su estado; devolver el depósito anti-spam retenido |
-| **Wallets** | Wallets del ASB, dirección de cobro BTC externa, QR de depósito y, si lo activas, retiradas de BTC y XMR con libreta y límite |
+| **Wallets** | Wallets del ASB, dirección de cobro BTC externa, QR de depósito y una tabla con **todas las carteras** (las del ASB y las minadas) con su saldo, desde la que puedes retirar de cada una si lo activas, con libreta y límite |
 | **Nodo** | Salud del nodo Monero (latencia, sincronización, historial) y cambio a un nodo de reserva |
 | **Conexiones** | Todas las conexiones del ASB y si van por Tor: clientes que llegan al .onion, relés de Tor, nodo Monero, Electrum, fuentes de precio y puntos de encuentro; IP local y de internet |
 | **Mercado** | Makers activos con su precio, markup sobre el mercado, mínimo y máximo, como la lista de la app de eigenwallet (registro público), en qué puesto queda tu ASB y un asistente para comprar XMR con el BTC del ASB |
@@ -144,6 +144,7 @@ install.sh / uninstall.sh   instalación y desinstalación
 panel/                      la aplicación (y, al instalar, sus datos: ignorados por git)
   panel.py                  servidor web + API
   ajustes.py                ajustes del panel (página Panel)
+  xmr_retiro.py, btc_spend.py   saldos y retiradas de todas las carteras (Monero y BTC minadas)
   avisos.py, simplex_client.py   avisos por SimpleX
   vanity_core.py, vanity_worker.py   minado (CPU) y verificación
   gpu_server.py, gpu_remote.py       GPU en red: servidor y cliente

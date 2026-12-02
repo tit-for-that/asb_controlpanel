@@ -43,3 +43,4 @@ panel/.venv/
 panel/retiradas.json
 panel/ajustes.json
 panel/xmr-retiro/
+panel/xmr-sync/

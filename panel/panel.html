@@ -18,6 +18,8 @@
   .newpw code { font-size: 15px; overflow-wrap: anywhere; }
   .alert { color: var(--warn); margin-top: 8px; }
   .msg { margin-top: 8px; min-height: 1.2em; }
+  main#app { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 1100px; }
+  @media (max-width: 800px) { main#app { grid-template-columns: minmax(0, 1fr); } }
 </style>
 </head>
 <body>
@@ -56,7 +58,7 @@ function rotationLine(r) {
 function render() {
   const both = !D.login && !D.asb_password;
   const lock = D.withdraw_locked ? " locked" : "";
-  let h = `<section class="card wide"><h2>Acceso</h2>
+  let h = `<section class="card"><h2>Acceso</h2>
     ${opt("login", "Pedir contraseña para entrar al panel", D.has_panel_password
       ? "Si lo desactivas, cualquiera que llegue al panel desde tu red local lo verá sin contraseña."
       : "No hay contraseña propia del panel: se entra con la de asb-controller.")}
@@ -65,12 +67,16 @@ function render() {
     ${both ? `<div class="alert">⚠️ Con las dos desactivadas, cualquiera en tu red local puede cambiar la configuración y reiniciar el ASB (mover fondos no: eso sigue pidiendo la contraseña).</div>` : ""}
     <div class="msg" id="m-acc"></div></section>`;
 
-  h += `<section class="card wide"><h2>Retiradas desde el panel</h2>
+  h += `<section class="card"><h2>Retiradas desde el panel</h2>
     ${opt("withdraw_btc", "Retiradas de BTC", "Enviar BTC de la wallet del ASB desde Wallets, y el envío del asistente de compra en Mercado.", lock)}
     ${opt("withdraw_xmr", "Retiradas de XMR", "Enviar XMR de la wallet del ASB desde Wallets (necesita monero-wallet-rpc y un nodo Monero tuyo).", lock)}
     ${D.withdraw_locked ? `<div class="alert">Bloqueadas con <code>PANEL_WITHDRAW=0</code> en el servicio del panel: quítalo para poder activarlas aquí.</div>` : ""}
     <div class="sub" style="margin-top:6px">Cada envío pide la contraseña de asb-controller y sigue las reglas de la libreta. Activarlas avisa por SimpleX.</div>
     <div class="msg" id="m-wd"></div></section>`;
+
+  h += `<section class="card"><h2>Carteras</h2>
+    ${opt("xmr_sync", "Sincronizar las carteras Monero en segundo plano", "Para ver el saldo de todas (la del ASB y las minadas) en Wallets y poder retirar de cualquiera. Usa el nodo Monero del ASB: no descarga la cadena, solo los bloques nuevos de cada wallet, cada 10 minutos.")}
+    <div class="msg" id="m-sync"></div></section>`;
 
   h += `<section class="card"><h2>Contraseña del panel</h2>
     <div class="sub">La de entrar al panel. Al cambiarla se cierran todas las sesiones abiertas.</div>
@@ -90,7 +96,7 @@ function render() {
     ${!D.auth_file ? `<div class="alert">El ASB no arranca con <code>--rpc-auth-file</code>: aquí no se puede cambiar (usa <code>scripts/instalar-asb.sh</code>).</div>` : ""}
     <div style="margin-top:10px"><button class="btn" id="rotate" type="button" ${!D.auth_file || (D.rotation || {}).state === "esperando" ? "disabled" : ""}>Generar contraseña nueva</button></div>
     ${rotationLine(D.rotation)}<div class="msg" id="m-rot"></div></section>`;
-  $("#app").innerHTML = `<div class="row">${h}</div>`;
+  $("#app").innerHTML = h;
 }
 
 async function load() {
@@ -106,7 +112,7 @@ async function load() {
 document.addEventListener("change", async (e) => {
   const k = e.target.dataset.k;
   if (!k) return;
-  const v = e.target.checked, box = k.startsWith("withdraw") ? "#m-wd" : "#m-acc";
+  const v = e.target.checked, box = k.startsWith("withdraw") ? "#m-wd" : k === "xmr_sync" ? "#m-sync" : "#m-acc";
   if (!v && k === "login" && !confirm("¿Dejar entrar al panel sin contraseña desde tu red local?")) { e.target.checked = true; return; }
   if (v && k.startsWith("withdraw") && !confirm(`¿Activar las retiradas de ${k === "withdraw_btc" ? "BTC" : "XMR"} desde el panel?`)) { e.target.checked = false; return; }
   try {
