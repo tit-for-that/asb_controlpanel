@@ -4,7 +4,7 @@
   const groups = [
     { main: ["/", "Estado"], items: [["/swaps", "Swaps"], ["/nodo", "Nodo"], ["/conexiones", "Conexiones"], ["/identidad", "Identidad"]] },
     { main: ["/wallets", "Wallets"], items: [] },
-    { main: ["/mercado", "Mercados"], items: [] },
+    { main: ["/mercado", "Mercado"], items: [] },
     { main: ["/config", "Configuración"], items: [["/panel", "Panel"], ["/avisos", "Avisos"], ["/updates", "Updates"], ["/logs", "Logs"]] },
   ];
   const here = location.pathname.replace(/\.html$/, "").replace(/\/index$/, "/") || "/";

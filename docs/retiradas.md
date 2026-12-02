@@ -50,7 +50,7 @@ Cada retirada queda en `panel/backups/retiradas.jsonl` y en `cambios.log`, y se 
 
 ## Comprar XMR para tu ASB
 
-Cuando el ASB acumula BTC y se queda sin XMR para vender, puedes cambiar ese BTC por XMR de otro maker con un atomic swap. El cliente oficial de eigenwallet ya no tiene orden para comprar desde la terminal (la quitaron en la 3.x y dicen que volverá), así que **el swap lo hace la app de eigenwallet** y el panel pone las dos piezas que conectan con tu ASB. Está en **Mercados → Comprar XMR para tu ASB**:
+Cuando el ASB acumula BTC y se queda sin XMR para vender, puedes cambiar ese BTC por XMR de otro maker con un atomic swap. El cliente oficial de eigenwallet ya no tiene orden para comprar desde la terminal (la quitaron en la 3.x y dicen que volverá), así que **el swap lo hace la app de eigenwallet** y el panel pone las dos piezas que conectan con tu ASB. Está en **Mercado → Comprar XMR para tu ASB**:
 
 1. Elige maker en la lista (y el mismo en la app, en **Swap**).
 2. Copia la **dirección XMR de tu ASB** y ponla en la app como dirección de recepción: el XMR comprado llega directamente al ASB.
