@@ -75,10 +75,16 @@ PY
 # Carga (o recarga) el servicio y lo arranca. En Linux: daemon-reload + enable + restart (pide sudo).
 svc_start() {
   if es_mac; then
-    local dom="gui/$(id -u)" label; label="$(svc_label "$1")"
+    local dom="gui/$(id -u)" label plist i; label="$(svc_label "$1")"; plist="$(svc_plist "$1")"
     launchctl bootout "$dom/$label" 2>/dev/null || true
-    launchctl bootstrap "$dom" "$(svc_plist "$1")"
+    # bootout es asíncrono: hasta que launchd suelta el servicio, bootstrap falla con «5: Input/output error»
+    for i in $(seq 1 20); do launchctl print "$dom/$label" >/dev/null 2>&1 || break; sleep 0.5; done
     launchctl enable "$dom/$label"
+    for i in 1 2 3 4 5; do
+      launchctl bootstrap "$dom" "$plist" 2>/dev/null && break
+      [ "$i" = 5 ] && { launchctl bootstrap "$dom" "$plist" || true; return 1; }
+      sleep 2
+    done
     launchctl kickstart -k "$dom/$label" 2>/dev/null || true
   else
     sudo systemctl daemon-reload

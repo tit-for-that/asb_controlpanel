@@ -189,11 +189,24 @@ def set_running(name, running):
     domain = f"gui/{os.getuid()}"
     if running:
         plist = Path.home() / "Library" / "LaunchAgents" / f"{label}.plist"
-        _service_command(["launchctl", "bootstrap", domain, str(plist)])
+        # Si se acaba de hacer bootout, launchd puede no haber soltado aún el servicio y bootstrap
+        # falla con «5: Input/output error»: se reintenta unos segundos.
+        for attempt in range(5):
+            try:
+                _service_command(["launchctl", "bootstrap", domain, str(plist)])
+                return
+            except RuntimeError:
+                if attempt == 4:
+                    raise
+                time.sleep(2)
     else:
         _service_command(["launchctl", "bootout", f"{domain}/{label}"])
-        if managed(name):
-            raise RuntimeError(f"{name} sigue cargado tras bootout")
+        # bootout es asíncrono: se espera a que launchd suelte el servicio.
+        for _ in range(20):
+            if not managed(name):
+                return
+            time.sleep(0.5)
+        raise RuntimeError(f"{name} sigue cargado tras bootout")
 
 
 def platform():
