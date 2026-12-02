@@ -10,6 +10,7 @@ en panel/xmr-sync/ (700), así nunca toca los archivos del ASB ni de la colecci�
 Al enviar desde la copia, el original ve el gasto cuando se confirma en un bloque.
 """
 import hashlib
+import http.client
 import json
 import os
 import secrets
@@ -18,6 +19,9 @@ import socket
 import subprocess
 import threading
 import time
+import re
+import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -50,6 +54,42 @@ def _free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def _digest_post(url, body, user, password, timeout):
+    """POST con autenticación digest como la de monero-wallet-rpc. La de urllib no sirve: el servidor ofrece
+    a la vez MD5 y MD5-sess, y ata el reto a la conexión TCP (urllib abre otra). Aquí se responde al reto MD5
+    (qop=auth) por la misma conexión."""
+    u = urllib.parse.urlsplit(url)
+    conn = http.client.HTTPConnection(u.hostname, u.port, timeout=timeout)
+    hdr = {"Content-Type": "application/json", "Connection": "keep-alive"}
+    try:
+        conn.request("POST", u.path, body, hdr)
+        r = conn.getresponse()
+        data = r.read()
+        if r.status != 401:
+            if r.status != 200:
+                raise XmrError(f"monero-wallet-rpc respondió HTTP {r.status}")
+            return data
+        chals = r.headers.get_all("WWW-Authenticate") or []
+        ch = next((c for c in chals if re.search(r'algorithm="?MD5"?(,|$)', c)), None)
+        if not ch:
+            raise XmrError("monero-wallet-rpc pide una autenticación que el panel no conoce")
+        f = dict(re.findall(r'(\w+)="?([^",]*)"?', ch[len("Digest "):]))
+        md5 = lambda x: hashlib.md5(x.encode()).hexdigest()  # noqa: E731
+        cnonce, nc = secrets.token_hex(8), "00000001"
+        ha1, ha2 = md5(f"{user}:{f['realm']}:{password}"), md5(f"POST:{u.path}")
+        resp = md5(f"{ha1}:{f['nonce']}:{nc}:{cnonce}:auth:{ha2}")
+        hdr["Authorization"] = (f'Digest username="{user}", realm="{f["realm"]}", nonce="{f["nonce"]}", uri="{u.path}", '
+                                f'algorithm=MD5, response="{resp}", qop=auth, nc={nc}, cnonce="{cnonce}"')
+        conn.request("POST", u.path, body, hdr)
+        r = conn.getresponse()
+        data = r.read()
+        if r.status != 200:
+            raise XmrError(f"monero-wallet-rpc rechazó la autenticación (HTTP {r.status})")
+        return data
+    finally:
+        conn.close()
 
 
 class Pool:
@@ -98,14 +138,8 @@ class Pool:
     def call(self, method, params=None, timeout=60):
         if not self.port:
             raise XmrError("monero-wallet-rpc no está en marcha")
-        mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
-        base = f"http://127.0.0.1:{self.port}"
-        mgr.add_password(None, base, "panel", self.auth)
-        op = urllib.request.build_opener(urllib.request.HTTPDigestAuthHandler(mgr))
         body = json.dumps({"jsonrpc": "2.0", "id": "0", "method": method, "params": params or {}}).encode()
-        req = urllib.request.Request(base + "/json_rpc", data=body, headers={"Content-Type": "application/json"})
-        with op.open(req, timeout=timeout) as r:
-            resp = json.loads(r.read().decode())
+        resp = json.loads(_digest_post(f"http://127.0.0.1:{self.port}/json_rpc", body, "panel", self.auth, timeout).decode())
         if resp.get("error"):
             raise XmrError(str(resp["error"].get("message") or resp["error"])[:300])
         return resp.get("result") or {}
