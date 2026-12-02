@@ -71,6 +71,7 @@ class Avisos:
         self.src = sources  # dict de funciones que da el panel
         self.port, self.service = port, service
         self.client, self.uid = None, None
+        self.bot_name = None
         self.lock = threading.RLock()
         self.pending_link = None  # {"link", "pcc", "until"}
         self.outbox = deque(maxlen=30)
@@ -142,6 +143,10 @@ class Avisos:
                     c = SimplexClient(self.port, on_event=self._on_event)
                     uid = c.user_id()
                     try:
+                        self.bot_name = ((c.cmd("/user").get("user") or {}).get("profile") or {}).get("displayName")
+                    except WSError:
+                        pass
+                    try:
                         c.cmd("/set bot commands " + BOT_COMMANDS)
                     except WSError:
                         pass
@@ -154,6 +159,23 @@ class Avisos:
 
     def owner(self):
         return self.state.get("owner")
+
+    def rename(self, name):
+        """Cambia el nombre con el que aparece el bot en SimpleX (su perfil). Les llega a los contactos."""
+        name = " ".join(str(name or "").split())
+        if not 1 <= len(name) <= 50 or name[0] in "/@#'\"":
+            raise ValueError("Nombre no válido: de 1 a 50 caracteres y sin empezar por / @ # ni comillas")
+        if not self.connected():
+            raise RuntimeError("El bot de SimpleX no está conectado")
+        u = self.client.cmd("/user").get("user") or {}
+        prof = u.get("profile") or {}
+        new = {k: v for k, v in prof.items() if k not in ("profileId", "localAlias")}
+        new["displayName"] = name
+        r = self.client.cmd(f"/_profile {u.get('userId', self.uid)} " + json.dumps(new))
+        if r.get("type") not in ("userProfileUpdated", "userProfileNoChange"):
+            raise RuntimeError("SimpleX no aceptó el nombre (" + str(r.get("type")) + ")")
+        self.bot_name = name
+        return {"ok": True, "name": name}
 
     def _flush(self):
         while self.outbox and self.connected() and self.owner():
@@ -262,6 +284,7 @@ class Avisos:
         o = self.owner()
         return {
             "connected": self.connected(),
+            "bot_name": self.bot_name,
             "error": None if self.connected() else self.last_error,
             "owner": {"name": o["name"], "since": o["since"]} if o else None,
             "unlinked_by_phone": self.state.get("unlinked_by_phone") if not o else None,

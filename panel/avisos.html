@@ -51,8 +51,12 @@ function botCard(d) {
     : svc ? '<span class="pill warn">Arrancando…</span>' : '<span class="pill bad">Parado</span>';
   return `<section class="card"><h2>Bot de SimpleX</h2>${pill}
     <dl style="margin-top:12px"><dt>Servicio</dt><dd class="mono">simplex-bot: ${esc(d.service_active)}</dd>
+    ${d.bot_name ? `<dt>Nombre</dt><dd><b>${esc(d.bot_name)}</b></dd>` : ""}
     ${d.queued ? `<dt>En cola</dt><dd>${d.queued} aviso(s) pendientes de enviar</dd>` : ""}</dl>
     ${!d.connected && d.error ? `<div class="sub" style="margin-top:8px">${esc(d.error)}</div>` : ""}
+    ${d.connected ? `<div class="frm"><input class="field" id="botname" maxlength="50" placeholder="${esc("ASB " + (d.host || ""))}" value="${esc(BOTNAME ?? "")}" style="min-width:180px">
+      <button class="btn" id="rename">Cambiar nombre</button></div>
+      <div class="sub">Así aparece el bot en tu móvil. Útil si tienes varios ASB (por ejemplo «ASB Ubuntu», «ASB Debian»).</div>` : ""}
     ${!svc ? `<div class="notice" style="margin-top:10px">El servicio no está en marcha. Arráncalo en el terminal:<pre>${esc(d.start_cmd || "sudo systemctl start simplex-bot")}</pre></div>` : ""}
   </section>`;
 }
@@ -115,6 +119,12 @@ function render(d) {
     if (!confirm("El móvil dejará de recibir avisos y se borrará el contacto del bot. ¿Seguir?")) return;
     const j = await post({ action: "unlink" }); if (j) { msg("Desvinculado"); load(); }
   });
+  on("rename", async () => {
+    const name = ($("#botname").value || "").trim();
+    if (!name) return msg("Escribe el nombre nuevo", false);
+    const j = await post({ action: "rename", name });
+    if (j) { BOTNAME = null; msg("Nombre cambiado a «" + j.name + "»"); load(); }
+  });
   on("test", async () => { const j = await post({ action: "test" }, false); if (j) msg(j.message, j.ok); });
   on("save", async () => {
     const events = {};
@@ -132,7 +142,8 @@ async function load() {
     $("#meta").textContent = "Actualizado " + new Date().toLocaleTimeString("es-ES");
   } catch (e) { $("#meta").textContent = "Error: " + e; }
 }
-$("#app").addEventListener("input", (e) => { if (e.target.id !== "pw") editing = true; });
+let BOTNAME = null;   // lo escrito en el campo del nombre (sobrevive al refresco)
+$("#app").addEventListener("input", (e) => { if (e.target.id === "botname") { BOTNAME = e.target.value; return; } if (e.target.id !== "pw") editing = true; });
 load();
 // Mientras se espera a que el móvil escanee, o el bot arranca, refresca solo (sin pisar lo que estés editando).
 setInterval(() => { if (!editing && D && (D.pending || !D.connected)) load(); }, 3000);

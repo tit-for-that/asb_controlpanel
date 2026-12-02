@@ -3196,6 +3196,7 @@ AVISOS = AV.Avisos(HERE, {
 def avisos_data():
     st = AVISOS.status()
     st["service_active"] = SVC.is_active(AVISOS_SERVICE)
+    st["host"] = socket.gethostname()
     st["start_cmd"] = SVC.commands(AVISOS_SERVICE)["start"]
     if st["pending"]:
         st["pending"]["qr"] = qr_svg(st["pending"]["link"]).decode()
@@ -3211,6 +3212,10 @@ def avisos_action(data):
             return AVISOS.unlink()
         if a == "save":
             return {"ok": True, "settings": AVISOS.save_settings(data.get("settings") or {})}
+        if a == "rename":
+            r = AVISOS.rename(data.get("name"))
+            _log_change({"bot_simplex_nombre": r["name"]})
+            return r
     except (RuntimeError, ValueError, AV.WSError) as e:
         raise EditError(str(e))
     raise EditError("Acción no válida")
