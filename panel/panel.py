@@ -11,6 +11,7 @@ import os
 import re
 import hmac
 import shlex
+import socket
 import subprocess
 import threading
 import time
@@ -1958,6 +1959,7 @@ import ajustes as AJ  # noqa: E402
 PS = AJ.Settings(HERE)
 import xmr_retiro as XR  # noqa: E402
 import btc_spend as BS  # noqa: E402
+import backup as BK  # noqa: E402
 XP = XR.Pool(HERE / "xmr-sync", lambda: xmr_sources())
 
 VANITY_DIR = HERE / "vanity"
@@ -3205,7 +3207,7 @@ def needs_asb_password(path, data):
     """Acciones que piden SIEMPRE la contraseña de asb-controller, aunque esté desactivada para el resto:
     mover fondos, cambiar a dónde van, cambiar de wallet, ver claves y los ajustes del panel."""
     if not PS.get()["asb_password"]:
-        if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes"):
+        if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes", "/api/backup"):
             return True
         if path == "/api/identity" and data.get("action") in ("use_wallet", "use_internal_btc", "reveal", "trash", "fix_height"):
             return True
@@ -3220,7 +3222,8 @@ def ajustes_data():
     st = PS.get()
     return {**st, "has_panel_password": PANEL_PASSWORD_FILE.exists() and bool(PANEL_PASSWORD_FILE.read_text().strip()),
             "has_rpc_password": PASSWORD_FILE.exists(), "auth_file": str(asb_auth_file() or ""),
-            "rotation": dict(_rot), "sessions": sum(1 for e in _sessions.values() if e > time.time())}
+            "rotation": dict(_rot), "sessions": sum(1 for e in _sessions.values() if e > time.time()),
+            "backup": backup_info()}
 
 
 def asb_cmdline(pid):
@@ -3337,6 +3340,61 @@ def ajustes_action(data):
     if a == "rotate_asb":
         return rotate_asb_password(bool(data.get("force")))
     raise EditError("Acción desconocida")
+
+
+# ------------------------------------------------------------------ backups ---
+SIMPLEX_DIR = Path(os.environ.get("SIMPLEX_DIR", str(Path.home() / "simplex-bot")))
+_backup_lock = threading.Lock()
+
+
+def backup_sources():
+    return {"asb_home": ASB_HOME, "data_dir": asb_data_dir(), "auth_file": asb_auth_file() or (ASB_HOME / "rpc-auth"),
+            "panel_dir": HERE, "wallets_dir": WALLETS_DIR, "simplex_dir": SIMPLEX_DIR}
+
+
+def _service_texts():
+    out = {}
+    for name in (SERVICE, "asb-panel", "simplex-bot"):
+        if SVC.NAME == "systemd":
+            r = subprocess.run(["systemctl", "cat", name], capture_output=True, text=True)
+            if r.returncode == 0:
+                out[name] = r.stdout
+        else:
+            f = Path.home() / "Library" / "LaunchAgents" / f"{SVC.LAUNCHD_PREFIX}{name}.plist"
+            if f.exists():
+                out[name] = f.read_text()
+    return out
+
+
+def make_backup():
+    """Crea el .tar.bz2 en backups/.tmp y devuelve (ruta, nombre para descargar, manifiesto)."""
+    if not _backup_lock.acquire(blocking=False):
+        raise EditError("Ya se está creando un backup")
+    try:
+        tmp = HERE / "backups" / ".tmp"
+        tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for old in tmp.glob("*.tar.bz2"):
+            old.unlink(missing_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        name = f"asb-backup-{re.sub(r'[^A-Za-z0-9-]', '', socket.gethostname())[:24] or 'asb'}-{stamp}.tar.bz2"
+        pw = PASSWORD_FILE.read_text().strip() if PASSWORD_FILE.exists() else ""
+        meta = {"btc_network": btc_network(), "xmr_network": xmr_network(),
+                "peer_id": ((rpc_call("peer_id", pw).get("result") or {}).get("peer_id") if pw else None),
+                "xmr_address": _asb_xmr_address(), "xmr_active": wallets_state().get("xmr_active")}
+        man = BK.create(tmp / name, meta, _service_texts(), **backup_sources())
+        _log_change({"backup": name, "archivos": len(man["files"]), "bytes": man["total_bytes"]})
+        _notify(f"🗄️ Se ha descargado un backup completo del ASB desde el panel ({name}). Contiene las claves de las wallets.")
+        return tmp / name, name, man
+    finally:
+        _backup_lock.release()
+
+
+def backup_info():
+    try:
+        parts = BK.estimate(**backup_sources())
+    except OSError as e:
+        return {"error": str(e)}
+    return {"parts": parts, "total": sum(parts.values()), "simplex": (SIMPLEX_DIR / "data").is_dir()}
 
 
 def blocked(ip):
@@ -3589,6 +3647,20 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, withdraw_action(data))
             if path == "/api/ajustes":
                 return self._json(200, ajustes_action(data))
+            if path == "/api/backup":
+                f, name, man = make_backup()
+                try:
+                    self.send_response(200)
+                    for k, v in (("Content-Type", "application/x-bzip2"), ("Content-Length", str(f.stat().st_size)),
+                                 ("Content-Disposition", f'attachment; filename="{name}"'), ("Cache-Control", "no-store"),
+                                 ("X-Content-Type-Options", "nosniff"), ("X-Backup-Files", str(len(man["files"])))):
+                        self.send_header(k, v)
+                    self.end_headers()
+                    with open(f, "rb") as fh:
+                        shutil.copyfileobj(fh, self.wfile, 1 << 20)
+                finally:
+                    f.unlink(missing_ok=True)
+                return None
             if path == "/api/redeem-address":
                 return self._json(200, set_redeem_address(str(data.get("address") or "").strip()))
             if path == "/api/restart":

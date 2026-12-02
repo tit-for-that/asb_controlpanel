@@ -20,6 +20,7 @@ sudo systemctl restart asb-panel
 | `PANEL_BIND` | `0.0.0.0` | Dirección en la que escucha |
 | `PANEL_WITHDRAW` | (vacío) | Valor inicial de las retiradas mientras no se cambien en **Configuración → Panel** (`1`: activadas). Con `0` quedan **bloqueadas** y la página no puede activarlas ([panel.md](panel.md)) |
 | `MONERO_WALLET_RPC` | junto a `monero-wallet-cli` | Ruta de `monero-wallet-rpc` (para retirar XMR) |
+| `SIMPLEX_DIR` | `~/simplex-bot` | Carpeta del bot de SimpleX (entra en el backup) |
 | `MAKERS_REGISTRY_URL` | `https://api.unstoppableswap.net/api/list` | Registro público de makers que usa la página Mercado |
 | `PANEL_ALLOW` | `192.168.0.0/16,127.0.0.0/8,::1/128` | Redes que pueden conectar; las demás se cortan sin respuesta |
 

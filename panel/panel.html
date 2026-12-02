@@ -18,6 +18,10 @@
   .newpw code { font-size: 15px; overflow-wrap: anywhere; }
   .alert { color: var(--warn); margin-top: 8px; }
   .msg { margin-top: 8px; min-height: 1.2em; }
+  table.bk { width: 100%; font-size: 13px; margin: 10px 0 6px; }
+  table.bk td { padding: 6px 8px; vertical-align: top; }
+  table.bk td:first-child { font-weight: 600; white-space: nowrap; width: 1%; }
+  table.bk td.num { text-align: right; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
   main#app { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 1100px; }
   @media (max-width: 800px) { main#app { grid-template-columns: minmax(0, 1fr); } }
 </style>
@@ -96,6 +100,21 @@ function render() {
     ${!D.auth_file ? `<div class="alert">El ASB no arranca con <code>--rpc-auth-file</code>: aquí no se puede cambiar (usa <code>scripts/instalar-asb.sh</code>).</div>` : ""}
     <div style="margin-top:10px"><button class="btn" id="rotate" type="button" ${!D.auth_file || (D.rotation || {}).state === "esperando" ? "disabled" : ""}>Generar contraseña nueva</button></div>
     ${rotationLine(D.rotation)}<div class="msg" id="m-rot"></div></section>`;
+  const b = D.backup || {}, pr = b.parts || {};
+  const mb = (n) => n == null ? "—" : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB";
+  h += `<section class="card wide"><h2>Backups</h2>
+    <div class="sub">Un archivo <code>.tar.bz2</code> con todo lo necesario para dejar el ASB y el panel tal como están ahora, en este equipo o en otro.</div>
+    <table class="bk"><tbody>
+      <tr><td>ASB</td><td><code>config.toml</code>, <code>seed.pem</code> (de ahí salen sus claves), base de datos de swaps, wallet BTC, wallet Monero, claves del .onion y el verificador de la contraseña de asb-controller</td><td class="num">${mb(pr.asb)}</td></tr>
+      <tr><td>Panel</td><td>contraseñas, ajustes, libreta y reglas de retirada, avisos, nodo de reserva, minados, certificados HTTPS, historial de cambios y copias de las wallets Monero sincronizadas</td><td class="num">${mb(pr.panel)}</td></tr>
+      <tr><td>Carteras minadas</td><td>la colección completa, con sus claves</td><td class="num">${mb(pr.wallets)}</td></tr>
+      <tr><td>SimpleX</td><td>${b.simplex ? "el bot de avisos (no hay que volver a vincular el móvil)" : "no hay bot instalado"}</td><td class="num">${b.simplex ? mb(pr.simplex) : "—"}</td></tr>
+    </tbody></table>
+    <div class="sub">No van los logs ni la caché de Tor (se rehacen solos). Sin comprimir: ${mb(b.total)}; el archivo ocupa bastante menos.</div>
+    <div class="alert">⚠️ El archivo <b>no está cifrado</b>: quien lo tenga puede vaciar las wallets. Guárdalo en un sitio seguro (un USB cifrado, por ejemplo) y no lo subas a la nube ni lo envíes por correo.</div>
+    <div style="margin-top:10px"><button class="btn primary" id="bkdl" type="button">Descargar backup</button>
+      <span class="sub">Pide la contraseña de asb-controller, queda registrado y avisa por SimpleX. Para restaurarlo: <code>scripts/restaurar-backup.sh</code>.</span></div>
+    <div class="msg" id="m-bk"></div></section>`;
   $("#app").innerHTML = h;
 }
 
@@ -145,6 +164,22 @@ document.addEventListener("click", async (e) => {
   if (e.target.id === "copy") {
     try { await navigator.clipboard.writeText(NEWPW); e.target.textContent = "Copiada ✓"; }
     catch (_) { getSelection().selectAllChildren($("#npw")); }
+  }
+  if (e.target.id === "bkdl") {
+    const m = $("#m-bk"), btn = e.target;
+    const password = await askRpcPassword("Para descargar el backup completo (lleva las claves de las wallets).", { always: true });
+    if (!password) return;
+    btn.disabled = true; m.innerHTML = '<span class="sub">Creando el backup… (puede tardar un minuto)</span>';
+    try {
+      const r = await fetch("/api/backup", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ password }) });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || ("HTTP " + r.status)); }
+      const name = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "asb-backup.tar.bz2";
+      const blob = await r.blob(), url = URL.createObjectURL(blob), a = document.createElement("a");
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      m.innerHTML = `<span class="msg-ok">Descargado ✓ ${esc(name)} · ${(blob.size / 1048576).toFixed(1)} MB · ${esc(r.headers.get("X-Backup-Files") || "?")} archivos</span>`;
+    } catch (err) { m.innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+    btn.disabled = false;
   }
   if (e.target.id === "rotate") {
     if (!confirm("¿Generar otra contraseña de asb-controller? El ASB se reiniciará (unos segundos sin servicio) y la actual dejará de valer.")) return;

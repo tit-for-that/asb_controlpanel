@@ -1,0 +1,304 @@
+"""Backup completo del ASB y del panel en un .tar.bz2, y su restauración.
+
+Lo crea el panel (Configuración → Panel → Backups) y lo restaura scripts/restaurar-backup.sh (más adelante
+también la propia página). Contiene todo lo necesario para dejarlo tal como estaba:
+
+  asb-backup/manifest.json        qué hay, de dónde salió y la suma sha256 de cada archivo
+  asb-backup/asb/home/            archivos pequeños de la carpeta del ASB (config.toml, rpc-auth…)
+  asb-backup/asb/data/            seed.pem, base de datos de swaps, wallet BTC, wallet Monero y claves del .onion
+  asb-backup/asb/rpc-auth         el verificador de la contraseña de asb-controller, si está fuera de la carpeta del ASB
+  asb-backup/panel/               contraseñas, ajustes, libreta, avisos, nodo, minados, certificados, historial…
+  asb-backup/wallets/             la colección de carteras minadas (con sus claves)
+  asb-backup/simplex/             el bot de SimpleX (así no hay que volver a vincular el móvil)
+  asb-backup/servicios/           cómo estaban definidos los servicios (solo para consultar)
+
+No van: los logs (cientos de MB), la caché de Tor (se rehace sola), los binarios ni el código del panel.
+Las bases de datos SQLite se copian con la API de copia de SQLite: la copia es coherente aunque el ASB esté en marcha.
+
+¡SIN CIFRAR! Quien tenga el archivo tiene las claves de las wallets.
+"""
+import hashlib
+import io
+import json
+import os
+import platform
+import re
+import shutil
+import socket
+import sqlite3
+import sys
+import tarfile
+import tempfile
+import time
+from pathlib import Path
+
+VERSION = 1
+ROOT = "asb-backup"
+PANEL_FILES = ("rpc-password", "panel-password", "ajustes.json", "retiradas.json", "avisos.json", "avisos-state.json",
+               "gpu-remote.json", "node-backup.json", "node-history.jsonl", "price-history.jsonl")
+PANEL_DIRS = ("vanity", "tls", "backups", "xmr-sync/w")
+DATA_SKIP = ("logs", "tor/cache")
+HOME_MAX = 1024 * 1024   # de la carpeta del ASB solo los archivos sueltos pequeños (no binarios ni .tar)
+
+
+class BackupError(Exception):
+    pass
+
+
+def _is_sqlite(p):
+    try:
+        with open(p, "rb") as f:
+            return f.read(16) == b"SQLite format 3\x00"
+    except OSError:
+        return False
+
+
+def _sha(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def _walk(base, skip=()):
+    base = Path(base)
+    if base.is_file():
+        yield base, ""
+        return
+    for dirpath, dirnames, filenames in os.walk(base):
+        rel = Path(dirpath).relative_to(base).as_posix()
+        dirnames[:] = sorted(d for d in dirnames if not any((f"{rel}/{d}" if rel != "." else d).startswith(s) for s in skip)
+                             and d not in ("__pycache__", ".tmp"))
+        for fn in sorted(filenames):
+            p = Path(dirpath) / fn
+            if p.is_symlink() or not p.is_file():
+                continue
+            yield p, (Path(rel) / fn).as_posix() if rel != "." else fn
+
+
+class _Writer:
+    def __init__(self, tar, tmp):
+        self.tar, self.tmp, self.files, self.total = tar, Path(tmp), {}, 0
+
+    def add(self, src, arc):
+        src = Path(src)
+        if src.name.endswith(("-wal", "-shm", "-journal")) and _is_sqlite(Path(str(src).rsplit("-", 1)[0])):
+            return  # la copia de SQLite ya incluye lo que había en el WAL
+        real = src
+        if _is_sqlite(src):
+            snap = self.tmp / ("db-" + hashlib.sha1(arc.encode()).hexdigest())
+            try:
+                with sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=30) as a, sqlite3.connect(snap) as b:
+                    a.backup(b)
+                real = snap
+            except sqlite3.Error:
+                real = src  # cifrada o bloqueada: copia tal cual
+        st = src.stat()
+        info = tarfile.TarInfo(f"{ROOT}/{arc}")
+        info.size, info.mtime, info.mode = real.stat().st_size, int(st.st_mtime), st.st_mode & 0o777
+        with open(real, "rb") as f:
+            self.tar.addfile(info, f)
+        self.files[arc] = {"sha256": _sha(real), "size": info.size}
+        self.total += info.size
+        if real != src:
+            real.unlink(missing_ok=True)
+
+    def add_bytes(self, arc, data, mode=0o600):
+        info = tarfile.TarInfo(f"{ROOT}/{arc}")
+        info.size, info.mtime, info.mode = len(data), int(time.time()), mode
+        self.tar.addfile(info, io.BytesIO(data))
+        self.files[arc] = {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+
+
+def sources(asb_home, data_dir, auth_file, panel_dir, wallets_dir, simplex_dir):
+    """Lista (origen, ruta en el archivo, saltar) de todo lo que entra en el backup."""
+    asb_home, data_dir, panel_dir = Path(asb_home), Path(data_dir), Path(panel_dir)
+    out = []
+    if asb_home.is_dir():
+        for p in sorted(asb_home.iterdir()):
+            if p.is_file() and not p.is_symlink() and p.stat().st_size <= HOME_MAX and not p.name.endswith((".tar", ".gz", ".zip")):
+                out.append((p, f"asb/home/{p.name}", ()))
+    if auth_file and Path(auth_file).is_file() and Path(auth_file).parent.resolve() != asb_home.resolve():
+        out.append((Path(auth_file), "asb/rpc-auth", ()))
+    if data_dir.is_dir():
+        out.append((data_dir, "asb/data", DATA_SKIP))
+    for f in PANEL_FILES:
+        if (panel_dir / f).is_file():
+            out.append((panel_dir / f, f"panel/{f}", ()))
+    for d in PANEL_DIRS:
+        if (panel_dir / d).is_dir():
+            out.append((panel_dir / d, f"panel/{d}", ()))
+    if wallets_dir and Path(wallets_dir).is_dir():
+        out.append((Path(wallets_dir), "wallets", (".papelera",)))
+    if simplex_dir and (Path(simplex_dir) / "data").is_dir():
+        out.append((Path(simplex_dir) / "data", "simplex/data", ()))
+    return out
+
+
+def estimate(**kw):
+    """Tamaño (sin comprimir) por apartado, para enseñarlo en la página."""
+    parts = {}
+    for src, arc, skip in sources(**kw):
+        key = arc.split("/")[0]
+        parts[key] = parts.get(key, 0) + sum(p.stat().st_size for p, _ in _walk(src, skip))
+    return parts
+
+
+def create(out_path, meta, services=None, **kw):
+    """Escribe el .tar.bz2 en out_path (permisos 600). meta: datos para el manifiesto (versión, red, peer id…)."""
+    out_path = Path(out_path)
+    with tempfile.TemporaryDirectory(dir=out_path.parent) as tmp:
+        fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as raw, tarfile.open(fileobj=raw, mode="w:bz2", compresslevel=6) as tar:
+            w = _Writer(tar, tmp)
+            for src, arc, skip in sources(**kw):
+                for p, rel in _walk(src, skip):
+                    w.add(p, f"{arc}/{rel}" if rel else arc)
+            for name, text in (services or {}).items():
+                w.add_bytes(f"servicios/{name}.txt", text.encode(), 0o644)
+            man = {"version": VERSION, "created": int(time.time()), "host": socket.gethostname(), "platform": platform.system(),
+                   "paths": {k: str(v) if v else None for k, v in kw.items()}, **meta,
+                   "files": dict(w.files), "total_bytes": w.total}
+            w.add_bytes("manifest.json", json.dumps(man, indent=1, ensure_ascii=False).encode())
+    return man
+
+
+# ------------------------------------------------------------------ restaurar ---
+def _safe_members(tar):
+    for m in tar.getmembers():
+        name = m.name
+        if not (name == ROOT or name.startswith(ROOT + "/")) or name.startswith("/") or ".." in Path(name).parts:
+            raise BackupError(f"El archivo tiene una ruta no permitida: {name}")
+        if not (m.isfile() or m.isdir()):
+            raise BackupError(f"El archivo tiene un elemento no permitido (enlace o dispositivo): {name}")
+        yield m
+
+
+def read_manifest(archive):
+    with tarfile.open(archive, "r:bz2") as tar:
+        try:
+            f = tar.extractfile(f"{ROOT}/manifest.json")
+        except KeyError:
+            raise BackupError("No es un backup del panel (falta manifest.json)") from None
+        man = json.loads(f.read())
+    if man.get("version") != VERSION:
+        raise BackupError(f"Versión de backup desconocida: {man.get('version')}")
+    return man
+
+
+def extract(archive, dest):
+    """Extrae a dest y comprueba la suma de cada archivo con el manifiesto. Devuelve (manifiesto, carpeta raíz)."""
+    dest = Path(dest)
+    with tarfile.open(archive, "r:bz2") as tar:
+        members = list(_safe_members(tar))
+        for m in members:
+            m.mode = (m.mode & 0o700) | (0o700 if m.isdir() else 0)
+        tar.extractall(dest, members=members, filter="data" if hasattr(tarfile, "data_filter") else None)
+    root = dest / ROOT
+    for dirpath, _dirs, _files in os.walk(root):
+        os.chmod(dirpath, 0o700)  # llevan claves: solo tu usuario
+    man = json.loads((root / "manifest.json").read_text())
+    if man.get("version") != VERSION:
+        raise BackupError(f"Versión de backup desconocida: {man.get('version')}")
+    for arc, info in man["files"].items():
+        p = root / arc
+        if not p.is_file() or _sha(p) != info["sha256"]:
+            raise BackupError(f"El archivo está dañado o incompleto: {arc}")
+    return man, root
+
+
+def _retarget_data_dir(config, new_data):
+    """Cambia data.dir en config.toml (sección [data]) si el destino es otra carpeta."""
+    txt = config.read_text()
+    out, sect, done = [], None, False
+    for line in txt.splitlines(keepends=True):
+        m = re.match(r"\s*\[([^\]]+)\]", line)
+        if m:
+            sect = m.group(1).strip()
+        if sect == "data" and re.match(r"\s*dir\s*=", line) and not done:
+            line = f'dir = "{new_data}/"\n'
+            done = True
+        out.append(line)
+    config.write_text("".join(out))
+
+
+def restore(archive, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, previous_dir, log=print):
+    """Restaura con los servicios PARADOS. Lo que hubiera se mueve a previous_dir (no se borra nada).
+    Devuelve el manifiesto."""
+    asb_home, panel_dir, previous_dir = Path(asb_home), Path(panel_dir), Path(previous_dir)
+    work = Path(tempfile.mkdtemp(prefix=".restaurar-", dir=asb_home.parent))
+    os.chmod(work, 0o700)
+    try:
+        man, root = extract(archive, work)
+        log(f"Backup de {man.get('host')} del {time.strftime('%Y-%m-%d %H:%M', time.localtime(man['created']))}, "
+            f"{len(man['files'])} archivos, comprobados")
+        previous_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+        def put(src, dst):
+            dst = Path(dst)
+            if not Path(src).exists():
+                return
+            if dst.exists():
+                keep = previous_dir / dst.relative_to(Path.home()) if dst.is_relative_to(Path.home()) else previous_dir / dst.name
+                keep.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                shutil.move(str(dst), str(keep))
+            dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+            log(f"  {dst}")
+
+        # Carpeta de datos: la de config.toml si estaba dentro de la carpeta del ASB, o la misma ruta si se puede usar.
+        old_home, old_data = Path(man["paths"]["asb_home"]), Path(man["paths"]["data_dir"])
+        new_data = asb_home / old_data.relative_to(old_home) if old_data.is_relative_to(old_home) else old_data
+        if not new_data.is_relative_to(asb_home) and not os.access(new_data.parent if new_data.parent.exists() else new_data.parent.parent, os.W_OK):
+            new_data = asb_home / "data"
+        asb_home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for p in sorted((root / "asb" / "home").glob("*")) if (root / "asb" / "home").exists() else []:
+            put(p, asb_home / p.name)
+        if (asb_home / "config.toml").exists() and str(new_data) != str(old_data):
+            _retarget_data_dir(asb_home / "config.toml", new_data)
+            log(f"  config.toml: carpeta de datos cambiada a {new_data}")
+        put(root / "asb" / "data", new_data)
+        if (root / "asb" / "rpc-auth").exists():
+            put(root / "asb" / "rpc-auth", auth_file)
+        elif auth_file and Path(auth_file).resolve() != (asb_home / "rpc-auth").resolve() and (asb_home / "rpc-auth").exists():
+            shutil.copy2(asb_home / "rpc-auth", auth_file)
+        for p in sorted((root / "panel").iterdir()) if (root / "panel").exists() else []:
+            if p.name == "xmr-sync":
+                put(p / "w", panel_dir / "xmr-sync" / "w")
+            else:
+                put(p, panel_dir / p.name)
+        if wallets_dir:
+            put(root / "wallets", wallets_dir)
+        if simplex_dir and (root / "simplex" / "data").exists():
+            put(root / "simplex" / "data", Path(simplex_dir) / "data")
+        return man
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def main(argv):
+    import argparse
+    ap = argparse.ArgumentParser(description="Restaura un backup del panel ASB (con los servicios parados).")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("ver")
+    s.add_argument("archivo")
+    r = sub.add_parser("restaurar")
+    r.add_argument("archivo")
+    for a in ("asb-home", "auth-file", "panel", "wallets", "simplex", "anterior"):
+        r.add_argument("--" + a, required=a in ("asb-home", "panel", "anterior"))
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "ver":
+            m = read_manifest(a.archivo)
+            print(json.dumps({k: v for k, v in m.items() if k != "files"} | {"archivos": len(m["files"])}, indent=1, ensure_ascii=False))
+            return 0
+        restore(a.archivo, a.asb_home, a.auth_file or str(Path(a.asb_home) / "rpc-auth"), a.panel, a.wallets, a.simplex, a.anterior)
+        return 0
+    except (BackupError, tarfile.TarError, OSError, ValueError) as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

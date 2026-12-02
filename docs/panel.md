@@ -67,3 +67,39 @@ Si hay swaps en curso, el panel avisa antes de reiniciar. Cuando el ASB vuelve:
 - si la rechaza y sigue aceptando la anterior, el panel **deshace el cambio solo**.
 
 Solo funciona si el ASB arranca con `--rpc-auth-file`, como lo deja `scripts/instalar-asb.sh`. Si no, la página lo indica y la contraseña se cambia volviendo a ejecutar ese script.
+
+## Backups
+
+**Descargar backup** crea un archivo `.tar.bz2` con todo lo necesario para dejar el ASB y el panel tal como están, en este equipo o en otro:
+
+- **ASB**: `config.toml`, `seed.pem` (de ahí salen sus claves), la base de datos de swaps, la wallet BTC, la wallet Monero, las claves del .onion y el verificador de la contraseña de asb-controller (`rpc-auth`).
+- **Panel**: contraseñas, ajustes, libreta y reglas de retirada, avisos, nodo de reserva, minados, certificados HTTPS, historial de cambios y las copias de las wallets Monero sincronizadas.
+- **Carteras minadas**: la colección completa, con sus claves.
+- **SimpleX**: el bot de avisos, para no tener que volver a vincular el móvil.
+- Cómo estaban definidos los servicios, solo para consultarlo.
+
+No van los logs ni la caché de Tor (se rehacen solos), ni los programas ni el código del panel. Las bases de datos se copian de forma coherente aunque el ASB esté funcionando. Cada archivo lleva su suma sha256 en `manifest.json`.
+
+Pide la contraseña de asb-controller, queda en `cambios.log` y se avisa por SimpleX.
+
+> ⚠️ **El archivo no está cifrado.** Quien lo tenga puede vaciar las wallets. Guárdalo en un sitio seguro, como un USB cifrado, y no lo subas a la nube ni lo envíes por correo.
+
+### Restaurar
+
+En un equipo con el panel y el ASB instalados (`install.sh`):
+
+```bash
+scripts/restaurar-backup.sh asb-backup-….tar.bz2
+```
+
+El script:
+1. comprueba el archivo y enseña de qué equipo y fecha es;
+2. pide que escribas «restaurar» para seguir;
+3. para el panel, el ASB y el bot de SimpleX;
+4. mueve lo que hubiera a `~/restaurar-anterior-FECHA/` (no borra nada) y pone el backup en su sitio;
+5. vuelve a arrancar los servicios.
+
+Si el backup viene de otra carpeta o de otro usuario, ajusta solo la carpeta de datos de `config.toml`. Un archivo dañado o manipulado se rechaza antes de tocar nada.
+
+Si restauras en otro equipo, **para el ASB del equipo original**: dos ASB a la vez con las mismas claves se pisan (mismo Peer ID y mismo .onion).
+
