@@ -85,7 +85,21 @@ Pide la contraseña de asb-controller, queda en `cambios.log` y se avisa por Sim
 
 > ⚠️ **El archivo no está cifrado.** Quien lo tenga puede vaciar las wallets. Guárdalo en un sitio seguro, como un USB cifrado, y no lo subas a la nube ni lo envíes por correo.
 
-### Restaurar
+### Restaurar desde la web
+
+En **Configuración → Panel → Restaurar backup**, sube un archivo descargado en **Backups**:
+
+1. **Subir y revisar** (con la contraseña de asb-controller): el panel comprueba la suma de cada archivo y te enseña qué contiene comparado con lo que hay ahora (equipo, fecha, red, Peer ID, wallet Monero, carteras minadas). Avisa si es de otro equipo o de otra identidad, si es de otra red o si hay swaps en curso. **Todavía no cambia nada.**
+2. Escribe «restaurar» y pulsa **Restaurar** (otra vez con la contraseña).
+   - Se paran el ASB y el bot de SimpleX.
+   - Lo que hay ahora se mueve a `~/restaurar-anterior-FECHA/`: no se borra nada.
+   - Se pone el backup en su sitio.
+   - El ASB y el bot arrancan solos, y el panel se reinicia.
+3. Vuelve a entrar con la **contraseña del panel del backup**. Si el backup venía de otro equipo, el navegador puede avisar del certificado HTTPS (es el del otro equipo).
+
+Con swaps en curso no se restaura (cambia la base de datos de swaps), salvo que marques que quieres hacerlo igualmente.
+
+### Restaurar desde la terminal
 
 En un equipo con el panel y el ASB instalados (`install.sh`):
 

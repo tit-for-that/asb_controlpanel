@@ -21,7 +21,7 @@ Panel web para administrar un **ASB de [eigenwallet](https://github.com/eigenwal
 | **Updates** | Avisa de versiones nuevas del ASB y da los pasos para actualizar (con verificación de firma) |
 | **Avisos** | Notificaciones en el móvil por **SimpleX** (cifradas de extremo a extremo) |
 | **Configuración** | Edición segura de una lista cerrada de parámetros del `config.toml` |
-| **Panel** | Ajustes del propio panel: activar las retiradas de BTC y XMR, pedir o no las contraseñas, cambiar la del panel, generar otra de `asb-controller` y **descargar un backup completo** para restaurarlo con `scripts/restaurar-backup.sh` → [docs/panel.md](docs/panel.md) |
+| **Panel** | Ajustes del propio panel: activar las retiradas de BTC y XMR, pedir o no las contraseñas, cambiar la del panel, generar otra de `asb-controller` y **descargar un backup completo** y **restaurarlo subiéndolo** (o con `scripts/restaurar-backup.sh`) → [docs/panel.md](docs/panel.md) |
 
 Diseño de seguridad:
 - **Nunca muestra seeds ni claves del ASB.** Las únicas claves que se pueden ver son las de las direcciones que mines tú, con contraseña.

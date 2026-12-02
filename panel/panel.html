@@ -115,8 +115,110 @@ function render() {
     <div style="margin-top:10px"><button class="btn primary" id="bkdl" type="button">Descargar backup</button>
       <span class="sub">Pide la contraseña de asb-controller, queda registrado y avisa por SimpleX. Para restaurarlo: <code>scripts/restaurar-backup.sh</code>.</span></div>
     <div class="msg" id="m-bk"></div></section>`;
+  h += `<section class="card wide" id="rs"><h2>Restaurar backup</h2>${restoreBox()}</section>`;
   $("#app").innerHTML = h;
 }
+
+// ------------------------------------------------------------ restaurar ---
+let RS = null, RS_DONE = null, RS_UP = null;   // resumen del backup subido, resultado, progreso de subida
+const fmtDate2 = (t) => t ? new Date(t * 1000).toLocaleString("es-ES") : "—";
+function restoreBox() {
+  if (RS_DONE) return `<div class="msg-ok"><b>${esc(RS_DONE.message)}</b></div>
+    <div class="sub" style="margin-top:6px">Lo que había antes está en <code>${esc(RS_DONE.previous_dir)}</code> (no se ha borrado nada).
+      Entra otra vez con la <b>contraseña del panel del backup</b>. Si el backup venía de otro equipo, el navegador puede avisar del certificado HTTPS.</div>
+    <div class="sub" id="rs-wait" style="margin-top:6px">Esperando a que el panel vuelva…</div>`;
+  if (!RS) return `<div class="sub">Sube un archivo descargado en <b>Backups</b> para dejar el ASB y el panel como estaban entonces.
+      Primero se comprueba y se te enseña qué contiene: nada cambia hasta que confirmes.</div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">
+      <input type="file" id="rsfile" accept=".bz2,.tar.bz2,application/x-bzip2" class="field" style="max-width:360px">
+      <button class="btn" id="rsup" type="button">Subir y revisar</button></div>
+    ${RS_UP != null ? `<div class="bar" style="height:6px;border-radius:3px;background:var(--line);margin-top:10px;max-width:420px"><div style="height:100%;border-radius:3px;background:var(--accent);width:${RS_UP}%"></div></div>
+      <div class="sub">${RS_UP < 100 ? `Subiendo… ${RS_UP}%` : "Comprobando el backup (suma de cada archivo)…"}</div>` : ""}
+    <div class="msg" id="m-rs"></div>`;
+  const c = RS.current || {}, row = (l, a, b, warn) => `<tr><td>${l}</td><td>${a}</td><td>${b}</td><td>${warn ? '<span class="bad">⚠️</span>' : ""}</td></tr>`;
+  const short = (x) => x ? `<code>${esc(String(x).slice(0, 12))}…${esc(String(x).slice(-6))}</code>` : "—";
+  const otherId = RS.peer_id && c.peer_id && RS.peer_id !== c.peer_id;
+  const netDiff = (RS.btc_network && RS.btc_network !== c.btc_network) || (RS.xmr_network && RS.xmr_network !== c.xmr_network);
+  return `<div class="sub">Backup comprobado: <b>${esc(RS.files)}</b> archivos, todos con su suma correcta.</div>
+    <table class="bk"><thead><tr><th></th><th>En el backup</th><th>Ahora</th><th></th></tr></thead><tbody>
+      ${row("Equipo", esc(RS.host), esc(c.host), RS.host !== c.host)}
+      ${row("Fecha", fmtDate2(RS.created), "—")}
+      ${row("Red", `BTC ${esc(RS.btc_network || "?")} · XMR ${esc(RS.xmr_network || "?")}`, `BTC ${esc(c.btc_network)} · XMR ${esc(c.xmr_network)}`, netDiff)}
+      ${row("Peer ID", short(RS.peer_id), short(c.peer_id), otherId)}
+      ${row("Wallet Monero del ASB", short(RS.xmr_address), short(c.xmr_address), RS.xmr_address && c.xmr_address && RS.xmr_address !== c.xmr_address)}
+      ${row("Carteras minadas", `${RS.mined_btc} BTC · ${RS.mined_xmr} XMR`, "—")}
+      ${row("SimpleX", RS.has.simplex ? "sí" : "no", "—")}
+    </tbody></table>
+    ${otherId || RS.host !== c.host ? `<div class="alert">⚠️ El backup es de <b>otra identidad u otro equipo</b>: este ASB pasará a ser aquel (mismo Peer ID, .onion y wallets). Si el original sigue funcionando, páralo: dos ASB con las mismas claves se pisan.</div>` : ""}
+    ${netDiff ? `<div class="alert">⚠️ El backup es de otra red que la de ahora: el ASB arrancará con la red del backup.</div>` : ""}
+    ${c.swaps ? `<div class="alert">⚠️ Hay ${c.swaps} swap(s) que podrían estar en curso: restaurar cambia la base de datos de swaps y se perderían. Mejor espera a que terminen.</div>` : ""}
+    <div class="sub" style="margin-top:8px">Al restaurar:</div>
+    <ol class="sub" style="margin:4px 0 0 18px;padding:0">
+      <li>se para el ASB y el bot de SimpleX (sin swaps en curso);</li>
+      <li>lo que hay ahora se mueve a <code>~/restaurar-anterior-FECHA/</code> (no se borra nada) y se pone el backup en su sitio;</li>
+      <li>el ASB y el bot vuelven a arrancar solos y el panel se reinicia: entrarás con la contraseña del panel <b>del backup</b>.</li></ol>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">
+      <input class="field" id="rsconf" placeholder="Escribe «restaurar»" autocomplete="off" style="max-width:200px">
+      ${c.swaps || c.swaps == null ? `<label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="rsforce"> Restaurar aunque ${c.swaps == null ? "no se pueda comprobar si hay swaps" : "haya swaps"}</label>` : ""}
+      <button class="btn primary" id="rsgo" type="button">Restaurar</button>
+      <button class="btn" id="rscancel" type="button">Cancelar</button></div>
+    <div class="msg" id="m-rs"></div>`;
+}
+function rsRender() { const el = $("#rs"); if (el) el.innerHTML = `<h2>Restaurar backup</h2>${restoreBox()}`; }
+
+function rsUpload(file, password) {
+  return new Promise((resolve) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/backup/upload");
+    x.setRequestHeader("X-Panel", "1"); x.setRequestHeader("X-Password", password);
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.upload.onprogress = (e) => { if (e.lengthComputable) { const v = Math.floor(e.loaded / e.total * 100); if (v !== RS_UP) { RS_UP = v; rsRender(); } } };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (_) {} resolve({ ok: x.status === 200, status: x.status, j }); };
+    x.onerror = () => resolve({ ok: false, status: 0, j: { error: "Se cortó la conexión" } });
+    x.send(file);
+  });
+}
+
+async function rsWaitBack() {
+  await new Promise(r => setTimeout(r, 6000));
+  for (let i = 0; i < 60; i++) {
+    try { const r = await fetch("/login", { cache: "no-store" }); if (r.ok) { location.href = "/login"; return; } } catch (_) {}
+    const w = $("#rs-wait"); if (w) w.textContent = `Esperando a que el panel vuelva… (${i * 2 + 6} s)`;
+    await new Promise(r => setTimeout(r, 2000));
+  }
+  const w = $("#rs-wait"); if (w) w.innerHTML = 'El panel tarda en volver. Recarga la página en un momento; si no carga, mira su servicio (<code>systemctl status asb-panel</code>).';
+}
+
+document.addEventListener("click", async (e) => {
+  if (e.target.id === "rsup") {
+    const f = $("#rsfile")?.files?.[0];
+    if (!f) return void ($("#m-rs").innerHTML = '<span class="bad">Elige el archivo del backup.</span>');
+    const password = await askRpcPassword("Para subir y revisar un backup (todavía no se cambia nada).", { always: true });
+    if (!password) return;
+    RS_UP = 0; rsRender();
+    const r = await rsUpload(f, password);
+    RS_UP = null;
+    if (!r.ok) { rsRender(); $("#m-rs").innerHTML = `<span class="bad">${esc(r.j.error || "HTTP " + r.status)}</span>`; return; }
+    RS = r.j; rsRender(); $("#rs")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  if (e.target.id === "rscancel") {
+    await fetch("/api/backup/cancel", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ token: RS?.token }) });
+    RS = null; rsRender();
+  }
+  if (e.target.id === "rsgo") {
+    if (($("#rsconf")?.value || "").trim().toLowerCase() !== "restaurar") return void ($("#m-rs").innerHTML = '<span class="bad">Escribe «restaurar» para confirmar.</span>');
+    const password = await askRpcPassword("Para RESTAURAR el backup (se para el ASB y se cambian sus archivos).", { always: true });
+    if (!password) return;
+    e.target.disabled = true; $("#m-rs").innerHTML = '<span class="sub">Restaurando…</span>';
+    try {
+      const r = await fetch("/api/backup/restore", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
+        body: JSON.stringify({ token: RS.token, force: !!$("#rsforce")?.checked, password }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+      RS = null; RS_DONE = j; rsRender(); rsWaitBack();
+    } catch (err) { e.target.disabled = false; $("#m-rs").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+  }
+});
 
 async function load() {
   const r = await fetch("/api/ajustes", { cache: "no-store" });

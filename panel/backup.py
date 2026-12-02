@@ -114,7 +114,7 @@ class _Writer:
         self.files[arc] = {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
 
 
-def sources(asb_home, data_dir, auth_file, panel_dir, wallets_dir, simplex_dir):
+def sources(asb_home, data_dir, auth_file, panel_dir, wallets_dir, simplex_dir, config_file=None):
     """Lista (origen, ruta en el archivo, saltar) de todo lo que entra en el backup."""
     asb_home, data_dir, panel_dir = Path(asb_home), Path(data_dir), Path(panel_dir)
     out = []
@@ -122,6 +122,8 @@ def sources(asb_home, data_dir, auth_file, panel_dir, wallets_dir, simplex_dir):
         for p in sorted(asb_home.iterdir()):
             if p.is_file() and not p.is_symlink() and p.stat().st_size <= HOME_MAX and not p.name.endswith((".tar", ".gz", ".zip")):
                 out.append((p, f"asb/home/{p.name}", ()))
+    if config_file and Path(config_file).is_file() and Path(config_file).resolve().parent != asb_home.resolve():
+        out.append((Path(config_file), "asb/config.toml", ()))  # config.toml fuera de la carpeta del ASB
     if auth_file and Path(auth_file).is_file() and Path(auth_file).parent.resolve() != asb_home.resolve():
         out.append((Path(auth_file), "asb/rpc-auth", ()))
     if data_dir.is_dir():
@@ -289,16 +291,35 @@ def _retarget_data_dir(config, new_data):
     config.write_text("".join(out))
 
 
-def restore(archive, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, previous_dir, log=print):
-    """Restaura con los servicios PARADOS. Lo que hubiera se mueve a previous_dir (no se borra nada).
-    Devuelve el manifiesto."""
-    asb_home, panel_dir, previous_dir = Path(asb_home), Path(panel_dir), Path(previous_dir)
-    work = Path(tempfile.mkdtemp(prefix=".restaurar-", dir=asb_home.parent))
+def stage(archive, near):
+    """Extrae y comprueba el backup en una carpeta temporal junto a «near» (mismo disco: luego todo son
+    renombrados rápidos). Devuelve (carpeta temporal, manifiesto, raíz). Quien llama borra la carpeta."""
+    work = Path(tempfile.mkdtemp(prefix=".restaurar-", dir=near))
     os.chmod(work, 0o700)
     try:
         man, root = extract(archive, work)
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    return work, man, root
+
+
+def restore(archive, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, previous_dir, log=print, config_file=None):
+    """Restaura con los servicios PARADOS. Lo que hubiera se mueve a previous_dir (no se borra nada).
+    Devuelve el manifiesto."""
+    work, man, root = stage(archive, Path(asb_home).parent)
+    try:
         log(f"Backup de {man.get('host')} del {time.strftime('%Y-%m-%d %H:%M', time.localtime(man['created']))}, "
             f"{len(man['files'])} archivos, comprobados")
+        return apply(man, root, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, previous_dir, log, config_file)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def apply(man, root, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, previous_dir, log=print, config_file=None):
+    """Pone en su sitio un backup ya extraído y comprobado (stage). Con los servicios parados: solo mueve carpetas."""
+    asb_home, panel_dir, previous_dir, root = Path(asb_home), Path(panel_dir), Path(previous_dir), Path(root)
+    if True:
         previous_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
         def put(src, dst):
@@ -306,7 +327,8 @@ def restore(archive, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, p
             if not Path(src).exists():
                 return
             if dst.exists():
-                keep = previous_dir / dst.relative_to(Path.home()) if dst.is_relative_to(Path.home()) else previous_dir / dst.name
+                keep = (previous_dir / dst.relative_to(Path.home()) if dst.is_relative_to(Path.home())
+                        else previous_dir / "fuera-de-home" / dst.relative_to(dst.anchor))
                 keep.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 shutil.move(str(dst), str(keep))
             dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -321,8 +343,13 @@ def restore(archive, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, p
         asb_home.mkdir(mode=0o700, parents=True, exist_ok=True)
         for p in sorted((root / "asb" / "home").glob("*")) if (root / "asb" / "home").exists() else []:
             put(p, asb_home / p.name)
-        if (asb_home / "config.toml").exists() and str(new_data) != str(old_data):
-            _retarget_data_dir(asb_home / "config.toml", new_data)
+        cfg = Path(config_file) if config_file else asb_home / "config.toml"
+        if (root / "asb" / "config.toml").exists():
+            put(root / "asb" / "config.toml", cfg)
+        elif cfg != asb_home / "config.toml" and (asb_home / "config.toml").exists():
+            put(asb_home / "config.toml", cfg)  # en el backup estaba en la carpeta del ASB; aquí el ASB la lee de otro sitio
+        if cfg.exists() and str(new_data) != str(old_data):
+            _retarget_data_dir(cfg, new_data)
             log(f"  config.toml: carpeta de datos cambiada a {new_data}")
         put(root / "asb" / "data", new_data)
         if (root / "asb" / "rpc-auth").exists():
@@ -339,8 +366,6 @@ def restore(archive, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, p
         if simplex_dir and (root / "simplex" / "data").exists():
             put(root / "simplex" / "data", Path(simplex_dir) / "data")
         return man
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
 
 
 def main(argv):
@@ -351,7 +376,7 @@ def main(argv):
     s.add_argument("archivo")
     r = sub.add_parser("restaurar")
     r.add_argument("archivo")
-    for a in ("asb-home", "auth-file", "panel", "wallets", "simplex", "anterior"):
+    for a in ("asb-home", "auth-file", "config", "panel", "wallets", "simplex", "anterior"):
         r.add_argument("--" + a, required=a in ("asb-home", "panel", "anterior"))
     a = ap.parse_args(argv)
     try:
@@ -359,7 +384,8 @@ def main(argv):
             m = read_manifest(a.archivo)
             print(json.dumps({k: v for k, v in m.items() if k != "files"} | {"archivos": len(m["files"])}, indent=1, ensure_ascii=False))
             return 0
-        restore(a.archivo, a.asb_home, a.auth_file or str(Path(a.asb_home) / "rpc-auth"), a.panel, a.wallets, a.simplex, a.anterior)
+        restore(a.archivo, a.asb_home, a.auth_file or str(Path(a.asb_home) / "rpc-auth"), a.panel, a.wallets, a.simplex, a.anterior,
+                config_file=a.config)
         return 0
     except (BackupError, tarfile.TarError, OSError, ValueError) as e:
         print(f"ERROR: {e}", file=sys.stderr)

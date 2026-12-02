@@ -47,6 +47,7 @@ else
   AUTH="$(systemctl show "$ASB_SERVICE" -p ExecStart --value 2>/dev/null | grep -o -- '--rpc-auth-file [^ ;]*' | cut -d' ' -f2 || true)"
 fi
 AUTH="${AUTH:-$ASB_HOME/rpc-auth}"
+CONFIG="${ASB_CONFIG_FILE:-$(env_of_panel ASB_CONFIG_FILE)}"; CONFIG="${CONFIG:-$ASB_HOME/config.toml}"
 PY=python3; [ -x "$PANEL_APP/.venv/bin/python" ] && PY="$PANEL_APP/.venv/bin/python"
 [ -f "$PANEL_APP/backup.py" ] || PANEL_APP_CODE="$REPO/panel"
 CODE="${PANEL_APP_CODE:-$PANEL_APP}"
@@ -56,7 +57,7 @@ say "Backup"
 cat <<EOF
 
   Se va a restaurar en este equipo:
-    ASB            $ASB_HOME   (verificador RPC: $AUTH)
+    ASB            $ASB_HOME   (config: $CONFIG · verificador RPC: $AUTH)
     Panel          $PANEL_APP
     Carteras       $WALLETS_DIR
     SimpleX        $SIMPLEX_DIR
@@ -77,7 +78,7 @@ done
 
 say "Restaurando"
 PREV="$HOME/restaurar-anterior-$(date +%Y%m%d-%H%M%S)"
-if ! "$PY" -I "$CODE/backup.py" restaurar "$FILE" --asb-home "$ASB_HOME" --auth-file "$AUTH" --panel "$PANEL_APP" \
+if ! "$PY" -I "$CODE/backup.py" restaurar "$FILE" --asb-home "$ASB_HOME" --auth-file "$AUTH" --config "$CONFIG" --panel "$PANEL_APP" \
      --wallets "$WALLETS_DIR" --simplex "$SIMPLEX_DIR" --anterior "$PREV"; then
   warn "La restauración no terminó. Lo que se hubiera movido está en $PREV"
   for s in $STOPPED; do svc_start "$s" || true; done

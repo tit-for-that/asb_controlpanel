@@ -11,6 +11,7 @@ import os
 import re
 import hmac
 import shlex
+import tarfile
 import socket
 import subprocess
 import threading
@@ -3207,7 +3208,7 @@ def needs_asb_password(path, data):
     """Acciones que piden SIEMPRE la contraseña de asb-controller, aunque esté desactivada para el resto:
     mover fondos, cambiar a dónde van, cambiar de wallet, ver claves y los ajustes del panel."""
     if not PS.get()["asb_password"]:
-        if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes", "/api/backup"):
+        if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes", "/api/backup", "/api/backup/restore"):
             return True
         if path == "/api/identity" and data.get("action") in ("use_wallet", "use_internal_btc", "reveal", "trash", "fix_height"):
             return True
@@ -3349,7 +3350,7 @@ _backup_lock = threading.Lock()
 
 def backup_sources():
     return {"asb_home": ASB_HOME, "data_dir": asb_data_dir(), "auth_file": asb_auth_file() or (ASB_HOME / "rpc-auth"),
-            "panel_dir": HERE, "wallets_dir": WALLETS_DIR, "simplex_dir": SIMPLEX_DIR}
+            "panel_dir": HERE, "wallets_dir": WALLETS_DIR, "simplex_dir": SIMPLEX_DIR, "config_file": CONFIG_FILE}
 
 
 def _service_texts():
@@ -3387,6 +3388,103 @@ def make_backup():
         return tmp / name, name, man
     finally:
         _backup_lock.release()
+
+
+MAX_UPLOAD = 2 * 1024 ** 3
+_restore = {}           # token -> {"work", "man", "root", "t"}: backup subido, extraído y comprobado, pendiente de confirmar
+
+
+def _restore_cleanup(keep=None):
+    for t in [t for t, v in _restore.items() if t != keep or time.time() - v["t"] > 1800]:
+        shutil.rmtree(_restore.pop(t)["work"], ignore_errors=True)
+
+
+def restore_upload(rfile, length):
+    """Guarda el archivo subido, lo extrae y lo comprueba (sin tocar nada todavía). Devuelve el resumen y un código."""
+    if not 0 < length <= MAX_UPLOAD:
+        raise EditError("El archivo está vacío o es demasiado grande")
+    if not _backup_lock.acquire(blocking=False):
+        raise EditError("Ya se está creando o revisando un backup")
+    try:
+        _restore_cleanup()
+        tmp = HERE / "backups" / ".tmp"
+        tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
+        up = tmp / f"subida-{secrets.token_hex(6)}.tar.bz2"
+        fd = os.open(up, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        left = length
+        with os.fdopen(fd, "wb") as f:
+            while left:
+                b = rfile.read(min(left, 1 << 20))
+                if not b:
+                    break
+                f.write(b)
+                left -= len(b)
+        try:
+            if left:
+                raise EditError("La subida se cortó: vuelve a intentarlo")
+            work, man, root = BK.stage(up, ASB_HOME.parent)
+        except (BK.BackupError, tarfile.TarError, EOFError, OSError, ValueError, KeyError) as e:
+            raise EditError(f"No es un backup válido del panel: {e}") from None
+        finally:
+            up.unlink(missing_ok=True)
+    finally:
+        _backup_lock.release()
+    tok = secrets.token_urlsafe(18)
+    _restore[tok] = {"work": work, "man": man, "root": root, "t": time.time()}
+    pw = PASSWORD_FILE.read_text().strip() if PASSWORD_FILE.exists() else ""
+    cur_peer = (rpc_call("peer_id", pw).get("result") or {}).get("peer_id") if pw else None
+    try:
+        sw = active_swaps()
+        swaps = len(sw) if sw is not None else None
+    except EditError:
+        swaps = None
+    count = lambda kind: len([d for d in (root / "wallets" / kind).glob("*") if d.is_dir()]) if (root / "wallets" / kind).is_dir() else 0  # noqa: E731
+    return {"ok": True, "token": tok, "host": man.get("host"), "created": man.get("created"), "platform": man.get("platform"),
+            "files": len(man["files"]), "bytes": man.get("total_bytes"),
+            "btc_network": man.get("btc_network"), "xmr_network": man.get("xmr_network"),
+            "peer_id": man.get("peer_id"), "xmr_address": man.get("xmr_address"),
+            "has": {k: (root / k).exists() for k in ("asb", "panel", "wallets", "simplex")},
+            "seed": (root / "asb" / "data" / "seed.pem").exists(), "mined_btc": count("btc"), "mined_xmr": count("xmr"),
+            "current": {"host": socket.gethostname(), "btc_network": btc_network(), "xmr_network": xmr_network(),
+                        "peer_id": cur_peer, "xmr_address": _asb_xmr_address(), "swaps": swaps},
+            "previous_dir": str(Path.home() / "restaurar-anterior-FECHA")}
+
+
+def restore_apply(tok, force=False):
+    """Para el ASB y el bot de SimpleX, cambia las carpetas por las del backup y reinicia el panel."""
+    r = _restore.get(str(tok or ""))
+    if not r:
+        raise EditError("El backup subido ya no está (caducó o se canceló): vuelve a subirlo")
+    try:
+        sw = active_swaps()
+    except EditError:
+        if not force:
+            raise
+        sw = None
+    if sw and not force:
+        raise EditError(f"Hay {len(sw)} swap(s) que podrían estar en curso: restaurar cambia la base de datos de swaps. Espera a que terminen.")
+    _restore.pop(tok, None)
+    src = backup_sources()
+    XP.stop()
+    prev = Path.home() / f"restaurar-anterior-{time.strftime('%Y%m%d-%H%M%S')}"
+    logs = []
+    spid = SVC.pid("simplex-bot")
+    if spid:
+        try:
+            os.kill(spid, 15)
+        except OSError:
+            pass
+    try:
+        _stop_asb_and_wait()   # systemd/launchd lo relanza a los 10 s: lo que sigue son solo renombrados
+        BK.apply(r["man"], r["root"], src["asb_home"], src["auth_file"], HERE, src["wallets_dir"], src["simplex_dir"], prev, logs.append,
+                 config_file=src["config_file"])
+    finally:
+        shutil.rmtree(r["work"], ignore_errors=True)
+    _log_change({"backup_restaurado": r["man"].get("host"), "del": r["man"].get("created"), "anterior": str(prev)})
+    _sessions.clear()
+    threading.Timer(2, lambda: os._exit(0)).start()   # el panel se reinicia (servicio) con lo restaurado
+    return {"ok": True, "previous_dir": str(prev), "log": logs,
+            "message": "Restaurado. El ASB y el bot de SimpleX arrancan en unos segundos y el panel se está reiniciando."}
 
 
 def backup_info():
@@ -3572,9 +3670,34 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             return self._send(200, qr_svg("monero:" + addr), "image/svg+xml")
         return self._send(404, b"not found", "text/plain")
 
+    def _upload_backup(self):
+        """Subida del backup a restaurar: el cuerpo es el archivo; la contraseña de asb-controller va en X-Password."""
+        self.close_connection = True
+        if self.headers.get("X-Panel") != "1" or self.headers.get("Content-Type") != "application/octet-stream":
+            return self._json(403, {"error": "Petición no permitida"})
+        if not self._session():
+            return self._json(401, {"error": "Sesión caducada", "login": True})
+        ip = self.client_address[0]
+        if blocked(ip):
+            return self._json(429, {"error": "Demasiados intentos. Espera 10 minutos."})
+        if not check_password(self.headers.get("X-Password", "")):
+            _fails.setdefault(ip, []).append(time.time())
+            time.sleep(1.5)
+            return self._json(401, {"error": "Contraseña de asb-controller incorrecta"})
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            n = 0
+        try:
+            return self._json(200, restore_upload(self.rfile, n))
+        except EditError as e:
+            return self._json(400, {"error": str(e)})
+
     # ---- POST
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path == "/api/backup/upload":
+            return self._upload_backup()
         # La cabecera propia obliga a una petición del mismo origen (sin CSRF desde otras webs).
         if self.headers.get("X-Panel") != "1" or "application/json" not in self.headers.get("Content-Type", ""):
             return self._json(403, {"error": "Petición no permitida"})
@@ -3617,6 +3740,11 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                                                  str(data.get("pos")), bool(data.get("icase"))))
             except EditError as e:
                 return self._json(400, {"error": str(e)})
+        if path == "/api/backup/cancel":  # descarta un backup subido sin restaurar
+            r = _restore.pop(str(data.get("token") or ""), None)
+            if r:
+                shutil.rmtree(r["work"], ignore_errors=True)
+            return self._json(200, {"ok": True})
         if path == "/api/wallets/sync":  # solo vuelve a leer saldos: no cambia nada
             XP.sync_now()
             btc_balances([m["address"] for m in mined_btc()], force=True)
@@ -3647,6 +3775,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, withdraw_action(data))
             if path == "/api/ajustes":
                 return self._json(200, ajustes_action(data))
+            if path == "/api/backup/restore":
+                return self._json(200, restore_apply(data.get("token"), bool(data.get("force"))))
             if path == "/api/backup":
                 f, name, man = make_backup()
                 try:
