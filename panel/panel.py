@@ -477,6 +477,42 @@ def log_summary():
     }
 
 
+def _quote_reason(err):
+    e = str(err or "")
+    if "Monero daemon" in e:
+        return "el nodo Monero no responde bien" + (" (corta la conexión: ChannelClosed)" if "ChannelClosed" in e else ": " + e.splitlines()[-1].strip()[:100])
+    if "latest rate" in e or "stale" in e:
+        return "las fuentes de precio no dan datos recientes (Kraken, Bitfinex…)"
+    if "balance" in e.lower() or "monero" in e.lower():
+        return "problema con la wallet Monero: " + e.splitlines()[0][:120]
+    return e.splitlines()[0][:160] or "motivo desconocido"
+
+
+def quote_health():
+    """¿Tiene precio el ASB? Mira en el log el último «Computed quote» y los «Failed to make quote» posteriores.
+    bad: el último evento es un fallo reciente; since: primer fallo de la racha (dentro de lo que cubre el log)."""
+    last_ok = first_bad = last_bad = None
+    reason, n = None, 0
+    for line in tail_lines(LOG_FILE, 800_000):
+        if "quote" not in line:
+            continue
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        msg, ts = j.get("fields", {}).get("message", ""), j.get("timestamp", "")
+        if msg == "Computed quote":
+            last_ok, first_bad, n = ts, None, 0
+        elif msg.startswith("Failed to make quote"):
+            first_bad = first_bad or ts
+            last_bad, n = ts, n + 1
+            reason = _quote_reason(j["fields"].get("err"))
+    recent = bool(last_bad) and time.time() - iso_to_epoch(last_bad) < 600
+    bad = bool(first_bad) and recent
+    return {"bad": bad, "since": iso_to_epoch(first_bad) if bad else None, "reason": reason if bad else None,
+            "failures": n if bad else 0, "last_ok": iso_to_epoch(last_ok) if last_ok else None}
+
+
 CONFIG_FILE = Path(os.environ.get("ASB_CONFIG_FILE", str(ASB_HOME / "config.toml")))
 SECRET_KEY = re.compile(r"pass|secret|token|seed|mnemonic|private|auth|api_key", re.I)
 
@@ -3148,6 +3184,7 @@ AVISOS = AV.Avisos(HERE, {
     "balances": lambda: {"xmr": _rpc_num("monero_balance"), "btc": _rpc_num("bitcoin_balance")},
     "node": lambda: _node_hist["primary"][-1] if _node_hist["primary"] else None,
     "quote": lambda: log_summary().get("last_quote"),
+    "quote_health": quote_health,
     "job": job_state,
     "vanity": vanity_results,
     "disk_path": str(LOG_FILE.parent if LOG_FILE.parent.exists() else HERE),

@@ -118,6 +118,7 @@ Con el bot instalado (`scripts/instalar-simplex-bot.sh`, o desde el instalador):
    - Swaps nuevos, completados o con problemas.
    - El ASB caído o recuperado.
    - El nodo Monero caído o desincronizado.
+   - El ASB más de 15 minutos sin poder dar precio (los clientes no lo ven), con el motivo: nodo Monero o fuentes de precio.
    - Saldo XMR bajo, disco casi lleno y fallos de la GPU.
 4. Puedes escribir al bot `/estado`, `/saldo`, `/swaps` o `/ayuda`. Son órdenes de solo lectura: nunca mueven fondos ni muestran claves.
 

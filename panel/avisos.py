@@ -25,6 +25,7 @@ EVENTS = {  # clave: (texto en el panel, activo por defecto)
     "swap_problem": ("Swap reembolsado, fallido o retenido", True),
     "asb": ("ASB parado / recuperado", True),
     "node": ("Nodo Monero caído o desincronizado", True),
+    "quote": ("ASB sin precio (no puede vender)", True),
     "xmr_low": ("Saldo XMR bajo", True),
     "disk": ("Disco casi lleno", True),
     "gpu": ("GPU / minero GPU con fallos", True),
@@ -379,6 +380,16 @@ class Avisos:
                        "🟢 El nodo Monero vuelve a responder", "node")
             self._flag("node_sync", n.get("ok") and n.get("synced") is False, 10,
                        "⚠️ El nodo Monero lleva 10 min sin estar sincronizado", "🟢 El nodo Monero está sincronizado", "node")
+
+        # Precio: el ASB no puede calcularlo (y los clientes no le ven). Solo si el ASB está en marcha.
+        qh = self.src.get("quote_health")
+        if qh and sv.get("active") == "active":
+            q = qh()
+            mins = int((time.time() - q["since"]) / 60) if q.get("since") else 15
+            self._flag("no_quote", q.get("bad"), 15,
+                       f"🔴 El ASB lleva al menos {mins} min sin poder dar precio: los clientes no lo ven. Motivo: {q.get('reason')}. "
+                       "Si es el precio y no se arregla solo, reinicia el ASB.",
+                       "🟢 El ASB vuelve a dar precio", "quote")
 
         # Saldo XMR
         xmr = self.src["balances"]().get("xmr")
