@@ -1,0 +1,101 @@
+"""Ajustes del propio panel (página Configuración → Panel), guardados en panel/ajustes.json (600).
+
+- login: pedir la contraseña para entrar al panel.
+- asb_password: pedir la de asb-controller para las acciones normales (editar config, reiniciar, nodo…).
+  Mover fondos, cambiar a dónde van, ver claves y cambiar estos ajustes la piden SIEMPRE.
+- withdraw_btc / withdraw_xmr: retiradas desde el panel. Sin valor guardado se usa PANEL_WITHDRAW;
+  con PANEL_WITHDRAW=0 en el servicio quedan bloqueadas y la página no puede activarlas.
+"""
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shlex
+import string
+import threading
+from pathlib import Path
+
+SYMBOLS = "!#%+-.:=?@^_~"
+_TRUE = ("1", "true", "si", "sí", "yes")
+_FALSE = ("0", "false", "no")
+
+
+def env_withdraw():
+    """True, False (bloqueado por el servicio) o None (sin poner)."""
+    v = os.environ.get("PANEL_WITHDRAW", "").strip().lower()
+    return True if v in _TRUE else False if v in _FALSE else None
+
+
+class Settings:
+    def __init__(self, here):
+        self.file = Path(here) / "ajustes.json"
+        self.lock = threading.Lock()
+
+    def _raw(self):
+        try:
+            d = json.loads(self.file.read_text())
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def get(self):
+        d, env = self._raw(), env_withdraw()
+        out = {"login": d.get("login") is not False, "asb_password": d.get("asb_password") is not False,
+               "withdraw_locked": env is False}
+        for k in ("withdraw_btc", "withdraw_xmr"):
+            v = d.get(k)
+            out[k] = False if env is False else (v if isinstance(v, bool) else env is True)
+        return out
+
+    def set(self, changes):
+        with self.lock:
+            d = self._raw()
+            for k in ("login", "asb_password", "withdraw_btc", "withdraw_xmr"):
+                if k in changes and isinstance(changes[k], bool):
+                    d[k] = changes[k]
+            tmp = self.file.with_suffix(".tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                json.dump(d, f, indent=1)
+            os.replace(tmp, self.file)
+        return self.get()
+
+
+def new_rpc_password():
+    """(contraseña, verificador) como scripts/instalar-asb.sh: ≥16 con mayúscula, minúscula, número y símbolo;
+    verificador «sal:HMAC-SHA256(sal, contraseña)», el formato de --rpc-auth-file del ASB."""
+    alphabet = string.ascii_letters + string.digits + SYMBOLS
+    while True:
+        pw = "".join(secrets.choice(alphabet) for _ in range(28))
+        if all(any(c in s for c in pw) for s in (string.ascii_lowercase, string.ascii_uppercase, string.digits, SYMBOLS)):
+            break
+    salt = secrets.token_hex(16)
+    return pw, f"{salt}:{hmac.new(salt.encode(), pw.encode(), hashlib.sha256).hexdigest()}"
+
+
+def auth_file_from_exec(line):
+    """Ruta de --rpc-auth-file en la línea de arranque del ASB (systemd ExecStart o plist), o None."""
+    if not line:
+        return None
+    try:
+        parts = shlex.split(line)
+    except ValueError:
+        parts = line.split()
+    for i, p in enumerate(parts):
+        if p == "--rpc-auth-file" and i + 1 < len(parts):
+            return parts[i + 1]
+        m = re.match(r"--rpc-auth-file=(.+)", p)
+        if m:
+            return m.group(1)
+    return None
+
+
+def write_secret(path, text):
+    path = Path(path)
+    tmp = path.with_name(path.name + ".nuevo")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text + "\n")
+    os.replace(tmp, path)

@@ -101,7 +101,7 @@ function buyCard(d) {
   const b = d.buy || {};
   const best = (d.makers || []).filter(m => m.price && !m.mine).sort((x, y) => x.price - y.price)[0];
   let send;
-  if (!b.enabled) send = `<div class="note">El envío desde la wallet del ASB necesita las retiradas activadas (<code>PANEL_WITHDRAW=1</code>, ver docs/retiradas.md). Si no, envía el BTC desde otro monedero.</div>`;
+  if (!b.enabled) send = `<div class="note">El envío desde la wallet del ASB necesita las retiradas de BTC activadas (en <a href="/panel">Configuración → Panel</a>). Si no, envía el BTC desde otro monedero.</div>`;
   else if (BR) send = `<div class="wdok"><b class="msg-ok">BTC enviado ✓</b> ${esc(BR.amount)} BTC · <span class="mono" style="overflow-wrap:anywhere">${esc(BR.txid || "")}</span>
       <div class="note">La app empezará el swap cuando vea el depósito (normalmente con 1 confirmación). Sigue el progreso en la app; el XMR llegará a tu ASB al terminar.</div>
       <div style="margin-top:8px"><button class="btn" data-buy="done">Cerrar</button></div></div>`;

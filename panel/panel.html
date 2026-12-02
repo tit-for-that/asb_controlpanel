@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel · Panel ASB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .opt { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); }
+  .opt:first-of-type { border-top: 0; }
+  .opt input[type=checkbox] { width: 18px; height: 18px; margin-top: 2px; flex: none; cursor: pointer; }
+  .opt label { cursor: pointer; font-weight: 600; }
+  .opt .sub { margin-top: 3px; }
+  .opt.locked { opacity: .6; } .opt.locked input { cursor: not-allowed; }
+  .frm { display: grid; gap: 10px; max-width: 380px; margin-top: 10px; }
+  .newpw { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .newpw code { font-size: 15px; overflow-wrap: anywhere; }
+  .alert { color: var(--warn); margin-top: 8px; }
+  .msg { margin-top: 8px; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>ASB</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtDate = (t) => t ? new Date(t * 1000).toLocaleString("es-ES") : "—";
+let D = null, NEWPW = null, poll = null;
+
+async function post(body, why) {
+  const password = await askRpcPassword(why, { always: true });
+  if (!password) return null;
+  const r = await fetch("/api/ajustes", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
+    body: JSON.stringify({ ...body, password }) });
+  const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+
+const opt = (k, title, desc, extra = "") => `<div class="opt${extra}"><input type="checkbox" id="o-${k}" data-k="${k}" ${D[k] ? "checked" : ""}${extra ? " disabled" : ""}>
+  <div><label for="o-${k}">${title}</label><div class="sub">${desc}</div></div></div>`;
+
+function rotationLine(r) {
+  if (!r || !r.state) return "";
+  const cls = r.state === "ok" ? "msg-ok" : r.state === "error" ? "bad" : "warn";
+  return `<div class="msg ${cls}">${r.state === "esperando" ? "⏳ " : ""}${esc(r.msg)} <span class="sub">(${fmtDate(r.at)})</span></div>`;
+}
+
+function render() {
+  const both = !D.login && !D.asb_password;
+  const lock = D.withdraw_locked ? " locked" : "";
+  let h = `<section class="card wide"><h2>Acceso</h2>
+    ${opt("login", "Pedir contraseña para entrar al panel", D.has_panel_password
+      ? "Si lo desactivas, cualquiera que llegue al panel desde tu red local lo verá sin contraseña."
+      : "No hay contraseña propia del panel: se entra con la de asb-controller.")}
+    ${opt("asb_password", "Pedir contraseña de asb-controller para las acciones normales",
+      "Editar la configuración, reiniciar el ASB, nodo, avisos, identidad… Aunque lo desactives, se pide <b>siempre</b> para retirar fondos, cambiar a dónde va el cobro BTC, cambiar de wallet, ver claves y cambiar esta página.")}
+    ${both ? `<div class="alert">⚠️ Con las dos desactivadas, cualquiera en tu red local puede cambiar la configuración y reiniciar el ASB (mover fondos no: eso sigue pidiendo la contraseña).</div>` : ""}
+    <div class="msg" id="m-acc"></div></section>`;
+
+  h += `<section class="card wide"><h2>Retiradas desde el panel</h2>
+    ${opt("withdraw_btc", "Retiradas de BTC", "Enviar BTC de la wallet del ASB desde Wallets, y el envío del asistente de compra en Mercado.", lock)}
+    ${opt("withdraw_xmr", "Retiradas de XMR", "Enviar XMR de la wallet del ASB desde Wallets (necesita monero-wallet-rpc y un nodo Monero tuyo).", lock)}
+    ${D.withdraw_locked ? `<div class="alert">Bloqueadas con <code>PANEL_WITHDRAW=0</code> en el servicio del panel: quítalo para poder activarlas aquí.</div>` : ""}
+    <div class="sub" style="margin-top:6px">Cada envío pide la contraseña de asb-controller y sigue las reglas de la libreta. Activarlas avisa por SimpleX.</div>
+    <div class="msg" id="m-wd"></div></section>`;
+
+  h += `<section class="card"><h2>Contraseña del panel</h2>
+    <div class="sub">La de entrar al panel. Al cambiarla se cierran todas las sesiones abiertas.</div>
+    <form class="frm" id="f-panel" autocomplete="on">
+      <input type="text" name="username" value="panel-asb" autocomplete="username" hidden>
+      <input type="password" class="field" id="p-cur" autocomplete="current-password" placeholder="Contraseña actual del panel" required>
+      <input type="password" class="field" id="p-new" autocomplete="new-password" placeholder="Nueva (mín. 10 caracteres)" minlength="10" required>
+      <input type="password" class="field" id="p-new2" autocomplete="new-password" placeholder="Repite la nueva" minlength="10" required>
+      <div><button class="btn primary" type="submit">Cambiar contraseña</button></div>
+    </form><div class="msg" id="m-pp"></div></section>`;
+
+  h += `<section class="card"><h2>Contraseña de asb-controller</h2>
+    <div class="sub">La del RPC del ASB. Se genera una nueva, aleatoria y fuerte. El panel la guarda y reinicia el ASB para usarla.
+      Si el ASB no la acepta, se vuelve a la anterior solo.${D.auth_file ? ` Verificador: <code>${esc(D.auth_file)}</code>.` : ""}</div>
+    ${NEWPW ? `<div class="newpw"><code id="npw">${esc(NEWPW)}</code><button class="btn" id="copy" type="button">Copiar</button></div>
+      <div class="sub">Solo se muestra ahora. Cópiala si usas <code>asb-controller</code> en la terminal o la tenías guardada en el navegador. También está en <code>panel/rpc-password</code>.</div>` : ""}
+    ${!D.auth_file ? `<div class="alert">El ASB no arranca con <code>--rpc-auth-file</code>: aquí no se puede cambiar (usa <code>scripts/instalar-asb.sh</code>).</div>` : ""}
+    <div style="margin-top:10px"><button class="btn" id="rotate" type="button" ${!D.auth_file || (D.rotation || {}).state === "esperando" ? "disabled" : ""}>Generar contraseña nueva</button></div>
+    ${rotationLine(D.rotation)}<div class="msg" id="m-rot"></div></section>`;
+  $("#app").innerHTML = `<div class="row">${h}</div>`;
+}
+
+async function load() {
+  const r = await fetch("/api/ajustes", { cache: "no-store" });
+  if (!r.ok) return;
+  D = await r.json();
+  $("#meta").textContent = `${D.sessions} sesión(es) abierta(s)`;
+  render();
+  clearTimeout(poll);
+  if ((D.rotation || {}).state === "esperando") poll = setTimeout(load, 4000);
+}
+
+document.addEventListener("change", async (e) => {
+  const k = e.target.dataset.k;
+  if (!k) return;
+  const v = e.target.checked, box = k.startsWith("withdraw") ? "#m-wd" : "#m-acc";
+  if (!v && k === "login" && !confirm("¿Dejar entrar al panel sin contraseña desde tu red local?")) { e.target.checked = true; return; }
+  if (v && k.startsWith("withdraw") && !confirm(`¿Activar las retiradas de ${k === "withdraw_btc" ? "BTC" : "XMR"} desde el panel?`)) { e.target.checked = false; return; }
+  try {
+    const j = await post({ action: "set", changes: { [k]: v } }, "Para cambiar los ajustes del panel.");
+    if (!j) { e.target.checked = !v; return; }
+    D = { ...D, ...j };
+    render();
+    $(box).innerHTML = '<span class="msg-ok">Guardado ✓</span>';
+    if (k === "asb_password") setTimeout(() => location.reload(), 900);
+  } catch (err) { e.target.checked = !v; $(box).innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+});
+
+document.addEventListener("submit", async (e) => {
+  if (e.target.id !== "f-panel") return;
+  e.preventDefault();
+  const m = $("#m-pp");
+  if ($("#p-new").value !== $("#p-new2").value) { m.innerHTML = '<span class="bad">Las contraseñas nuevas no coinciden</span>'; return; }
+  try {
+    const r = await fetch("/api/ajustes", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
+      body: JSON.stringify({ action: "panel_password", current: $("#p-cur").value, new: $("#p-new").value, new2: $("#p-new2").value,
+        password: await askRpcPassword("Para cambiar la contraseña del panel.", { always: true }) || "" }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+    m.innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`;
+    setTimeout(() => location.href = "/login", 2500);
+  } catch (err) { m.innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+});
+
+document.addEventListener("click", async (e) => {
+  if (e.target.id === "copy") {
+    try { await navigator.clipboard.writeText(NEWPW); e.target.textContent = "Copiada ✓"; }
+    catch (_) { getSelection().selectAllChildren($("#npw")); }
+  }
+  if (e.target.id === "rotate") {
+    if (!confirm("¿Generar otra contraseña de asb-controller? El ASB se reiniciará (unos segundos sin servicio) y la actual dejará de valer.")) return;
+    e.target.disabled = true;
+    const m = $("#m-rot");
+    m.textContent = "Generando…";
+    try {
+      let j;
+      try { j = await post({ action: "rotate_asb" }, "La actual, para generar otra."); }
+      catch (err) {
+        if (!/swap/.test(err.message) || !confirm(err.message + "\n\n¿Hacerlo igualmente?")) throw err;
+        j = await post({ action: "rotate_asb", force: true }, "La actual, para generar otra.");
+      }
+      if (!j) { e.target.disabled = false; m.textContent = ""; return; }
+      NEWPW = j.password;
+      await load();
+    } catch (err) { e.target.disabled = false; m.innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+  }
+});
+
+load();
+</script>
+</body>
+</html>

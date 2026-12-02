@@ -16,7 +16,6 @@ import time
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-ENABLED = os.environ.get("PANEL_WITHDRAW", "").strip().lower() in ("1", "true", "si", "sí", "yes")
 TOKEN_TTL = 300
 MIN_SATS = 1000  # por debajo, la salida sería «polvo» y la red no la acepta
 

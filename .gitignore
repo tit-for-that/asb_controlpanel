@@ -41,4 +41,5 @@ wallets/
 # Entorno virtual del panel (macOS)
 panel/.venv/
 panel/retiradas.json
+panel/ajustes.json
 panel/xmr-retiro/

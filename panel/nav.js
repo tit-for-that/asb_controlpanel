@@ -3,7 +3,7 @@
   // Dos grupos: la página principal de cada uno es el enlace; la flecha abre el resto.
   const groups = [
     { main: ["/", "Estado"], items: [["/swaps", "Swaps"], ["/wallets", "Wallets"], ["/nodo", "Nodo"], ["/conexiones", "Conexiones"], ["/mercado", "Mercado"], ["/identidad", "Identidad"]] },
-    { main: ["/config", "Configuración"], items: [["/avisos", "Avisos"], ["/updates", "Updates"], ["/logs", "Logs"]] },
+    { main: ["/config", "Configuración"], items: [["/panel", "Panel"], ["/avisos", "Avisos"], ["/updates", "Updates"], ["/logs", "Logs"]] },
   ];
   const here = location.pathname.replace(/\.html$/, "").replace(/\/index$/, "/") || "/";
   const nav = document.getElementById("nav");
@@ -49,7 +49,25 @@
   // Contraseña de asb-controller: diálogo propio (no prompt()) con un formulario de usuario + contraseña,
   // para que el gestor de contraseñas del navegador la rellene y la guarde con el usuario «asb-controller».
   let pending = null;  // contraseña a guardar en el navegador en cuanto el servidor la acepte
-  window.askRpcPassword = (why = "") => new Promise((resolve) => {
+  // Ajustes del panel: si la contraseña de asb-controller está desactivada para las acciones normales,
+  // no se pide (se manda NO_PW); si la acción la necesita siempre, el servidor contesta need_password y se pide entonces.
+  const NO_PW = "sin-contraseña";
+  const ajP = location.pathname === "/login" ? Promise.resolve(null)
+    : window.fetch("/api/ajustes", { cache: "no-store" }).then(r => r.ok ? r.json() : null).catch(() => null);
+  ajP.then(a => {
+    if (!a) return;
+    if (a.asb_password === false) {
+      const st = document.createElement("style");
+      st.textContent = "#pw:not([name=password]){display:none}";
+      document.head.appendChild(st);
+    }
+    if (a.login === false) nav?.querySelector(".logout")?.remove();
+  });
+  window.askRpcPassword = async (why = "", opts = {}) => {
+    if (!opts.always) { const a = await ajP; if (a && a.asb_password === false) return NO_PW; }
+    return askDialog(why);
+  };
+  const askDialog = (why = "") => new Promise((resolve) => {
     let dlg = document.getElementById("rpcdlg");
     if (!dlg) {
       dlg = document.createElement("dialog");
@@ -92,7 +110,15 @@
   window.fetch = async (...args) => {
     const r = await orig(...args);
     if (r.status === 401) {
-      try { const j = await r.clone().json(); if (j.login) location.href = "/login"; } catch (_) {}
+      let j = {};
+      try { j = await r.clone().json(); if (j.login) location.href = "/login"; } catch (_) {}
+      const b0 = args[1] && typeof args[1].body === "string" ? args[1].body : "";
+      let sent = null;
+      try { sent = JSON.parse(b0); } catch (_) {}
+      if (j.need_password && sent && sent.password === NO_PW) {
+        const pw = await askDialog("Esta acción la pide siempre.");
+        if (pw) return window.fetch(args[0], { ...args[1], body: JSON.stringify({ ...sent, password: pw }) });
+      }
     }
     // Guarda la contraseña de asb-controller en el navegador solo cuando el servidor la ha aceptado.
     const body = args[1] && typeof args[1].body === "string" ? args[1].body : "";

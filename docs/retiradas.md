@@ -1,6 +1,6 @@
 # Retiradas desde el panel
 
-El panel puede sacar el BTC y el XMR de las wallets del ASB a direcciones tuyas, y ayudarte a **comprar XMR** con el BTC del ASB para reponer liquidez. Está **desactivado por defecto**: mientras no lo actives, el panel no puede mover fondos.
+El panel puede sacar el BTC y el XMR de las wallets del ASB a direcciones tuyas, y ayudarte a **comprar XMR** con el BTC del ASB para reponer liquidez. Está **desactivado por defecto**: mientras no lo actives en **Configuración → Panel**, el panel no puede mover fondos.
 
 ## Cómo funciona
 
@@ -51,38 +51,9 @@ Cada cambio pide la contraseña de asb-controller y queda registrado. Si añades
 
 ## Activarlo
 
-**Linux (systemd):**
+En **Configuración → Panel → Retiradas desde el panel**, marca **Retiradas de BTC**, **Retiradas de XMR** o las dos. Pide la contraseña de asb-controller, queda registrado y se avisa por SimpleX. Para desactivarlas, desmárcalas.
 
-```bash
-sudo systemctl edit asb-panel
-```
-
-En el editor, añade estas dos líneas, guarda y cierra:
-
-```
-[Service]
-Environment=PANEL_WITHDRAW=1
-```
-
-Después reinicia el panel:
-
-```bash
-sudo systemctl restart asb-panel
-```
-
-**macOS (LaunchAgent):**
-
-```bash
-/usr/libexec/PlistBuddy -c "Add :EnvironmentVariables:PANEL_WITHDRAW string 1" ~/Library/LaunchAgents/org.asb-panel.panel.plist
-```
-
-Después recarga el panel:
-
-```bash
-launchctl bootout gui/$(id -u)/org.asb-panel.panel; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.asb-panel.panel.plist
-```
-
-Para desactivarlo, quita esa línea (en macOS: `PlistBuddy -c "Delete :EnvironmentVariables:PANEL_WITHDRAW"`) y reinicia el panel.
+Si quieres que nadie pueda activarlas desde la web, ni siquiera con las contraseñas, bloquéalas en el servicio del panel con `PANEL_WITHDRAW=0` (ver [panel.md](panel.md#bloquear-las-retiradas)).
 
 ## Antes de usarlo con dinero real
 

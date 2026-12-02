@@ -9,6 +9,8 @@ import calendar
 import json
 import os
 import re
+import hmac
+import shlex
 import subprocess
 import threading
 import time
@@ -395,7 +397,7 @@ def market_data(force=False):
     bal = (m.get("bitcoin_balance") or {}).get("result")
     bal = bal.get("balance") if isinstance(bal, dict) else bal
     s = WD.settings()
-    buy = {"enabled": RT.ENABLED, "xmr_address": ((m.get("monero_address") or {}).get("result") or {}).get("address"),
+    buy = {"enabled": PS.get()["withdraw_btc"], "xmr_address": ((m.get("monero_address") or {}).get("result") or {}).get("address"),
            "btc_balance": RT.fmt_btc(bal) if isinstance(bal, int) else None, "allowlist_only": s["allowlist_only"],
            "daily_limit_btc": s["daily_limit_btc"], "used_24h_btc": RT.fmt_btc(WD.used_24h("btc")), "network": btc_network(),
            "rpc_configured": PASSWORD_FILE.exists()}
@@ -664,7 +666,8 @@ def xmr_daemon():
 
 def withdraw_info():
     s = WD.settings()
-    return {"enabled": RT.ENABLED, "network": btc_network(), "allowlist_only": s["allowlist_only"],
+    ps = PS.get()
+    return {"enabled": ps["withdraw_btc"], "enabled_xmr": ps["withdraw_xmr"], "network": btc_network(), "allowlist_only": s["allowlist_only"],
             "daily_limit_btc": s["daily_limit_btc"], "used_24h_btc": RT.fmt_btc(WD.used_24h("btc")),
             "addresses": s["addresses"], "history": WD.history(10), "min_btc": RT.fmt_btc(RT.MIN_SATS),
             "network_xmr": xmr_network(), "daily_limit_xmr": s["daily_limit_xmr"], "used_24h_xmr": RT.fmt_xmr(WD.used_24h("xmr")),
@@ -770,9 +773,14 @@ def withdraw_action(data):
 
 
 def _withdraw_action(data):
-    if not RT.ENABLED:
-        raise RT.WithdrawError("Las retiradas desde el panel están desactivadas. Se activan con PANEL_WITHDRAW=1 en el servicio del panel (ver docs/retiradas.md).")
     a = data.get("action")
+    ps = PS.get()
+    if a in ("preview_btc", "send_btc") and not ps["withdraw_btc"]:
+        raise RT.WithdrawError("Las retiradas de BTC están desactivadas. Se activan en Configuración → Panel.")
+    if a in ("xmr_open", "xmr_preview", "xmr_send") and not ps["withdraw_xmr"]:
+        raise RT.WithdrawError("Las retiradas de XMR están desactivadas. Se activan en Configuración → Panel.")
+    if a in ("add_address", "remove_address", "set_rules") and not (ps["withdraw_btc"] or ps["withdraw_xmr"]):
+        raise RT.WithdrawError("Las retiradas están desactivadas. Se activan en Configuración → Panel.")
     pw = PASSWORD_FILE.read_text().strip()
     if a in ("preview_btc", "send_btc"):
         addr, sats = _btc_request(data)
@@ -1770,6 +1778,8 @@ import service as SVC  # noqa: E402  (systemd o launchd)
 import conexiones as CX  # noqa: E402
 import retiradas as RT  # noqa: E402
 WD = RT.Rules(HERE)
+import ajustes as AJ  # noqa: E402
+PS = AJ.Settings(HERE)
 import xmr_retiro as XR  # noqa: E402
 XS = XR.Session(HERE / "xmr-retiro")
 _xmr_prepared = {}
@@ -3009,6 +3019,148 @@ def login_ok(pw):
     return bool(real) and hmac.compare_digest(pw.encode(), real.encode())
 
 
+# ------------------------------------------------- ajustes del panel ---
+NO_PW = "sin-contraseña"  # lo que manda la página cuando no se pide la de asb-controller
+_rot = {"state": None, "msg": "", "at": None}
+_rot_lock = threading.Lock()
+
+
+def needs_asb_password(path, data):
+    """Acciones que piden SIEMPRE la contraseña de asb-controller, aunque esté desactivada para el resto:
+    mover fondos, cambiar a dónde van, cambiar de wallet, ver claves y los ajustes del panel."""
+    if not PS.get()["asb_password"]:
+        if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes"):
+            return True
+        if path == "/api/identity" and data.get("action") in ("use_wallet", "use_internal_btc", "reveal", "trash", "fix_height"):
+            return True
+        if path == "/api/config" and isinstance(data.get("changes"), dict) and \
+                any("redeem_address" in str(k) for k in data["changes"]):
+            return True
+        return False
+    return True
+
+
+def ajustes_data():
+    st = PS.get()
+    return {**st, "has_panel_password": PANEL_PASSWORD_FILE.exists() and bool(PANEL_PASSWORD_FILE.read_text().strip()),
+            "has_rpc_password": PASSWORD_FILE.exists(), "auth_file": str(asb_auth_file() or ""),
+            "rotation": dict(_rot), "sessions": sum(1 for e in _sessions.values() if e > time.time())}
+
+
+def asb_cmdline(pid):
+    try:
+        return " ".join(shlex.quote(a) for a in Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0") if a)
+    except OSError:
+        r = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
+        return r.stdout.strip()
+
+
+def asb_auth_file():
+    """El --rpc-auth-file con el que arranca el ASB (del proceso en marcha o, si no, de su servicio)."""
+    pid = SVC.pid(SERVICE)
+    f = AJ.auth_file_from_exec(asb_cmdline(pid)) if pid else None
+    f = f or AJ.auth_file_from_exec(SVC.exec_line(SERVICE))
+    return Path(f) if f else None
+
+
+def change_panel_password(current, new, new2):
+    if not login_ok(current):
+        raise EditError("La contraseña actual del panel no es correcta")
+    if new != new2:
+        raise EditError("Las contraseñas nuevas no coinciden")
+    if len(new) < 10:
+        raise EditError("La contraseña nueva tiene que tener al menos 10 caracteres")
+    if PASSWORD_FILE.exists() and hmac.compare_digest(new.encode(), PASSWORD_FILE.read_text().strip().encode()):
+        raise EditError("Usa una contraseña distinta de la de asb-controller")
+    AJ.write_secret(PANEL_PASSWORD_FILE, new)
+    _sessions.clear()  # cierra todas las sesiones abiertas (también en otros navegadores)
+    _log_change({"panel": "contraseña del panel cambiada"})
+    _notify("🔑 Se ha cambiado la contraseña para entrar al panel.")
+    return {"ok": True, "message": "Contraseña cambiada. Se han cerrado todas las sesiones: vuelve a entrar con la nueva."}
+
+
+def rotate_asb_password(force=False):
+    """Genera otra contraseña de asb-controller: nuevo rpc-auth para el ASB, rpc-password para el panel y reinicio del ASB.
+    Si el ASB vuelve y acepta la nueva, listo; si la rechaza y acepta la anterior, se deshace solo."""
+    with _rot_lock:
+        if _rot["state"] == "esperando":
+            raise EditError("Ya se está cambiando la contraseña: espera a que termine")
+        auth = asb_auth_file()
+        if not auth:
+            raise EditError("El ASB no arranca con --rpc-auth-file, así que el panel no puede cambiar su contraseña. "
+                            "Se cambia volviendo a ejecutar scripts/instalar-asb.sh.")
+        if not auth.exists() or not os.access(auth, os.W_OK) or not os.access(auth.parent, os.W_OK):
+            raise EditError(f"El panel no puede escribir {auth}")
+        pid = SVC.pid(SERVICE)
+        if not pid:
+            raise EditError("El ASB no está en marcha: arráncalo antes para poder comprobar la contraseña nueva")
+        sw = active_swaps()
+        if sw and not force:
+            raise EditError(f"Hay {len(sw)} swap(s) que podrían estar en curso y hay que reiniciar el ASB. Espera a que terminen.")
+        old_pw = PASSWORD_FILE.read_text().strip()
+        old_auth = auth.read_text()
+        bk = HERE / "backups"
+        bk.mkdir(mode=0o700, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        AJ.write_secret(bk / f"rpc-auth-{stamp}", old_auth.strip())
+        AJ.write_secret(bk / f"rpc-password-{stamp}", old_pw)
+        pw, verifier = AJ.new_rpc_password()
+        AJ.write_secret(auth, verifier)
+        AJ.write_secret(PASSWORD_FILE, pw)
+        _rot.update(state="esperando", msg="reiniciando el ASB con la contraseña nueva…", at=int(time.time()))
+        os.kill(pid, 15)
+        _cache["t"] = 0
+        _log_change({"panel": "contraseña de asb-controller regenerada", "copia": f"backups/rpc-*-{stamp}"})
+    threading.Thread(target=_rot_verify, args=(pid, pw, old_pw, auth, old_auth), daemon=True).start()
+    return {"ok": True, "password": pw, "message": "Contraseña nueva generada. El ASB se está reiniciando para usarla."}
+
+
+def _rot_verify(old_pid, pw, old_pw, auth, old_auth, secs=900):
+    t0 = time.time()
+    while time.time() - t0 < secs:
+        time.sleep(5)
+        npid = SVC.pid(SERVICE)
+        if not npid or npid == old_pid:
+            continue
+        r = rpc_call("peer_id", pw)
+        if "result" in r:
+            _rot.update(state="ok", msg="El ASB ya usa la contraseña nueva", at=int(time.time()))
+            _notify("🔑 Se ha generado una contraseña nueva de asb-controller desde el panel.")
+            return
+        if "401" in r.get("error", "") and "result" in rpc_call("peer_id", old_pw):
+            # el ASB sigue con la anterior: se deja todo como estaba
+            AJ.write_secret(auth, old_auth.strip())
+            AJ.write_secret(PASSWORD_FILE, old_pw)
+            _rot.update(state="error", msg="El ASB no aceptó la contraseña nueva; se ha dejado la anterior", at=int(time.time()))
+            return
+    _rot.update(state="error", at=int(time.time()),
+                msg="El ASB no ha respondido en 15 minutos. La contraseña nueva está guardada; si no funciona, la anterior está en panel/backups/.")
+
+
+def ajustes_action(data):
+    a = data.get("action")
+    if a == "set":
+        ch = {k: v for k, v in (data.get("changes") or {}).items() if k in ("login", "asb_password", "withdraw_btc", "withdraw_xmr") and isinstance(v, bool)}
+        before = PS.get()
+        if before["withdraw_locked"] and (ch.get("withdraw_btc") or ch.get("withdraw_xmr")):
+            raise EditError("Las retiradas están bloqueadas con PANEL_WITHDRAW=0 en el servicio del panel: quítalo para poder activarlas aquí")
+        after = PS.set(ch)
+        names = {"login": "pedir contraseña del panel", "asb_password": "pedir contraseña de asb-controller",
+                 "withdraw_btc": "retiradas BTC", "withdraw_xmr": "retiradas XMR"}
+        diff = {k: after[k] for k in ch if after[k] != before[k]}
+        if diff:
+            _log_change({"ajustes_panel": diff})
+            txt = ", ".join(f"{names[k]}: {'sí' if v else 'no'}" for k, v in diff.items())
+            relaxed = any((k.startswith("withdraw") and v) or (not k.startswith("withdraw") and not v) for k, v in diff.items())
+            _notify(("⚠️ " if relaxed else "") + "Ajustes del panel cambiados: " + txt)
+        return {"ok": True, **ajustes_data()}
+    if a == "panel_password":
+        return change_panel_password(str(data.get("current") or ""), str(data.get("new") or ""), str(data.get("new2") or ""))
+    if a == "rotate_asb":
+        return rotate_asb_password(bool(data.get("force")))
+    raise EditError("Acción desconocida")
+
+
 def blocked(ip):
     now = time.time()
     lst = [t for t in _fails.get(ip, []) if now - t < 600]
@@ -3017,7 +3169,7 @@ def blocked(ip):
 
 
 PUBLIC = {"/login", "/style.css", "/favicon.ico", "/favicon.svg", "/ca.crt"}
-PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html", "/wallets": "wallets.html",
+PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html", "/panel": "panel.html", "/wallets": "wallets.html",
          "/swaps": "swaps.html", "/nodo": "node.html", "/logs": "logs.html", "/login": "login.html",
          "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html",
          "/conexiones": "conexiones.html", "/mercado": "mercado.html"}
@@ -3116,8 +3268,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                    "application/json; charset=utf-8", headers)
 
     def _session(self):
-        if not login_password():
-            return True  # sin contraseña configurada no hay login
+        if not login_password() or not PS.get()["login"]:
+            return True  # sin contraseña configurada, o desactivada en Configuración → Panel
         for part in self.headers.get("Cookie", "").split(";"):
             k, _, v = part.strip().partition("=")
             if k == "asb_session":
@@ -3137,6 +3289,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         if path in ("/favicon.ico", "/favicon.svg"):
             return self._send(200, (HERE / "favicon.svg").read_bytes(), "image/svg+xml",
                               {"Cache-Control": "max-age=86400"})
+        if path == "/login" and not PS.get()["login"]:
+            return self._send(302, b"", "text/plain", {"Location": "/"})
         if path not in PUBLIC and not self._session():
             if path.startswith("/api/"):
                 return self._json(401, {"error": "Sesión caducada", "login": True})
@@ -3164,6 +3318,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/mercado": lambda: market_data(qs.get("force", ["0"])[0] == "1"),
             "/api/identity": identity_data,
             "/api/avisos": avisos_data,
+            "/api/ajustes": ajustes_data,
             "/api/updates": lambda: updates_data(qs.get("force", ["0"])[0] == "1"),
             "/api/identity/group-plan": lambda: _plan_or_error(qs.get("word", [""])[0]),
             "/api/identity/estimate": lambda: _estimate_or_error(qs.get("kind", ["peer"])[0], qs.get("text", ["a"])[0] or "a",
@@ -3233,7 +3388,11 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(400, {"error": str(e)})
         if blocked(ip):
             return self._json(429, {"error": "Demasiados intentos. Espera 10 minutos."})
-        if not check_password(data.get("password", "")):
+        if not needs_asb_password(path, data):
+            pass
+        elif data.get("password") == NO_PW:
+            return self._json(401, {"error": "Esto pide siempre la contraseña de asb-controller", "need_password": True})
+        elif not check_password(data.get("password", "")):
             _fails.setdefault(ip, []).append(time.time())
             time.sleep(1.5)
             if not PASSWORD_FILE.exists():
@@ -3246,6 +3405,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, save_config(data.get("changes")))
             if path == "/api/withdraw":
                 return self._json(200, withdraw_action(data))
+            if path == "/api/ajustes":
+                return self._json(200, ajustes_action(data))
             if path == "/api/redeem-address":
                 return self._json(200, set_redeem_address(str(data.get("address") or "").strip()))
             if path == "/api/restart":

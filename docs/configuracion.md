@@ -18,7 +18,7 @@ sudo systemctl restart asb-panel
 | `PANEL_TLS` | `1` | `0` desactiva HTTPS y sirve todo por HTTP en `PANEL_PORT` (no recomendado) |
 | `PANEL_TLS_DIR` | `panel/tls` | Carpeta con `server.crt`, `server.key` y `ca.crt` |
 | `PANEL_BIND` | `0.0.0.0` | Dirección en la que escucha |
-| `PANEL_WITHDRAW` | (vacío) | `1` activa las retiradas de BTC y XMR desde la página Wallets ([retiradas.md](retiradas.md)). Sin ella, el panel no puede mover fondos |
+| `PANEL_WITHDRAW` | (vacío) | Valor inicial de las retiradas mientras no se cambien en **Configuración → Panel** (`1`: activadas). Con `0` quedan **bloqueadas** y la página no puede activarlas ([panel.md](panel.md)) |
 | `MONERO_WALLET_RPC` | junto a `monero-wallet-cli` | Ruta de `monero-wallet-rpc` (para retirar XMR) |
 | `MAKERS_REGISTRY_URL` | `https://api.unstoppableswap.net/api/list` | Registro público de makers que usa la página Mercado |
 | `PANEL_ALLOW` | `192.168.0.0/16,127.0.0.0/8,::1/128` | Redes que pueden conectar; las demás se cortan sin respuesta |
@@ -26,6 +26,9 @@ sudo systemctl restart asb-panel
 Contraseñas, en la carpeta `panel/` con permisos 600:
 - `panel-password`: contraseña para entrar al panel. Si no existe, se usa la del RPC.
 - `rpc-password`: contraseña de `asb-controller`. También se pide para las acciones que cambian algo.
+- `ajustes.json`: lo que eliges en **Configuración → Panel** (retiradas y qué contraseñas se piden).
+
+Las dos contraseñas se cambian desde **Configuración → Panel** ([panel.md](panel.md)).
 
 ## ASB
 

@@ -21,11 +21,12 @@ Panel web para administrar un **ASB de [eigenwallet](https://github.com/eigenwal
 | **Updates** | Avisa de versiones nuevas del ASB y da los pasos para actualizar (con verificación de firma) |
 | **Avisos** | Notificaciones en el móvil por **SimpleX** (cifradas de extremo a extremo) |
 | **Configuración** | Edición segura de una lista cerrada de parámetros del `config.toml` |
+| **Panel** | Ajustes del propio panel: activar las retiradas de BTC y XMR, pedir o no las contraseñas, cambiar la del panel y generar otra de `asb-controller` → [docs/panel.md](docs/panel.md) |
 
 Diseño de seguridad:
 - **Nunca muestra seeds ni claves del ASB.** Las únicas claves que se pueden ver son las de las direcciones que mines tú, con contraseña.
 - **Solo lectura por RPC**, salvo acciones concretas (cambiar la dirección de cobro, devolver depósitos), siempre con contraseña.
-- **No mueve fondos**, salvo que actives las retiradas (`PANEL_WITHDRAW=1`, BTC y XMR): van en dos pasos (revisar y enviar), con contraseña, libreta de direcciones de confianza, límite diario, registro y aviso por SimpleX → [docs/retiradas.md](docs/retiradas.md).
+- **No mueve fondos**, salvo que actives las retiradas (en **Configuración → Panel**, BTC y XMR por separado): van en dos pasos (revisar y enviar), con contraseña, libreta de direcciones de confianza, límite diario, registro y aviso por SimpleX → [docs/retiradas.md](docs/retiradas.md).
 - **HTTPS** con una autoridad propia limitada a tu red privada, y acceso **solo desde la red local** (configurable).
 - Antes de cualquier cambio en el ASB comprueba que no haya swaps en curso y **guarda copia** de lo anterior.
 - Casi sin dependencias: la biblioteca estándar de Python, `qrcode` (incluida) y `cryptography` (de la distribución en Linux; en macOS, en un entorno virtual del panel que crea el instalador).
@@ -142,6 +143,7 @@ Las opciones se fijan como variables de entorno en el servicio (`sudo systemctl 
 install.sh / uninstall.sh   instalación y desinstalación
 panel/                      la aplicación (y, al instalar, sus datos: ignorados por git)
   panel.py                  servidor web + API
+  ajustes.py                ajustes del panel (página Panel)
   avisos.py, simplex_client.py   avisos por SimpleX
   vanity_core.py, vanity_worker.py   minado (CPU) y verificación
   gpu_server.py, gpu_remote.py       GPU en red: servidor y cliente
