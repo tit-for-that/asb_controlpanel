@@ -161,7 +161,11 @@ class Pool:
         host = url.split("://", 1)[-1].rstrip("/")
         conf = [f"wallet-dir={self.dir / 'w'}", f"daemon-address={host}", "rpc-bind-ip=127.0.0.1",
                 f"rpc-bind-port={self.port}", f"rpc-login=panel:{self.auth}", f"log-file={self.dir / 'rpc.log'}",
-                "max-log-files=2", "log-level=0", "non-interactive=1"]
+                "max-log-files=2", "log-level=0", "non-interactive=1",
+                # Sincronizar una cartera desde una altura antigua deja la CPU al 100 % durante mucho rato y
+                # entonces el Tor del ASB no da abasto (pings de varios segundos, clientes que no llegan).
+                # Se deja al menos la mitad de los núcleos libres para el ASB.
+                f"max-concurrency={max(1, (os.cpu_count() or 2) // 2)}"]
         if url.startswith("https://"):
             conf.append("daemon-ssl=enabled")
         if login:
@@ -171,7 +175,10 @@ class Pool:
         fd = os.open(cf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
             f.write("\n".join(conf) + "\n")
-        self.proc = subprocess.Popen([rpc_bin, "--config-file", str(cf)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        # Con la prioridad más baja: el ASB y su Tor van primero.
+        nice = shutil.which("nice")
+        cmd = ([nice, "-n", "19"] if nice else []) + [rpc_bin, "--config-file", str(cf)]
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                      stdin=subprocess.DEVNULL, cwd=self.dir, start_new_session=True)
         try:
             t = time.time()
@@ -211,6 +218,18 @@ class Pool:
                     self.proc.wait()
         self.proc = self.port = self.auth = None
         self.open_id = None
+
+    def restart(self):
+        """Corta la sincronización en curso sin esperar al candado (un refresh puede durar una hora): mata
+        monero-wallet-rpc; la ronda en marcha falla, y la siguiente lo arranca de nuevo y copia los archivos."""
+        p = self.proc
+        if p and p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+        self.wake.set()
 
     def stop(self):
         with self.lock:

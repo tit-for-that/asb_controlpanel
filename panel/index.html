@@ -30,10 +30,21 @@ function torCard(on) {
   const inc = v.incoming;  // conexiones que de verdad entraron por Tor en la última hora (null si el ASB no las anota)
   const ago = inc && inc.last ? Math.max(0, Math.floor((Date.now() / 1000 - inc.last) / 60)) : null;
   const agoTxt = ago === null ? "" : ago < 1 ? "hace menos de 1 min" : ago < 120 ? `hace ${ago} min` : `hace ${Math.floor(ago / 60)} h`;
-  const failTxt = inc && inc.rend_fail ? ` ${inc.rend_fail} intentos de clientes no llegaron a completarse (normal con conexiones lentas: el cliente lo reintenta).` : "";
+  const fails = inc ? (inc.rend_fail || 0) + (inc.inc_fail || 0) : 0;
+  const failTxt = fails ? ` ${fails} intentos de clientes no llegaron a completarse${fails > (inc.count || 0) ? "" : " (algunos son normales: el cliente lo reintenta)"}.` : "";
+  // Tor lento: pings de varios segundos o CPU saturada. La app de los clientes corta a los 10 s.
+  const cpu = inc && inc.cpu, cpuBusy = cpu && (cpu.busy || cpu.load15 > cpu.cpus);
+  const slow = inc && (inc.rtt_slow || (cpuBusy && fails > 0));
+  const fmtS = (x) => x.toLocaleString("es-ES", { maximumFractionDigits: 1 });
+  const slowTxt = !slow ? "" :
+    (inc.rtt_slow ? ` Tor va muy lento: el ping con los clientes tarda ${fmtS(inc.rtt_med)} s (lo normal es menos de 1 s) y su app corta la conexión a los 10 s, así que muchos no llegan.` : "")
+    + (cpuBusy ? ` La CPU está saturada (carga ${fmtS(cpu.load1)} ahora, ${fmtS(cpu.load15)} en 15 min, con ${cpu.cpus} núcleos) y eso frena el Tor del ASB: si hay un minado u otra tarea pesada, párala o bájale la prioridad.`
+               : inc.rtt_slow ? " La CPU no está saturada: revisa la conexión a internet de este equipo." : "");
+  const rttTxt = inc && inc.rtt_med != null && !slow ? ` Ping con los clientes: ${fmtS(inc.rtt_med)} s.` : "";
   if (inc && inc.count > 0) {
-    pill = `<span class="pill ok">Accesible · ${inc.count} conexiones por Tor en la última hora</span>`;
-    text = `Los clientes llegan al ASB por Tor; la última conexión entró ${agoTxt}.${failTxt}`
+    pill = slow ? `<span class="pill warn">Accesible · lento · ${inc.count} conexiones por Tor en la última hora</span>`
+                : `<span class="pill ok">Accesible · ${inc.count} conexiones por Tor en la última hora</span>`;
+    text = `Los clientes llegan al ASB por Tor; la última conexión entró ${agoTxt}.${failTxt}${slowTxt}${rttTxt}`
       + (!v.reachable || p ? ` Tor dice «${v.state || "?"}» porque está renovando su publicación (pasa a menudo); las anteriores siguen valiendo y la gente sigue entrando.` : "");
     return `<section class="card"><h2>Servicio Tor</h2>${pill}
       <p class="sub" style="margin:8px 0 0">${esc(text)}</p>
@@ -42,7 +53,7 @@ function torCard(on) {
   }
   if (inc && !v.reachable) {
     pill = `<span class="pill bad">No accesible</span>`;
-    text = `Ninguna conexión ha entrado por Tor en la última hora y Tor dice «${v.state || "?"}».${failTxt} Si sigue así, revisa la conexión a internet y el log del ASB.`;
+    text = `Ninguna conexión ha entrado por Tor en la última hora y Tor dice «${v.state || "?"}».${failTxt}${slowTxt} Si sigue así, revisa la conexión a internet y el log del ASB.`;
   } else if (!v.reachable) {
     pill = `<span class="pill bad">No accesible</span>`;
     text = "Los clientes no pueden encontrar el ASB por Tor ahora mismo. Si dura más de unos minutos, revisa la conexión a internet y el log del ASB.";
@@ -58,6 +69,7 @@ function torCard(on) {
     text = `${what}${why}${tries ? ` (${tries} intentos)` : ""}. El servicio sigue accesible y lo reintenta solo; las publicaciones anteriores siguen valiendo.`
       + (long ? " Lleva así más de 30 minutos: si sigue, revisa la conexión y que la hora del equipo esté sincronizada." : "");
   }
+  if (slowTxt && !text.includes(slowTxt)) { text = (text + slowTxt).trim(); if (/ok/.test(pill)) pill = `<span class="pill warn">Accesible · lento</span>`; }
   return `<section class="card"><h2>Servicio Tor</h2>${pill}
     ${text ? `<p class="sub" style="margin:8px 0 0">${esc(text)}</p>` : ""}
     ${dur && (p || !v.reachable) ? `<p class="sub" style="margin:4px 0 0">${esc(v.state || "")} ${dur}</p>` : ""}

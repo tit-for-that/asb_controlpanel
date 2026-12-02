@@ -18,7 +18,7 @@ Así nadie puede mover tus fondos sin ella.
 
 ## Carteras
 
-**Sincronizar las carteras Monero en segundo plano** (activado por defecto) mantiene al día el saldo de todas las carteras Monero (la del ASB y las minadas) en **Wallets → Todas las carteras**, con el nodo Monero del ASB, cada 10 minutos. Detalles en [retiradas.md](retiradas.md#todas-las-carteras).
+**Sincronizar las carteras Monero en segundo plano** (activado por defecto) mantiene al día el saldo de todas las carteras Monero (la del ASB y las minadas) en **Wallets → Todas las carteras**, con el nodo Monero del ASB, cada 10 minutos. Detalles en [retiradas.md](retiradas.md#todas-las-carteras). El `monero-wallet-rpc` de esta sincronización arranca con la prioridad más baja (`nice 19`) y usa como mucho la mitad de los núcleos: sincronizar una cartera desde una altura antigua deja la CPU al máximo mucho rato y eso frenaba el Tor del ASB hasta que los clientes no llegaban.
 
 ## GPU para el minado
 
@@ -126,3 +126,11 @@ Si restauras en otro equipo, **para el ASB del equipo original**: dos ASB a la v
 
 
 En Linux, vuelve a ejecutar `install.sh` al actualizar una instalación anterior. Si ya hay un panel instalado, el instalador enseña su configuración y pregunta **«¿Usar la configuración existente?»**: con Intro se conserva todo (puertos, redes, carpeta y servicio del ASB, contraseñas y certificado) y solo se actualiza el servicio del panel. El instalador concede al usuario del panel permiso para ejecutar únicamente las órdenes de parada y arranque de las unidades del ASB y de SimpleX. En macOS, la restauración usa los LaunchAgents del usuario.
+
+## Tarjeta «Servicio Tor»
+
+Cuenta las conexiones de clientes que entraron por el .onion en la última hora y las que se quedaron a medias (rendezvous fallidos y «Incoming connection failed»). También muestra el **ping con los clientes** (mediana de los últimos 10 minutos, sacada de `tracing-libp2p*.log`). Lo normal es menos de 1 s. A partir de 3 s la tarjeta pasa a «Accesible · lento», porque la app de los clientes corta la conexión a los 10 s. Si además la carga de la CPU supera el número de núcleos, lo dice: casi siempre es un minado o una sincronización de cartera Monero.
+
+## Altura de inicio de las carteras Monero minadas
+
+Hasta esta versión, las carteras Monero minadas se guardaban con la altura buena en `keys.json`, pero sus archivos de wallet quedaban con **altura 0**. monero-wallet-cli sin conexión pregunta «Still apply restore height?» cuando la altura es reciente, y al no recibir respuesta la ponía a 0. Esas carteras revisan la cadena entera desde 2014: horas de CPU que frenan el Tor del ASB. En **Identidad** salen con la etiqueta «revisar altura» y el botón **Corregir altura**, que rehace sus archivos con la altura guardada y corta la sincronización que estaba en curso. Las carteras nuevas ya se crean bien.

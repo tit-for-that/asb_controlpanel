@@ -214,10 +214,10 @@ function walletsCard(w) {
     <td class="v">${mark(x.address || "—", { kind, text: x.mined ? x.label : "", pos: "start", icase: true })}</td>
     <td>${x.active ? `<span class="pill ok">${kind === "btc" ? "destino de cobro" : "en uso por el ASB"}</span>` : ""}
         ${kind === "xmr" && !x.active && x.files === false ? '<span class="pill warn" title="Se crearán al usarla, si monero-wallet-cli está instalado">sin archivos</span>' : ""}
-        ${kind === "xmr" && x.mined && !x.restore_height ? '<span class="pill warn" title="Se guardó sin altura de inicio: la wallet revisa la cadena entera desde 2014, con horas de CPU">altura 0</span>' : ""}</td>
+        ${kind === "xmr" && x.mined && !x.height_ok ? '<span class="pill warn" title="Sus archivos de wallet pueden tener altura de inicio 0: revisaría la cadena entera desde 2014, con horas de CPU">revisar altura</span>' : ""}</td>
     <td style="white-space:nowrap">
       ${!x.active ? `<button class="btn primary" data-act="use_wallet" data-kind="${kind}" data-id="${esc(x.id)}" data-addr="${esc(x.address || "")}">${kind === "btc" ? "Usar para cobrar" : "Usar en el ASB"}</button>` : ""}
-      ${kind === "xmr" && x.mined && !x.restore_height ? `<button class="btn primary" data-act="fix_height" data-id="${esc(x.id)}" data-active="${x.active ? 1 : ""}">Corregir altura</button>` : ""}
+      ${kind === "xmr" && x.mined && !x.height_ok ? `<button class="btn primary" data-act="fix_height" data-id="${esc(x.id)}" data-active="${x.active ? 1 : ""}">Corregir altura</button>` : ""}
       ${x.original ? "" : `<button class="btn" data-act="reveal" data-kind="${kind}" data-id="${esc(x.id)}">Ver claves</button>`}
       ${!x.active ? `<button class="btn" data-act="trash" data-kind="${kind}" data-id="${esc(x.id)}">Quitar</button>` : ""}</td></tr>`;
   const table = (list, kind) => list.length ? `<div class="scroll"><table><thead><tr><th>Nombre</th><th>Dirección</th><th>Estado</th><th></th></tr></thead>
@@ -390,7 +390,7 @@ document.addEventListener("click", async (e) => {
       const r = await post({ action: "use_wallet", kind, id: e.target.dataset.id }, true);
       msg.innerHTML = `<span class="msg-ok">${esc(r.message || "Hecho ✓")}</span>`;
     } else if (act === "fix_height") {
-      const txt = "¿Corregir la altura de inicio de esta cartera?\n\nSe guardó con altura 0 y revisa la cadena Monero entera desde 2014, lo que tarda horas y usa mucha CPU sin poder encontrar nada: la clave no existía antes de minarla. Se rehacen sus archivos para empezar el día en que se minó."
+      const txt = "¿Corregir la altura de inicio de esta cartera?\n\nSus archivos de wallet pueden tener altura 0 (un fallo de versiones anteriores del panel): entonces revisa la cadena Monero entera desde 2014, lo que tarda horas y usa mucha CPU sin poder encontrar nada, porque la clave no existía antes de minarla. Se rehacen sus archivos para empezar en el bloque en que se minó."
         + (e.target.dataset.active ? "\n\nLa usa el ASB: se para unos segundos y vuelve a arrancar solo (se guarda copia de los archivos actuales)." : "");
       if (!confirm(txt)) return;
       msg.innerHTML = "Corrigiendo…";

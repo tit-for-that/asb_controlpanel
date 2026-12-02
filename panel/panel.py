@@ -117,10 +117,17 @@ def track_onion(r):
 # y con una conexión lenta eso pasa a menudo, aunque los clientes sigan llegando. Lo que cuenta es si entran
 # conexiones al .onion: el ASB (5.0.x) las anota en tracing-libp2p*.log como «Connection established» con
 # «Listener … /onion3/». Esos archivos ocupan ~65 MB por hora, así que se leen por partes y solo lo nuevo.
-_tin = {"pos": {}, "ok": deque(), "fail": deque(), "t": 0, "has_logs": False,
+_tin = {"pos": {}, "ok": deque(), "fail": deque(), "inc_fail": deque(), "rtt": deque(), "t": 0, "has_logs": False,
         "open": {}, "events": deque(maxlen=60), "since": None}
 _tin_lock = threading.Lock()
 TOR_WINDOW = 3600
+# Ping de libp2p con los clientes conectados por Tor: la mediana de los últimos 10 min dice lo lenta que va
+# la red Tor para este ASB. La app de los clientes corta la conexión a los 10 s, así que con pings de
+# varios segundos (CPU saturada, conexión lenta) muchos clientes no llegan aunque el .onion esté publicado.
+RTT_WINDOW = 600
+RTT_SLOW = 3.0
+_RTT_RE = re.compile(rb'"rtt":"([\d.]+)(ns|\xc2\xb5s|us|ms|s)"')
+_RTT_UNIT = {b"ns": 1e-9, b"\xc2\xb5s": 1e-6, b"us": 1e-6, b"ms": 1e-3, b"s": 1.0}
 _EP_RE = re.compile(r"(Listener|Dialer) \{ (?:local_addr: (\S+), send_back_addr: (\S+?)|address: (\S+?))(?: \}|,)")
 _PEER_RE = re.compile(r'PeerId\(\\?"([1-9A-HJ-NP-Za-km-z]+)\\?"\)')
 
@@ -182,6 +189,16 @@ def _libp2p_line(ln):
             if not lst:
                 del _tin["open"][(pm.group(1), key)]
         _tin["events"].append({"t": t, "ev": "cierra", "peer": pm.group(1), "in": inc, "addr": addr, "why": _close_reason(msg)})
+    elif b'"ping succeeded"' in ln:
+        m = _RTT_RE.search(ln)
+        t = _iso_epoch(ln)
+        if m and t:
+            _tin["rtt"].append((t, float(m.group(1)) * _RTT_UNIT[m.group(2)]))
+    elif b"Incoming connection failed" in ln:
+        # El cliente llegó al .onion pero la conexión se cayó antes de completarse (circuito lento o cortado)
+        t = _iso_epoch(ln)
+        if t:
+            _tin["inc_fail"].append(t)
     elif b"Problem while accepting rendezvous request" in ln:
         t = _iso_epoch(ln)
         if t:
@@ -218,16 +235,19 @@ def _libp2p_scan():
                         lines = (rest + chunk).split(b"\n")
                         rest = lines.pop()
                         for ln in lines:
-                            if b"Connection " in ln or b"rendezvous request" in ln:
+                            if (b"Connection " in ln or b"rendezvous request" in ln or b"ping succeeded" in ln
+                                    or b"Incoming connection failed" in ln):
                                 _libp2p_line(ln)
                     _tin["pos"][f.name] = fh.tell() - len(rest)
             except OSError:
                 continue
         for gone in set(_tin["pos"]) - {f.name for f in files}:
             del _tin["pos"][gone]
-        for q in (_tin["ok"], _tin["fail"]):
+        for q in (_tin["ok"], _tin["fail"], _tin["inc_fail"]):
             while q and q[0] < now - TOR_WINDOW:
                 q.popleft()
+        while _tin["rtt"] and _tin["rtt"][0][0] < now - RTT_WINDOW:
+            _tin["rtt"].popleft()
         # Si el ASB se reinició, las conexiones de antes ya no existen
         started = SVC.started(SERVICE)
         if started:
@@ -235,14 +255,31 @@ def _libp2p_scan():
                 del _tin["open"][k]
 
 
+def cpu_load():
+    """{load1, load15, cpus, busy}: carga del equipo; «busy» si la de 1 min pasa del número de núcleos."""
+    try:
+        l1, _l5, l15 = os.getloadavg()
+    except OSError:
+        return None
+    cpus = os.cpu_count() or 1
+    return {"load1": round(l1, 2), "load15": round(l15, 2), "cpus": cpus, "busy": l1 > cpus}
+
+
 def tor_incoming():
-    """{count, last, rend_fail, window} de la última hora, o None si el ASB no escribe tracing-libp2p*.log."""
+    """Conexiones por Tor de la última hora (entradas, fallos), ping de los últimos 10 min y carga de CPU,
+    o None si el ASB no escribe tracing-libp2p*.log."""
     _libp2p_scan()
     with _tin_lock:
         if not _tin["has_logs"]:
             return None
+        since = time.time() - RTT_WINDOW
+        rtts = sorted(v for t, v in _tin["rtt"] if t >= since)
+        med = rtts[len(rtts) // 2] if rtts else None
         return {"count": len(_tin["ok"]), "last": _tin["ok"][-1] if _tin["ok"] else None,
-                "rend_fail": len(_tin["fail"]), "window": TOR_WINDOW}
+                "rend_fail": len(_tin["fail"]), "inc_fail": len(_tin["inc_fail"]), "window": TOR_WINDOW,
+                "rtt_med": round(med, 2) if med is not None else None, "rtt_n": len(rtts),
+                "rtt_slow": med is not None and med >= RTT_SLOW, "rtt_window": RTT_WINDOW,
+                "cpu": cpu_load()}
 
 
 def conexiones_data(public=False):
@@ -418,7 +455,8 @@ def libp2p_state():
                 conns.append({"peer": peer, "in": inc, "addr": addr, "since": t})
         conns.sort(key=lambda c: c["since"])
         return {"has_logs": _tin["has_logs"], "open": conns, "events": list(_tin["events"])[-40:][::-1],
-                "log_since": _tin["since"], "incoming_1h": len(_tin["ok"]), "rend_fail_1h": len(_tin["fail"])}
+                "log_since": _tin["since"], "incoming_1h": len(_tin["ok"]), "rend_fail_1h": len(_tin["fail"]),
+                "inc_fail_1h": len(_tin["inc_fail"])}
 
 
 def service_status():
@@ -2275,15 +2313,21 @@ def save_wallets_state(st):
 
 
 def xmr_wallet_files(dest_dir, spend_hex, restore_height):
-    """Crea asb-wallet(.keys) con contraseña vacía (la que usa el ASB) con monero-wallet-cli sin conexión."""
+    """Crea asb-wallet(.keys) con contraseña vacía (la que usa el ASB) con monero-wallet-cli sin conexión.
+
+    Sin conexión, monero-wallet-cli calcula la altura actual por la fecha y le resta un mes. Una altura de
+    inicio reciente (la de una dirección recién minada) queda por encima y pregunta «Still apply restore
+    height?». Si no recibe respuesta, la pone a 0 y la wallet revisa la cadena entera desde 2014: horas de
+    CPU que frenan el Tor del ASB. Por eso la altura va como argumento y se contesta «y» a esa pregunta."""
     if not Path(monero_cli()).exists():
         raise EditError("No encuentro monero-wallet-cli para crear los archivos de la wallet. Instálalo con scripts/instalar-monero-cli.sh")
     tmp = dest_dir / ".gen"
     tmp.mkdir(mode=0o700, exist_ok=True)
     try:
         r = subprocess.run([monero_cli(), "--offline", "--generate-from-spend-key", str(tmp / "asb-wallet"), "--password", "",
-                            "--log-file", str(tmp / "cli.log"), "--mnemonic-language", "English"],
-                           input=f"{spend_hex}\n{restore_height}\n", capture_output=True, text=True, timeout=120)
+                            "--log-file", str(tmp / "cli.log"), "--mnemonic-language", "English",
+                            "--restore-height", str(int(restore_height))],
+                           input=f"{spend_hex}\ny\n", capture_output=True, text=True, timeout=120)
         out = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
         if not (tmp / "asb-wallet.keys").exists():
             raise EditError("monero-wallet-cli no creó la wallet: " + out.strip().splitlines()[-1][:160] if out.strip() else "sin salida")
@@ -2349,19 +2393,22 @@ def ensure_xmr_files(wid):
         _save_xmr_height(d, k, h)
     info = json.loads((d / "info.json").read_text())
     info["files"] = True
+    info["height_ok"] = True
     info.pop("files_error", None)
     (d / "info.json").write_text(json.dumps(info))
 
 
 def fix_xmr_height(wid):
-    """Rehace los archivos de una cartera Monero minada que se guardó con altura de inicio 0: con altura 0 la
-    wallet revisa la cadena entera desde 2014 (horas de CPU y GB de descargas) sin poder encontrar nada,
-    porque la clave no existía antes de minarla. Si la usa el ASB, se para, se cambian sus archivos
-    (los anteriores quedan en backups/) y vuelve a arrancar solo."""
+    """Rehace los archivos de una cartera Monero minada con su altura de inicio. Con altura 0 la wallet revisa
+    la cadena entera desde 2014 (horas de CPU y GB de descargas) sin poder encontrar nada, porque la clave no
+    existía antes de minarla. Pasa con las guardadas sin altura y con las creadas antes de que
+    xmr_wallet_files contestara a monero-wallet-cli (keys.json tiene la altura buena, pero los archivos
+    de la wallet se quedaron con 0). Si la usa el ASB, se para, se cambian sus archivos (los anteriores
+    quedan en backups/) y vuelve a arrancar solo."""
     d = _wdir("xmr", wid)
     k = _xmr_keys_checked(d)
-    if int(k.get("restore_height") or 0):
-        raise EditError(f"Esta cartera ya tiene altura de inicio ({k['restore_height']}); no hace falta corregirla")
+    if json.loads((d / "info.json").read_text()).get("height_ok"):
+        raise EditError(f"Esta cartera ya tiene bien la altura de inicio ({k.get('restore_height')}); no hace falta corregirla")
     h = _xmr_fixed_height(d, k)
     active = wallets_state().get("xmr_active") == wid
     if active and active_swaps():
@@ -2387,6 +2434,10 @@ def fix_xmr_height(wid):
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     _save_xmr_height(d, k, h)
+    info = json.loads((d / "info.json").read_text())
+    info["height_ok"] = True
+    (d / "info.json").write_text(json.dumps(info))
+    XP.restart()  # corta la sincronización que estaba haciendo con los archivos viejos
     with open(HERE / "backups" / "cambios.log", "a") as fh:
         fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "wallet_xmr_altura": wid, "altura": h,
                              "activa": active, "copia": bk.name if active else None}) + "\n")
@@ -2429,6 +2480,7 @@ def save_mined_wallet(r):
         try:
             xmr_wallet_files(d, sk.hex(), info["restore_height"])
             info["files"] = True
+            info["height_ok"] = True
         except EditError as e:
             info["files"] = False
             info["files_error"] = str(e)
