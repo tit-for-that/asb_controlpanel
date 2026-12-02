@@ -15,6 +15,7 @@ sudo systemctl restart asb-panel
 |---|---|---|
 | `PANEL_PORT` | `8090` | Puerto HTTP. Con HTTPS activo solo redirige y sirve `/ca.crt` |
 | `PANEL_TLS_PORT` | `8443` | Puerto HTTPS |
+| `PANEL_PUBLIC_PORT` | `8099` | Web pública de la .onion (solo en 127.0.0.1; la trae el asb parcheado con `ASB_ONION_HTTP_FORWARD`). `0` la desactiva |
 | `PANEL_TLS` | `1` | `0` desactiva HTTPS y sirve todo por HTTP en `PANEL_PORT` (no recomendado) |
 | `PANEL_TLS_DIR` | `panel/tls` | Carpeta con `server.crt`, `server.key` y `ca.crt` |
 | `PANEL_BIND` | `0.0.0.0` | Dirección en la que escucha |

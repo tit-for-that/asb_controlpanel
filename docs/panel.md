@@ -74,6 +74,26 @@ Si hay swaps en curso, el panel avisa antes de reiniciar. Cuando el ASB vuelve:
 
 Solo funciona si el ASB arranca con `--rpc-auth-file`, como lo deja `scripts/instalar-asb.sh`. Si no, la página lo indica y la contraseña se cambia volviendo a ejecutar ese script.
 
+## Web pública en la .onion
+
+Quien abra la .onion del asb en Tor Browser (`http://<tu-onion>.onion/`) ve una página con el tiempo online acumulado y la disponibilidad de los últimos 30 días, cómo reconocerte en eigenwallet (dirección onion y Peer ID), tu oferta (precio, mínimo y máximo), la versión del asb y, si lo activas, los swaps completados. También hay un formulario de contacto: los mensajes te llegan por el bot de SimpleX y se guardan en `backups/mensajes-web.jsonl`. La página funciona sin JavaScript (Tor Browser en modo «Más seguro»), está en inglés y en español, y no carga nada de fuera.
+
+Se configura en la tarjeta **Web pública en la .onion**: publicarla o no, un nombre, unas líneas sobre ti y qué datos se enseñan. «Ver cómo queda» abre la vista previa con tu sesión del panel.
+
+Cómo funciona: el asb oficial solo atiende el puerto de libp2p (9939) en su .onion y rechaza el resto. El **asb parcheado con web** reenvía además el puerto 80 a una dirección local, y el panel sirve allí la página. El servidor de la página es aparte del panel: escucha solo en `127.0.0.1:8099` (`PANEL_PUBLIC_PORT`; `0` lo desactiva), no tiene sesiones ni API, y solo pinta la página y recibe mensajes, con un límite de 4 cada 10 minutos y 30 al día. Mientras la web esté desactivada responde «no encontrado».
+
+Para activarlo en el asb parcheado, añade la variable a su servicio:
+
+```
+sudo mkdir -p /etc/systemd/system/asb.service.d
+printf '[Service]\nEnvironment=ASB_ONION_HTTP_FORWARD=127.0.0.1:8099\n' | sudo tee /etc/systemd/system/asb.service.d/web.conf
+sudo systemctl daemon-reload && sudo systemctl restart asb
+```
+
+El asb solo acepta una dirección de loopback (127.0.0.1 o ::1) en esa variable, así que la .onion no puede convertirse en un proxy hacia tu red. Atiende como mucho 32 visitas a la vez, y cada una dura como mucho 2 minutos. Sin la variable, el asb parcheado se comporta igual que el oficial.
+
+El tiempo online lo apunta el panel cada minuto, mirando si el servicio del asb está en marcha. Lo anterior a la primera vez se estima con los logs del asb que haya (minutos con actividad por día), así que el total no empieza de cero.
+
 ## Certificado HTTPS
 
 Muestra para qué IPs y nombres vale el certificado del panel, cuándo caduca, la IP actual del equipo y qué puede firmar la autoridad propia (con su huella y el enlace para descargarla). Si el equipo ha cambiado de IP y el certificado no la cubre, avisa en naranja.

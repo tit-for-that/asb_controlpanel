@@ -1,0 +1,203 @@
+"""Web pública de la .onion: ajustes, tiempo online, contacto, página y servidor."""
+import http.client
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
+import panel as app  # noqa: E402
+import web_publica as WP  # noqa: E402
+
+DAY = 86400
+T0 = 1_796_000_000  # 2026-11-29 UTC
+
+
+class SettingsTest(unittest.TestCase):
+    def setUp(self):
+        self.s = WP.Settings(Path(self.enterContext(tempfile.TemporaryDirectory())) / "w.json")
+
+    def test_defaults_and_set(self):
+        self.assertFalse(self.s.get()["enabled"])
+        cur = self.s.set({"enabled": True, "name": " Mi\x00 maker \x1b", "about": "a\r\nb", "nope": 1})
+        self.assertEqual(cur["name"], "Mi maker")
+        self.assertEqual(cur["about"], "a\nb")
+        self.assertNotIn("nope", self.s.get())
+        self.assertEqual(oct(self.s.path.stat().st_mode & 0o777), "0o600")
+        self.assertEqual(len(self.s.set({"about": "x" * 5000})["about"]), WP.TEXT_LIMITS["about"])
+        with self.assertRaises(ValueError):
+            self.s.set({"enabled": "yes"})
+
+    def test_corrupt_file_types(self):
+        self.s.path.write_text(json.dumps({"enabled": "true", "name": 5}))
+        self.assertEqual(self.s.get()["enabled"], False)
+        self.assertEqual(self.s.get()["name"], "")
+
+
+class UptimeTest(unittest.TestCase):
+    def setUp(self):
+        self.u = WP.Uptime(Path(self.enterContext(tempfile.TemporaryDirectory())) / "u.json")
+
+    def test_samples_and_gaps(self):
+        for i in range(10):
+            self.u.sample(True, T0 + 60 * i)
+        self.u.sample(False, T0 + 600)
+        self.u.sample(True, T0 + 4000)   # el panel estuvo parado: cuenta como mucho 60 s
+        s = self.u.summary(T0 + 4000)
+        self.assertEqual(s["total_s"], 600 + 60)  # 10 muestras de 60 s; la de «parado» no suma; tras el hueco, solo 60 s
+        self.assertEqual(s["since"], T0)
+
+    def test_backfill_once_and_pct(self):
+        self.assertTrue(self.u.backfill({WP._day(T0 - DAY): 720, WP._day(T0 - 2 * DAY): 1440}, T0 - 2 * DAY))
+        self.assertFalse(self.u.backfill({WP._day(T0 - 3 * DAY): 1440}, T0 - 3 * DAY))
+        s = self.u.summary(T0)
+        self.assertEqual(s["total_s"], (720 + 1440) * 60)
+        self.assertEqual(s["since"], T0 - 2 * DAY)
+        self.assertAlmostEqual(s["pct_30d"], 75.0, delta=0.1)
+
+    def test_full_uptime_is_100_at_any_hour(self):
+        midnight = T0 - T0 % DAY
+        for hour in (0.5, 6, 23.9):
+            u = WP.Uptime(Path(self.enterContext(tempfile.TemporaryDirectory())) / "u.json")
+            now = midnight + hour * 3600
+            u.backfill({WP._day(now - i * DAY): 1440 for i in range(1, 40)}, now - 40 * DAY)
+            d = u.load()
+            d["days"][WP._day(now)] = int(hour * 3600)
+            WP._write(u.path, d)
+            self.assertEqual(u.summary(now)["pct_30d"], 100.0, hour)
+
+    def test_logs_cap_keeps_newest(self):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        old, new = d / "swap-all.log.1", d / "swap-all.log"
+        old.write_text("".join(f'{{"timestamp":"2026-11-01T10:{m:02d}:00Z"}}\n' for m in range(60)))
+        new.write_text("".join(f'{{"timestamp":"2026-12-01T10:{m:02d}:00Z"}}\n' for m in range(60)))
+        os.utime(old, (T0 - DAY, T0 - DAY))
+        mins, _ = WP.minutes_from_logs([old, new], max_bytes=new.stat().st_size + 10)
+        self.assertEqual(mins.get("2026-12-01"), 60)
+        self.assertNotIn("2026-11-01", mins)
+
+    def test_minutes_from_logs(self):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        f = d / "swap-all.log"
+        f.write_text('{"timestamp":"2026-12-01T10:00:01Z","x":1}\n{"timestamp":"2026-12-01T10:00:59Z"}\n'
+                     '{"timestamp":"2026-12-01T10:05:00Z"}\nbasura\n{"timestamp":"2026-12-02T00:00:00Z"}\n')
+        mins, first = WP.minutes_from_logs([f, d / "no-existe.log"])
+        self.assertEqual(mins, {"2026-12-01": 2, "2026-12-02": 1})
+        self.assertEqual(WP._day(first), "2026-12-01")
+
+
+class InboxTest(unittest.TestCase):
+    def setUp(self):
+        self.sent = []
+        self.inbox = WP.Inbox(Path(self.enterContext(tempfile.TemporaryDirectory())) / "b" / "m.jsonl", self.sent.append)
+
+    def test_validation_and_honeypot(self):
+        self.assertEqual(self.inbox.submit({"message": "hey"}), (False, "short"))
+        self.assertEqual(self.inbox.submit({"message": "x" * 2000}), (False, "long"))
+        self.assertEqual(self.inbox.submit({"message": "hola buenas", "website": "spam"}), (True, "sent"))
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.inbox.submit({"message": "Hola, ¿tienes liquidez?", "contact": "simplex:/x\nfoo"}), (True, "sent"))
+        self.assertIn("liquidez", self.sent[0])
+        self.assertEqual(self.inbox.recent()[0]["contact"], "simplex:/x foo")
+        self.assertEqual(oct(self.inbox.path.stat().st_mode & 0o777), "0o600")
+
+    def test_rate_limit(self):
+        for i in range(4):
+            self.assertTrue(self.inbox.submit({"message": f"mensaje {i}"}, now=T0 + i)[0])
+        self.assertEqual(self.inbox.submit({"message": "otro más"}, now=T0 + 5), (False, "busy"))
+        self.assertTrue(self.inbox.submit({"message": "más tarde"}, now=T0 + 700)[0])
+
+
+class RenderTest(unittest.TestCase):
+    DATA = {"generated": T0, "online": True, "uptime": {"total_s": 3 * DAY + 7200, "since": T0 - 10 * DAY, "pct_30d": 99.1},
+            "onion": "a" * 56, "peer_id": "12D3KooWtest", "version": "5.1.0", "price": "0.0067", "min_btc": "0.001",
+            "max_btc": "0.04", "swaps_done": 7}
+
+    def test_escapes_and_sections(self):
+        st = {**WP.DEFAULTS, "enabled": True, "name": "<script>alert(1)</script>", "about": "<img src=x onerror=1>"}
+        out = WP.render(self.DATA, st, "en")
+        self.assertNotIn("<script>alert", out)
+        self.assertNotIn("<img", out)
+        self.assertIn("&lt;script&gt;", out)
+        self.assertIn("a" * 56 + ".onion", out)
+        self.assertIn("3 d 2 h", out)
+        self.assertIn('action="/contact?lang=en#contact"', out)
+        self.assertNotIn("Completed swaps", out)  # desactivado por defecto
+        self.assertIn("Completed swaps", WP.render(self.DATA, {**st, "show_swaps": True}, "en"))
+        self.assertNotIn("<form", WP.render(self.DATA, {**st, "contact": False}, "es"))
+        self.assertIn("Tiempo online", WP.render(self.DATA, st, "es"))
+
+    def test_lang(self):
+        self.assertEqual(WP.pick_lang("", "es-ES,es;q=0.9"), "es")
+        self.assertEqual(WP.pick_lang("", "en-US,en;q=0.5"), "en")
+        self.assertEqual(WP.pick_lang("es", "en-US"), "es")
+        self.assertEqual(WP.pick_lang("xx", None), "en")
+
+
+class ServerTest(unittest.TestCase):
+    def setUp(self):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.settings = WP.Settings(d / "w.json")
+        self.sent = []
+        self.enterContext(patch.object(app, "WP_SETTINGS", self.settings))
+        self.enterContext(patch.object(app, "WP_INBOX", WP.Inbox(d / "m.jsonl", self.sent.append)))
+        self.enterContext(patch.object(app, "public_data", return_value=RenderTest.DATA))
+        self.httpd = app.ThreadingHTTPServer(("127.0.0.1", 0), app.PublicHandler)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.addCleanup(self.httpd.shutdown)
+
+    def req(self, method, path, body=None, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=5)
+        c.request(method, path, body=body, headers=headers or {})
+        r = c.getresponse()
+        out = r.status, dict(r.getheaders()), r.read()
+        c.close()
+        return out
+
+    def test_disabled_is_404(self):
+        self.assertEqual(self.req("GET", "/")[0], 404)
+        self.assertEqual(self.req("POST", "/contact", b"message=hola+que+tal")[0], 404)
+
+    def test_enabled(self):
+        self.settings.set({"enabled": True})
+        code, h, body = self.req("GET", "/?lang=es")
+        self.assertEqual(code, 200)
+        self.assertIn("default-src 'none'", h["Content-Security-Policy"])
+        self.assertNotIn("Python", h.get("Server", ""))
+        self.assertIn(b"Tiempo online", body)
+        self.assertEqual(self.req("GET", "/api/ajustes")[0], 404)
+        self.assertEqual(self.req("GET", "/../panel.py")[0], 404)
+        code, h, _ = self.req("POST", "/contact?lang=es", b"message=Hola+maker%2C+%C2%BFliquidez%3F&contact=x",
+                              {"Content-Type": "application/x-www-form-urlencoded"})
+        self.assertEqual(code, 303)
+        self.assertEqual(h["Location"], "/?lang=es&n=sent#contact")
+        self.assertIn("¿liquidez?", self.sent[0])
+        self.assertIn("El mensaje ha llegado".lower(), self.req("GET", "/?lang=es&n=sent")[2].decode().lower())
+        self.assertNotIn(b"class='notice", self.req("GET", "/?lang=es&n=%3Cb%3E")[2])
+        self.assertEqual(self.req("POST", "/contact", b"x" * 9000)[0], 413)
+
+    def test_contact_off(self):
+        self.settings.set({"enabled": True, "contact": False})
+        self.assertEqual(self.req("POST", "/contact", b"message=hola+que+tal")[0], 404)
+
+
+class AdminTest(unittest.TestCase):
+    def test_web_set_logs_and_validates(self):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(app, "WP_SETTINGS", WP.Settings(d / "w.json")))
+        log = self.enterContext(patch.object(app, "_log_change"))
+        notify = self.enterContext(patch.object(app, "_notify"))
+        self.enterContext(patch.object(app, "ajustes_data", return_value={}))
+        app.ajustes_action({"action": "web_set", "changes": {"enabled": True, "about": "hola"}})
+        self.assertTrue(log.call_args[0][0]["web_publica"]["enabled"])
+        self.assertIn("activada", notify.call_args[0][0])
+        with self.assertRaises(app.EditError):
+            app.ajustes_action({"action": "web_set", "changes": {"enabled": "sí"}})
+
+
+if __name__ == "__main__":
+    unittest.main()

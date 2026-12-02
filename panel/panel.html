@@ -106,6 +106,7 @@ function render() {
     ${!D.auth_file ? `<div class="alert">El ASB no arranca con <code>--rpc-auth-file</code>: aquí no se puede cambiar (usa <code>scripts/instalar-asb.sh</code>).</div>` : ""}
     <div style="margin-top:10px"><button class="btn" id="rotate" type="button" ${!D.auth_file || (D.rotation || {}).state === "esperando" ? "disabled" : ""}>Generar contraseña nueva</button></div>
     ${rotationLine(D.rotation)}<div class="msg" id="m-rot"></div></section>`;
+  h += `<section class="card wide" id="webcard">${webBox()}</section>`;
   h += `<section class="card wide" id="tlscard">${tlsBox()}</section>`;
   const b = D.backup || {}, pr = b.parts || {};
   const mb = (n) => n == null ? "—" : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB";
@@ -190,6 +191,65 @@ document.addEventListener("click", async (e) => {
     try { const j = await post({ action: "gpu_unlink" }, "Para desvincular la GPU remota."); if (j) { GPU = j; await gpuLoad(); $("#m-gpu").innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`; } }
     catch (err) { $("#m-gpu").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
   }
+});
+
+// ------------------------------------------------- web pública de la .onion ---
+let WEBF = null;   // borrador del formulario (sobrevive a que la página se vuelva a pintar)
+const fmtDur = (s) => { s = Math.floor(s || 0); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600);
+  return d ? `${d} d ${h} h` : `${h} h ${Math.floor(s % 3600 / 60)} min`; };
+function webBox() {
+  const w = D.web || {}, st = w.settings || {}, up = w.uptime || {};
+  if (!WEBF) WEBF = { ...st };
+  const chk = (k, label) => `<label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-w="${k}" ${WEBF[k] ? "checked" : ""}>${label}</label>`;
+  const url = w.onion ? `http://${w.onion}.onion/` : null;
+  const msgs = (w.messages || []).map(m => `<tr><td class="num">${fmtDate(m.t)}</td><td>${esc(m.message)}${m.contact ? `<div class="sub">Contacto: ${esc(m.contact)}</div>` : ""}</td></tr>`).join("");
+  return `<h2>Web pública en la .onion</h2>
+    <div class="sub">Quien abra la .onion del asb en Tor Browser${url ? ` (<code>${esc(url)}</code>)` : ""} ve esta página: tiempo online, cómo reconocerte en eigenwallet, tu oferta y un formulario que te llega por SimpleX.
+      Solo datos públicos: nada de saldos, direcciones ni del panel.</div>
+    <div class="opt"><input type="checkbox" id="webon" ${st.enabled ? "checked" : ""}>
+      <div><label for="webon">Publicar la web</label><div class="sub">${st.enabled ? "Activada." : "Desactivada: la .onion responde «no encontrado» en el puerto 80."}</div></div></div>
+    <div class="tlsrow">Tiempo online acumulado: <b>${fmtDur(up.total_s)}</b>${up.since ? ` · desde ${new Date(up.since * 1000).toLocaleDateString("es-ES")}` : ""}${up.pct_30d != null ? ` · ${up.pct_30d} % en los últimos 30 días` : ""}
+      <span class="sub">(lo anterior a activar esto se estima con los logs del asb)</span></div>
+    <div class="frm" style="max-width:none">
+      <input class="field" id="webname" maxlength="60" placeholder="Nombre que se muestra (opcional)" value="${esc(WEBF.name || "")}">
+      <textarea class="field" id="webabout" maxlength="1200" rows="4" placeholder="Unas líneas sobre ti o tu maker (opcional). Se muestra tal cual, sin HTML.">${esc(WEBF.about || "")}</textarea>
+      <div class="tlsips">${chk("show_price", "Precio")}${chk("show_limits", "Mínimo y máximo")}${chk("show_version", "Versión del asb")}${chk("show_swaps", "Swaps completados")}${chk("contact", "Formulario de contacto")}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="websave" type="button">Guardar</button>
+        <a class="btn" href="/web-publica" target="_blank" rel="noopener">Ver cómo queda</a></div>
+    </div>
+    <div class="sub" style="margin-top:10px">Necesita el <b>asb parcheado con web</b> y esta línea en su servicio: <code>Environment=${esc(w.forward_env || "")}</code> (ver docs/panel.md).</div>
+    ${msgs ? `<div style="margin-top:12px"><b>Últimos mensajes</b></div><table class="bk"><tbody>${msgs}</tbody></table>` : ""}
+    <div class="msg" id="m-web"></div>`;
+}
+function webRepaint() { const el = $("#webcard"); if (el) el.innerHTML = webBox(); }
+document.addEventListener("input", (e) => {
+  if (!WEBF) return;
+  if (e.target.id === "webname") WEBF.name = e.target.value;
+  if (e.target.id === "webabout") WEBF.about = e.target.value;
+});
+async function webSave(changes, okText) {
+  const m = $("#m-web");
+  try {
+    const j = await post({ action: "web_set", changes }, "Para cambiar la web pública de la .onion.");
+    if (!j) return false;
+    D = { ...D, ...j }; WEBF = null; webRepaint();
+    $("#m-web").innerHTML = `<span class="msg-ok">${okText}</span>`;
+    return true;
+  } catch (err) { m.innerHTML = `<span class="bad">${esc(err.message)}</span>`; return false; }
+}
+document.addEventListener("change", async (e) => {
+  if (e.target.dataset.w && WEBF) WEBF[e.target.dataset.w] = e.target.checked;
+  if (e.target.id === "webon") {
+    const v = e.target.checked;
+    if (v && !confirm("¿Publicar la web en la .onion del asb? Cualquiera que tenga la dirección podrá verla.")) { e.target.checked = false; return; }
+    if (!await webSave({ enabled: v }, v ? "Web publicada ✓" : "Web desactivada ✓")) e.target.checked = !v;
+  }
+});
+document.addEventListener("click", async (e) => {
+  if (e.target.id !== "websave") return;
+  WEBF.name = $("#webname").value; WEBF.about = $("#webabout").value;
+  const { enabled, ...rest } = WEBF;
+  await webSave(rest, "Guardado ✓");
 });
 
 // ------------------------------------------------------- certificado HTTPS ---

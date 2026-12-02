@@ -3297,7 +3297,7 @@ def ajustes_data():
     return {**st, "has_panel_password": PANEL_PASSWORD_FILE.exists() and bool(PANEL_PASSWORD_FILE.read_text().strip()),
             "has_rpc_password": PASSWORD_FILE.exists(), "auth_file": str(asb_auth_file() or ""),
             "rotation": dict(_rot), "sessions": sum(1 for e in _sessions.values() if e > time.time()),
-            "backup": backup_info(), "tls": tls_data()}
+            "backup": backup_info(), "tls": tls_data(), "web": web_admin_data()}
 
 
 def asb_cmdline(pid):
@@ -3460,6 +3460,8 @@ def ajustes_action(data):
         return rotate_asb_password(bool(data.get("force")))
     if a in ("gpu_link", "gpu_unlink"):
         return gpu_remote_action(a, data)
+    if a == "web_set":
+        return web_set(data.get("changes") or {})
     if a == "tls_renew":
         return tls_renew(data.get("names"), bool(data.get("new_ca")))
     raise EditError("Acción desconocida")
@@ -3675,6 +3677,199 @@ PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html
          "/conexiones": "conexiones.html", "/mercado": "mercado.html"}
 
 
+# --------------------------------------------------- web pública (.onion) ---
+# El asb parcheado reenvía el puerto 80 de su .onion a 127.0.0.1:PUBLIC_PORT (ASB_ONION_HTTP_FORWARD en su servicio).
+import web_publica as WP  # noqa: E402
+
+PUBLIC_PORT = int(os.environ.get("PANEL_PUBLIC_PORT", "8099"))  # 0 = sin web pública
+WP_SETTINGS = WP.Settings(HERE / "web-publica.json")
+WP_UPTIME = WP.Uptime(HERE / "uptime.json")
+WP_INBOX = WP.Inbox(HERE / "backups" / "mensajes-web.jsonl", lambda text: _notify(text))
+_wp_cache = {"t": 0, "data": None, "ident_t": 0, "ident": {}}
+_wp_lock = threading.Lock()
+NOTICES = ("sent", "short", "long", "busy")
+
+
+def _btc_num(v):
+    m = re.match(r"\s*([\d.]+)", str(v if v is not None else ""))
+    try:
+        return float(m.group(1)) if m else None
+    except ValueError:
+        return None
+
+
+def _fmt_btc(x):
+    return f"{x:.8f}".rstrip("0").rstrip(".") if isinstance(x, float) else None
+
+
+def asb_online():
+    try:
+        return service_status().get("active") == "active"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def public_data():
+    """Lo que enseña la web pública. Solo datos públicos (los mismos que ve cualquiera en eigenwallet)."""
+    now = time.time()
+    with _wp_lock:
+        if _wp_cache["data"] and now - _wp_cache["t"] < 60:
+            return _wp_cache["data"]
+        st = WP_SETTINGS.get()
+        d = {"generated": now, "online": asb_online(), "uptime": WP_UPTIME.summary(now)}
+        if now - _wp_cache["ident_t"] > 300 or not _wp_cache["ident"].get("onion"):
+            try:
+                _wp_cache["ident"] = current_identity()
+            except Exception:  # noqa: BLE001
+                pass
+            _wp_cache["ident_t"] = now
+        d.update({k: v for k, v in _wp_cache["ident"].items() if k in ("onion", "peer_id")})
+        ask = maxq = ver = None
+        for line in reversed(tail_lines(LOG_FILE, 3_000_000)):
+            if ask is None and "Computed quote" in line:
+                try:
+                    f = json.loads(line).get("fields", {})
+                    ask, maxq = _btc_num(f.get("ask_price")), _btc_num(f.get("max_bitcoin_for_monero"))
+                except ValueError:
+                    pass
+            if ver is None and "Setting up context" in line:
+                m = re.search(r'"version":"([0-9A-Za-z.\-]+)"', line)
+                ver = m.group(1) if m else None
+            if ask is not None and ver is not None:
+                break
+        d["version"] = ver
+        d["price"] = _fmt_btc(ask)
+        maker = (effective_config() or {}).get("maker") or {}
+        mn, mx = _btc_num(maker.get("min_buy_btc")), _btc_num(maker.get("max_buy_btc"))
+        if maxq is not None:
+            mx = min(mx, maxq) if mx is not None else maxq
+        d["min_btc"], d["max_btc"] = _fmt_btc(mn), _fmt_btc(mx)
+        if st["show_swaps"] and PASSWORD_FILE.exists():
+            r = rpc_call("get_swaps", PASSWORD_FILE.read_text().strip())
+            lst = r.get("result")
+            if isinstance(lst, dict):
+                lst = next((v for v in lst.values() if isinstance(v, list)), [])
+            if isinstance(lst, list):
+                d["swaps_done"] = sum(1 for x in lst if re.search(r"redeemed|done|complete", json.dumps(x), re.I))
+        _wp_cache.update(t=now, data=d)
+        return d
+
+
+def uptime_loop():
+    """Cada minuto apunta si el asb está en marcha. Al primer arranque estima lo anterior con los logs del asb."""
+    def backfill():
+        if WP_UPTIME.load().get("backfilled"):
+            return
+        mins, first = WP.minutes_from_logs(list(LOG_DIR.glob("swap-all*.log*")))
+        today = WP._day(time.time())
+        mins.pop(today, None)  # hoy lo cuenta el muestreo
+        WP_UPTIME.backfill(mins, first)
+    threading.Thread(target=backfill, daemon=True).start()
+    while True:
+        try:
+            WP_UPTIME.sample(asb_online())
+        except Exception as e:  # noqa: BLE001
+            print("uptime:", e, flush=True)
+        time.sleep(60)
+
+
+def web_admin_data():
+    return {"settings": WP_SETTINGS.get(), "uptime": WP_UPTIME.summary(), "messages": WP_INBOX.recent(8),
+            "port": PUBLIC_PORT, "forward_env": f"ASB_ONION_HTTP_FORWARD=127.0.0.1:{PUBLIC_PORT}",
+            "onion": (_wp_cache["ident"] or {}).get("onion")}
+
+
+def web_set(changes):
+    before = WP_SETTINGS.get()
+    try:
+        after = WP_SETTINGS.set(changes)
+    except ValueError as e:
+        raise EditError(str(e)) from None
+    diff = {k: after[k] for k in after if after[k] != before[k]}
+    if diff:
+        _log_change({"web_publica": {k: (v if isinstance(v, bool) else f"{len(v)} caracteres") for k, v in diff.items()}})
+        if "enabled" in diff:
+            _notify(f"🌐 Web pública de la .onion {'activada' if after['enabled'] else 'desactivada'}")
+    with _wp_lock:
+        _wp_cache["t"] = 0
+    return {"ok": True, **ajustes_data()}
+
+
+class PublicHandler(BaseHTTPRequestHandler):
+    """La web de la .onion. Solo atiende a 127.0.0.1 (lo que llega por Tor lo trae el asb) y solo pinta la página."""
+    timeout = 20
+    server_version = "web"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def setup(self):
+        super().setup()
+        try:
+            self.loopback = ipaddress.ip_address(self.client_address[0]).is_loopback
+        except ValueError:
+            self.loopback = False
+
+    def _out(self, code, body, ctype="text/html; charset=utf-8", extra=None):
+        self.send_response(code)
+        for k, v in {"Content-Type": ctype, "Content-Length": str(len(body)), "Cache-Control": "no-store",
+                     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+                                                "frame-ancestors 'none'; base-uri 'none'",
+                     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                     "X-Frame-Options": "DENY", **(extra or {})}.items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _page(self, notice=None):
+        st = WP_SETTINGS.get()
+        if not self.loopback or not st["enabled"]:
+            return self._out(404, WP.NOT_FOUND)
+        q = parse_qs(urlsplit(self.path).query)
+        lang = WP.pick_lang(q.get("lang", [""])[0], self.headers.get("Accept-Language"))
+        n = q.get("n", [""])[0]
+        notice = notice or (n if n in NOTICES else None)
+        return self._out(200, WP.render(public_data(), st, lang, notice).encode())
+
+    def do_GET(self):
+        if urlsplit(self.path).path != "/":
+            return self._out(404, WP.NOT_FOUND)
+        return self._page()
+
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        self.close_connection = True
+        st = WP_SETTINGS.get()
+        if not self.loopback or not st["enabled"] or not st["contact"] or urlsplit(self.path).path != "/contact":
+            return self._out(404, WP.NOT_FOUND)
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            n = -1
+        if n < 0 or n > 8192:
+            return self._out(413, b"Too large", "text/plain")
+        form = WP.parse_form(self.rfile.read(n))
+        ok, code = WP_INBOX.submit(form)
+        q = parse_qs(urlsplit(self.path).query)
+        lang = q.get("lang", ["en"])[0]
+        lang = lang if lang in WP.T else "en"
+        # Redirige (POST → GET) para que recargar la página no reenvíe el mensaje.
+        return self._out(303, b"", "text/plain", {"Location": f"/?lang={lang}&n={code}#contact"})
+
+
+def public_server():
+    try:
+        httpd = ThreadingHTTPServer(("127.0.0.1", PUBLIC_PORT), PublicHandler)
+    except OSError as e:
+        print(f"Web pública: no se pudo abrir 127.0.0.1:{PUBLIC_PORT}: {e}", flush=True)
+        return
+    httpd.daemon_threads = True
+    httpd.serve_forever()
+
+
 # ------------------------------------------------------------------ HTTPS ---
 import ipaddress  # noqa: E402
 import ssl  # noqa: E402
@@ -3878,6 +4073,11 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         }
         if path in routes:
             return self._json(200, routes[path]())
+        if path == "/web-publica":  # vista previa de la web de la .onion (con sesión del panel)
+            lang = WP.pick_lang(qs.get("lang", [""])[0], self.headers.get("Accept-Language"))
+            body = WP.render(public_data(), WP_SETTINGS.get(), lang).replace(
+                'action="/contact', 'onsubmit="return false" action="/contact').encode()
+            return self._send(200, body, "text/html; charset=utf-8")
         if path == "/api/qr/xmr":
             r = rpc_call("monero_address", PASSWORD_FILE.read_text().strip()) if PASSWORD_FILE.exists() else {}
             addr = (r.get("result") or {}).get("address")
@@ -4063,6 +4263,9 @@ if __name__ == "__main__":
     XP.start(_xp_config)
     if os.environ.get("AVISOS", "1") != "0":
         AVISOS.start()
+    threading.Thread(target=uptime_loop, daemon=True).start()
+    if PUBLIC_PORT:
+        threading.Thread(target=public_server, daemon=True).start()
     if not TLS_ON:
         print(f"Panel ASB en http://{BIND}:{PORT} (sin HTTPS: falta {TLS_DIR}/server.crt)", flush=True)
         ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
