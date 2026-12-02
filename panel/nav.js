@@ -1,8 +1,10 @@
 // Menú común y manejo de sesión caducada. Cada página tiene <nav id="nav"></nav>.
 (function () {
-  // Dos grupos: la página principal de cada uno es el enlace; la flecha abre el resto.
+  // Grupos: la página principal de cada uno es el enlace; la flecha abre el resto. Sin items, enlace suelto.
   const groups = [
-    { main: ["/", "Estado"], items: [["/swaps", "Swaps"], ["/wallets", "Wallets"], ["/nodo", "Nodo"], ["/conexiones", "Conexiones"], ["/mercado", "Mercado"], ["/identidad", "Identidad"]] },
+    { main: ["/", "Estado"], items: [["/swaps", "Swaps"], ["/nodo", "Nodo"], ["/conexiones", "Conexiones"], ["/identidad", "Identidad"]] },
+    { main: ["/wallets", "Wallets"], items: [] },
+    { main: ["/mercado", "Mercados"], items: [] },
     { main: ["/config", "Configuración"], items: [["/panel", "Panel"], ["/avisos", "Avisos"], ["/updates", "Updates"], ["/logs", "Logs"]] },
   ];
   const here = location.pathname.replace(/\.html$/, "").replace(/\/index$/, "/") || "/";
@@ -11,6 +13,7 @@
     const link = ([h, t], cls) => `<a href="${h}" class="${cls}${h === here ? " active" : ""}"${h === here ? ' aria-current="page"' : ""}>${t}</a>`;
     nav.innerHTML = groups.map((g, i) => {
       const on = [g.main, ...g.items].some(([h]) => h === here);
+      if (!g.items.length) return `<div class="ng${on ? " active" : ""}">${link(g.main, "ng-main")}</div>`;
       return `<div class="ng${on ? " active" : ""}">
         ${link(g.main, "ng-main")}<button type="button" class="ng-tog" aria-expanded="false" aria-controls="ngm${i}" aria-label="Más páginas de ${g.main[1]}">▾</button>
         <div class="ng-menu" id="ngm${i}">${g.items.map(it => link(it, "")).join("")}</div></div>`;
