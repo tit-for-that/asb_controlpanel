@@ -171,12 +171,21 @@ def run_gpu(kind, text, pos, icase, folder, job_id, base, job_file):
 
 
 # ------------------------------------------------------------------------------------ GPU remota
+GPU_FAIL = {"error": None}  # por qué no se pudo usar la GPU (se enseña en el panel si se mina con la CPU)
+
+
 def run_remote(kind, text, pos, icase, folder, job_id, base, job_file):
     """Mina en la GPU de otra máquina (gpu_server.py). Devuelve True si encontró (y guardó) un
     resultado verificado; False si no hay enlace o el servidor falla (entonces se sigue en la CPU)."""
     import gpu_remote as R
     conf = R.load()
     if not conf:
+        return False
+    host = f"{conf['host']}:{conf['port']}"
+
+    def fail(msg):  # se guarda para que el panel diga por qué se sigue con la CPU
+        GPU_FAIL["error"] = f"GPU remota {host}: {msg}"
+        print(GPU_FAIL["error"], file=sys.stderr)
         return False
     cur = {"id": None}
 
@@ -186,13 +195,11 @@ def run_remote(kind, text, pos, icase, folder, job_id, base, job_file):
         sys.exit(0)
 
     signal.signal(signal.SIGTERM, bye)
-    host = f"{conf['host']}:{conf['port']}"
     for _attempt in range(3):
         try:
             cur["id"] = R.start(conf, kind, text, pos, icase)["id"]
         except R.RemoteError as e:
-            print("GPU remota:", e, file=sys.stderr)
-            return False
+            return fail(str(e))
         errors = 0
         while True:
             time.sleep(1)
@@ -202,9 +209,8 @@ def run_remote(kind, text, pos, icase, folder, job_id, base, job_file):
             except R.RemoteError as e:
                 errors += 1
                 if errors >= 20:  # ~20 s sin respuesta: se deja la GPU remota
-                    print("GPU remota:", e, file=sys.stderr)
                     cur["id"] = None
-                    return False
+                    return fail(f"dejó de responder ({e})")
                 continue
             gpu = f"{st.get('gpu') or 'GPU'} (remota, {host})"
             if st.get("status") == "queued":
@@ -226,11 +232,10 @@ def run_remote(kind, text, pos, icase, folder, job_id, base, job_file):
                     return True
                 print("Resultado de la GPU remota no verificado; se descarta", file=sys.stderr)
                 break  # se pide otro trabajo
-            print("GPU remota:", st.get("error") or st.get("status"), file=sys.stderr)
             R.forget(conf, cur["id"])
             cur["id"] = None
-            return False
-    return False
+            return fail(str(st.get("error") or st.get("status")))
+    return fail("tres resultados sin verificar")
 
 
 # ------------------------------------------------------------------------------------------- CPU
@@ -314,12 +319,15 @@ def main():
     if engine in ("auto", "local") and gpu_available():
         if run_gpu(kind, text, pos, icase, folder, job_id, base, job_file):
             return
-        print("La GPU local no está disponible o falló", file=sys.stderr)
+        GPU_FAIL["error"] = "La GPU local no está disponible o falló"
+        print(GPU_FAIL["error"], file=sys.stderr)
     if engine in ("auto", "remote"):
         if run_remote(kind, text, pos, icase, folder, job_id, base, job_file):
             return
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
     print("Se sigue con la CPU", file=sys.stderr)
+    if GPU_FAIL["error"]:
+        base = dict(base, gpu_error=GPU_FAIL["error"][:300])
     run_cpu(kind, text, pos, icase, nproc, folder, job_id, base, job_file)
 
 

@@ -74,6 +74,16 @@ Si hay swaps en curso, el panel avisa antes de reiniciar. Cuando el ASB vuelve:
 
 Solo funciona si el ASB arranca con `--rpc-auth-file`, como lo deja `scripts/instalar-asb.sh`. Si no, la página lo indica y la contraseña se cambia volviendo a ejecutar ese script.
 
+## Certificado HTTPS
+
+Muestra para qué IPs y nombres vale el certificado del panel, cuándo caduca, la IP actual del equipo y qué puede firmar la autoridad propia (con su huella y el enlace para descargarla). Si el equipo ha cambiado de IP y el certificado no la cubre, avisa en naranja.
+
+Para generar uno nuevo, marca las IPs por las que entras (la del equipo viene marcada) y añade, separados por comas, otras IPs privadas o nombres de tu DNS (`asb.casa`). Pide la contraseña de asb-controller, queda en el historial de cambios, avisa por SimpleX y **se carga sin reiniciar el panel**: basta con recargar la página desde la dirección nueva. El certificado anterior queda en `tls/server.crt.old`.
+
+La autoridad solo puede firmar para las redes privadas y los nombres que tenía al crearla. Con una IP de la misma red (192.168.x.x → otra 192.168.x.x) se conserva y no hay que instalar nada. Para un nombre nuevo o una red distinta (10.x.x.x) la tarjeta ofrece **Crear una autoridad nueva**: la anterior deja de valer (queda en `tls/ca.crt.old`) y hay que descargar la nueva e instalarla otra vez en cada equipo, comprobando la huella. Si la IP nueva no está en `PANEL_ALLOW`, la tarjeta también lo avisa: el panel no dejaría entrar a los equipos de esa red.
+
+Desde la terminal: `panel/tls/generar-certs.sh [--nueva-autoridad] [IP|NOMBRE]...` y reiniciar el panel.
+
 ## Backups
 
 **Descargar backup** crea un archivo `.tar.bz2` con todo lo necesario para dejar el ASB y el panel tal como están, en este equipo o en otro:

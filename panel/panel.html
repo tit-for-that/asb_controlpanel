@@ -22,6 +22,10 @@
   table.bk td { padding: 6px 8px; vertical-align: top; }
   table.bk td:first-child { font-weight: 600; white-space: nowrap; width: 1%; }
   table.bk td.num { text-align: right; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tlsips { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0; }
+  .tlsips label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .tlsips input { width: 16px; height: 16px; }
+  .tlsrow { margin: 4px 0; }
   main#app { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 1100px; }
   @media (max-width: 800px) { main#app { grid-template-columns: minmax(0, 1fr); } }
 </style>
@@ -102,6 +106,7 @@ function render() {
     ${!D.auth_file ? `<div class="alert">El ASB no arranca con <code>--rpc-auth-file</code>: aquí no se puede cambiar (usa <code>scripts/instalar-asb.sh</code>).</div>` : ""}
     <div style="margin-top:10px"><button class="btn" id="rotate" type="button" ${!D.auth_file || (D.rotation || {}).state === "esperando" ? "disabled" : ""}>Generar contraseña nueva</button></div>
     ${rotationLine(D.rotation)}<div class="msg" id="m-rot"></div></section>`;
+  h += `<section class="card wide" id="tlscard">${tlsBox()}</section>`;
   const b = D.backup || {}, pr = b.parts || {};
   const mb = (n) => n == null ? "—" : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB";
   h += `<section class="card wide"><h2>Backups</h2>
@@ -135,9 +140,10 @@ function gpuBox() {
   else st = `<span class="pill bad">no responde</span> <span class="sub">${esc(g.host)}:${esc(g.port)}</span><div class="sub bad">${esc(g.error || "")}</div>`;
   let job = "";
   if (j) {
-    const cpuWhileGpu = j.engine === "cpu" && g.linked && g.ok && g.ready;
+    const cpuWhileGpu = j.engine === "cpu" && g.linked;
     job = `<div class="${cpuWhileGpu ? "alert" : "sub"}" style="margin-top:8px">${cpuWhileGpu ? "⚠️ " : ""}Minado en curso (${esc(j.kind)} «${esc(j.text)}»): ${j.engine === "gpu" ? "con " + esc(j.gpu || "GPU") : "<b>con la CPU</b>"}.
-      ${cpuWhileGpu ? "La GPU está lista pero este minado empezó con la CPU (seguramente la GPU no respondía al empezar). Cancélalo en <a href='/identidad'>Identidad</a> y vuelve a lanzarlo para que use la GPU: la CPU al máximo frena el ASB." : ""}</div>`;
+      ${cpuWhileGpu ? `Hay una GPU remota enlazada pero este minado va con la CPU${j.gpu_error ? ` porque al empezar falló: <b>${esc(j.gpu_error)}</b>` : " (la GPU no respondía al empezar)"}.
+        ${g.ok && g.ready ? "Ahora la GPU responde: cancélalo en <a href='/identidad'>Identidad</a> y vuelve a lanzarlo para que la use. La CPU al máximo frena el ASB." : ""}` : ""}</div>`;
   }
   return `${st}${job}
     <form class="frm" id="f-gpu" autocomplete="off" style="max-width:none">
@@ -166,12 +172,126 @@ document.addEventListener("submit", async (e) => {
   } catch (err) { $("#m-gpu").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
 });
 document.addEventListener("click", async (e) => {
-  if (e.target.id === "gputest") { $("#m-gpu").innerHTML = '<span class="sub">Probando…</span>'; await gpuLoad(); }
+  if (e.target.id === "gputest") {
+    $("#m-gpu").innerHTML = '<span class="sub">Probando…</span>';
+    GPU = null; await gpuLoad();
+    const g = GPU, m = $("#m-gpu");
+    if (!m) return;
+    if (!g) m.innerHTML = '<span class="bad">No se pudo consultar el panel</span>';
+    else if (g.local) m.innerHTML = '<span class="msg-ok">Se usa la GPU local ✓</span>';
+    else if (!g.linked) m.innerHTML = '<span class="bad">No hay ninguna GPU remota enlazada: el minado irá por CPU</span>';
+    else if (g.ok && g.ready) m.innerHTML = `<span class="msg-ok">La GPU remota responde ✓ ${esc(g.gpu || "")}: el próximo minado la usará</span>`;
+    else if (g.ok) m.innerHTML = '<span class="bad">El servidor responde pero no tiene el minero GPU compilado: el minado irá por CPU</span>';
+    else m.innerHTML = `<span class="bad">La GPU remota no responde: ${esc(g.error || "")}</span>`;
+  }
   if (e.target.id === "gpuunlink") {
     if (!confirm("¿Desvincular la GPU remota? El minado irá por CPU hasta que enlaces otra.")) return;
     try { const j = await post({ action: "gpu_unlink" }, "Para desvincular la GPU remota."); if (j) { GPU = j; await gpuLoad(); $("#m-gpu").innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`; } }
     catch (err) { $("#m-gpu").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
   }
+});
+
+// ------------------------------------------------------- certificado HTTPS ---
+// TLSF guarda lo elegido en el formulario para que no se pierda cuando la página se vuelve a pintar.
+let TLSF = null, TLSR = null;   // formulario, resultado de la última renovación
+const ipNum = (ip) => ip.split(".").reduce((n, o) => n * 256 + Number(o), 0);
+const inNet = (ip, net) => { const [a, bits] = net.split("/"), m = Number(bits); return m === 0 || Math.floor(ipNum(ip) / 2 ** (32 - m)) === Math.floor(ipNum(a) / 2 ** (32 - m)); };
+const isIp = (e) => /^\d{1,3}(\.\d{1,3}){3}$/.test(e);
+function tlsEntries() {
+  const extra = (TLSF.extra || "").split(/[\s,;]+/).map(x => x.trim().toLowerCase().replace(/\.$/, "")).filter(x => x && x !== "localhost");
+  return [...new Set([...TLSF.sel, ...extra])];
+}
+function tlsMissing(t, entries) {
+  const ca = t.ca;
+  if (!ca || !t.can_sign) return [];
+  return entries.filter(e => isIp(e) ? !(ca.nets || []).some(n => inNet(e, n)) : !(ca.dns || []).some(d => e === d || e.endsWith("." + d)));
+}
+function tlsBox() {
+  const t = D.tls || {};
+  const cert = t.cert || {}, ca = t.ca || {};
+  const own = (cert.ips || []).filter(ip => ip !== "127.0.0.1"), names = (cert.dns || []).filter(n => n !== "localhost");
+  const choices = [...new Set([...(t.machine_ips || []), ...own])];
+  if (!TLSF) TLSF = { sel: new Set((t.machine_ips || []).length ? t.machine_ips : own), extra: names.join(", "), newca: false };
+  let h = `<h2>Certificado HTTPS</h2>`;
+  if (t.error) h += `<div class="alert">${esc(t.error)}</div>`;
+  if (!t.cert) h += `<div class="alert">⚠️ No hay certificado: el panel no puede servir HTTPS. Genera uno abajo.</div>`;
+  else {
+    const dl = t.days_left;
+    h += `<div class="tlsrow">Vale para: ${[...own, ...names].map(x => `<code>${esc(x)}</code>`).join(", ") || "—"} <span class="sub">(y localhost)</span></div>
+      <div class="tlsrow">Caduca el ${fmtDate(cert.not_after)} <span class="${dl != null && dl < 30 ? "bad" : "sub"}">(${dl == null ? "?" : dl < 0 ? "caducado" : "quedan " + dl + " días"})</span></div>`;
+  }
+  h += `<div class="tlsrow">IP de este equipo: ${(t.machine_ips || []).map(x => `<code>${esc(x)}</code>`).join(", ") || '<span class="sub">no la encuentro</span>'}</div>`;
+  if (t.cert && (t.uncovered || []).length)
+    h += `<div class="alert">⚠️ El certificado no vale para ${t.uncovered.map(esc).join(", ")}: si entras por ahí el navegador dice que la conexión no es segura. Genera uno nuevo abajo.</div>`;
+  if ((t.outside_allow || []).length)
+    h += `<div class="alert">⚠️ El panel solo deja entrar desde las redes de <code>PANEL_ALLOW</code> (por defecto 192.168.x.x) y este equipo está en ${t.outside_allow.map(esc).join(", ")}: añade esa red a <code>PANEL_ALLOW</code> en el servicio del panel o los equipos de esa red no podrán entrar.</div>`;
+  if (!t.active) h += `<div class="alert">El panel funciona ahora sin HTTPS: después de generar el certificado, reinicia el panel para activarlo.</div>`;
+  if (t.ca) h += `<div class="tlsrow sub">Autoridad propia: puede firmar para ${[...(ca.nets || []).filter(n => n !== "127.0.0.0/8"), ...(ca.dns || []).filter(n => n !== "localhost")].map(esc).join(", ") || "—"}.
+      <a href="/ca.crt">Descargar autoridad</a>${ca.fingerprint ? ` · huella SHA-256 <code style="overflow-wrap:anywhere">${esc(ca.fingerprint)}</code>` : ""}</div>`;
+
+  const entries = tlsEntries(), missing = tlsMissing(t, entries), needCa = missing.length > 0;
+  h += `<div style="margin-top:12px"><b>Generar un certificado nuevo</b></div>
+    <div class="sub">Marca las IPs por las que entras al panel y añade nombres si tienes uno en tu DNS (por ejemplo <code>asb.casa</code>).
+      Con la misma autoridad no hay que instalar nada en tus equipos: basta con recargar la página.</div>
+    <div class="tlsips">${choices.map(ip => `<label><input type="checkbox" data-tlsip="${esc(ip)}" ${TLSF.sel.has(ip) ? "checked" : ""}>
+      <code>${esc(ip)}</code><span class="sub">${(t.machine_ips || []).includes(ip) ? "este equipo" : "certificado actual"}</span></label>`).join("")}</div>
+    <input class="field" id="tlsextra" style="max-width:420px;width:100%" placeholder="Otras IPs o nombres, separados por comas" value="${esc(TLSF.extra)}" autocomplete="off" spellcheck="false">`;
+  if (needCa || TLSF.newca)
+    h += `<div class="opt"><input type="checkbox" id="tlsnewca" ${TLSF.newca ? "checked" : ""}>
+      <div><label for="tlsnewca">Crear una autoridad nueva</label>
+      <div class="sub">${needCa ? `La autoridad actual no puede firmar para ${missing.map(x => `<code>${esc(x)}</code>`).join(", ")}: solo vale para las redes y nombres que tenía al crearla. ` : ""}
+      La anterior deja de valer: hay que descargar la nueva e instalarla otra vez en el Mac, el móvil… (la de ahora queda guardada en <code>tls/ca.crt.old</code>).</div></div></div>`;
+  const off = !entries.length || (needCa && !TLSF.newca) || !t.can_sign && !!t.ca && !TLSF.newca;
+  h += `<div style="margin-top:10px"><button class="btn primary" id="tlsgo" type="button" ${off ? "disabled" : ""}>Generar certificado nuevo</button>
+    <span class="sub">Pide la contraseña de asb-controller, queda registrado y avisa por SimpleX.</span></div>`;
+  if (t.ca && !t.can_sign) h += `<div class="alert">Falta <code>tls/ca.key</code>: solo se puede generar con una autoridad nueva.</div>`;
+  h += `<div class="msg" id="m-tls">${tlsResult()}</div>`;
+  return h;
+}
+function tlsResult() {
+  const r = TLSR;
+  if (!r) return "";
+  let h = `<div class="msg-ok">Certificado nuevo generado ✓ ${r.reloaded ? "Ya está en uso." : "Reinicia el panel para usarlo."}</div>
+    <div class="tlsrow">Entra por: ${r.urls.map(u => `<a href="${esc(u)}">${esc(u)}</a>`).join(" · ")}</div>`;
+  if (r.new_ca) h += `<div class="alert">⚠️ Autoridad nueva: <a href="/ca.crt">descárgala</a> e instálala otra vez en tus equipos (en el Mac: Acceso a Llaveros → Confiar siempre; en iPhone: Ajustes → General → Información → Ajustes de confianza de certificados).
+    Comprueba que la huella es <code style="overflow-wrap:anywhere">${esc(r.ca_fingerprint || "")}</code>.</div>`;
+  return h;
+}
+function tlsRepaint(keepFocus) {
+  const el = $("#tlscard"); if (!el) return;
+  const pos = keepFocus ? $("#tlsextra")?.selectionStart : null;
+  el.innerHTML = tlsBox();
+  if (keepFocus) { const i = $("#tlsextra"); i.focus(); if (pos != null) i.setSelectionRange(pos, pos); }
+}
+document.addEventListener("change", (e) => {
+  if (!TLSF) return;
+  if (e.target.dataset.tlsip) { e.target.checked ? TLSF.sel.add(e.target.dataset.tlsip) : TLSF.sel.delete(e.target.dataset.tlsip); TLSR = null; tlsRepaint(); }
+  if (e.target.id === "tlsnewca") { TLSF.newca = e.target.checked; tlsRepaint(); }
+});
+let tlsTimer = null;
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "tlsextra") return;
+  TLSF.extra = e.target.value; TLSR = null;
+  clearTimeout(tlsTimer); tlsTimer = setTimeout(() => tlsRepaint(true), 400);
+});
+document.addEventListener("click", async (e) => {
+  if (e.target.id !== "tlsgo") return;
+  clearTimeout(tlsTimer);
+  TLSF.extra = $("#tlsextra").value;
+  const names = tlsEntries();
+  const q = TLSF.newca
+    ? `¿Crear una AUTORIDAD NUEVA y un certificado para ${names.join(", ")}?\n\nTendrás que instalar la autoridad otra vez en todos tus equipos.`
+    : `¿Generar un certificado nuevo para ${names.join(", ")}?\n\nEl actual deja de usarse (queda copia en tls/server.crt.old).`;
+  if (!confirm(q)) return;
+  const btn = e.target, m = $("#m-tls");
+  btn.disabled = true; m.innerHTML = '<span class="sub">Generando…</span>';
+  try {
+    const j = await post({ action: "tls_renew", names, new_ca: TLSF.newca }, "Para generar el certificado HTTPS del panel.");
+    if (!j) { btn.disabled = false; m.innerHTML = ""; return; }
+    TLSR = j; D = { ...D, ...j }; TLSF = null;
+    render();
+    $("#tlscard")?.scrollIntoView({ block: "nearest" });
+  } catch (err) { btn.disabled = false; m.innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
 });
 
 // ------------------------------------------------------------ restaurar ---

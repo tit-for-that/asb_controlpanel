@@ -4,9 +4,15 @@
 #   tls/ca.key      su clave privada: no sale de este equipo (600)
 #   tls/server.*    certificado y clave del panel
 # La autoridad solo puede firmar certificados para la red privada del equipo (192.168.0.0/16, 10.0.0.0/8 o
-# 172.16.0.0/12), 127.x.x.x y "localhost" (nameConstraints): aunque alguien robara ca.key, no le serviría
-# para suplantar otras webs en tus equipos.
-# Uso: tls/generar-certs.sh [IP]   (por defecto, la primera IP privada del equipo). Renovar: volver a ejecutarlo.
+# 172.16.0.0/12), 127.x.x.x, "localhost" y los nombres que elijas al crearla (nameConstraints): aunque alguien
+# robara ca.key, no le serviría para suplantar otras webs en tus equipos.
+#
+# Uso: tls/generar-certs.sh [--nueva-autoridad] [IP|NOMBRE]...
+#   Sin argumentos: la primera IP privada del equipo. Renovar: volver a ejecutarlo (la autoridad se conserva).
+#   Varias IPs y nombres (p. ej. 192.168.1.50 asb.casa): el certificado vale para todos.
+#   Un nombre (asb.casa) o una red privada que la autoridad actual no permite necesita --nueva-autoridad:
+#   crea otra (la anterior queda en ca.*.old) y hay que volver a instalarla en tus equipos.
+# Códigos de salida: 0 bien · 1 error · 2 argumentos no válidos · 3 la autoridad actual no permite algún nombre o red.
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
@@ -19,45 +25,126 @@ if [ -z "${OPENSSL:-}" ]; then
   for p in /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl; do [ "$(uname -s)" = Darwin ] && [ -x "$p" ] && OPENSSL="$p" && break; done
 fi
 openssl() { command "$OPENSSL" "$@"; }  # «command»: no se llama a sí misma
-IP="${1:-$(private_ips | head -1)}"
-case "$IP" in
-  192.168.*) NET="192.168.0.0/255.255.0.0" ;;
-  10.*)      NET="10.0.0.0/255.0.0.0" ;;
-  172.1[6-9].*|172.2[0-9].*|172.3[01].*) NET="172.16.0.0/255.240.0.0" ;;
-  *) echo "No encuentro una IP privada (192.168.x.x, 10.x.x.x o 172.16-31.x.x). Pásala como argumento."; exit 1 ;;
-esac
-[[ "$IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "IP no válida: $IP"; exit 1; }
 
-if [ -f ca.key ]; then
-  # La autoridad existente tiene que cubrir la red de la IP (si cambiaste de 192.168 a 10.x, hay que crear otra).
-  if ! openssl x509 -in ca.crt -noout -text | grep -q "IP:${NET%%/*}/${NET##*/}"; then
-    echo "La autoridad actual no cubre la red de $IP. Bórrala (rm tls/ca.*) para crear otra y vuelve a instalarla en tus equipos."
-    exit 1
-  fi
-else
-  openssl ecparam -name prime256v1 -genkey -noout -out ca.key
-  openssl req -x509 -new -key ca.key -sha256 -days 3650 -out ca.crt -subj "/O=Panel ASB/CN=Autoridad local del panel ASB" \
-    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
-    -addext "keyUsage=critical,keyCertSign,cRLSign" \
-    -addext "nameConstraints=critical,permitted;IP:$NET,permitted;IP:127.0.0.0/255.0.0.0,permitted;DNS:localhost"
-  echo "Autoridad nueva creada."
+NEW_CA=0
+ARGS=()
+for a in "$@"; do
+  case "$a" in
+    --nueva-autoridad) NEW_CA=1 ;;
+    -*) echo "Opción desconocida: $a"; exit 2 ;;
+    *) ARGS+=("$a") ;;
+  esac
+done
+if [ ${#ARGS[@]} -eq 0 ]; then
+  first="$(private_ips | head -1)"
+  [ -n "$first" ] || { echo "No encuentro una IP privada (192.168.x.x, 10.x.x.x o 172.16-31.x.x). Pásala como argumento."; exit 1; }
+  ARGS=("$first")
 fi
 
+# Red privada (formato de nameConstraints: dirección/máscara) de una IP; vacío si no es privada.
+net_of() {
+  case "$1" in
+    192.168.*) echo "192.168.0.0/255.255.0.0" ;;
+    10.*)      echo "10.0.0.0/255.0.0.0" ;;
+    172.1[6-9].*|172.2[0-9].*|172.3[01].*) echo "172.16.0.0/255.240.0.0" ;;
+    127.*)     echo "127.0.0.0/255.0.0.0" ;;
+    *) echo "" ;;
+  esac
+}
+valid_ip() {
+  [[ "$1" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+  local o; for o in "${BASH_REMATCH[@]:1}"; do [ "$((10#$o))" -le 255 ] || return 1; done
+}
+# Nombre DNS: letras, números y guiones, al menos dos partes (asb.casa), sin comodines. Se guarda en minúsculas.
+valid_name() {
+  [ ${#1} -le 253 ] && [[ "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] && [[ ! "$1" =~ ^[0-9.]+$ ]]
+}
+
+IPS=() NAMES=() NETS=()
+add_net() { local n; for n in "${NETS[@]+"${NETS[@]}"}"; do [ "$n" = "$1" ] && return; done; NETS+=("$1"); }
+for a in "${ARGS[@]}"; do
+  if valid_ip "$a"; then
+    net="$(net_of "$a")"
+    [ -n "$net" ] || { echo "$a no es una IP privada (192.168.x.x, 10.x.x.x, 172.16-31.x.x o 127.x.x.x)"; exit 2; }
+    case " ${IPS[*]+"${IPS[*]}"} " in *" $a "*) ;; *) IPS+=("$a") ;; esac
+    [ "$net" = "127.0.0.0/255.0.0.0" ] || add_net "$net"
+  else
+    n="$(printf '%s' "$a" | tr 'A-Z' 'a-z')"; n="${n%.}"
+    [ "$n" = localhost ] && continue
+    valid_name "$n" || { echo "Nombre no válido: $a (usa algo como asb.casa: letras, números, guiones y al menos un punto)"; exit 2; }
+    case " ${NAMES[*]+"${NAMES[*]}"} " in *" $n "*) ;; *) NAMES+=("$n") ;; esac
+  fi
+done
+[ ${#IPS[@]} -gt 0 ] || [ ${#NAMES[@]} -gt 0 ] || { echo "Indica al menos una IP o un nombre"; exit 2; }
+
+# ¿Permite la autoridad actual todo lo pedido? (redes por IP:red/máscara; nombres por DNS:nombre o un dominio padre)
+missing=()
+if [ -f ca.key ] && [ -f ca.crt ]; then
+  CA_TEXT="$(openssl x509 -in ca.crt -noout -text)"
+  CA_DNS="$(printf '%s\n' "$CA_TEXT" | grep -oE 'DNS:[^ ,]+' | cut -d: -f2 || true)"
+  for net in "${NETS[@]+"${NETS[@]}"}"; do
+    printf '%s\n' "$CA_TEXT" | grep -qF "IP:$net" || missing+=("red ${net%%/*}")
+  done
+  for n in "${NAMES[@]+"${NAMES[@]}"}"; do
+    ok=0
+    while IFS= read -r d; do [ -n "$d" ] && { [ "$n" = "$d" ] || [[ "$n" == *".$d" ]]; } && ok=1; done <<< "$CA_DNS"
+    [ $ok = 1 ] || missing+=("$n")
+  done
+fi
+if [ ${#missing[@]} -gt 0 ] && [ $NEW_CA = 0 ]; then
+  echo "La autoridad actual no permite: ${missing[*]}. Para eso hay que crear otra (--nueva-autoridad) y volver a instalarla en tus equipos."
+  exit 3
+fi
+
+# Autoridad nueva: se crea aparte y solo sustituye a la actual cuando el certificado del panel ya está firmado y verificado.
+CA_CRT=ca.crt CA_KEY=ca.key
+if [ $NEW_CA = 1 ] || [ ! -f ca.key ] || [ ! -f ca.crt ]; then
+  CA_CRT=ca.crt.new CA_KEY=ca.key.new
+  [ ${#NETS[@]} -gt 0 ] || NETS=("$(net_of "$(private_ips | head -1)")")
+  NC="nameConstraints=critical"
+  for net in "${NETS[@]}"; do [ -n "$net" ] && NC+=",permitted;IP:$net"; done
+  NC+=",permitted;IP:127.0.0.0/255.0.0.0,permitted;DNS:localhost"
+  for n in "${NAMES[@]+"${NAMES[@]}"}"; do NC+=",permitted;DNS:$n"; done
+  openssl ecparam -name prime256v1 -genkey -noout -out "$CA_KEY"
+  openssl req -x509 -new -key "$CA_KEY" -sha256 -days 3650 -out "$CA_CRT" -subj "/O=Panel ASB/CN=Autoridad local del panel ASB" \
+    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -addext "$NC"
+fi
+
+SAN=""
+for ip in "${IPS[@]+"${IPS[@]}"}"; do SAN+="IP:$ip,"; done
+case ",$SAN" in *",IP:127.0.0.1,"*) ;; *) SAN+="IP:127.0.0.1," ;; esac
+SAN+="DNS:localhost"
+for n in "${NAMES[@]+"${NAMES[@]}"}"; do SAN+=",DNS:$n"; done
+CN="${IPS[0]:-${NAMES[0]}}"
+
 openssl ecparam -name prime256v1 -genkey -noout -out server.key.new
-openssl req -new -key server.key.new -subj "/O=Panel ASB/CN=$IP" -out server.csr
+openssl req -new -key server.key.new -subj "/O=Panel ASB/CN=$CN" -out server.csr
 cat > server.ext <<EOF
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature
 extendedKeyUsage=serverAuth
-subjectAltName=IP:$IP,IP:127.0.0.1,DNS:localhost
+subjectAltName=$SAN
 EOF
 # 825 días: el máximo que aceptan macOS/iOS para certificados de una autoridad instalada a mano.
-openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 -sha256 -extfile server.ext -out server.crt.new
-openssl verify -CAfile ca.crt server.crt.new >/dev/null
-mv server.key.new server.key && mv server.crt.new server.crt
-rm -f server.csr server.ext
-chmod 600 ca.key server.key; chmod 644 ca.crt server.crt
+openssl x509 -req -in server.csr -CA "$CA_CRT" -CAkey "$CA_KEY" -CAcreateserial -days 825 -sha256 -extfile server.ext -out server.crt.new
+openssl verify -CAfile "$CA_CRT" server.crt.new >/dev/null
+rm -f server.csr server.ext ca.crt.srl ca.crt.new.srl
 
-echo "Certificado para https://$IP:${PANEL_TLS_PORT:-8443} (válido hasta $(openssl x509 -in server.crt -noout -enddate | cut -d= -f2))"
+# Copia de lo anterior (*.old) y cambio de golpe
+if [ "$CA_CRT" = ca.crt.new ]; then
+  if [ -f ca.key ]; then mv -f ca.key ca.key.old; mv -f ca.crt ca.crt.old; echo "Autoridad anterior guardada en ca.crt.old / ca.key.old."; fi
+  mv ca.key.new ca.key && mv ca.crt.new ca.crt
+  echo "Autoridad nueva creada: instálala en tus equipos."
+fi
+[ -f server.crt ] && cp -p server.crt server.crt.old && cp -p server.key server.key.old
+mv server.key.new server.key && mv server.crt.new server.crt
+chmod 600 ca.key server.key; chmod 644 ca.crt server.crt
+[ -f ca.key.old ] && chmod 600 ca.key.old; [ -f server.key.old ] && chmod 600 server.key.old
+true
+
+for h in "${IPS[@]+"${IPS[@]}"}" "${NAMES[@]+"${NAMES[@]}"}"; do echo "Certificado para https://$h:${PANEL_TLS_PORT:-8443}"; done
+echo "Válido hasta $(openssl x509 -in server.crt -noout -enddate | cut -d= -f2)"
 echo "Huella SHA-256 de la autoridad (compárala al instalarla):"
 openssl x509 -in ca.crt -noout -fingerprint -sha256 | cut -d= -f2

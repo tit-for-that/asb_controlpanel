@@ -106,7 +106,7 @@ El panel usa su propia autoridad de certificación. Instálala una vez en cada e
    - **Firefox** (usa su propio almacén): Ajustes → Privacidad y seguridad → Certificados → Ver certificados → Autoridades → Importar.
    - **Linux**: `sudo cp panel-asb-ca.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates`.
 
-El certificado del servidor dura 825 días. Para renovarlo, o si cambia la IP del equipo, ejecuta `panel/tls/generar-certs.sh` y luego `sudo systemctl restart asb-panel`. La autoridad se conserva, así que no hay que reinstalarla.
+El certificado del servidor dura 825 días. Para renovarlo, o si cambia la IP del equipo, usa la tarjeta **Certificado HTTPS** en Configuración → Panel (se carga sin reiniciar), o ejecuta `panel/tls/generar-certs.sh [IP|NOMBRE]...` y luego `sudo systemctl restart asb-panel`. Dentro de la misma red privada la autoridad se conserva, así que no hay que reinstalarla. Un nombre de tu DNS (p. ej. `asb.casa`) u otra red privada necesita `--nueva-autoridad` y volver a instalarla.
 
 ## Avisos por SimpleX
 

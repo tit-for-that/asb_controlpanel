@@ -171,7 +171,12 @@ chmod 700 "$APP/tls"
 if [ -f "$APP/tls/server.crt" ] && { [ "$REUSE" = 1 ] || ! yes "Ya hay certificado. ¿Generarlo de nuevo (la autoridad se conserva)?"; }; then
   ok "Se conserva el certificado actual"
 else
-  PANEL_TLS_PORT="$TLS_PORT" "$APP/tls/generar-certs.sh" ${LAN_IP:+"$LAN_IP"}
+  rc=0; PANEL_TLS_PORT="$TLS_PORT" "$APP/tls/generar-certs.sh" ${LAN_IP:+"$LAN_IP"} || rc=$?
+  if [ "$rc" = 3 ] && yes "¿Crear una autoridad nueva? (habrá que instalarla otra vez en tus equipos)"; then
+    PANEL_TLS_PORT="$TLS_PORT" "$APP/tls/generar-certs.sh" --nueva-autoridad ${LAN_IP:+"$LAN_IP"} || die "No se pudo generar el certificado"
+  elif [ "$rc" != 0 ]; then
+    [ -f "$APP/tls/server.crt" ] && warn "Se conserva el certificado anterior (puedes renovarlo en Configuración → Panel)" || die "No se pudo generar el certificado"
+  fi
 fi
 
 say "5/6 · Servicio asb-panel"

@@ -3297,7 +3297,7 @@ def ajustes_data():
     return {**st, "has_panel_password": PANEL_PASSWORD_FILE.exists() and bool(PANEL_PASSWORD_FILE.read_text().strip()),
             "has_rpc_password": PASSWORD_FILE.exists(), "auth_file": str(asb_auth_file() or ""),
             "rotation": dict(_rot), "sessions": sum(1 for e in _sessions.values() if e > time.time()),
-            "backup": backup_info()}
+            "backup": backup_info(), "tls": tls_data()}
 
 
 def asb_cmdline(pid):
@@ -3405,7 +3405,7 @@ def gpu_remote_data():
     j = job_state()
     if j and j.get("status") == "running":
         out["job"] = {"kind": j.get("kind"), "text": j.get("text"), "engine": j.get("engine"), "gpu": j.get("gpu"),
-                      "started": j.get("started")}
+                      "started": j.get("started"), "gpu_error": j.get("gpu_error")}
     return out
 
 
@@ -3459,6 +3459,8 @@ def ajustes_action(data):
         return rotate_asb_password(bool(data.get("force")))
     if a in ("gpu_link", "gpu_unlink"):
         return gpu_remote_action(a, data)
+    if a == "tls_renew":
+        return tls_renew(data.get("names"), bool(data.get("new_ca")))
     raise EditError("Acción desconocida")
 
 
@@ -3682,6 +3684,54 @@ TLS_ON = os.environ.get("PANEL_TLS", "1") != "0" and (TLS_DIR / "server.crt").ex
 # Solo se atiende a la red local 192.168.x.x y a la propia VM.
 ALLOWED_NETS = [ipaddress.ip_network(n) for n in os.environ.get("PANEL_ALLOW", "192.168.0.0/16,127.0.0.0/8,::1/128").split(",")]
 COOKIE_FLAGS = "HttpOnly; SameSite=Strict" + ("; Secure" if TLS_ON else "")
+TLS_CTX = None  # el SSLContext del servidor: al renovar el certificado se recarga en caliente (vale para las conexiones nuevas)
+import tls_cert as TC  # noqa: E402
+
+
+def tls_data():
+    """Certificado HTTPS para la tarjeta de Configuración → Panel."""
+    try:
+        d = TC.info(TLS_DIR, TLS_PORT, active=TLS_CTX is not None)
+    except Exception as e:  # noqa: BLE001  (la página sigue funcionando sin esta tarjeta)
+        return {"error": scrub(str(e)), "port": TLS_PORT, "active": TLS_CTX is not None, "machine_ips": []}
+    d["outside_allow"] = [ip for ip in d.get("machine_ips", []) if not client_allowed(ip)]
+    return d
+
+
+def _tls_reload():
+    if TLS_CTX is not None:
+        TLS_CTX.load_cert_chain(TLS_DIR / "server.crt", TLS_DIR / "server.key")
+
+
+def tls_renew(names, new_ca):
+    """Genera un certificado nuevo con generar-certs.sh y lo carga sin reiniciar el panel."""
+    had_ca = (TLS_DIR / "ca.key").exists()
+    old_fp = ((TC.info(TLS_DIR, TLS_PORT).get("ca") or {}).get("fingerprint")) if had_ca else None
+    try:
+        ips, hosts, _out = TC.renew(TLS_DIR, names if names is not None else [], new_ca, TLS_PORT)
+    except TC.CertError as e:
+        raise EditError(str(e)) from None
+    except subprocess.TimeoutExpired:
+        raise EditError("generar-certs.sh tardó demasiado") from None
+    fp = (TC.info(TLS_DIR, TLS_PORT).get("ca") or {}).get("fingerprint")
+    ca_changed = bool(fp and fp != old_fp)
+    try:
+        _tls_reload()
+    except (ssl.SSLError, OSError) as e:
+        TC.restore_previous(TLS_DIR, ca=ca_changed and had_ca)
+        try:
+            _tls_reload()
+        except (ssl.SSLError, OSError):
+            pass
+        raise EditError(f"El certificado nuevo no se pudo cargar ({e}); se mantiene el anterior") from None
+    entry = {"tls": "certificado HTTPS renovado", "para": ips + hosts}
+    if ca_changed:
+        entry["autoridad"] = f"nueva ({fp})"
+    _log_change(entry)
+    _notify(("⚠️ Autoridad del panel NUEVA: hay que instalarla otra vez en tus equipos. " if ca_changed and had_ca else "") +
+            "🔐 Certificado HTTPS del panel renovado para " + ", ".join(ips + hosts))
+    return {"ok": True, "urls": [f"https://{h}:{TLS_PORT}/" for h in ips + hosts], "new_ca": ca_changed,
+            "ca_fingerprint": fp, "reloaded": TLS_CTX is not None, **ajustes_data()}
 
 
 def client_allowed(ip):
@@ -4018,6 +4068,7 @@ if __name__ == "__main__":
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(TLS_DIR / "server.crt", TLS_DIR / "server.key")
+    TLS_CTX = ctx
     httpd = ThreadingHTTPServer((BIND, TLS_PORT), Handler)
     # El saludo TLS se hace en el hilo de cada conexión (no en el bucle que acepta), así nadie lo bloquea.
     httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True, do_handshake_on_connect=False)

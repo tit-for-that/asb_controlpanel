@@ -248,7 +248,7 @@ function jobCard(j) {
     ${running && pct !== null ? `<div class="progress"><div style="width:${pct.toFixed(1)}%"></div></div>
       <div class="sub">Probabilidad de haberlo encontrado ya: ${pct.toFixed(1)} % · es pura suerte: puede salir antes o después.</div>` : ""}
     <dl style="margin-top:10px"><dt>Intentos</dt><dd>${fmtN(j.tries)}</dd><dt>Velocidad</dt><dd>${fmtN(j.rate)}/s</dd>
-      <dt>Tiempo</dt><dd>${fmtDur(j.elapsed)}</dd>${j.engine ? `<dt>Motor</dt><dd>${j.engine === "gpu" ? "GPU" + (j.gpu ? " · " + esc(j.gpu) : "") : "CPU"}</dd>` : ""}${running && est ? `<dt>Media esperada</dt><dd>${fmtDur(est / Math.max(1, j.rate))}</dd>` : ""}
+      <dt>Tiempo</dt><dd>${fmtDur(j.elapsed)}</dd>${j.engine ? `<dt>Motor</dt><dd>${j.engine === "gpu" ? "GPU" + (j.gpu ? " · " + esc(j.gpu) : "") : "CPU" + (j.gpu_error ? ` · <span class="bad">${esc(j.gpu_error)}</span>` : "")}</dd>` : ""}${running && est ? `<dt>Media esperada</dt><dd>${fmtDur(est / Math.max(1, j.rate))}</dd>` : ""}
       ${j.value ? `<dt>Resultado</dt><dd class="mono">${mark(j.value, j)}</dd>` : ""}</dl></section>`;
 }
 
