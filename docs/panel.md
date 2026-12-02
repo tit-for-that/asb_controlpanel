@@ -20,6 +20,12 @@ Así nadie puede mover tus fondos sin ella.
 
 **Sincronizar las carteras Monero en segundo plano** (activado por defecto) mantiene al día el saldo de todas las carteras Monero (la del ASB y las minadas) en **Wallets → Todas las carteras**, con el nodo Monero del ASB, cada 10 minutos. Detalles en [retiradas.md](retiradas.md#todas-las-carteras).
 
+## GPU para el minado
+
+Muestra con qué se mina: la GPU local, si este equipo tiene NVIDIA y el minero compilado; la **GPU remota** enlazada (nombre, si está lista, trabajos en curso); o la CPU. Pega aquí el enlace `asbgpu://…` que da el servidor `asb-gpu-worker` de la máquina con la GPU (ver [gpu.md](gpu.md)). Se puede **probar** y **desvincular**: el enlace anterior se guarda en `panel/backups/`.
+
+Si hay un minado en curso con la CPU y la GPU está lista, avisa. Pasa cuando la GPU no respondía al empezar el minado: cancélalo en Identidad y vuelve a lanzarlo. Un minado con la CPU al máximo frena el ASB, incluido su Tor.
+
 ## Retiradas desde el panel
 
 Las retiradas de **BTC** y de **XMR** se activan por separado. El funcionamiento está en [retiradas.md](retiradas.md).

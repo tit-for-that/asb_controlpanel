@@ -50,9 +50,11 @@ PATTERN = re.compile(r"^[A-Za-z0-9]{1,12}$")
 
 def gpu_name():
     try:
-        out = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                             capture_output=True, text=True, timeout=10).stdout.strip().splitlines()
-        return out[0] if out else None
+        r = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                           capture_output=True, text=True, timeout=10)
+        out = r.stdout.strip().splitlines()
+        # Sin driver, nvidia-smi escribe el error por stdout y termina con código distinto de 0: no es un nombre de GPU.
+        return out[0] if r.returncode == 0 and out else None
     except (OSError, subprocess.SubprocessError):
         return None
 

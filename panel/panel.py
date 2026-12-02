@@ -3153,6 +3153,50 @@ def _rot_verify(old_pid, pw, old_pw, auth, old_auth, secs=900):
                 msg="El ASB no ha respondido en 15 minutos. La contraseña nueva está guardada; si no funciona, la anterior está en panel/backups/.")
 
 
+def gpu_remote_data():
+    """Estado de la GPU remota para Configuración → Panel. Nunca devuelve la clave del enlace."""
+    conf = GR.load()
+    out = {"linked": bool(conf), "local": bool(os.access(GPU_EXE, os.X_OK) and os.path.exists("/dev/nvidia0")),
+           "engine_env": os.environ.get("VANITY_ENGINE", "auto")}
+    if conf:
+        out.update(host=conf["host"], port=conf["port"], fingerprint=conf["fp"][:16])
+        try:
+            i = GR.info(conf, timeout=4)
+            out.update(ok=True, gpu=i.get("gpu"), ready=bool(i.get("ready")), jobs=i.get("jobs"), version=i.get("version"))
+        except GR.RemoteError as e:
+            out.update(ok=False, error=str(e)[:200])
+    j = job_state()
+    if j and j.get("status") == "running":
+        out["job"] = {"kind": j.get("kind"), "text": j.get("text"), "engine": j.get("engine"), "gpu": j.get("gpu"),
+                      "started": j.get("started")}
+    return out
+
+
+def gpu_remote_action(a, data):
+    if a == "gpu_link":
+        try:
+            conf = GR.parse_code(str(data.get("code") or ""))
+            i = GR.info(conf, timeout=8)
+        except GR.RemoteError as e:
+            raise EditError(f"No se pudo enlazar: {e}") from None
+        GR.save(conf)
+        _gpu_cache.clear()
+        _log_change({"gpu_remota": f"enlazada {conf['host']}:{conf['port']}", "gpu": i.get("gpu")})
+        return {"ok": True, "message": f"Enlazada con {conf['host']}:{conf['port']} · {i.get('gpu') or 'GPU'}"
+                + ("" if i.get("ready") else " (aviso: el servidor aún no tiene el minero compilado)"), **gpu_remote_data()}
+    if a == "gpu_unlink":
+        conf = GR.load()
+        if conf:
+            bk = HERE / "backups"
+            bk.mkdir(mode=0o700, exist_ok=True)
+            AJ.write_secret(bk / f"gpu-remote-{time.strftime('%Y%m%d-%H%M%S')}.json", json.dumps(conf))
+            GR.CONF.unlink(missing_ok=True)
+            _gpu_cache.clear()
+            _log_change({"gpu_remota": f"desvinculada {conf['host']}:{conf['port']}"})
+        return {"ok": True, "message": "GPU remota desvinculada (copia del enlace en panel/backups/)", **gpu_remote_data()}
+    raise EditError("Acción no válida")
+
+
 def ajustes_action(data):
     a = data.get("action")
     if a == "set":
@@ -3176,6 +3220,8 @@ def ajustes_action(data):
         return change_panel_password(str(data.get("current") or ""), str(data.get("new") or ""), str(data.get("new2") or ""))
     if a == "rotate_asb":
         return rotate_asb_password(bool(data.get("force")))
+    if a in ("gpu_link", "gpu_unlink"):
+        return gpu_remote_action(a, data)
     raise EditError("Acción desconocida")
 
 
@@ -3533,6 +3579,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/identity": identity_data,
             "/api/avisos": avisos_data,
             "/api/ajustes": ajustes_data,
+            "/api/gpu": gpu_remote_data,
             "/api/updates": lambda: updates_data(qs.get("force", ["0"])[0] == "1"),
             "/api/identity/group-plan": lambda: _plan_or_error(qs.get("word", [""])[0]),
             "/api/identity/estimate": lambda: _estimate_or_error(qs.get("kind", ["peer"])[0], qs.get("text", ["a"])[0] or "a",

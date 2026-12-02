@@ -79,7 +79,7 @@ scripts/instalar-gpu-worker.sh
 
 Compila y verifica el minero, crea una clave compartida y un certificado propio, arranca el servicio `asb-gpu-worker` y muestra un **código de enlace**: `asbgpu://IP:8445/HUELLA/CLAVE`. No hace falta ASB ni panel en esa máquina.
 
-**2. En cada panel**, pega el código cuando `install.sh` pregunte por una GPU de otra máquina, o enlázalo en cualquier momento:
+**2. En cada panel**, pega el código en **Configuración → Panel → GPU para el minado** (pide la contraseña de asb-controller). Ahí también ves si la GPU responde, si está lista y si el minado en curso la está usando, y puedes probarla o desvincularla. También se puede enlazar cuando `install.sh` pregunte por una GPU de otra máquina, o desde la terminal:
 
 ```bash
 python3 panel/gpu_remote.py enlazar 'asbgpu://…'

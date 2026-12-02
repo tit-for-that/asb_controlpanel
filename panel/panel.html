@@ -82,6 +82,8 @@ function render() {
     ${opt("xmr_sync", "Sincronizar las carteras Monero en segundo plano", "Para ver el saldo de todas (la del ASB y las minadas) en Wallets y poder retirar de cualquiera. Usa el nodo Monero del ASB: no descarga la cadena, solo los bloques nuevos de cada wallet, cada 10 minutos.")}
     <div class="msg" id="m-sync"></div></section>`;
 
+  h += `<section class="card" id="gpucard"><h2>GPU para el minado</h2>${gpuBox()}</section>`;
+
   h += `<section class="card"><h2>Contraseña del panel</h2>
     <div class="sub">La de entrar al panel. Al cambiarla se cierran todas las sesiones abiertas.</div>
     <form class="frm" id="f-panel" autocomplete="on">
@@ -118,6 +120,59 @@ function render() {
   h += `<section class="card wide" id="rs"><h2>Restaurar backup</h2>${restoreBox()}</section>`;
   $("#app").innerHTML = h;
 }
+
+// ------------------------------------------------------------ GPU remota ---
+let GPU = null;
+function gpuBox() {
+  if (!GPU) return '<div class="sub">Consultando la GPU…</div>';
+  const g = GPU, j = g.job;
+  let st;
+  if (g.local) st = '<span class="pill ok">GPU local</span> <span class="sub">Este equipo tiene GPU NVIDIA y el minero compilado: se usa esa.</span>';
+  else if (!g.linked) st = '<span class="pill warn">sin GPU remota</span> <span class="sub">El minado irá por CPU.</span>';
+  else if (g.ok) st = `<span class="pill ${g.ready ? "ok" : "warn"}">${g.ready ? "activa" : "sin minero"}</span>
+      <b>${esc(g.gpu || "GPU")}</b><div class="sub">${esc(g.host)}:${esc(g.port)} · huella ${esc(g.fingerprint)}… · trabajos en curso: ${esc(g.jobs ?? 0)}${g.version ? " · versión " + esc(g.version) : ""}
+      ${g.ready ? "" : " · el servidor aún no tiene el minero compilado"}</div>`;
+  else st = `<span class="pill bad">no responde</span> <span class="sub">${esc(g.host)}:${esc(g.port)}</span><div class="sub bad">${esc(g.error || "")}</div>`;
+  let job = "";
+  if (j) {
+    const cpuWhileGpu = j.engine === "cpu" && g.linked && g.ok && g.ready;
+    job = `<div class="${cpuWhileGpu ? "alert" : "sub"}" style="margin-top:8px">${cpuWhileGpu ? "⚠️ " : ""}Minado en curso (${esc(j.kind)} «${esc(j.text)}»): ${j.engine === "gpu" ? "con " + esc(j.gpu || "GPU") : "<b>con la CPU</b>"}.
+      ${cpuWhileGpu ? "La GPU está lista pero este minado empezó con la CPU (seguramente la GPU no respondía al empezar). Cancélalo en <a href='/identidad'>Identidad</a> y vuelve a lanzarlo para que use la GPU: la CPU al máximo frena el ASB." : ""}</div>`;
+  }
+  return `${st}${job}
+    <form class="frm" id="f-gpu" autocomplete="off" style="max-width:none">
+      <input type="password" class="field" id="gpucode" placeholder="${g.linked ? "Nuevo enlace asbgpu://… (sustituye al actual)" : "Enlace asbgpu://IP:PUERTO/HUELLA/CLAVE"}" autocomplete="off" spellcheck="false">
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="submit">${g.linked ? "Cambiar enlace" : "Enlazar"}</button>
+        <button class="btn" type="button" id="gputest">Probar</button>
+        ${g.linked ? '<button class="btn" type="button" id="gpuunlink">Desvincular</button>' : ""}</div>
+    </form>
+    <div class="sub">El enlace lo da el servidor <code>asb-gpu-worker</code> de la máquina con la GPU (ver docs/gpu.md). Se guarda en <code>panel/gpu-remote.json</code> (600) y la clave no se vuelve a mostrar.</div>
+    <div class="msg" id="m-gpu"></div>`;
+}
+async function gpuLoad() {
+  try { const r = await fetch("/api/gpu", { cache: "no-store" }); if (r.ok) GPU = await r.json(); } catch (_) {}
+  const el = $("#gpucard"); if (el) el.innerHTML = `<h2>GPU para el minado</h2>${gpuBox()}`;
+}
+document.addEventListener("submit", async (e) => {
+  if (e.target.id !== "f-gpu") return;
+  e.preventDefault();
+  const code = ($("#gpucode").value || "").trim();
+  if (!code) { $("#m-gpu").innerHTML = '<span class="bad">Pega el enlace asbgpu://…</span>'; return; }
+  $("#m-gpu").innerHTML = '<span class="sub">Comprobando el enlace…</span>';
+  try {
+    const j = await post({ action: "gpu_link", code }, "Para enlazar la GPU remota.");
+    if (!j) { $("#m-gpu").textContent = ""; return; }
+    GPU = j; await gpuLoad(); $("#m-gpu").innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`;
+  } catch (err) { $("#m-gpu").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+});
+document.addEventListener("click", async (e) => {
+  if (e.target.id === "gputest") { $("#m-gpu").innerHTML = '<span class="sub">Probando…</span>'; await gpuLoad(); }
+  if (e.target.id === "gpuunlink") {
+    if (!confirm("¿Desvincular la GPU remota? El minado irá por CPU hasta que enlaces otra.")) return;
+    try { const j = await post({ action: "gpu_unlink" }, "Para desvincular la GPU remota."); if (j) { GPU = j; await gpuLoad(); $("#m-gpu").innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`; } }
+    catch (err) { $("#m-gpu").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+  }
+});
 
 // ------------------------------------------------------------ restaurar ---
 let RS = null, RS_DONE = null, RS_UP = null;   // resumen del backup subido, resultado, progreso de subida
@@ -226,6 +281,7 @@ async function load() {
   D = await r.json();
   $("#meta").textContent = `${D.sessions} sesión(es) abierta(s)`;
   render();
+  gpuLoad();
   clearTimeout(poll);
   if ((D.rotation || {}).state === "esperando") poll = setTimeout(load, 4000);
 }
