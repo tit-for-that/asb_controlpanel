@@ -136,7 +136,8 @@ function gpuBox() {
   else if (!g.linked) st = '<span class="pill warn">sin GPU remota</span> <span class="sub">El minado irá por CPU.</span>';
   else if (g.ok) st = `<span class="pill ${g.ready ? "ok" : "warn"}">${g.ready ? "activa" : "sin minero"}</span>
       <b>${esc(g.gpu || "GPU")}</b><div class="sub">${esc(g.host)}:${esc(g.port)} · huella ${esc(g.fingerprint)}… · trabajos en curso: ${esc(g.jobs ?? 0)}${g.version ? " · versión " + esc(g.version) : ""}
-      ${g.ready ? "" : " · el servidor aún no tiene el minero compilado"}</div>`;
+      ${g.ready ? "" : g.worker_error ? "" : " · el servidor aún no tiene el minero compilado"}</div>
+      ${!g.ready && g.worker_error ? `<div class="sub bad">${esc(g.worker_error)}</div>` : ""}`;
   else st = `<span class="pill bad">no responde</span> <span class="sub">${esc(g.host)}:${esc(g.port)}</span><div class="sub bad">${esc(g.error || "")}</div>`;
   let job = "";
   if (j) {
@@ -181,7 +182,7 @@ document.addEventListener("click", async (e) => {
     else if (g.local) m.innerHTML = '<span class="msg-ok">Se usa la GPU local ✓</span>';
     else if (!g.linked) m.innerHTML = '<span class="bad">No hay ninguna GPU remota enlazada: el minado irá por CPU</span>';
     else if (g.ok && g.ready) m.innerHTML = `<span class="msg-ok">La GPU remota responde ✓ ${esc(g.gpu || "")}: el próximo minado la usará</span>`;
-    else if (g.ok) m.innerHTML = '<span class="bad">El servidor responde pero no tiene el minero GPU compilado: el minado irá por CPU</span>';
+    else if (g.ok) m.innerHTML = `<span class="bad">El servidor GPU responde pero el minero no funciona${g.worker_error ? ": " + esc(g.worker_error) : " (no está compilado)"}. El minado irá por CPU.</span>`;
     else m.innerHTML = `<span class="bad">La GPU remota no responde: ${esc(g.error || "")}</span>`;
   }
   if (e.target.id === "gpuunlink") {

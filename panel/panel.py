@@ -3399,7 +3399,8 @@ def gpu_remote_data():
         out.update(host=conf["host"], port=conf["port"], fingerprint=conf["fp"][:16])
         try:
             i = GR.info(conf, timeout=4)
-            out.update(ok=True, gpu=i.get("gpu"), ready=bool(i.get("ready")), jobs=i.get("jobs"), version=i.get("version"))
+            out.update(ok=True, gpu=i.get("gpu"), ready=bool(i.get("ready")), jobs=i.get("jobs"), version=i.get("version"),
+                       worker_error=str(i.get("error") or "")[:300] or None)
         except GR.RemoteError as e:
             out.update(ok=False, error=str(e)[:200])
     j = job_state()

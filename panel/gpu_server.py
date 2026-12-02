@@ -28,6 +28,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -59,7 +60,39 @@ def gpu_name():
         return None
 
 
-GPU = {"name": None}
+GPU = {"name": None, "error": None, "checked": 0}  # error: por qué el minero CUDA no funciona (prueba al arrancar)
+
+
+def _tail(stream, out):
+    for line in stream:
+        if line.strip():
+            out.append(line.strip()[:300])
+
+
+def selftest():
+    """Lanza `vanity_gpu selftest`: comprueba que CUDA funciona de verdad (nvidia-smi puede ver la tarjeta
+    aunque el minero no pueda usarla, p. ej. tras actualizar el driver sin recompilar)."""
+    GPU["checked"] = time.time()
+    if not os.access(GPU_EXE, os.X_OK):
+        GPU["error"] = f"Falta el minero compilado ({GPU_EXE}): ejecuta panel/gpu/build.sh"
+        return
+    try:
+        r = subprocess.run([GPU_EXE, "selftest"], capture_output=True, text=True, timeout=90)
+    except (OSError, subprocess.SubprocessError) as e:
+        GPU["error"] = f"No se pudo lanzar el minero GPU: {e}"
+        return
+    err = [ln.strip() for ln in r.stderr.splitlines() if ln.strip()]
+    GPU["error"] = None if r.returncode == 0 and "sha256" in r.stdout else \
+        f"El minero GPU falla (código {r.returncode}): {err[-1][:300] if err else 'sin mensaje'}"
+    if GPU["error"]:
+        print("Aviso:", GPU["error"], file=sys.stderr, flush=True)
+
+
+def recheck_later():
+    """Si la prueba falló, se repite como mucho cada 2 minutos (el driver puede cargarse después del servicio)."""
+    if GPU["error"] and time.time() - GPU["checked"] > 120:
+        GPU["checked"] = time.time()
+        threading.Thread(target=selftest, daemon=True).start()
 LOCK = threading.Lock()
 WAKE = threading.Condition(LOCK)
 JOBS = {}      # id → dict
@@ -84,11 +117,13 @@ def run_job(j):
     for _attempt in range(3):
         try:
             p = subprocess.Popen([GPU_EXE, j["kind"], j["text"], j["pos"], "1" if j["icase"] else "0"],
-                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         except OSError as e:
             with LOCK:
                 j.update(status="failed", error=f"No se pudo lanzar el minero GPU: {e}", finished=time.time())
             return
+        errs = deque(maxlen=5)
+        threading.Thread(target=_tail, args=(p.stderr, errs), daemon=True).start()
         with LOCK:
             j["proc"] = p
         retry = False
@@ -125,8 +160,12 @@ def run_job(j):
                 return
             done = j.get("tries", 0)
             if not retry:  # el minero terminó sin resultado: patrón rechazado o fallo de la GPU
-                j.update(status="failed", error=f"El minero GPU terminó sin resultado (código {p.returncode})",
+                time.sleep(0.2)  # deja que _tail recoja lo último que escribió
+                why = f": {errs[-1]}" if errs else ""
+                j.update(status="failed", error=f"El minero GPU terminó sin resultado (código {p.returncode}){why}",
                          finished=time.time())
+                if p.returncode == 2:  # fallo de CUDA: «Probar» lo enseña y no se anuncia como lista
+                    GPU.update(error=f"El minero GPU falla (código 2){why}", checked=time.time())
                 return
     with LOCK:
         if j["status"] == "running":
@@ -240,8 +279,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/v1/info":
             with LOCK:
                 busy = sum(1 for j in JOBS.values() if j["status"] in ("queued", "running"))
-            return self._send(200, {"version": VERSION, "gpu": GPU["name"], "jobs": busy,
-                                    "ready": bool(GPU["name"]) and os.access(GPU_EXE, os.X_OK)})
+            recheck_later()
+            return self._send(200, {"version": VERSION, "gpu": GPU["name"], "jobs": busy, "error": GPU["error"],
+                                    "ready": bool(GPU["name"]) and os.access(GPU_EXE, os.X_OK) and not GPU["error"]})
         with LOCK:
             j = self._job()
             if j:
@@ -319,8 +359,7 @@ def main():
     GPU["name"] = gpu_name()
     if not GPU["name"]:
         print("Aviso: nvidia-smi no ve ninguna GPU", file=sys.stderr, flush=True)
-    if not os.access(GPU_EXE, os.X_OK):
-        print(f"Aviso: falta el minero compilado ({GPU_EXE}): ejecuta panel/gpu/build.sh", file=sys.stderr, flush=True)
+    selftest()
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(DIR / "server.crt", DIR / "server.key")

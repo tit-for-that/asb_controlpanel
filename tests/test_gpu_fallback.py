@@ -29,3 +29,38 @@ class RemoteFallback(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkerSelftest(unittest.TestCase):
+    """El servidor GPU prueba CUDA al arrancar y guarda el error del minero para «Probar»."""
+
+    def setUp(self):
+        import gpu_server as GS
+        self.GS = GS
+        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.exe = self.dir / "vanity_gpu"
+        self.enterContext(patch.object(GS, "GPU_EXE", str(self.exe)))
+        self.enterContext(patch.dict(GS.GPU, {"name": "RTX", "error": None, "checked": 0}))
+
+    def fake(self, body):
+        self.exe.write_text("#!/bin/sh\n" + body + "\n")
+        self.exe.chmod(0o755)
+
+    def test_selftest_ok(self):
+        self.fake('echo "sha256 abc"')
+        self.GS.selftest()
+        self.assertIsNone(self.GS.GPU["error"])
+
+    def test_selftest_cuda_error(self):
+        self.fake('echo "CUDA: CUDA driver version is insufficient for CUDA runtime version (x.cu:1)" >&2; exit 2')
+        self.GS.selftest()
+        self.assertIn("insufficient", self.GS.GPU["error"])
+        self.assertIn("código 2", self.GS.GPU["error"])
+
+    def test_job_failure_keeps_stderr(self):
+        self.fake('echo "G RTX"; echo "CUDA: out of memory (x.cu:9)" >&2; exit 2')
+        j = {"id": "j1", "kind": "peer", "text": "abc", "pos": "start", "icase": False, "status": "running"}
+        self.GS.run_job(j)
+        self.assertEqual(j["status"], "failed")
+        self.assertIn("out of memory", j["error"])
+        self.assertIn("out of memory", self.GS.GPU["error"])
