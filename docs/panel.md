@@ -77,6 +77,7 @@ Solo funciona si el ASB arranca con `--rpc-auth-file`, como lo deja `scripts/ins
 - **Carteras minadas**: la colección completa, con sus claves.
 - **SimpleX**: el bot de avisos, para no tener que volver a vincular el móvil.
 - Cómo estaban definidos los servicios, solo para consultarlo.
+- Un `README.md` con qué hay y cómo usarlo, y `importar-btc-macos.sh`: descomprime el backup, ejecuta `./importar-btc-macos.sh` dentro de `asb-backup/` y tendrás todas las direcciones BTC minadas en Bitcoin-Qt (ver [importar-btc-en-bitcoin-core.md](importar-btc-en-bitcoin-core.md)).
 
 No van los logs ni la caché de Tor (se rehacen solos), ni los programas ni el código del panel. Las bases de datos se copian de forma coherente aunque el ASB esté funcionando. Cada archivo lleva su suma sha256 en `manifest.json`.
 

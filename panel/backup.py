@@ -11,6 +11,8 @@ también la propia página). Contiene todo lo necesario para dejarlo tal como es
   asb-backup/wallets/             la colección de carteras minadas (con sus claves)
   asb-backup/simplex/             el bot de SimpleX (así no hay que volver a vincular el móvil)
   asb-backup/servicios/           cómo estaban definidos los servicios (solo para consultar)
+  asb-backup/README.md            qué hay y cómo usarlo
+  asb-backup/importar-btc-macos.sh  importa en Bitcoin-Qt las direcciones BTC minadas del backup
 
 No van: los logs (cientos de MB), la caché de Tor (se rehace sola), los binarios ni el código del panel.
 Las bases de datos SQLite se copian con la API de copia de SQLite: la copia es coherente aunque el ASB esté en marcha.
@@ -38,6 +40,7 @@ PANEL_FILES = ("rpc-password", "panel-password", "ajustes.json", "retiradas.json
                "gpu-remote.json", "node-backup.json", "node-history.jsonl", "price-history.jsonl")
 PANEL_DIRS = ("vanity", "tls", "backups", "xmr-sync/w")
 DATA_SKIP = ("logs", "tor/cache")
+IMPORT_SCRIPT = "importar-btc-macos.sh"
 HOME_MAX = 1024 * 1024   # de la carpeta del ASB solo los archivos sueltos pequeños (no binarios ni .tar)
 
 
@@ -157,11 +160,74 @@ def create(out_path, meta, services=None, **kw):
                     w.add(p, f"{arc}/{rel}" if rel else arc)
             for name, text in (services or {}).items():
                 w.add_bytes(f"servicios/{name}.txt", text.encode(), 0o644)
+            imp = next((c for c in (Path(__file__).resolve().parent.parent / "scripts" / IMPORT_SCRIPT,
+                                    Path(__file__).resolve().parent / IMPORT_SCRIPT) if c.is_file()), None)
+            if imp:
+                w.add_bytes(IMPORT_SCRIPT, imp.read_bytes(), 0o755)
+            w.add_bytes("README.md", _readme(meta, kw, bool(imp)).encode(), 0o644)
             man = {"version": VERSION, "created": int(time.time()), "host": socket.gethostname(), "platform": platform.system(),
                    "paths": {k: str(v) if v else None for k, v in kw.items()}, **meta,
                    "files": dict(w.files), "total_bytes": w.total}
             w.add_bytes("manifest.json", json.dumps(man, indent=1, ensure_ascii=False).encode())
     return man
+
+
+def _wallet_list(wallets_dir, kind):
+    out = []
+    base = Path(wallets_dir or "") / kind
+    for d in sorted(base.glob("*")) if base.is_dir() else []:
+        try:
+            i = json.loads((d / "info.json").read_text())
+        except (OSError, ValueError):
+            continue
+        out.append((i.get("label") or d.name, i.get("address") or "?", d.name))
+    return out
+
+
+def _readme(meta, kw, has_import):
+    when = time.strftime("%Y-%m-%d %H:%M")
+    btc = _wallet_list(kw.get("wallets_dir"), "btc")
+    xmr = _wallet_list(kw.get("wallets_dir"), "xmr")
+    lines = [f"# Backup del ASB · {socket.gethostname()} · {when}", "",
+             "> ⚠️ **Este backup no está cifrado.** Lleva la semilla del ASB y las claves de todas las carteras: "
+             "quien lo tenga puede vaciarlas. Guárdalo en un sitio seguro (un USB cifrado, por ejemplo) y no lo subas a la nube.", "",
+             "## Qué hay", "",
+             "| Carpeta | Contenido |", "|---|---|",
+             "| `asb/home/` | `config.toml`, `rpc-auth` y los archivos pequeños de la carpeta del ASB |",
+             "| `asb/data/` | `seed.pem` (de ahí salen las claves del ASB), base de datos de swaps (`sqlite`), wallet BTC (`wallet/`), wallet Monero (`monero/wallets/`) y claves del .onion (`tor/state/`) |",
+             "| `panel/` | contraseñas, ajustes, libreta de retiradas, avisos, nodo, minados, certificados HTTPS e historial |",
+             "| `wallets/` | las carteras minadas: `btc/<id>/key.json` (clave WIF) y `xmr/<id>/` (archivos de wallet y `keys.json`) |",
+             "| `simplex/` | el bot de avisos de SimpleX |",
+             "| `servicios/` | cómo estaban definidos los servicios (solo para consultar) |",
+             "| `manifest.json` | de dónde salió cada cosa y la suma sha256 de cada archivo |", "",
+             f"Red: Bitcoin {meta.get('btc_network') or '?'}, Monero {meta.get('xmr_network') or '?'}"
+             + (f" · Peer ID `{meta['peer_id']}`" if meta.get("peer_id") else ""), ""]
+    if has_import:
+        lines += ["## Importar las direcciones BTC minadas en Bitcoin-Qt", "",
+                  "Desde la carpeta descomprimida:", "", "```bash", "cd asb-backup", f"./{IMPORT_SCRIPT}", "```", "",
+                  "- Encuentra solo todas las direcciones de `wallets/btc/` y las importa en la cartera **vanity** de Bitcoin Core "
+                  f"(otro nombre: `./{IMPORT_SCRIPT} . minombre`). Si no existe, la crea y te ofrece cifrarla.",
+                  "- Cada dirección lleva su nombre y se revisa la cadena desde el día en que se minó, así aparecen los fondos que ya tuviera.",
+                  "- Si Bitcoin-Qt no tiene el servidor activado, te da el comando exacto para pegarlo en **Ventana → Consola**. "
+                  "Para que lo haga solo: añade `server=1` a `~/Library/Application Support/Bitcoin/bitcoin.conf` y reinicia Bitcoin-Qt.",
+                  "- Las claves no aparecen en la lista de procesos. Si las muestra en pantalla (modo consola), cierra la terminal al terminar.", ""]
+        if btc:
+            lines += ["Direcciones BTC minadas en este backup:", ""] + [f"- **{l}** · `{a}`" for l, a, _ in btc] + [""]
+    lines += ["## La wallet BTC interna del ASB", "",
+              "No es una dirección suelta: sale de `asb/data/seed.pem`. Se recupera restaurando el backup en un ASB, "
+              "o exportándola con `asb export-bitcoin-wallet` (con el ASB parado) para importarla en otro monedero.", "",
+              "## Carteras Monero", "",
+              "- La wallet del ASB: `asb/data/monero/wallets/asb-wallet.keys` (contraseña vacía).",
+              "- Las minadas: `wallets/xmr/<id>/asb-wallet.keys` (contraseña vacía); en `keys.json` están la clave de gasto, "
+              "la de vista y la altura de inicio, por si prefieres restaurarlas en Monero GUI o Feather con **Restaurar desde claves**.", ""]
+    if xmr:
+        lines += ["Carteras Monero en este backup:", ""] + [f"- **{l}** · `{a[:12]}…{a[-8:]}` (`wallets/xmr/{i}/`)" for l, a, i in xmr] + [""]
+    lines += ["## Restaurarlo todo en un ASB", "",
+              "En un equipo con el panel y el ASB instalados (`install.sh` del repositorio asb_controlpanel):", "",
+              "```bash", "scripts/restaurar-backup.sh asb-backup-….tar.bz2", "```", "",
+              "Comprueba el archivo, para los servicios, guarda lo que hubiera en `~/restaurar-anterior-FECHA/` y lo pone todo "
+              "en su sitio. Si restauras en otro equipo, para el ASB del original: dos ASB con las mismas claves se pisan.", ""]
+    return "\n".join(lines)
 
 
 # ------------------------------------------------------------------ restaurar ---

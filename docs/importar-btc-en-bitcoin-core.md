@@ -6,6 +6,19 @@ Guía para meter en Bitcoin Core una dirección `bc1q…` minada en el panel ASB
 > ⚠️ La clave WIF da control total sobre los fondos. No la pegues en ningún sitio
 > salvo en la consola de Bitcoin Core, y no la compartas con nadie.
 
+## Lo más rápido: desde un backup del panel
+
+Descarga un backup en **Configuración → Panel → Backups**, descomprímelo y ejecuta el script que lleva dentro:
+
+```bash
+cd asb-backup
+./importar-btc-macos.sh
+```
+
+Importa de una vez **todas** las direcciones BTC minadas en la cartera `vanity` de Bitcoin Core. Cada una va con su nombre y se revisa la cadena desde el día en que se minó. El `README.md` del backup lo explica. El resto de esta guía es para hacerlo a mano, con una sola dirección.
+
+El script también sirve fuera del backup: `scripts/importar-btc-macos.sh ~/wallets` importa toda la colección, y `scripts/importar-btc-macos.sh ruta/key.json` importa una sola dirección.
+
 ---
 
 ## 0. Qué necesitas
