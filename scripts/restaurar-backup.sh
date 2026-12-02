@@ -78,13 +78,18 @@ done
 
 say "Restaurando"
 PREV="$HOME/restaurar-anterior-$(date +%Y%m%d-%H%M%S)"
-if ! "$PY" -I "$CODE/backup.py" restaurar "$FILE" --asb-home "$ASB_HOME" --auth-file "$AUTH" --config "$CONFIG" --panel "$PANEL_APP" \
+if "$PY" -I "$CODE/backup.py" restaurar "$FILE" --asb-home "$ASB_HOME" --auth-file "$AUTH" --config "$CONFIG" --panel "$PANEL_APP" \
      --wallets "$WALLETS_DIR" --simplex "$SIMPLEX_DIR" --anterior "$PREV"; then
-  warn "La restauración no terminó. Lo que se hubiera movido está en $PREV"
+  ok "Lo anterior está en $PREV"
+else
+  RC=$?
+  if [ "$RC" -eq 2 ]; then
+    die "No se pudo revertir la restauración. Los servicios siguen parados. Revisa las copias indicadas arriba."
+  fi
+  warn "La restauración no terminó. Se han revertido los cambios."
   for s in $STOPPED; do svc_start "$s" || true; done
   die "No se ha completado"
 fi
-ok "Lo anterior está en $PREV"
 
 say "Arrancando servicios"
 for s in simplex-bot "$ASB_SERVICE" asb-panel; do

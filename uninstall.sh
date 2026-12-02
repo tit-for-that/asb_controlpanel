@@ -16,6 +16,9 @@ for s in asb-panel simplex-bot; do
     echo "Quitado el servicio $s"
   fi
 done
-es_mac || sudo systemctl daemon-reload
+if ! es_mac; then
+  sudo rm -f /etc/sudoers.d/asb-panel-restore
+  sudo systemctl daemon-reload
+fi
 echo "Hecho. Los datos siguen en $(cd "$(dirname "$0")" && pwd)/panel y en ~/wallets: bórralos a mano solo si estás seguro"
 echo "(ahí están las claves de las direcciones minadas y las copias de identidades anteriores del ASB)."

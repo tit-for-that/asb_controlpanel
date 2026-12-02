@@ -19,6 +19,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import deque
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -47,8 +48,6 @@ RPC_METHODS = [
     "multiaddresses",
 ]
 
-_cache = {"t": 0.0, "data": None}
-_lock = threading.Lock()
 
 SECRET_URL = re.compile(r"(://)[^/@\s\"]+:[^/@\s\"]+@")
 
@@ -575,18 +574,19 @@ def config_data():
     return out
 
 
+def _collect_status():
+    service = service_status()
+    rpc = rpc_all()
+    log = log_summary()
+    unavailable = rpc["configured"] and not any("result" in result for result in rpc["methods"].values())
+    error = ("No se pudo consultar el RPC del ASB" if unavailable
+             else "No se pudo consultar el servicio ASB" if service.get("error") else None)
+    return {"generated_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
+            "service": service, "rpc": rpc, "log": log}, error
+
+
 def status():
-    with _lock:
-        if _cache["data"] and time.time() - _cache["t"] < CACHE_SECS:
-            return _cache["data"]
-        data = {
-            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            "service": service_status(),
-            "rpc": rpc_all(),
-            "log": log_summary(),
-        }
-        _cache.update(t=time.time(), data=data)
-        return data
+    return STATUS.get(wait=True)
 
 
 # ---------------------------------------------------------------- wallets ---
@@ -727,23 +727,11 @@ def _log_change(entry):
         fh.write(json.dumps(dict(entry, fecha=time.strftime("%Y%m%d-%H%M%S"))) + "\n")
 
 
-def _btc_request(data):
-    """(dirección, satoshis o None = todo) desde lo que manda la página, ya validado."""
-    addr = RT.validate_btc(str(data.get("address") or ""), btc_network())
-    amt = str(data.get("amount") or "").strip().lower()
-    sats = None if amt in ("todo", "all", "max") else RT.btc_to_sats(amt)
-    if sats is not None and sats < RT.MIN_SATS:
-        raise RT.WithdrawError(f"El mínimo es {RT.fmt_btc(RT.MIN_SATS)} BTC")
-    return addr, sats
-
-
 # ----------------------------------------------------- todas las carteras ---
 # La tabla de Wallets: la wallet interna BTC del ASB (RPC), las direcciones BTC minadas (Electrum del ASB),
 # la wallet Monero del ASB y las minadas (copias sincronizadas por XP, ver xmr_retiro.py).
 _btcbal = {}            # dirección -> {confirmed, unconfirmed, at, error}
 _btcbal_lock = threading.Lock()
-_btc_prepared = {}      # token -> transacción BTC firmada (no sale del servidor)
-_xmr_prep_info = {}     # token -> resumen de la transacción XMR preparada
 
 
 def electrum_url():
@@ -853,210 +841,11 @@ def all_wallets(rpc):
     return rows
 
 
-def _units(kind, data):
-    amt = str(data.get("amount") or "").strip().lower()
-    if amt in ("todo", "all", "max"):
-        return None
-    if kind == "btc":
-        v = RT.btc_to_sats(amt)
-        if v < RT.MIN_SATS:
-            raise RT.WithdrawError(f"El mínimo es {RT.fmt_btc(RT.MIN_SATS)} BTC")
-        return v
-    v = RT.xmr_to_atomic(amt)
-    if v < 10 ** 8:
-        raise RT.WithdrawError("El mínimo es 0.0001 XMR")
-    return v
-
-
-def _withdraw_wallet(a, data, pw):
-    """preview / send desde cualquier fila de la tabla (data["wallet"] = «btc:asb», «btc:<id>», «xmr:asb», «xmr:<id>»)."""
-    key = str(data.get("wallet") or "")
-    kind, _, wid = key.partition(":")
-    ps = PS.get()
-    if kind == "btc" and wid == "asb":
-        return _withdraw_action({**data, "action": "preview_btc" if a == "preview" else "send_btc"})
-    if kind == "btc":
-        if not ps["withdraw_btc"]:
-            raise RT.WithdrawError("Las retiradas de BTC están desactivadas. Se activan en Configuración → Panel.")
-        d = _wdir("btc", wid)
-        info = json.loads((d / "info.json").read_text())
-        if not (d / "key.json").exists():
-            raise RT.WithdrawError("Esta dirección no tiene su clave guardada en el panel")
-        addr = RT.validate_btc(str(data.get("address") or ""), btc_network())
-        sats = _units("btc", data)
-        speed = data.get("speed") if data.get("speed") in ("rapida", "normal", "economica") else "normal"
-        params = {"kind": "btc", "wallet": key, "address": addr, "sats": sats, "speed": speed}
-        url = electrum_url()
-        if not url:
-            raise RT.WithdrawError("El ASB no tiene servidor Electrum configurado")
-        if a == "preview":
-            if addr == info["address"]:
-                raise RT.WithdrawError("El destino es la misma dirección")
-            k = json.loads((d / "key.json").read_text())
-            try:
-                tx = BS.prepare(url, k["private_key_hex"], info["address"], addr, sats, btc_network(), speed)
-            except (BS.SpendError, OSError) as e:
-                raise RT.WithdrawError(str(e)) from None
-            s = WD.check("btc", addr, tx["amount"])
-            tok = WD.issue(params)
-            for t in [t for t in _btc_prepared if t not in WD.pending]:
-                del _btc_prepared[t]
-            _btc_prepared[tok] = tx
-            book = next((x["label"] for x in s["addresses"] if x["address"] == addr), None)
-            return {"ok": True, "token": tok, "kind": "btc", "wallet": key, "from": info.get("label"), "from_address": info["address"],
-                    "address": addr, "label": book, "network": btc_network(), "all": sats is None,
-                    "amount": RT.fmt_btc(tx["amount"]), "fee": RT.fmt_btc(tx["fee"]), "fee_rate": tx["fee_rate"], "vsize": tx["vsize"],
-                    "speed": speed, "rates": tx["rates"], "balance": RT.fmt_btc(tx["balance"]),
-                    "after": RT.fmt_btc(tx["balance"] - tx["amount"] - tx["fee"]), "expires_in": RT.TOKEN_TTL}
-        WD.redeem(data.get("token"), params)
-        tx = _btc_prepared.pop(str(data.get("token")), None)
-        if not tx:
-            raise RT.WithdrawError("La transacción preparada ya no está: vuelve a revisar")
-        try:
-            got = BS.broadcast(url, tx["hex"])
-        except (BS.SpendError, OSError) as e:
-            WD.record({"kind": "btc", "ok": False, "from": key, "address": addr, "sats": tx["amount"], "error": str(e)[:300]})
-            raise RT.WithdrawError("No se pudo emitir: " + str(e)) from None
-        txid = got if isinstance(got, str) and len(got) == 64 else tx["txid"]
-        book = next((x["label"] for x in WD.settings()["addresses"] if x["address"] == addr), None)
-        WD.record({"kind": "btc", "ok": True, "from": key, "address": addr, "sats": tx["amount"], "fee": tx["fee"], "txid": txid, "label": book})
-        _log_change({"retirada_btc": addr, "desde": info["address"], "sats": tx["amount"], "txid": txid})
-        _notify(f"💸 Retirada BTC desde el panel: {RT.fmt_btc(tx['amount'])} BTC de {info['address'][:10]}… a {addr[:12]}…{addr[-6:]}"
-                + (f" ({book})" if book else "") + f"\ntx {txid}")
-        _btcbal.pop(info["address"], None)
-        return {"ok": True, "txid": txid, "amount": RT.fmt_btc(tx["amount"]), "fee": RT.fmt_btc(tx["fee"]), "network": btc_network()}
-    if kind != "xmr":
-        raise RT.WithdrawError("Cartera no válida")
-    if not ps["withdraw_xmr"]:
-        raise RT.WithdrawError("Las retiradas de XMR están desactivadas. Se activan en Configuración → Panel.")
-    srcs = xmr_sources()
-    if wid not in srcs:
-        raise RT.WithdrawError("Cartera Monero desconocida")
-    if wid == "asb":
-        sw = active_swaps()
-        if sw:
-            raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para retirar de la wallet del ASB")
-    if not xmr_daemon()[0]:
-        raise RT.WithdrawError("Retirar XMR necesita un nodo Monero (daemon_url o el nodo de reserva de la página Nodo)")
-    addr = RT.validate_xmr(str(data.get("address") or ""), xmr_network())
-    atomic = _units("xmr", data)
-    params = {"kind": "xmr", "wallet": key, "address": addr, "atomic": atomic}
-    if a == "preview":
-        try:
-            prep = XP.prepare_tx(wid, addr, atomic)
-        except XR.XmrError as e:
-            raise RT.WithdrawError("monero-wallet-rpc no pudo preparar la transacción: " + str(e)) from None
-        try:
-            s = WD.check("xmr", addr, prep["amount"])
-        except RT.WithdrawError:
-            XP.drop_prepared()
-            raise
-        tok = WD.issue(params)
-        for t in [t for t in _xmr_prep_info if t not in WD.pending]:
-            del _xmr_prep_info[t]
-        _xmr_prep_info[tok] = prep
-        book = next((x["label"] for x in s["addresses"] if x["address"] == addr), None)
-        total = prep["amount"] + prep["fee"]
-        return {"ok": True, "token": tok, "kind": "xmr", "wallet": key, "from": srcs[wid]["label"], "from_address": srcs[wid].get("address"),
-                "address": addr, "label": book, "network": xmr_network(), "all": atomic is None,
-                "amount": RT.fmt_xmr(prep["amount"]), "fee": RT.fmt_xmr(prep["fee"]), "txs": prep["count"],
-                "balance": RT.fmt_xmr(prep["balance"] or 0), "unlocked": RT.fmt_xmr(prep["unlocked"] or 0),
-                "after": RT.fmt_xmr(max(0, (prep["balance"] or 0) - total)), "expires_in": RT.TOKEN_TTL}
-    WD.redeem(data.get("token"), params)
-    prep = _xmr_prep_info.pop(str(data.get("token")), None)
-    if not prep:
-        raise RT.WithdrawError("La transacción preparada ya no está: vuelve a revisar")
-    try:
-        txids = XP.relay(wid)
-    except XR.XmrError as e:
-        WD.record({"kind": "xmr", "ok": False, "from": key, "address": addr, "atomic": prep["amount"], "error": str(e)[:300]})
-        raise RT.WithdrawError("No se pudo enviar: " + str(e)) from None
-    book = next((x["label"] for x in WD.settings()["addresses"] if x["address"] == addr), None)
-    WD.record({"kind": "xmr", "ok": True, "from": key, "address": addr, "atomic": prep["amount"], "fee": prep["fee"],
-               "txid": txids[0] if txids else None, "txids": txids, "label": book})
-    _log_change({"retirada_xmr": addr, "desde": key, "xmr": RT.fmt_xmr(prep["amount"]), "txids": txids})
-    _notify(f"💸 Retirada XMR desde el panel: {RT.fmt_xmr(prep['amount'])} XMR de {srcs[wid]['label']} a {addr[:10]}…{addr[-6:]}"
-            + (f" ({book})" if book else "") + f"\ntx {', '.join(t or '?' for t in txids)}")
-    _cache["t"] = 0
-    return {"ok": True, "txids": txids, "amount": RT.fmt_xmr(prep["amount"]), "fee": RT.fmt_xmr(prep["fee"])}
-
-
 def withdraw_action(data):
     try:
-        return _withdraw_action(data)
-    except RT.WithdrawError as e:
-        raise EditError(str(e)) from None
-
-
-def _withdraw_action(data):
-    a = data.get("action")
-    ps = PS.get()
-    if a in ("preview_btc", "send_btc") and not ps["withdraw_btc"]:
-        raise RT.WithdrawError("Las retiradas de BTC están desactivadas. Se activan en Configuración → Panel.")
-    if a in ("add_address", "remove_address", "set_rules") and not (ps["withdraw_btc"] or ps["withdraw_xmr"]):
-        raise RT.WithdrawError("Las retiradas están desactivadas. Se activan en Configuración → Panel.")
-    pw = PASSWORD_FILE.read_text().strip()
-    if a in ("preview_btc", "send_btc"):
-        addr, sats = _btc_request(data)
-        sw = active_swaps()
-        if sw:
-            raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para retirar")
-        bal = _rpc_num("bitcoin_balance")
-        if bal is None:
-            raise RT.WithdrawError("No se pudo leer el saldo BTC del ASB")
-        if sats is not None and sats > bal:
-            raise RT.WithdrawError(f"No hay tanto: el saldo es {RT.fmt_btc(bal)} BTC")
-        if sats is None and bal < RT.MIN_SATS:
-            raise RT.WithdrawError("No hay saldo suficiente para retirar")
-        s = WD.check("btc", addr, sats if sats is not None else bal)
-        params = {"kind": "btc", "address": addr, "sats": sats}
-        book = next((x["label"] for x in s["addresses"] if x["address"] == addr), None)
-        if a == "preview_btc":
-            return {"ok": True, "token": WD.issue(params), "address": addr, "label": book, "network": btc_network(),
-                    "sats": sats, "amount": RT.fmt_btc(sats) if sats is not None else None, "all": sats is None,
-                    "balance": RT.fmt_btc(bal), "after": RT.fmt_btc(bal - sats) if sats is not None else "0.00000000",
-                    "expires_in": RT.TOKEN_TTL,
-                    "fee_note": ("La comisión la calcula el ASB según la red y se descuenta de lo enviado." if sats is None
-                                 else "La comisión la calcula el ASB según la red y se paga aparte, del saldo que queda.")}
-        WD.redeem(data.get("token"), params)
-        r = rpc_call("withdraw_btc", pw, [addr, sats])
-        if "error" in r:
-            WD.record({"kind": "btc", "ok": False, "address": addr, "sats": sats, "error": r["error"][:300]})
-            raise RT.WithdrawError("El ASB no hizo la retirada: " + r["error"])
-        res = r.get("result") or {}
-        sent, txid = int(res.get("amount") or sats or 0), res.get("txid")
-        WD.record({"kind": "btc", "ok": True, "address": addr, "sats": sent, "txid": txid, "label": book})
-        _log_change({"retirada_btc": addr, "sats": sent, "txid": txid})
-        _notify(f"💸 Retirada BTC desde el panel: {RT.fmt_btc(sent)} BTC a {addr[:12]}…{addr[-6:]}" + (f" ({book})" if book else "") + f"\ntx {txid}")
-        _cache["t"] = 0
-        return {"ok": True, "txid": txid, "sats": sent, "amount": RT.fmt_btc(sent), "network": btc_network()}
-    if a in ("preview", "send"):
-        return _withdraw_wallet(a, data, pw)
-    if a == "add_address":
-        kind = "xmr" if data.get("kind") == "xmr" else "btc"
-        addr = (RT.validate_xmr(str(data.get("address") or ""), xmr_network()) if kind == "xmr"
-                else RT.validate_btc(str(data.get("address") or ""), btc_network()))
-        WD.add_address(kind, addr, str(data.get("label") or ""))
-        _log_change({"libreta_añadida": addr})
-        _notify(f"📒 Nueva dirección de confianza para retiradas: {addr[:12]}…{addr[-6:]}")
-        return {"ok": True}
-    if a == "remove_address":
-        WD.remove_address(str(data.get("address") or ""))
-        _log_change({"libreta_quitada": str(data.get("address"))})
-        return {"ok": True}
-    if a == "set_rules":
-        before = WD.settings()
-        s = WD.set_rules(data.get("allowlist_only"), data.get("daily_limit_btc", "keep"), data.get("daily_limit_xmr", "keep"))
-        _log_change({"reglas_retirada": {"solo_libreta": s["allowlist_only"], "limite_24h_btc": s["daily_limit_btc"], "limite_24h_xmr": s["daily_limit_xmr"]}})
-        relaxed = before["allowlist_only"] and not s["allowlist_only"]
-        for k in ("daily_limit_btc", "daily_limit_xmr"):
-            relaxed |= (s[k] or 1e12) > (before[k] or 1e12) or (before[k] is not None and s[k] is None)
-        if relaxed:
-            _notify("⚠️ Se han relajado las reglas de retirada del panel: "
-                    f"solo libreta {'sí' if s['allowlist_only'] else 'no'}, límite 24 h {s['daily_limit_btc'] or 'sin límite'} BTC / "
-                    f"{s['daily_limit_xmr'] or 'sin límite'} XMR")
-        return {"ok": True, "rules": {k: s[k] for k in ("allowlist_only", "daily_limit_btc", "daily_limit_xmr")}}
-    raise RT.WithdrawError("Acción desconocida")
+        return WITHDRAWALS.act(data)
+    except RT.WithdrawError as exc:
+        raise EditError(str(exc)) from None
 
 
 # ---------------------------------------------------------------- edición ---
@@ -1511,7 +1300,7 @@ def set_redeem_address(address):
     backups.mkdir(mode=0o700, exist_ok=True)
     with open(backups / "cambios.log", "a") as f:
         f.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "external_bitcoin_redeem_address": cur}) + "\n")
-    _cache["t"] = 0
+    STATUS.invalidate()
     return {"ok": True, "address": cur}
 
 
@@ -1536,7 +1325,7 @@ def restart_asb(force=False):
     if not pid:
         raise EditError("El servicio ASB no está en marcha")
     os.kill(pid, 15)
-    _cache["t"] = 0
+    STATUS.invalidate()
     return {"ok": True, "message": f"ASB parado; {SVC.NAME} lo vuelve a arrancar en unos 10 segundos."}
 
 
@@ -1545,6 +1334,7 @@ import calendar
 import secrets
 import sys
 from collections import deque
+from datetime import datetime
 from urllib.parse import parse_qs, urlsplit
 
 
@@ -1997,6 +1787,10 @@ PS = AJ.Settings(HERE)
 import xmr_retiro as XR  # noqa: E402
 import btc_spend as BS  # noqa: E402
 import backup as BK  # noqa: E402
+import restoration  # noqa: E402
+from status_cache import StatusCache  # noqa: E402
+from withdrawals import Withdrawals  # noqa: E402
+STATUS = StatusCache(_collect_status, CACHE_SECS)
 XP = XR.Pool(HERE / "xmr-sync", lambda: xmr_sources())
 
 VANITY_DIR = HERE / "vanity"
@@ -2596,7 +2390,7 @@ def fix_xmr_height(wid):
     with open(HERE / "backups" / "cambios.log", "a") as fh:
         fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "wallet_xmr_altura": wid, "altura": h,
                              "activa": active, "copia": bk.name if active else None}) + "\n")
-    _cache["t"] = 0
+    STATUS.invalidate()
     hs = f"{h:,}".replace(",", ".")
     if active:
         return {"ok": True, "message": f"Altura de inicio corregida a {hs}. El ASB vuelve a arrancar en unos 10 s y sincroniza "
@@ -2745,7 +2539,7 @@ def use_xmr_wallet(wid, stopped=False, orig_addr=None):
     save_wallets_state(st)
     with open(HERE / "backups" / "cambios.log", "a") as fh:
         fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "wallet_xmr": wid, "anterior": cur_id, "direccion": tinfo.get("address")}) + "\n")
-    _cache["t"] = 0
+    STATUS.invalidate()
     return {"ok": True, "message": f"Wallet cambiada. El ASB arranca en unos 10 s con {tinfo.get('address', '')[:12]}…; la anterior queda en {cur_dir}."}
 
 
@@ -3044,7 +2838,7 @@ def apply_group(gid):
         groups_save(gs)
     with open(HERE / "backups" / "cambios.log", "a") as fh:
         fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "grupo": g["word"], "aplicado": done}) + "\n")
-    _cache["t"] = 0
+    STATUS.invalidate()
     return {"ok": True, "message": "Aplicado: " + ", ".join(done) + ". El ASB arranca en unos 10 s (Tor puede tardar unos minutos en publicar la .onion nueva)."}
 
 
@@ -3331,7 +3125,7 @@ def rotate_asb_password(force=False):
         AJ.write_secret(PASSWORD_FILE, pw)
         _rot.update(state="esperando", msg="reiniciando el ASB con la contraseña nueva…", at=int(time.time()))
         os.kill(pid, 15)
-        _cache["t"] = 0
+        STATUS.invalidate()
         _log_change({"panel": "contraseña de asb-controller regenerada", "copia": f"backups/rpc-*-{stamp}"})
     threading.Thread(target=_rot_verify, args=(pid, pw, old_pw, auth, old_auth), daemon=True).start()
     return {"ok": True, "password": pw, "message": "Contraseña nueva generada. El ASB se está reiniciando para usarla."}
@@ -3390,6 +3184,20 @@ SIMPLEX_DIR = Path(os.environ.get("SIMPLEX_DIR", str(Path.home() / "simplex-bot"
 _backup_lock = threading.Lock()
 
 
+def make_withdrawals():
+    return Withdrawals(
+        rules=WD, settings=PS.get, xmr_pool=XP, password_file=PASSWORD_FILE,
+        btc_network=btc_network, xmr_network=xmr_network, electrum_url=electrum_url,
+        wallet_dir=_wdir, active_swaps=active_swaps, xmr_sources=xmr_sources,
+        xmr_daemon=xmr_daemon, rpc_call=rpc_call, rpc_number=_rpc_num,
+        log_change=_log_change, notify=_notify, invalidate_status=STATUS.invalidate,
+        invalidate_btc_balance=lambda address: _btcbal.pop(address, None),
+    )
+
+
+WITHDRAWALS = make_withdrawals()
+
+
 def backup_sources():
     return {"asb_home": ASB_HOME, "data_dir": asb_data_dir(), "auth_file": asb_auth_file() or (ASB_HOME / "rpc-auth"),
             "panel_dir": HERE, "wallets_dir": WALLETS_DIR, "simplex_dir": SIMPLEX_DIR, "config_file": CONFIG_FILE}
@@ -3433,6 +3241,7 @@ def make_backup():
 
 
 MAX_UPLOAD = 2 * 1024 ** 3
+RESTORE_LOCK_WAIT = 20  # segundos que se espera a una retirada o a una sincronización Monero antes de avisar
 _restore = {}           # token -> {"work", "man", "root", "t"}: backup subido, extraído y comprobado, pendiente de confirmar
 
 
@@ -3469,10 +3278,10 @@ def restore_upload(rfile, length):
             raise EditError(f"No es un backup válido del panel: {e}") from None
         finally:
             up.unlink(missing_ok=True)
+        tok = secrets.token_urlsafe(18)
+        _restore[tok] = {"work": work, "man": man, "root": root, "t": time.time()}
     finally:
         _backup_lock.release()
-    tok = secrets.token_urlsafe(18)
-    _restore[tok] = {"work": work, "man": man, "root": root, "t": time.time()}
     pw = PASSWORD_FILE.read_text().strip() if PASSWORD_FILE.exists() else ""
     cur_peer = (rpc_call("peer_id", pw).get("result") or {}).get("peer_id") if pw else None
     try:
@@ -3493,9 +3302,31 @@ def restore_upload(rfile, length):
 
 
 def restore_apply(tok, force=False):
-    """Para el ASB y el bot de SimpleX, cambia las carpetas por las del backup y reinicia el panel."""
-    r = _restore.get(str(tok or ""))
-    if not r:
+    """Restaura con los servicios detenidos hasta completar o revertir los cambios."""
+    if not _backup_lock.acquire(blocking=False):
+        raise EditError("Hay otra operación de backup en curso")
+    try:
+        if not WITHDRAWALS.lock.acquire(timeout=RESTORE_LOCK_WAIT):
+            raise EditError("Hay una retirada en curso: espera a que termine y vuelve a pulsar Restaurar")
+        try:
+            if not XP.lock.acquire(timeout=RESTORE_LOCK_WAIT):
+                raise EditError("Se está sincronizando una cartera Monero: vuelve a pulsar Restaurar en un minuto")
+            try:
+                return _restore_apply(str(tok or ""), force)
+            finally:
+                XP.lock.release()
+        finally:
+            WITHDRAWALS.lock.release()
+    finally:
+        _backup_lock.release()
+
+
+def _restore_apply(tok, force):
+    r = _restore.get(tok)
+    if not r or time.time() - r["t"] > 1800:
+        if r:
+            _restore.pop(tok)
+            shutil.rmtree(r["work"], ignore_errors=True)
         raise EditError("El backup subido ya no está (caducó o se canceló): vuelve a subirlo")
     try:
         sw = active_swaps()
@@ -3505,28 +3336,35 @@ def restore_apply(tok, force=False):
         sw = None
     if sw and not force:
         raise EditError(f"Hay {len(sw)} swap(s) que podrían estar en curso: restaurar cambia la base de datos de swaps. Espera a que terminen.")
-    _restore.pop(tok, None)
+
     src = backup_sources()
-    XP.stop()
-    prev = Path.home() / f"restaurar-anterior-{time.strftime('%Y%m%d-%H%M%S')}"
-    logs = []
-    spid = SVC.pid("simplex-bot")
-    if spid:
-        try:
-            os.kill(spid, 15)
-        except OSError:
-            pass
+    prev = Path.home() / f"restaurar-anterior-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+
+    def before_apply():
+        XP.stop()
+        XP.paused = True
+        WITHDRAWALS.clear_reviews()
+        _restore.pop(tok)
+
     try:
-        _stop_asb_and_wait()   # systemd/launchd lo relanza a los 10 s: lo que sigue son solo renombrados
-        BK.apply(r["man"], r["root"], src["asb_home"], src["auth_file"], HERE, src["wallets_dir"], src["simplex_dir"], prev, logs.append,
-                 config_file=src["config_file"])
+        logs, warning = restoration.restore(r, services=(SERVICE, "simplex-bot"), required=(SERVICE,), previous_dir=prev,
+                                            sources=src, before_apply=before_apply)
+    except BK.RollbackError as exc:
+        raise EditError(str(exc)) from exc
+    except restoration.RestoreError as exc:
+        XP.paused = False
+        raise EditError(str(exc)) from exc
     finally:
-        shutil.rmtree(r["work"], ignore_errors=True)
-    _log_change({"backup_restaurado": r["man"].get("host"), "del": r["man"].get("created"), "anterior": str(prev)})
+        if tok not in _restore:
+            shutil.rmtree(r["work"], ignore_errors=True)
+
     _sessions.clear()
-    threading.Timer(2, lambda: os._exit(0)).start()   # el panel se reinicia (servicio) con lo restaurado
-    return {"ok": True, "previous_dir": str(prev), "log": logs,
-            "message": "Restaurado. El ASB y el bot de SimpleX arrancan en unos segundos y el panel se está reiniciando."}
+    threading.Timer(2, lambda: os._exit(0)).start()
+    _log_change({"backup_restaurado": r["man"].get("host"), "del": r["man"].get("created"), "anterior": str(prev)})
+    message = "Restaurado. El panel se está reiniciando."
+    if warning:
+        message += " " + warning
+    return {"ok": True, "previous_dir": str(prev), "log": logs, "message": message}
 
 
 def backup_info():
@@ -3685,7 +3523,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             return self._send(200, (HERE / path[1:]).read_bytes(), ct + "; charset=utf-8")
         qs = parse_qs(u.query)
         routes = {
-            "/api/status": status,
+            "/api/status": STATUS.get,
             "/api/config": config_data,
             "/api/wallets": wallets_data,
             "/api/swaps": swaps_data,
@@ -3783,9 +3621,10 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             except EditError as e:
                 return self._json(400, {"error": str(e)})
         if path == "/api/backup/cancel":  # descarta un backup subido sin restaurar
-            r = _restore.pop(str(data.get("token") or ""), None)
-            if r:
-                shutil.rmtree(r["work"], ignore_errors=True)
+            with _backup_lock:
+                r = _restore.pop(str(data.get("token") or ""), None)
+                if r:
+                    shutil.rmtree(r["work"], ignore_errors=True)
             return self._json(200, {"ok": True})
         if path == "/api/wallets/sync":  # solo vuelve a leer saldos: no cambia nada
             XP.sync_now()

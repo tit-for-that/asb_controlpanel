@@ -27,6 +27,7 @@ from pathlib import Path
 
 INTERVAL = 600      # entre rondas de sincronización
 PREP_TTL = 300      # una transacción preparada se guarda 5 minutos
+LOCK_WAIT = 20      # segundos que se espera a que termine la sincronización de otra cartera
 
 
 class XmrError(Exception):
@@ -99,13 +100,14 @@ class Pool:
         self.dir = Path(work_dir)
         self.sources = sources
         self.config = None
+        self.paused = False
         self.lock = threading.RLock()      # un solo uso de monero-wallet-rpc a la vez
         self.proc = self.port = self.auth = None
         self.daemon = None
         self.open_id = None
         self.state = {}                    # id -> {balance, unlocked, height, synced, error, syncing}
         self.status = {"running": False, "msg": "", "round": None}
-        self.prepared = None               # {"id", "metas", "until"}
+        self.prepared = None               # {"id", "revision", "metas", "until"}
         self.wake = threading.Event()
         self._load()
 
@@ -206,6 +208,7 @@ class Pool:
                     self.proc.wait(10)
                 except subprocess.TimeoutExpired:
                     self.proc.kill()
+                    self.proc.wait()
         self.proc = self.port = self.auth = None
         self.open_id = None
 
@@ -290,14 +293,14 @@ class Pool:
             self.status.update(msg="" if on else "desactivada")
             return
         with self.lock:
-            if self.prepared and self.prepared["until"] > time.time():
+            if self.paused or (self.prepared and self.prepared["until"] > time.time()):
                 return  # hay una retirada a medias: no se cambia de wallet
             self.prepared = None
             self._ensure_rpc()
             self.status.update(running=True, msg="", round=int(time.time()))
         for wid, s in srcs.items():
             with self.lock:
-                if self.prepared and self.prepared["until"] > time.time():
+                if self.paused or (self.prepared and self.prepared["until"] > time.time()):
                     return
                 try:
                     self._ensure_rpc()
@@ -320,29 +323,39 @@ class Pool:
         srcs = self.sources()
         if wid not in srcs:
             raise XmrError("Cartera Monero desconocida")
-        with self.lock:
-            self._ensure_rpc()
-            self._open(wid, srcs[wid]["dir"], srcs[wid].get("address"))
-            self._refresh(wid, timeout=900)
-            if atomic is None:
-                r = self.call("sweep_all", {"address": address, "account_index": 0, "do_not_relay": True, "get_tx_metadata": True}, timeout=300)
-                amounts, fees, metas = r.get("amount_list", []), r.get("fee_list", []), r.get("tx_metadata_list", [])
-            else:
-                r = self.call("transfer", {"destinations": [{"amount": atomic, "address": address}], "account_index": 0,
-                                           "do_not_relay": True, "get_tx_metadata": True}, timeout=300)
-                amounts, fees, metas = [r.get("amount", 0)], [r.get("fee", 0)], [r.get("tx_metadata")]
-            if not metas or not all(metas):
-                raise XmrError("monero-wallet-rpc no devolvió la transacción preparada")
-            self.prepared = {"id": wid, "metas": metas, "until": time.time() + PREP_TTL}
-            st = self.state.get(wid, {})
-            return {"amount": sum(amounts), "fee": sum(fees), "count": len(metas),
-                    "balance": st.get("balance"), "unlocked": st.get("unlocked")}
+        if not self.lock.acquire(timeout=LOCK_WAIT):
+            raise XmrError("se está sincronizando otra cartera Monero; vuelve a pulsar Revisar en un minuto")
+        try:
+            return self._prepare_locked(wid, srcs, address, atomic)
+        finally:
+            self.lock.release()
 
-    def relay(self, wid):
+    def _prepare_locked(self, wid, srcs, address, atomic):
+        if self.paused:
+            raise XmrError("Sincronización Monero en pausa por restauración")
+        self._ensure_rpc()
+        self._open(wid, srcs[wid]["dir"], srcs[wid].get("address"))
+        self._refresh(wid, timeout=900)
+        if atomic is None:
+            r = self.call("sweep_all", {"address": address, "account_index": 0, "do_not_relay": True, "get_tx_metadata": True}, timeout=300)
+            amounts, fees, metas = r.get("amount_list", []), r.get("fee_list", []), r.get("tx_metadata_list", [])
+        else:
+            r = self.call("transfer", {"destinations": [{"amount": atomic, "address": address}], "account_index": 0,
+                                       "do_not_relay": True, "get_tx_metadata": True}, timeout=300)
+            amounts, fees, metas = [r.get("amount", 0)], [r.get("fee", 0)], [r.get("tx_metadata")]
+        if not metas or not all(metas):
+            raise XmrError("monero-wallet-rpc no devolvió la transacción preparada")
+        revision = secrets.token_urlsafe(16)
+        self.prepared = {"id": wid, "revision": revision, "metas": metas, "until": time.time() + PREP_TTL}
+        st = self.state.get(wid, {})
+        return {"revision": revision, "amount": sum(amounts), "fee": sum(fees), "count": len(metas),
+                "balance": st.get("balance"), "unlocked": st.get("unlocked")}
+
+    def relay(self, wid, revision):
         srcs = self.sources()
         with self.lock:
             p = self.prepared
-            if not p or p["id"] != wid or p["until"] < time.time():
+            if not p or p["id"] != wid or p["revision"] != revision or p["until"] < time.time():
                 raise XmrError("La transacción preparada ha caducado: vuelve a revisar")
             self.prepared = None
             self._ensure_rpc()
@@ -354,6 +367,7 @@ class Pool:
                 pass
             return out
 
-    def drop_prepared(self):
+    def drop_prepared(self, revision):
         with self.lock:
-            self.prepared = None
+            if self.prepared and self.prepared["revision"] == revision:
+                self.prepared = None

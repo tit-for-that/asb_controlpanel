@@ -94,7 +94,7 @@ En **Configuración → Panel → Restaurar backup**, sube un archivo descargado
    - Se paran el ASB y el bot de SimpleX.
    - Lo que hay ahora se mueve a `~/restaurar-anterior-FECHA/`: no se borra nada.
    - Se pone el backup en su sitio.
-   - El ASB y el bot arrancan solos, y el panel se reinicia.
+   - El panel arranca el ASB y el bot cuando termina de colocar los archivos y se reinicia. Si falla la sustitución, revierte los cambios antes de arrancarlos. Si también falla la reversión, los mantiene parados e indica dónde están las copias.
 3. Vuelve a entrar con la **contraseña del panel del backup**. Si el backup venía de otro equipo, el navegador puede avisar del certificado HTTPS (es el del otro equipo).
 
 Con swaps en curso no se restaura (cambia la base de datos de swaps), salvo que marques que quieres hacerlo igualmente.
@@ -118,3 +118,5 @@ Si el backup viene de otra carpeta o de otro usuario, ajusta solo la carpeta de 
 
 Si restauras en otro equipo, **para el ASB del equipo original**: dos ASB a la vez con las mismas claves se pisan (mismo Peer ID y mismo .onion).
 
+
+En Linux, vuelve a ejecutar `install.sh` al actualizar una instalación anterior. El instalador concede al usuario del panel permiso para ejecutar únicamente las órdenes de parada y arranque de las unidades del ASB y de SimpleX. En macOS, la restauración usa los LaunchAgents del usuario.

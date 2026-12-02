@@ -19,6 +19,7 @@ Las bases de datos SQLite se copian con la API de copia de SQLite: la copia es c
 
 ¡SIN CIFRAR! Quien tenga el archivo tiene las claves de las wallets.
 """
+import errno
 import hashlib
 import io
 import json
@@ -32,6 +33,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 VERSION = 1
@@ -46,6 +48,10 @@ HOME_MAX = 1024 * 1024   # de la carpeta del ASB solo los archivos sueltos peque
 
 class BackupError(Exception):
     pass
+
+
+class RollbackError(BackupError):
+    """La reversión falló y los servicios deben seguir detenidos."""
 
 
 def _is_sqlite(p):
@@ -319,21 +325,59 @@ def restore(archive, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, p
 def apply(man, root, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, previous_dir, log=print, config_file=None):
     """Pone en su sitio un backup ya extraído y comprobado (stage). Con los servicios parados: solo mueve carpetas."""
     asb_home, panel_dir, previous_dir, root = Path(asb_home), Path(panel_dir), Path(previous_dir), Path(root)
-    if True:
-        previous_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    previous_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with ExitStack() as cleanup, ExitStack() as rollback:
+        errors = []
 
-        def put(src, dst):
-            dst = Path(dst)
-            if not Path(src).exists():
+        def undo(action, *args):
+            try:
+                action(*args)
+            except OSError as exc:
+                errors.append(str(exc))
+
+        def put(src, dst, *, copy=False):
+            src, dst = Path(src), Path(dst)
+            if not src.exists() or src == dst:
                 return
-            if dst.exists():
+            dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            work = Path(tempfile.mkdtemp(prefix=".asb-restore-", dir=dst.parent))
+            # Conservar el temporal si contiene la única copia tras un fallo de reversión.
+            cleanup.callback(lambda: shutil.rmtree(work, ignore_errors=True) if not errors else None)
+            incoming = work / "incoming"
+            if copy:
+                shutil.copy2(src, incoming)
+            else:
+                shutil.move(str(src), str(incoming))
+            if dst.exists() or dst.is_symlink():
                 keep = (previous_dir / dst.relative_to(Path.home()) if dst.is_relative_to(Path.home())
                         else previous_dir / "fuera-de-home" / dst.relative_to(dst.anchor))
                 keep.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-                shutil.move(str(dst), str(keep))
-            dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            shutil.move(str(src), str(dst))
+                if keep.exists() or keep.is_symlink():
+                    raise BackupError(f"Ya existe la copia anterior: {keep}")
+                try:
+                    os.replace(dst, keep)
+                except OSError as exc:
+                    if exc.errno != errno.EXDEV:
+                        raise
+                    local = work / "previous"
+                    os.replace(dst, local)
+                    rollback.callback(undo, os.replace, local, dst)
+                    if local.is_dir() and not local.is_symlink():
+                        shutil.copytree(local, keep, symlinks=True)
+                    else:
+                        shutil.copy2(local, keep, follow_symlinks=False)
+                else:
+                    rollback.callback(undo, os.replace, keep, dst)
+            os.replace(incoming, dst)
+            rollback.callback(undo, os.replace, dst, incoming)
             log(f"  {dst}")
+
+        def check_rollback():
+            if errors:
+                raise RollbackError(f"No se pudo revertir la restauración. Copias en {previous_dir} "
+                                    f"y en los temporales junto a los archivos: {'; '.join(errors)}")
+
+        rollback.callback(check_rollback)
 
         # Carpeta de datos: la de config.toml si estaba dentro de la carpeta del ASB, o la misma ruta si se puede usar.
         old_home, old_data = Path(man["paths"]["asb_home"]), Path(man["paths"]["data_dir"])
@@ -341,21 +385,31 @@ def apply(man, root, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, p
         if not new_data.is_relative_to(asb_home) and not os.access(new_data.parent if new_data.parent.exists() else new_data.parent.parent, os.W_OK):
             new_data = asb_home / "data"
         asb_home.mkdir(mode=0o700, parents=True, exist_ok=True)
-        for p in sorted((root / "asb" / "home").glob("*")) if (root / "asb" / "home").exists() else []:
-            put(p, asb_home / p.name)
+        home = root / "asb" / "home"
         cfg = Path(config_file) if config_file else asb_home / "config.toml"
-        if (root / "asb" / "config.toml").exists():
-            put(root / "asb" / "config.toml", cfg)
-        elif cfg != asb_home / "config.toml" and (asb_home / "config.toml").exists():
-            put(asb_home / "config.toml", cfg)  # en el backup estaba en la carpeta del ASB; aquí el ASB la lee de otro sitio
-        if cfg.exists() and str(new_data) != str(old_data):
-            _retarget_data_dir(cfg, new_data)
-            log(f"  config.toml: carpeta de datos cambiada a {new_data}")
+        staged_cfg = root / "asb" / "config.toml"
+        if not staged_cfg.exists():
+            staged_cfg = home / "config.toml"
+        if str(new_data) != str(old_data):
+            if not staged_cfg.exists() and cfg.exists():
+                staged_cfg = root / "asb" / "config.toml"
+                staged_cfg.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(cfg, staged_cfg)
+            if staged_cfg.exists():
+                _retarget_data_dir(staged_cfg, new_data)
+        put(staged_cfg, cfg)
+
+        staged_auth = root / "asb" / "rpc-auth"
+        home_auth = home / "rpc-auth"
+        if auth_file:
+            if staged_auth.exists():
+                put(staged_auth, auth_file)
+            elif home_auth.exists():
+                put(home_auth, auth_file, copy=Path(auth_file) != asb_home / "rpc-auth")
+        for p in sorted(home.glob("*")):
+            if p.name != "config.toml" and asb_home / p.name not in (cfg, Path(auth_file) if auth_file else None):
+                put(p, asb_home / p.name)
         put(root / "asb" / "data", new_data)
-        if (root / "asb" / "rpc-auth").exists():
-            put(root / "asb" / "rpc-auth", auth_file)
-        elif auth_file and Path(auth_file).resolve() != (asb_home / "rpc-auth").resolve() and (asb_home / "rpc-auth").exists():
-            shutil.copy2(asb_home / "rpc-auth", auth_file)
         for p in sorted((root / "panel").iterdir()) if (root / "panel").exists() else []:
             if p.name == "xmr-sync":
                 put(p / "w", panel_dir / "xmr-sync" / "w")
@@ -365,6 +419,7 @@ def apply(man, root, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, p
             put(root / "wallets", wallets_dir)
         if simplex_dir and (root / "simplex" / "data").exists():
             put(root / "simplex" / "data", Path(simplex_dir) / "data")
+        rollback.pop_all()
         return man
 
 
@@ -387,6 +442,9 @@ def main(argv):
         restore(a.archivo, a.asb_home, a.auth_file or str(Path(a.asb_home) / "rpc-auth"), a.panel, a.wallets, a.simplex, a.anterior,
                 config_file=a.config)
         return 0
+    except RollbackError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
     except (BackupError, tarfile.TarError, OSError, ValueError) as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1

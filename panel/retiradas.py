@@ -225,7 +225,19 @@ class Rules:
     def used_24h(self, kind="btc"):
         """Retirado en las últimas 24 h: satoshis (btc) o unidades atómicas (xmr)."""
         cut, field = time.time() - 86400, "sats" if kind == "btc" else "atomic"
-        return sum(e.get(field) or 0 for e in self.history(200) if e.get("kind") == kind and e.get("ok") and e.get("t", 0) >= cut)
+        total = 0
+        try:
+            with self.log.open() as history:
+                for line in history:
+                    try:
+                        entry = json.loads(line)
+                    except ValueError:
+                        continue
+                    if entry.get("kind") == kind and entry.get("ok") and entry.get("t", 0) >= cut:
+                        total += entry.get(field) or 0
+        except FileNotFoundError:
+            pass
+        return total
 
     # Libreta
     def add_address(self, kind, address, label):

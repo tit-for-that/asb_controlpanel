@@ -170,6 +170,15 @@ if es_mac; then
     "PANEL_PORT=$PORT PANEL_TLS_PORT=$TLS_PORT PANEL_ALLOW=$ALLOW ASB_HOME=$ASB_HOME ASB_SERVICE=$ASB_SERVICE ASB_RPC_URL=$RPC_URL" \
     "$PY" -I "$APP/panel.py"
 else
+  [[ "$ME" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ && "$ASB_SERVICE" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$ ]] \
+    || die "Usuario o servicio no válido para configurar la restauración web"
+  SYSTEMCTL=/usr/bin/systemctl
+  [ -x "$SYSTEMCTL" ] || SYSTEMCTL=/bin/systemctl
+  [ -x "$SYSTEMCTL" ] || die "No se encontró systemctl en /usr/bin ni /bin"
+  ASB_UNIT="${ASB_SERVICE%.service}.service"
+  RESTORE_RULE="$ME ALL=(root) NOPASSWD: $SYSTEMCTL stop -- $ASB_UNIT, $SYSTEMCTL start -- $ASB_UNIT, $SYSTEMCTL stop -- simplex-bot.service, $SYSTEMCTL start -- simplex-bot.service"
+  printf '%s\n' "$RESTORE_RULE" | sudo visudo -c -f - >/dev/null || die "Regla de restauración no válida"
+  printf '%s\n' "$RESTORE_RULE" | sudo install -o root -g root -m 0440 /dev/stdin /etc/sudoers.d/asb-panel-restore
   echo "$UNIT" | sudo tee /etc/systemd/system/asb-panel.service >/dev/null
 fi
 if ! es_mac && sudo ufw status 2>/dev/null | grep -qE "Status: active|Estado: activo"; then

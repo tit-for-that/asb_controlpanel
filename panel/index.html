@@ -11,7 +11,7 @@
 <header>
   <h1>Panel <span>ASB</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script><script src="/charts.js"></script>
-  <div class="meta" id="meta">Cargando…</div>
+  <div class="meta" id="meta" role="status">Cargando…</div>
 </header>
 <main id="app"></main>
 
@@ -212,17 +212,17 @@ function render(d) {
     </tbody></table></div><p class="sub"><a href="/logs">Ver todos en Logs →</a></p>` : '<p class="empty">Sin avisos.</p>'}</section>`;
 
   $("#app").innerHTML = html;
-  $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")} · se refresca cada 15 s`;
   drawPrices();
 }
 
 let RANGE = "24h", PRICES = null, NODE = null, LASTD = null;
+let pricesLoading = false;
 
 function nodeCard() {
   const p = NODE && NODE.primary, l = p && p.last;
   const st = !l ? '<span class="pill warn">sin datos</span>' : l.ok ? '<span class="pill ok">funcionando</span>' : '<span class="pill bad">no responde</span>';
   const errs = NODE ? NODE.health_errors.counts.reduce((a, c) => a + c, 0) : "—";
-  return `<section class="card"><h2>Nodo Monero</h2>${st}
+  return `<section class="card" id="node-card"><h2>Nodo Monero</h2>${st}
     <dl style="margin-top:12px"><dt>Latencia</dt><dd>${l && l.ok ? l.ms + " ms" : "—"}</dd>
     <dt>Disponib. 24 h</dt><dd>${p && p.h24.uptime !== null ? p.h24.uptime + " %" : "—"}</dd>
     <dt>Fallos ASB 24 h</dt><dd>${errs}</dd></dl><div class="sub"><a href="/nodo">Detalles →</a></div></section>`;
@@ -245,29 +245,91 @@ function drawPrices() {
   });
 }
 
+async function readJSON(url) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function loadPrices() {
-  try { PRICES = await (await fetch("/api/prices?range=" + RANGE, { cache: "no-store" })).json(); drawPrices(); } catch (_) {}
+  if (pricesLoading) return;
+  const range = RANGE;
+  pricesLoading = true;
+  try {
+    const prices = await readJSON("/api/prices?range=" + range);
+    if (range === RANGE) {
+      PRICES = prices;
+      drawPrices();
+    }
+  } catch (_) {
+    if (range === RANGE && !PRICES && $("#pchart")) $("#pchart").textContent = "No se pudo cargar el gráfico.";
+  } finally {
+    pricesLoading = false;
+    if (range !== RANGE) loadPrices();
+  }
 }
-async function loadNode() {
-  try { NODE = await (await fetch("/api/node", { cache: "no-store" })).json(); } catch (_) {}
+
+async function loadDetails() {
+  await Promise.allSettled([
+    loadPrices(),
+    (async () => {
+      NODE = await readJSON("/api/node");
+      const card = $("#node-card");
+      if (card) card.outerHTML = nodeCard();
+    })(),
+  ]);
+  setTimeout(loadDetails, 60000);
 }
+
 document.addEventListener("click", (e) => {
-  const r = e.target.dataset && e.target.dataset.range;
-  if (r) { RANGE = r; document.querySelectorAll("[data-range]").forEach(b => b.classList.toggle("on", b.dataset.range === r)); loadPrices(); }
+  const range = e.target.dataset?.range;
+  if (!range || range === RANGE) return;
+  RANGE = range;
+  PRICES = null;
+  document.querySelectorAll("[data-range]").forEach(b => b.classList.toggle("on", b.dataset.range === range));
+  $("#pchart").textContent = "Cargando gráfico…";
+  loadPrices();
 });
 window.addEventListener("resize", drawPrices);
 
+function updateStatus(refreshing, error) {
+  const parts = [];
+  if (LASTD) {
+    parts.push(`Datos del ${new Date(LASTD.generated_at).toLocaleString("es-ES")}`);
+    if (error) parts.push("Mostrando los últimos datos disponibles");
+  }
+  if (error) parts.push(error);
+  if (refreshing) parts.push("Actualizando…");
+  const message = parts.join(" · ") || "Cargando…";
+  const meta = $("#meta");
+  if (meta.textContent !== message) meta.textContent = message;
+}
+
 async function load() {
+  let delay = 15000;
   try {
-    const r = await fetch("/api/status", { cache: "no-store" });
-    render(LASTD = await r.json());
-  } catch (e) {
-    $("#meta").textContent = "No se pudo contactar con el panel: " + e.message;
+    const data = await readJSON("/api/status");
+    if (data.generated_at && data.generated_at !== LASTD?.generated_at) {
+      render(data);
+      LASTD = data;
+    }
+    updateStatus(data.refreshing, data.refresh_error);
+    if (data.refreshing) delay = 2000;
+  } catch (_) {
+    updateStatus(false, "No se pudo contactar con el panel");
+  } finally {
+    setTimeout(load, delay);
   }
 }
-loadNode().then(load); loadPrices();
-setInterval(load, 15000);
-setInterval(() => { loadNode(); loadPrices(); }, 60000);
+
+load();
+loadDetails();
 </script>
 </body>
 </html>

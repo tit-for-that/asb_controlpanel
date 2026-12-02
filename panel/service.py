@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 MANAGER = os.environ.get("ASB_SERVICE_MANAGER") or ("launchd" if sys.platform == "darwin" else "systemd")
 LAUNCHD_PREFIX = os.environ.get("ASB_LAUNCHD_PREFIX", "org.asb-panel.")
@@ -140,6 +141,59 @@ def commands(name):
                 "start": f"launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/{label}.plist",
                 "logs": f"tail -f ~/Library/Logs/asb-panel/{name}.log"}
     return {"stop": f"sudo systemctl stop {name}", "start": f"sudo systemctl start {name}", "logs": f"journalctl -u {name} -f"}
+
+
+def _service_command(cmd):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=_C)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"No se pudo gestionar el servicio: {exc}") from exc
+    if r.returncode:
+        raise RuntimeError((r.stderr or r.stdout).strip() or f"Falló {' '.join(cmd)}")
+    return r.stdout.strip()
+
+
+def managed(name):
+    """Indica si existe la unidad o si el LaunchAgent está cargado."""
+    if MANAGER == "systemd":
+        result = _run(["systemctl", "show", "--property=LoadState", "--value", "--", name])
+        state = result.stdout.strip()
+        if state == "not-found":
+            return False
+        if result.returncode or state != "loaded":
+            raise RuntimeError(result.stderr.strip() or f"Estado de carga de {name}: {state or 'desconocido'}")
+        return True
+    target = f"gui/{os.getuid()}/{LAUNCHD_PREFIX}{name}"
+    result = _run(["launchctl", "print", target])
+    if result.returncode and "Could not find service" not in result.stderr:
+        raise RuntimeError(result.stderr.strip() or f"No se pudo consultar {name}")
+    return result.returncode == 0
+
+
+def set_running(name, running):
+    """Para o arranca mediante el gestor, respetando Restart/KeepAlive."""
+    if MANAGER == "systemd":
+        verb = "start" if running else "stop"
+        systemctl = "/usr/bin/systemctl" if Path("/usr/bin/systemctl").is_file() else "/bin/systemctl"
+        unit = f"{name.removesuffix('.service')}.service"
+        try:
+            _service_command(["sudo", "-n", systemctl, verb, "--", unit])
+        except RuntimeError as exc:
+            if str(exc).startswith("sudo:"):
+                raise RuntimeError(f"El panel no tiene permiso para {'arrancar' if running else 'parar'} {unit}. "
+                                   "Vuelve a ejecutar install.sh: crea la regla de sudo que lo permite "
+                                   "(solo parar y arrancar el ASB y SimpleX).") from exc
+            raise
+        return
+    label = LAUNCHD_PREFIX + name
+    domain = f"gui/{os.getuid()}"
+    if running:
+        plist = Path.home() / "Library" / "LaunchAgents" / f"{label}.plist"
+        _service_command(["launchctl", "bootstrap", domain, str(plist)])
+    else:
+        _service_command(["launchctl", "bootout", f"{domain}/{label}"])
+        if managed(name):
+            raise RuntimeError(f"{name} sigue cargado tras bootout")
 
 
 def platform():
