@@ -104,6 +104,17 @@ La autoridad solo puede firmar para las redes privadas y los nombres que tenía 
 
 Desde la terminal: `panel/tls/generar-certs.sh [--nueva-autoridad] [IP|NOMBRE]...` y reiniciar el panel.
 
+## Configuración del ASB (`config.toml`)
+
+La página **Configuración** tiene cuatro pestañas:
+
+- **Configuración**: lo que usa el ASB, con sus valores por defecto. Las credenciales se ocultan.
+- **Editar configuración**: un formulario para cambiar cualquier parámetro, uno a uno.
+- **Editar config.toml**: el archivo entero en un editor de código (colores, números de línea, `Ctrl+S` / `⌘S` para guardar), comentarios incluidos. Muestra las credenciales tal cual, así que abrirlo pide siempre la contraseña de asb-controller.
+- **Backup**: descargar `config.toml`, subir uno para reemplazar el actual, y descargar o restaurar las copias que guarda el panel en `panel/backups/` (las 30 más recientes).
+
+Al guardar desde el editor o al subir un archivo, el panel comprueba que sea TOML válido (si no, marca la línea del fallo), que no cambien `data.dir`, `bitcoin.network` ni `monero.network` (el ASB se quedaría sin sus wallets) y que el ASB lo acepte (`asb config`). Si otra pestaña cambió el archivo mientras tanto, no se guarda. Antes de escribir se guarda copia del anterior en `panel/backups/config-FECHA.toml`. El cambio queda en `cambios.log` (sin credenciales) y se avisa por SimpleX. Como siempre, se aplica al reiniciar el ASB.
+
 ## Backups
 
 **Descargar backup** crea un archivo `.tar.bz2` con todo lo necesario para dejar el ASB y el panel tal como están, en este equipo o en otro:

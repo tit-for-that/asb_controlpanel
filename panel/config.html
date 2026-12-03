@@ -39,6 +39,28 @@
              border-radius: 10px; padding: 12px 16px; box-shadow: 0 -6px 24px rgba(0,0,0,.35); }
   .msg-ok { color: var(--ok); } .msg-bad { color: var(--bad); }
   .diff { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; margin: 6px 0 0; }
+  /* Editor de config.toml: textarea transparente sobre un <pre> con colores, y números de línea al lado */
+  .code { display: flex; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); overflow: hidden; margin-top: 10px;
+          height: max(360px, 62vh); --code-font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .code:focus-within { border-color: var(--accent); }
+  .code .gutter { margin: 0; padding: 10px 8px 10px 10px; font: var(--code-font); color: var(--muted); text-align: right; user-select: none;
+                  border-right: 1px solid var(--line); overflow: hidden; min-width: 2.5em; opacity: .75; }
+  .code .gutter .err { color: var(--bad); font-weight: 700; opacity: 1; }
+  .codewrap { position: relative; flex: 1; min-width: 0; }
+  .codewrap pre, .codewrap textarea { position: absolute; inset: 0; margin: 0; padding: 10px 12px; border: 0; font: var(--code-font);
+                  white-space: pre; tab-size: 4; overflow: auto; box-sizing: border-box; letter-spacing: normal; word-spacing: normal; }
+  .codewrap pre { overflow: hidden; pointer-events: none; color: var(--text); }
+  .codewrap textarea { background: transparent; color: transparent; caret-color: var(--text); resize: none; outline: none; }
+  .codewrap textarea::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: transparent; }
+  .t-com { color: var(--muted); font-style: italic; } .t-sec { color: var(--accent); font-weight: 700; }
+  .t-key { color: #7cc4ff; } .t-str { color: #9ad07a; } .t-num { color: #e5b567; } .t-bool { color: #d895ee; }
+  @media (prefers-color-scheme: light) { .t-key { color: #0b62a8; } .t-str { color: #2f7d16; } .t-num { color: #a15c00; } .t-bool { color: #8a2fa8; } }
+  .tabs { grid-column: 1 / -1; display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .tabs a { padding: 8px 14px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 13px; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+  .tabs a.on { color: var(--text); border-bottom-color: var(--accent); }
+  #bkmsg[hidden] { display: none; }
+  table.bk td { padding: 5px 8px; font-size: 13px; } table.bk td.mono { font-size: 12px; }
+  .hl .errline { background: color-mix(in srgb, var(--bad) 22%, transparent); }
 </style>
 </head>
 <body>
@@ -225,16 +247,336 @@ function renderBar() {
 async function post(url, body) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
-  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  if (!r.ok) { const e = new Error(j.error || ("HTTP " + r.status)); e.data = j; e.status = r.status; throw e; }
   return j;
 }
 
+// ---- editor de config.toml (el archivo tal cual, con credenciales: pide siempre la contraseña de asb-controller)
+let RAW = null;          // {text, sha, file, modified, readonly} tal como está en disco
+let rawText = "", rawErrLine = null, rawMsg = "", rawSaved = null;
+const rawDirty = () => RAW && rawText !== RAW.text;
+
+function hlLine(line) {
+  const sec = line.match(/^(\s*)(\[\[?[^\]]*\]\]?)(.*)$/);
+  if (sec) return esc(sec[1]) + `<span class="t-sec">${esc(sec[2])}</span>` + hlValue(sec[3]);
+  const kv = line.match(/^(\s*)((?:[A-Za-z0-9_\-]+|"[^"]*"|'[^']*')(?:\s*\.\s*(?:[A-Za-z0-9_\-]+|"[^"]*"|'[^']*'))*)(\s*=)(.*)$/);
+  if (kv) return esc(kv[1]) + `<span class="t-key">${esc(kv[2])}</span>` + esc(kv[3]) + hlValue(kv[4]);
+  return hlValue(line);
+}
+function hlValue(t) {
+  const re = /("(?:[^"\\]|\\.)*"?|'[^']*'?)|(#.*$)|\b(true|false)\b|([-+]?\b\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?\b)/g;
+  let out = "", last = 0, m;
+  while ((m = re.exec(t))) {
+    out += esc(t.slice(last, m.index));
+    const cls = m[1] ? "t-str" : m[2] ? "t-com" : m[3] ? "t-bool" : "t-num";
+    out += `<span class="${cls}">${esc(m[0])}</span>`;
+    last = m.index + m[0].length;
+  }
+  return out + esc(t.slice(last));
+}
+function paintCode() {
+  const src = $("#src"), hl = $("#hl"), gut = $("#gutter");
+  if (!src) return;
+  const lines = rawText.split("\n");
+  hl.innerHTML = lines.map((l, i) => i + 1 === rawErrLine ? `<span class="errline">${hlLine(l) || " "}</span>` : hlLine(l)).join("\n") + "\n ";
+  gut.innerHTML = lines.map((_, i) => i + 1 === rawErrLine ? `<span class="err">${i + 1}</span>` : String(i + 1)).join("\n") + "\n ";
+  syncScroll();
+  rawStatus();
+}
+function syncScroll() {
+  const src = $("#src");
+  if (!src) return;
+  $("#hl").scrollTop = src.scrollTop; $("#hl").scrollLeft = src.scrollLeft; $("#gutter").scrollTop = src.scrollTop;
+}
+function rawStatus() {
+  const st = $("#rawstate");
+  if (st) st.innerHTML = rawDirty() ? '<b style="color:var(--warn)">Cambios sin guardar</b>' : '<span class="sub">Sin cambios</span>';
+  const sv = $("#rawsave");
+  if (sv) sv.disabled = !rawDirty();
+}
+function changedList(ch) {
+  const e = Object.entries(ch || {});
+  if (!e.length) return '<span class="sub">Ningún valor cambia (solo comentarios o formato).</span>';
+  const v = (x) => esc(Array.isArray(x) ? x.join(", ") : typeof x === "object" && x !== null ? JSON.stringify(x) : x);
+  return e.map(([k, c]) => `${esc(k)}: ${v(c.antes)} → <b>${v(c.ahora)}</b>`).join("<br>");
+}
+function rawView() {
+  const ro = (RAW.readonly || []).map(k => `<code>${esc(k)}</code>`).join(", ");
+  return `<section class="card wide"><h2>config.toml <span class="tag">editor</span></h2>
+    <div class="sub mono" style="overflow-wrap:anywhere">${esc(RAW.file)} · leído del disco ${esc(RAW.modified)}</div>
+    <div class="note">Aquí se ve el archivo tal cual, <b>credenciales incluidas</b>: no lo dejes abierto en un equipo compartido.
+      Al guardar se comprueba que sea TOML válido y que el ASB lo acepte (<code>asb config</code>), y se guarda copia del anterior.
+      ${ro} no se pueden cambiar desde aquí. Los cambios se aplican al reiniciar el ASB.</div>
+    <div class="code"><pre class="gutter" id="gutter" aria-hidden="true"></pre>
+      <div class="codewrap"><pre class="hl" id="hl" aria-hidden="true"></pre>
+        <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Contenido de config.toml"></textarea></div></div>
+    <div class="toolbar" style="margin-top:10px"><span id="rawstate"></span><span style="flex:1"></span>
+      <button id="rawcheck">Comprobar</button>
+      <button class="primary" id="rawsave" title="Ctrl+S / ⌘S">Guardar</button>
+      <button id="rawdiscard">Deshacer cambios</button>
+      <button id="rawreload" title="Vuelve a leer el archivo del disco">Recargar</button>
+      <button id="rawclose">Cerrar</button></div>
+    <div id="rawmsg" style="margin-top:8px">${rawMsg}</div></section>`;
+}
+function setRawMsg(html) { rawMsg = html; const m = $("#rawmsg"); if (m) m.innerHTML = html; }
+function mountRaw() {
+  const src = $("#src");
+  src.value = rawText;
+  src.addEventListener("scroll", syncScroll);
+  src.addEventListener("input", () => { rawText = src.value; if (rawErrLine) rawErrLine = null; paintCode(); });
+  src.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (rawDirty()) $("#rawsave").click(); return; }
+    if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      if (!document.execCommand || !document.execCommand("insertText", false, "  ")) { src.setRangeText("  ", src.selectionStart, src.selectionEnd, "end"); src.dispatchEvent(new Event("input")); }
+    }
+  });
+  paintCode();
+}
+function gotoLine(n) {
+  const src = $("#src");
+  if (!src || !n) return;
+  const lines = rawText.split("\n");
+  const pos = lines.slice(0, n - 1).reduce((a, l) => a + l.length + 1, 0);
+  src.focus();
+  src.setSelectionRange(pos, pos + (lines[n - 1] || "").length);
+  const lh = parseFloat(getComputedStyle(src).lineHeight) || 19;
+  src.scrollTop = Math.max(0, (n - 4) * lh);
+  syncScroll();
+}
+// config.toml lleva credenciales: su contraseña va aparte de la del resto de la página (que puede ser «sin-contraseña»)
+// y se olvida al salir de las pestañas «Editar config.toml» y «Backup».
+let rawPw = "";
+async function rawPassword(why) {
+  if (rawPw) return rawPw;
+  const pw = await askRpcPassword(why, { always: true });
+  return pw || "";
+}
+const rawFail = (err) => { if (err.status === 401) rawPw = ""; };
+async function rawOpen() {
+  const pw = await rawPassword("Para ver config.toml entero (lleva credenciales).");
+  if (!pw || tab !== "toml") return;
+  try {
+    const r = await post("/api/config/raw", { action: "load", password: pw });
+    rawPw = pw;
+    if (tab !== "toml") return;
+    RAW = r; rawText = r.text; rawErrLine = null; rawSaved = null; rawMsg = "";
+    render(DATA);
+  } catch (err) { rawFail(err); alert(err.message); }
+}
+function rawClosedView(d) {
+  return `<section class="card wide"><h2>config.toml</h2>
+    <div class="sub">El archivo entero en un editor de código, comentarios incluidos. Lleva credenciales (nodo, claves de API),
+      así que para abrirlo hace falta la contraseña de asb-controller.</div>
+    <div class="toolbar" style="margin-top:12px">${d.can_edit ? '<button class="primary" id="rawedit">Abrir config.toml</button>'
+      : '<span class="sub">Hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span>'}</div></section>`;
+}
+
+// ---- pestañas (como en Logs): #ver, #editar, #toml, #backup
+const TABS = [["ver", "Configuración"], ["editar", "Editar configuración"], ["toml", "Editar config.toml"], ["backup", "Backup"]];
+const tabOf = () => { const h = location.hash.slice(1); return TABS.some(t => t[0] === h) ? h : "ver"; };
+let tab = tabOf();
+const tabsNav = () => `<nav class="tabs">${TABS.map(([k, l]) => `<a href="#${k}"${k === tab ? ' class="on"' : ""}>${esc(l)}</a>`).join("")}</nav>`;
+function leaveOk(next) {
+  if (tab === "editar" && next !== "editar" && Object.keys(changes).length) return confirm("Tienes cambios sin guardar en «Editar configuración». ¿Salir y descartarlos?");
+  if (tab === "toml" && next !== "toml" && rawDirty()) return confirm("Hay cambios sin guardar en config.toml. ¿Salir y perderlos?");
+  if (tab === "backup" && next !== "backup" && BK.text) return confirm("Has subido un config.toml que aún no has aplicado. ¿Salir sin aplicarlo?");
+  return true;
+}
+async function enterTab(next) {
+  const prev = tab;
+  tab = next;
+  if (prev === "toml") { RAW = null; rawText = ""; rawMsg = ""; rawSaved = null; rawErrLine = null; }  // no dejar el archivo (con credenciales) en memoria
+  if (prev === "backup") BK = { text: null, name: "", msg: "", sha: null };
+  if ((prev === "toml" || prev === "backup") && next !== "toml" && next !== "backup") rawPw = "";
+  bkGen++;
+  editing = tab === "editar" && !!(DATA && DATA.can_edit);
+  changes = {}; lastSaved = null;
+  if (prev !== next) {
+    try { DATA = await (await fetch("/api/config", { cache: "no-store" })).json(); } catch (e) { /* se queda lo de antes */ }
+  }
+  render(DATA);
+  window.scrollTo(0, 0);
+  if (tab === "toml" && !RAW && DATA && DATA.can_edit) rawOpen();
+}
+window.addEventListener("hashchange", () => {
+  const next = tabOf();
+  if (next === tab) return;
+  if (!leaveOk(next)) { history.replaceState(null, "", "#" + tab); return; }
+  enterTab(next);
+});
+window.addEventListener("beforeunload", (e) => { if ((tab === "editar" && Object.keys(changes).length) || BK.text) { e.preventDefault(); e.returnValue = ""; } });
+
+// Botón «Reiniciar ASB ahora» tras guardar (el mensaje va al elemento con id `target`).
+const restartBar = (target) => `<div class="toolbar" style="margin-top:10px"><button class="primary" data-restart="${target}">Reiniciar ASB ahora</button>
+  <span class="sub">No se reinicia si hay swaps en curso.</span><span id="${target}"></span></div>`;
+async function doRestart(btn) {
+  if (!confirm("¿Reiniciar el ASB ahora? Estará sin servicio unos segundos.")) return;
+  const out = document.getElementById(btn.dataset.restart);
+  const pw = rawPw || password || await askRpcPassword();
+  if (!pw) return;
+  btn.disabled = true;
+  if (out) out.textContent = " Reiniciando…";
+  try {
+    const r = await post("/api/restart", { password: pw });
+    if (pw !== rawPw) password = pw;
+    if (out) out.innerHTML = ` <span class="msg-ok">${esc(r.message)}</span>`;
+  } catch (err) { btn.disabled = false; if (out) out.innerHTML = ` <span class="msg-bad">${esc(err.message)}</span>`; }
+}
+
+// ---- Backup: descargar config.toml, subir uno para reemplazarlo, o volver a una copia anterior
+let BK = { text: null, name: "", msg: "", sha: null };
+let bkGen = 0;  // sube al cambiar de pestaña: una comprobación que acaba tarde no vuelve a poner nada
+function saveFile(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/toml" }));
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const stampNow = () => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
+function setBkMsg(html) { BK.msg = html; const m = $("#bkmsg"); if (m) { m.innerHTML = html; m.hidden = !html; } }
+function backupView(d) {
+  const list = (d.config_backups || []);
+  const rows = list.map(b => `<tr><td class="mono">${esc(b.name)}</td><td>${esc(b.date)}</td><td class="sub">${(b.size / 1024).toFixed(1)} KB</td>
+    <td style="white-space:nowrap"><button class="mini" data-bkget="${esc(b.name)}">Descargar</button><button class="mini" data-bkuse="${esc(b.name)}">Restaurar…</button></td></tr>`).join("");
+  const no = d.can_edit ? "" : '<div class="alert">Hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</div>';
+  return `<section class="card"><h2>Descargar config.toml</h2>
+      <div class="sub">El archivo actual tal cual, comentarios y credenciales incluidos. Pide la contraseña de asb-controller.</div>
+      <div class="toolbar" style="margin-top:12px"><button class="primary" id="bkdown" ${d.can_edit ? "" : "disabled"}>Descargar config.toml</button></div>${no}</section>
+    <section class="card"><h2>Subir un config.toml</h2>
+      <div class="sub">Reemplaza el actual. Antes de nada se comprueba que sea TOML válido, que no cambie la carpeta de datos ni las redes
+        y que el ASB lo acepte; verás qué valores cambian y tendrás que confirmarlo. Se guarda copia del actual.</div>
+      <div class="toolbar" style="margin-top:12px"><input type="file" id="bkfile" accept=".toml,text/plain,application/toml" ${d.can_edit ? "" : "disabled"}></div></section>
+    <section class="card wide" id="bkmsg"${BK.msg ? "" : " hidden"}>${BK.msg}</section>
+    <section class="card wide"><h2>Copias anteriores <span class="tag">panel/backups</span></h2>
+      <div class="sub">El panel guarda una copia de config.toml cada vez que lo cambia (desde aquí, desde «Editar configuración» o desde Nodo). Se muestran las 30 más recientes.</div>
+      ${rows ? `<div class="scroll"><table class="bk"><tbody>${rows}</tbody></table></div>` : '<p class="empty">Todavía no hay copias.</p>'}</section>`;
+}
+async function bkPreview(text, name) {
+  const gen = bkGen;
+  const pw = await rawPassword("Para comprobar y reemplazar config.toml.");
+  if (!pw || gen !== bkGen) return;
+  setBkMsg('<span class="sub">Comprobando con el ASB…</span>');
+  try {
+    const cur = await post("/api/config/raw", { action: "load", password: pw });
+    rawPw = pw;
+    const r = await post("/api/config/raw", { action: "check", password: pw, text, base_sha: cur.sha });
+    if (gen !== bkGen) return;
+    if (r.same) { BK = { text: null, name: "", msg: "", sha: null }; setBkMsg(`<span class="sub">${esc(name)} es igual que el config.toml actual: no hay nada que cambiar.</span>`); return; }
+    BK = { ...BK, text, name, sha: cur.sha };
+    setBkMsg(`<h2 style="margin-top:0">Reemplazar config.toml por ${esc(name)}</h2>
+      <div class="msg-ok"><b>Correcto:</b> es TOML válido y el ASB lo acepta. Cambiaría:</div><div class="diff">${changedList(r.changed)}</div>
+      <div class="toolbar" style="margin-top:10px"><button class="primary" id="bkapply">Reemplazar config.toml</button><button id="bkcancel">Cancelar</button>
+      <span class="sub">Se guarda copia del actual. Se aplica al reiniciar el ASB.</span></div>`);
+  } catch (err) {
+    rawFail(err);
+    if (gen !== bkGen) return;
+    BK = { text: null, name: "", msg: "", sha: null };
+    setBkMsg(`<span class="msg-bad">No se puede usar ${esc(name)}: ${esc(err.message)}</span>`);
+  }
+}
+async function bkClick(e) {
+  const t = e.target, id = t.id;
+  if (id === "bkdown") {
+    const pw = await rawPassword("Para descargar config.toml (lleva credenciales).");
+    if (!pw) return;
+    try { const r = await post("/api/config/raw", { action: "load", password: pw }); rawPw = pw; saveFile(`config-${stampNow()}.toml`, r.text); }
+    catch (err) { rawFail(err); alert(err.message); }
+    return true;
+  }
+  if (t.dataset.bkget || t.dataset.bkuse) {
+    const pw = await rawPassword("Para leer la copia (lleva credenciales).");
+    if (!pw) return true;
+    try {
+      const r = await post("/api/config/raw", { action: "backup_get", password: pw, name: t.dataset.bkget || t.dataset.bkuse });
+      rawPw = pw;
+      if (t.dataset.bkget) saveFile(r.name, r.text);
+      else if (tab === "backup") { await bkPreview(r.text, r.name); const m = $("#bkmsg"); if (m && tab === "backup") m.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    } catch (err) { rawFail(err); alert(err.message); }
+    return true;
+  }
+  if (id === "bkcancel") { BK = { text: null, name: "", msg: "", sha: null }; setBkMsg(""); const f = $("#bkfile"); if (f) f.value = ""; return true; }
+  if (id === "bkapply") {
+    if (!BK.text) return true;
+    t.disabled = true;
+    try {
+      const r = await post("/api/config/raw", { action: "save", password: rawPw, text: BK.text, base_sha: BK.sha });
+      const name = BK.name;
+      BK = { text: null, name: "", msg: "", sha: null };
+      const f = $("#bkfile"); if (f) f.value = "";
+      try { DATA = await (await fetch("/api/config", { cache: "no-store" })).json(); } catch (e2) { /* nada */ }
+      render(DATA);
+      setBkMsg(`<div class="msg-ok"><b>config.toml reemplazado por ${esc(name)}.</b> Copia del anterior en <code>panel/${esc(r.backup)}</code>. Los cambios no se aplican hasta reiniciar el ASB.</div>
+        <div class="diff">${changedList(r.changed)}</div>${restartBar("bkrmsg")}`);
+    } catch (err) { rawFail(err); t.disabled = false; setBkMsg(BK.msg + `<div class="msg-bad" style="margin-top:8px">${esc(err.message)}</div>`); }
+    return true;
+  }
+  return false;
+}
+document.addEventListener("change", async (e) => {
+  if (e.target.id !== "bkfile" || !e.target.files.length) return;
+  const f = e.target.files[0];
+  e.target.value = "";  // así se puede volver a elegir el mismo archivo después de corregirlo
+  if (f.size > 40 * 1024) { setBkMsg('<span class="msg-bad">Ese archivo es demasiado grande para ser un config.toml (máximo 40 KB).</span>'); return; }
+  const text = await f.text();
+  await bkPreview(text, f.name);
+});
+async function rawAction(id, btn) {
+  if (id === "rawdiscard") {
+    if (!rawDirty() || confirm("¿Deshacer todos los cambios que no has guardado?")) { rawText = RAW.text; rawErrLine = null; $("#src").value = rawText; setRawMsg(""); paintCode(); }
+    return;
+  }
+  if (id === "rawreload") {
+    if (rawDirty() && !confirm("Se perderán los cambios sin guardar. ¿Recargar config.toml del disco?")) return;
+    try {
+      const r = await post("/api/config/raw", { action: "load", password: rawPw });
+      RAW = r; rawText = r.text; rawErrLine = null; $("#src").value = rawText; setRawMsg('<span class="sub">Recargado del disco.</span>'); paintCode();
+    } catch (err) { setRawMsg(`<span class="msg-bad">${esc(err.message)}</span>`); }
+    return;
+  }
+  if (id === "rawclose") { location.hash = "#ver"; return; }
+  if (id !== "rawcheck" && id !== "rawsave") return;
+  const save = id === "rawsave";
+  if (save && !rawDirty()) return;
+  btn.disabled = true;
+  setRawMsg(`<span class="sub">${save ? "Comprobando con el ASB y guardando…" : "Comprobando con el ASB…"}</span>`);
+  const sent = rawText;  // lo que se escriba mientras tanto sigue contando como cambio sin guardar
+  try {
+    const r = await post("/api/config/raw", { action: save ? "save" : "check", password: rawPw, text: sent, base_sha: RAW.sha });
+    rawErrLine = null;
+    if (save && RAW) {
+      RAW = { ...RAW, text: sent.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n").replace(/([^\n])$/, "$1\n"), sha: r.sha };
+      if (rawText === sent && RAW.text !== rawText) { rawText = RAW.text; $("#src").value = rawText; }
+      setRawMsg(`<div class="msg-ok"><b>Guardado.</b> Copia del archivo anterior en <code>panel/${esc(r.backup)}</code>. Los cambios no se aplican hasta reiniciar el ASB.</div>
+        <div class="diff">${changedList(r.changed)}</div>
+        ${restartBar("rawrmsg")}`);
+    } else {
+      setRawMsg(r.same ? '<span class="sub">Es igual que el archivo guardado.</span>'
+        : `<div class="msg-ok"><b>Correcto:</b> es TOML válido y el ASB lo acepta. Al guardar cambiaría:</div><div class="diff">${changedList(r.changed)}</div>`);
+    }
+  } catch (err) {
+    rawFail(err);
+    rawErrLine = err.data && err.data.line || null;
+    setRawMsg(`<span class="msg-bad">${esc(err.message)}</span>${rawErrLine ? ` <button class="mini" id="rawgoto">ir a la línea ${rawErrLine}</button>` : ""}`);
+    if (rawErrLine) gotoLine(rawErrLine);
+  } finally {
+    btn.disabled = false;
+    paintCode();
+  }
+}
+window.addEventListener("beforeunload", (e) => { if (rawDirty()) { e.preventDefault(); e.returnValue = ""; } });
+
 async function onClick(e) {
   const id = e.target.id;
+  if (e.target.dataset.restart) return doRestart(e.target);
+  if (tab === "backup" && await bkClick(e)) return;
+  if (id === "rawedit") return rawOpen();
+  if (id === "rawgoto") return gotoLine(rawErrLine);
+  if (id && id.startsWith("raw")) return rawAction(id, e.target);
   if (e.target.dataset.reset) { changes[e.target.dataset.reset] = null; render(DATA); return; }
   if (e.target.dataset.undo) { delete changes[e.target.dataset.undo]; render(DATA); return; }
-  if (id === "edit") { editing = true; changes = {}; lastSaved = null; render(DATA); }
-  if (id === "cancel") { editing = false; changes = {}; render(DATA); }
+  if (id === "cancel") { changes = {}; location.hash = "#ver"; return; }
   if (id === "save") {
     password = $("#pw").value || await askRpcPassword() || "";
     if (!password) return;
@@ -253,16 +595,18 @@ async function onClick(e) {
     e.target.disabled = true;
     try {
       if (id === "fixobs") {
-        lastSaved = await post("/api/config", { password: pw, changes: {} });
-        password = pw; editing = true; changes = {};
-        DATA = await (await fetch("/api/config", { cache: "no-store" })).json();
+        const saved = await post("/api/config", { password: pw, changes: {} });
+        password = pw;
+        location.hash = "#editar";
+        await enterTab("editar");  // vuelve a leer /api/config
+        lastSaved = saved;
         render(DATA);
       } else {
         if (!confirm("¿Reiniciar el ASB ahora? Estará sin servicio unos segundos.")) { e.target.disabled = false; return; }
         const r = await post("/api/restart", { password: pw });
         password = pw;
         $("#r2msg").innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
-        setTimeout(async () => { DATA = await (await fetch("/api/config", { cache: "no-store" })).json(); render(DATA); }, 15000);
+        setTimeout(async () => { DATA = await (await fetch("/api/config", { cache: "no-store" })).json(); if (tab === "ver") render(DATA); }, 15000);
       }
     } catch (err) { alert(err.message); e.target.disabled = false; }
     return;
@@ -273,7 +617,7 @@ async function onClick(e) {
     try {
       const r = await post("/api/restart", { password });
       $("#rmsg").innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
-      setTimeout(() => { editing = false; lastSaved = null; password = ""; render(DATA); }, 4000);
+      setTimeout(() => { if (tab === "editar" && lastSaved) { lastSaved = null; location.hash = "#ver"; } }, 4000);
     } catch (err) { $("#rmsg").innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; e.target.disabled = false; }
   }
 }
@@ -291,7 +635,23 @@ function stat(title, big, sub, extra = "") {
 }
 
 function render(d) {
-  if (d.error) { $("#app").innerHTML = `<section class="card wide"><span class="pill bad">error</span><div class="detail">${esc(d.error)}</div></section>`; return; }
+  if (!d) return;
+  if (tab === "toml") {
+    $("#app").innerHTML = tabsNav() + (RAW ? rawView() : rawClosedView(d));
+    if (RAW) mountRaw();
+    $("#meta").textContent = RAW ? `${RAW.file} · editando el archivo tal cual` : d.file || "";
+    return;
+  }
+  if (tab === "backup") {
+    $("#app").innerHTML = tabsNav() + backupView(d);
+    $("#meta").textContent = `${d.file || ""} · modificado ${d.modified || "?"}`;
+    return;
+  }
+  if (tab === "editar" && !d.can_edit) {
+    $("#app").innerHTML = tabsNav() + `<section class="card wide"><span class="sub">Para editar hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span></section>`;
+    return;
+  }
+  if (d.error) { $("#app").innerHTML = tabsNav() + `<section class="card wide"><span class="pill bad">error</span><div class="detail">${esc(d.error)}</div></section>`; return; }
   const c = merged(), mk = c.maker || {}, bt = c.bitcoin || {}, rp = mk.refund_policy || {};
   const mkt = num(d.market.average_ask), ask = num(d.market.ask_price);
   const real = mkt && ask ? ask / mkt - 1 : NaN;
@@ -332,20 +692,22 @@ function render(d) {
     + (d.pending_restart && d.can_edit ? `<section class="card wide"><div class="alert" style="margin-top:0;border-left-color:var(--warn);background:color-mix(in srgb, var(--warn) 9%, transparent)">
       <b>Hay cambios guardados en config.toml que el ASB todavía no usa:</b> se guardaron después de su último arranque y no se aplican hasta reiniciarlo.
       <div class="toolbar" style="margin-top:8px"><button class="primary" id="restart2">Reiniciar ASB ahora</button><span class="sub">Unos segundos sin servicio. No se reinicia si hay swaps en curso.</span><span id="r2msg"></span></div></div></section>` : "");
-  const head = editing ? "" : notices + `<section class="card wide"><div class="toolbar">
-      ${d.can_edit ? `<button class="primary" id="edit">Editar configuración</button>
-        <span class="sub">Se puede cambiar cualquier parámetro, esté o no en config.toml (salvo la carpeta de datos y las redes). El ASB comprueba el cambio antes de guardarlo y se hace una copia del archivo.</span>`
-      : `<span class="sub">Para editar hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span>`}</div></section>`;
+  const head = editing ? `<section class="card wide"><div class="sub">Se puede cambiar cualquier parámetro, esté o no en config.toml (salvo la carpeta de datos y las redes).
+      El ASB comprueba el cambio antes de guardarlo y se hace una copia del archivo. Para tocar el archivo entero, con sus comentarios, usa «Editar config.toml».</div></section>`
+    : notices + (d.can_edit ? "" : `<section class="card wide"><span class="sub">Para editar hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span></section>`);
   html = head + html + (editing ? `<section class="savebar" id="savebar"></section>` : "");
 
   const y = window.scrollY;
-  $("#app").innerHTML = html;
+  $("#app").innerHTML = tabsNav() + html;
   window.scrollTo(0, y);
   renderBar();
   $("#meta").textContent = `${d.file} · modificado ${d.modified} · ${d.effective ? "con los valores por defecto del ASB" : "solo lo que hay en el archivo"} · las credenciales se ocultan`;
 }
 
-fetch("/api/config", { cache: "no-store" }).then(r => r.json()).then(d => { DATA = d; render(d); })
+fetch("/api/config", { cache: "no-store" }).then(r => r.json()).then(d => {
+  DATA = d; editing = tab === "editar" && !!d.can_edit; render(d);
+  if (tab === "toml" && d.can_edit) rawOpen();
+})
   .catch(e => { $("#meta").textContent = "No se pudo cargar la configuración: " + e.message; });
 </script>
 </body>

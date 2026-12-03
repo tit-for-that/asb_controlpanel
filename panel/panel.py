@@ -9,6 +9,7 @@ import calendar
 import json
 import os
 import re
+import hashlib
 import hmac
 import shlex
 import tarfile
@@ -791,6 +792,7 @@ def config_data():
     out["obsolete_on"] = sorted(obsolete_forced(eff, cur))
     out["pending_restart"] = config_pending_restart()
     out["can_edit"] = PASSWORD_FILE.exists()
+    out["config_backups"] = config_backup_list()
     if PASSWORD_FILE.exists():
         out["external_redeem"] = rpc_call("get_external_bitcoin_redeem_address",
                                           PASSWORD_FILE.read_text().strip())
@@ -1458,6 +1460,204 @@ def save_config(changes):
         with open(backups / "cambios.log", "a") as f:
             f.write(json.dumps({"fecha": stamp, "cambios": changed}, ensure_ascii=False, default=str) + "\n")
     return {"ok": True, "backup": f"backups/config-{stamp}.toml", "changed": changed}
+
+
+# ------------------------------------------- config.toml como texto ---
+# Configuración → «Editar config.toml»: el archivo entero en un editor de código. Lleva credenciales
+# (nodo, claves de API), así que leerlo y guardarlo pide SIEMPRE la contraseña de asb-controller.
+# Al guardar: TOML válido, sin tocar la carpeta de datos ni las redes, `asb config` lo acepta,
+# nadie lo cambió mientras tanto, copia del anterior, registro en cambios.log y aviso por SimpleX.
+RAW_MAX_BYTES = 40 * 1024  # cabe de sobra en el máximo de 64 KB de una petición, aun con el JSON escapado
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _toml_error(e):
+    """Mensaje de tomllib en castellano y la línea del fallo (para marcarla en el editor)."""
+    msg = str(e)
+    m = re.search(r"\(at line (\d+), column (\d+)\)", msg)
+    line = int(m.group(1)) if m else getattr(e, "lineno", None)
+    text = re.sub(r"\s*\(at (line \d+, column \d+|end of document)\)", "", msg)
+    where = f" (línea {m.group(1)}, columna {m.group(2)})" if m else (" (al final del archivo)" if "end of document" in msg else "")
+    return f"No es TOML válido{where}: {text}", line
+
+
+def _shown_value(key, v):
+    if v is None:
+        return "(no está)"
+    if isinstance(v, str) and SECRET_KEY.search(key.rsplit(".", 1)[-1]) and not key.endswith(("_url", "_urls")):
+        return "*** oculto ***"
+    return mask(v, key.rsplit(".", 1)[-1])
+
+
+def config_raw_load():
+    try:
+        text = CONFIG_FILE.read_text()
+    except OSError as e:
+        raise EditError(f"No se pudo leer {CONFIG_FILE}: {e.strerror or e}") from None
+    st = CONFIG_FILE.stat()
+    return {"text": text, "sha": _sha(text), "file": str(CONFIG_FILE),
+            "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
+            "readonly": sorted(READONLY), "pending_restart": config_pending_restart()}
+
+
+def _raw_candidate(text, base_sha):
+    """Comprueba el texto nuevo; devuelve (anterior, nuevo, claves cambiadas {clave: (antes, ahora)})."""
+    import tomllib
+    if not isinstance(text, str):
+        raise EditError("Falta el texto de config.toml")
+    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    if len(text.encode()) > RAW_MAX_BYTES:
+        raise EditError(f"El archivo es demasiado grande (máximo {RAW_MAX_BYTES // 1024} KB)")
+    if "\x00" in text:
+        raise EditError("El texto tiene caracteres nulos")
+    if text and not text.endswith("\n"):
+        text += "\n"
+    old = CONFIG_FILE.read_text()
+    if base_sha and base_sha != _sha(old):
+        raise EditError("config.toml ha cambiado desde que lo abriste (otra pestaña, el otro editor o a mano). "
+                        "Copia tus cambios, pulsa «Recargar» y vuelve a aplicarlos.")
+    try:
+        new_cfg = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        msg, line = _toml_error(e)
+        err = EditError(msg)
+        err.line = line
+        raise err from None
+    new_flat = flatten(new_cfg)
+    try:
+        old_flat = flatten(tomllib.loads(old.lstrip("\ufeff")))
+        ref, ref_note = old_flat, ""
+    except tomllib.TOMLDecodeError:
+        # El archivo actual ya estaba roto: se puede arreglar desde aquí. Las claves protegidas se comparan
+        # con la última copia que sí se puede leer (si no hay ninguna, el ASB decide con `asb config`).
+        old_flat = {}
+        ref, ref_note = _last_good_backup_flat(), " (comparado con la última copia buena de config.toml, porque el actual está dañado)"
+    touched = []
+    if ref is not None:
+        eff = None
+        for k in sorted(READONLY):
+            if k in ref and k not in new_flat:
+                touched.append(k)  # quitarla haría que el ASB use su valor por defecto, que puede ser otro
+            elif k not in ref and k in new_flat:
+                if eff is None:  # el valor que usa ahora el ASB es el por defecto
+                    eff = flatten(effective_config() or {}) if ref is old_flat else {}
+                if eff.get(k) != new_flat[k]:
+                    touched.append(k)
+            elif ref.get(k) != new_flat.get(k):
+                touched.append(k)
+    if touched:
+        raise EditError("No se puede cambiar ni quitar " + ", ".join(touched) + " desde el panel: el ASB se quedaría sin sus wallets "
+                        "(los valores tienen que quedar como estaban" + ref_note + "). Si de verdad hace falta, hazlo a mano con el ASB parado.")
+    changed = {k: (old_flat.get(k), new_flat.get(k)) for k in sorted(set(old_flat) | set(new_flat))
+               if old_flat.get(k) != new_flat.get(k) or (k in old_flat) != (k in new_flat)}
+    return old, text, changed
+
+
+def _last_good_backup_flat():
+    """Las claves de la copia de config.toml más reciente que se puede leer, o None si no hay ninguna."""
+    import tomllib
+    for b in config_backup_list(limit=200):
+        try:
+            return flatten(tomllib.loads((HERE / "backups" / b["name"]).read_text().lstrip("\ufeff")))
+        except (OSError, tomllib.TOMLDecodeError):
+            continue
+    return None
+
+
+def config_raw_check(text, base_sha=None):
+    """Solo comprueba (botón «Comprobar»): TOML, claves protegidas y `asb config`. No escribe nada."""
+    with _edit_lock:
+        old, new, changed = _raw_candidate(text, base_sha)
+        if new != old:
+            asb_validate(new)
+    return {"ok": True, "same": new == old, "changed": {k: {"antes": _shown_value(k, a), "ahora": _shown_value(k, b)}
+                                                         for k, (a, b) in changed.items()}}
+
+
+def config_raw_save(text, base_sha):
+    if not base_sha:
+        raise EditError("Recarga el editor antes de guardar")
+    with _edit_lock:
+        old, new, changed = _raw_candidate(text, base_sha)
+        if new == old:
+            raise EditError("No hay cambios")
+        asb_validate(new)
+        backups = HERE / "backups"
+        backups.mkdir(mode=0o700, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        bak = backups / f"config-{stamp}.toml"
+        if bak.exists():  # dos guardados en el mismo segundo: no se pisa la copia
+            bak = backups / f"config-{stamp}-{os.getpid()}-{threading.get_ident()}.toml"
+        bak.write_text(old)
+        os.chmod(bak, 0o600)
+        tmp = CONFIG_FILE.with_suffix(".toml.panel-tmp")
+        tmp.write_text(new)
+        os.chmod(tmp, CONFIG_FILE.stat().st_mode & 0o777)
+        os.replace(tmp, CONFIG_FILE)
+        if "monero.daemon_url" in changed:  # que la página Nodo sepa cuál es ahora el principal
+            s = node_settings()
+            nu = changed["monero.daemon_url"][1] or ""
+            if nu != s.get("backup_url"):
+                s["primary_url"] = nu
+                save_node_settings(s)
+        shown = {k: {"antes": _shown_value(k, a), "ahora": _shown_value(k, b)} for k, (a, b) in changed.items()}
+        with open(backups / "cambios.log", "a") as f:
+            f.write(json.dumps({"fecha": stamp, "editor": "config.toml a mano", "cambios": shown},
+                               ensure_ascii=False, default=str) + "\n")
+    keys = list(shown)
+    _notify("📝 config.toml editado a mano desde el panel" +
+            (": " + ", ".join(keys[:8]) + (f" y {len(keys) - 8} más" if len(keys) > 8 else "") if keys else " (solo comentarios o formato)") +
+            ". Se aplica al reiniciar el ASB.")
+    try:
+        STATUS.invalidate()
+    except Exception:  # noqa: BLE001
+        pass
+    return {"ok": True, "backup": f"backups/{bak.name}", "changed": shown, "sha": _sha(new)}
+
+
+BACKUP_NAME = re.compile(r"^config-[0-9]{8}-[0-9]{6}(-[0-9]+-[0-9]+)?\.toml$")
+
+
+def config_backup_list(limit=30):
+    """Copias de config.toml que guarda el panel antes de cada cambio (las más nuevas primero). Sin contenido."""
+    out = []
+    try:
+        files = [f for f in (HERE / "backups").iterdir() if BACKUP_NAME.match(f.name) and f.is_file()]
+    except OSError:
+        return out
+    for f in sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)[:limit]:
+        st = f.stat()
+        out.append({"name": f.name, "size": st.st_size,
+                    "date": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))})
+    return out
+
+
+def config_backup_get(name):
+    name = str(name or "")
+    if not BACKUP_NAME.match(name):
+        raise EditError("Copia no válida")
+    f = HERE / "backups" / name
+    if not f.is_file():
+        raise EditError("Esa copia ya no existe")
+    if f.stat().st_size > RAW_MAX_BYTES:
+        raise EditError("Esa copia es demasiado grande")
+    return {"name": name, "text": f.read_text(errors="replace")}
+
+
+def config_raw_action(data):
+    a = data.get("action")
+    if a == "load":
+        return config_raw_load()
+    if a == "backup_get":
+        return config_backup_get(data.get("name"))
+    if a == "check":
+        return config_raw_check(data.get("text"), data.get("base_sha"))
+    if a == "save":
+        return config_raw_save(data.get("text"), data.get("base_sha"))
+    raise EditError("Acción no válida")
 
 
 # ------------------------------------------------- dirección de cobro BTC ---
@@ -3281,7 +3481,7 @@ def needs_asb_password(path, data):
     """Acciones que piden SIEMPRE la contraseña de asb-controller, aunque esté desactivada para el resto:
     mover fondos, cambiar a dónde van, cambiar de wallet, ver claves y los ajustes del panel."""
     if not PS.get()["asb_password"]:
-        if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes", "/api/backup", "/api/backup/restore"):
+        if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes", "/api/backup", "/api/backup/restore", "/api/config/raw"):
             return True
         if path == "/api/identity" and data.get("action") in ("use_wallet", "use_internal_btc", "reveal", "trash", "fix_height"):
             return True
@@ -4188,6 +4388,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         try:
             if path == "/api/config":
                 return self._json(200, save_config(data.get("changes")))
+            if path == "/api/config/raw":
+                return self._json(200, config_raw_action(data))
             if path == "/api/withdraw":
                 return self._json(200, withdraw_action(data))
             if path == "/api/ajustes":
@@ -4247,7 +4449,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 if a == "trash":
                     return self._json(200, trash_wallet(kind, wid))
         except EditError as e:
-            return self._json(400, {"error": str(e)})
+            return self._json(400, {"error": str(e), **({"line": e.line} if getattr(e, "line", None) else {})})
         except Exception as e:  # noqa: BLE001
             return self._json(500, {"error": scrub(str(e))})
         return self._json(404, {"error": "no encontrado"})
