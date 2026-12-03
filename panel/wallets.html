@@ -191,23 +191,31 @@ function fileRows(rows) {
 function btcCard(d) {
   const bal = r(d.rpc.bitcoin_balance), ext = r(d.rpc.get_external_bitcoin_redeem_address), db = d.btc_db || {};
   const extAddr = !ext.err && ext.v ? (ext.v.address ?? null) : null;
+  const rb = extAddr && d.btc_redeem && d.btc_redeem.address === extAddr ? d.btc_redeem : null;   // saldo de la dirección de cobro
   const txs = db.txs || [];
   const rows = txs.map(t => `<tr><td class="mono" style="white-space:nowrap">${fmtTime(t.time)}</td>
       <td class="mono">${coins(t.received_sats, 1e8, 8)} BTC</td>
       <td>${t.block_height ? `<span class="pill ok">bloque ${esc(t.block_height)}</span>` : '<span class="pill warn">sin confirmar</span>'}</td>
       <td class="mono" title="${esc(t.txid)}">${esc(t.txid.slice(0, 10))}…${esc(t.txid.slice(-6))} ${copyBtn(t.txid)}</td></tr>`).join("");
   return `<section class="card wcard btc">
-    <div class="whead"><div class="coin">₿</div><div><h2>Bitcoin</h2><div class="sub">Wallet interna: aquí llega el BTC que cobras</div></div></div>
+    ${rb ? `<div class="whead"><div class="coin">₿</div><div><h2>Bitcoin</h2><div class="sub">El BTC que cobras va a tu dirección externa</div></div></div>
+    <div class="huge">${rb.confirmed == null ? "—" : coins(rb.confirmed, 1e8, 8)} <small>BTC</small></div>
+    <div class="sub">${rb.confirmed == null ? esc(rb.error || "Consultando el servidor Electrum…") : `en la dirección de cobro${rb.unconfirmed
+      ? ` · ${rb.unconfirmed > 0 ? "+" : "−"} ${coins(Math.abs(rb.unconfirmed), 1e8, 8)} BTC sin confirmar${rb.unconfirmed < 0 ? " (saliendo)" : ""}` : ""}${rb.ok_at ? ` · ${ago(rb.ok_at)}` : ""}`}</div>
+    ${rb.error && rb.confirmed != null ? `<div class="sub"><span class="pill warn">dato antiguo</span> Electrum: ${esc(rb.error)}</div>` : ""}
+`
+    : `<div class="whead"><div class="coin">₿</div><div><h2>Bitcoin</h2><div class="sub">Wallet interna: aquí llega el BTC que cobras</div></div></div>
     <div class="huge">${bal.err ? "—" : coins(bal.v?.balance ?? bal.v, 1e8, 8)} <small>BTC</small></div>
-    <div class="sub">${bal.err ? esc(bal.err) : `${esc(bal.v?.balance ?? bal.v)} sats`}</div>
+    <div class="sub">${bal.err ? esc(bal.err) : `${esc(bal.v?.balance ?? bal.v)} sats`}</div>`}
     <div class="grid3">
+      ${rb ? `<div class="mini"><div class="l">Wallet interna</div><div class="v">${bal.err ? "—" : coins(bal.v?.balance ?? bal.v, 1e8, 8) + " BTC"}</div></div>` : ""}
       <div class="mini"><div class="l">Transacciones</div><div class="v">${txs.length}</div></div>
       <div class="mini"><div class="l">Direcciones usadas</div><div class="v">${esc(db.addresses_used ?? "—")}</div></div>
       <div class="mini"><div class="l">Sincronizado hasta</div><div class="v">${db.synced_height ? "bloque " + Number(db.synced_height).toLocaleString("es-ES") : "—"}</div></div>
     </div>
     <div class="label">Destino del BTC de los swaps</div>
     ${destBox(extAddr, ext.err, d.rpc_configured)}
-    <div class="label">Historial</div>
+    <div class="label">Historial${rb ? " de la wallet interna" : ""}</div>
     ${db.error ? `<div class="detail">${esc(db.error)}</div>` : txs.length ? `<div class="scroll"><table><thead><tr><th>Fecha</th><th>Recibido</th><th>Estado</th><th>Txid</th></tr></thead><tbody>${rows}</tbody></table></div>`
       : '<p class="empty">Todavía no hay transacciones. El BTC llegará cuando completes swaps.</p>'}
     ${d.paths ? `<div class="label">Archivos de la wallet interna</div>${fileRows([

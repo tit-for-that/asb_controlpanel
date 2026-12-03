@@ -44,3 +44,27 @@ class Saldo(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RedeemCached(unittest.TestCase):
+    """Estado y Wallets: el saldo de la dirección de cobro externa sin bloquear la página."""
+
+    def setUp(self):
+        self.enterContext(patch.dict(app._extaddr, {"v": None}))
+        self.rpc = self.enterContext(patch.object(app, "rpc_call"))
+        self.bal = self.enterContext(patch.object(app, "btc_balances", return_value={"bc1qext": {"confirmed": 5000, "unconfirmed": 0, "ok_at": 1}}))
+
+    def test_uses_the_rpc_answer_already_fetched(self):
+        out = app.btc_redeem_cached({"result": {"address": "bc1qext"}})
+        self.assertEqual((out["address"], out["confirmed"]), ("bc1qext", 5000))
+        self.rpc.assert_not_called()
+        self.bal.assert_called_with(["bc1qext"])
+
+    def test_no_external_address(self):
+        app._extaddr["v"] = "bc1qext"
+        self.assertIsNone(app.btc_redeem_cached({"result": None}))
+
+    def test_asb_down_keeps_last_address(self):
+        app._extaddr["v"] = "bc1qext"
+        self.assertEqual(app.btc_redeem_cached({"error": "conexión rechazada"})["address"], "bc1qext")
+        self.assertEqual(app.btc_redeem_cached(None)["address"], "bc1qext")

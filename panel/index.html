@@ -143,6 +143,19 @@ function balanceCard(title, r, div, unit, dec, rawUnit) {
   return `<section class="card"><h2>${esc(title)}</h2>${body}</section>`;
 }
 
+// El BTC de los swaps va a una dirección externa: su saldo (Electrum) es el que cuenta; la interna suele estar a 0.
+function redeemCard(x, internal) {
+  const f = (v) => (Number(v) / 1e8).toFixed(8).replace(/\.?0+$/, "") || "0";
+  const iv = val(internal), ib = iv.err ? null : (typeof iv.v === "object" && iv.v !== null ? iv.v.balance : iv.v);
+  const a = String(x.address || "");
+  const body = x.confirmed == null
+    ? `<div class="big">—</div><div class="sub">${x.error ? esc(x.error) : "Consultando el servidor Electrum…"}</div>`
+    : `<div class="big">${f(x.confirmed)} BTC</div>${x.unconfirmed ? `<div class="sub">${x.unconfirmed > 0 ? "+" : "−"} ${f(Math.abs(x.unconfirmed))} BTC sin confirmar${x.unconfirmed < 0 ? " (saliendo)" : ""}</div>` : ""}
+       ${x.error ? `<div class="sub"><span class="pill warn">dato antiguo</span> Electrum: ${esc(x.error)}</div>` : ""}`;
+  return `<section class="card"><h2>Saldo Bitcoin</h2>${body}
+    <div class="sub" title="${esc(a)}">dirección de cobro ${esc(a.slice(0, 8))}…${esc(a.slice(-6))}${ib != null && isFinite(Number(ib)) ? ` · wallet interna ${f(ib)} BTC` : ""}</div></section>`;
+}
+
 // "/dns4/host/tcp/443/wss/p2p/..." o "/onion3/abc...:8891/p2p/..." -> {host, via}
 function parseAddr(a) {
   const p = String(a || "").split("/");
@@ -223,7 +236,7 @@ function render(d) {
     <div id="pchart"></div></section>`;
 
   if (d.rpc.configured) {
-    html += balanceCard("Saldo Bitcoin", m.bitcoin_balance, 1e8, "BTC", 8, "sats");
+    html += d.btc_redeem ? redeemCard(d.btc_redeem, m.bitcoin_balance) : balanceCard("Saldo Bitcoin", m.bitcoin_balance, 1e8, "BTC", 8, "sats");
     html += balanceCard("Saldo Monero", m.monero_balance, 1e12, "XMR", 12, "piconero");
     html += rpcCard("Conexiones activas", m.active_connections);
     html += torCard(val(m.onion_service_status));

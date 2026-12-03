@@ -47,6 +47,7 @@ RPC_METHODS = [
     "get_swaps",
     "onion_service_status",
     "multiaddresses",
+    "get_external_bitcoin_redeem_address",
 ]
 
 
@@ -807,7 +808,8 @@ def _collect_status():
     error = ("No se pudo consultar el RPC del ASB" if unavailable
              else "No se pudo consultar el servicio ASB" if service.get("error") else None)
     return {"generated_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
-            "service": service, "rpc": rpc, "log": log}, error
+            "service": service, "rpc": rpc, "log": log,
+            "btc_redeem": btc_redeem_cached(rpc["methods"].get("get_external_bitcoin_redeem_address"))}, error
 
 
 def status():
@@ -881,6 +883,7 @@ def wallets_data():
         for m in ("monero_address", "monero_balance", "bitcoin_balance", "get_external_bitcoin_redeem_address"):
             rpc[m] = rpc_call(m, pw)
     out["rpc"] = rpc
+    out["btc_redeem"] = btc_redeem_cached(rpc.get("get_external_bitcoin_redeem_address"))
     out["xmr_log"] = xmr_from_logs()
     out["btc_db"] = btc_from_db()
     q = log_summary().get("last_quote") or {}
@@ -984,7 +987,7 @@ def _btc_balances_refresh(addrs):
             if not url:
                 raise BS.SpendError("El ASB no tiene servidor Electrum configurado")
             b = BS.balance(url, a, btc_network())
-            v = {**b, "at": int(time.time()), "error": None}
+            v = {**b, "at": int(time.time()), "ok_at": int(time.time()), "error": None}
         except Exception as e:  # noqa: BLE001
             v = {**_btcbal.get(a, {}), "at": int(time.time()), "error": str(e)[:200]}
         _btcbal[a] = v
@@ -1723,6 +1726,7 @@ def set_redeem_address(address):
     backups.mkdir(mode=0o700, exist_ok=True)
     with open(backups / "cambios.log", "a") as f:
         f.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "external_bitcoin_redeem_address": cur}) + "\n")
+    _extaddr["v"] = cur
     STATUS.invalidate()
     return {"ok": True, "address": cur}
 
@@ -3407,6 +3411,24 @@ def _rpc_num(method):
         return int(r)
     except (TypeError, ValueError):
         return None
+
+
+_extaddr = {"v": None}   # última dirección externa de cobro que dio el ASB
+
+
+def btc_redeem_cached(r):
+    """Para Estado y Wallets, sin bloquear. r: la respuesta de get_external_bitcoin_redeem_address que ya
+    se pidió con las demás (no se hace otra llamada). Devuelve la dirección y su saldo en caché (si tiene
+    más de 1 minuto se pide a Electrum en segundo plano), o None si el BTC se cobra en la wallet interna."""
+    if isinstance(r, dict) and "error" not in r:   # con el ASB caído se sigue con la última dirección conocida
+        res = r.get("result")
+        _extaddr["v"] = res.get("address") if isinstance(res, dict) else None
+    addr = _extaddr["v"]
+    if not addr:
+        return None
+    b = btc_balances([addr]).get(addr) or {}
+    return {"address": addr, "confirmed": b.get("confirmed"), "unconfirmed": b.get("unconfirmed"),
+            "error": b.get("error"), "ok_at": b.get("ok_at")}
 
 
 def btc_redeem_balance():
