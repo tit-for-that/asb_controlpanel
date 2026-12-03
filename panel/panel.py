@@ -3409,10 +3409,26 @@ def _rpc_num(method):
         return None
 
 
+def btc_redeem_balance():
+    """Para /saldo del bot: si el BTC de los swaps va a una dirección externa (p. ej. una minada), su saldo
+    por Electrum. La wallet interna del ASB (bitcoin_balance) entonces se queda a 0 aunque cobres swaps."""
+    if not PASSWORD_FILE.exists():
+        return None
+    r = rpc_call("get_external_bitcoin_redeem_address", PASSWORD_FILE.read_text().strip()).get("result") or {}
+    addr = r.get("address") if isinstance(r, dict) else None
+    if not addr:
+        return None
+    if time.time() - _btcbal.get(addr, {}).get("at", 0) > 60:
+        _btc_balances_refresh([addr])  # el bot puede esperar unos segundos: mejor el dato de ahora
+    b = _btcbal.get(addr) or {}
+    return {"address": addr, "confirmed": b.get("confirmed"), "unconfirmed": b.get("unconfirmed"), "error": b.get("error")}
+
+
 AVISOS = AV.Avisos(HERE, {
     "service": service_status,
     "swaps": swaps_data,
     "balances": lambda: {"xmr": _rpc_num("monero_balance"), "btc": _rpc_num("bitcoin_balance")},
+    "btc_redeem": btc_redeem_balance,
     "node": lambda: _node_hist["primary"][-1] if _node_hist["primary"] else None,
     "quote": lambda: log_summary().get("last_quote"),
     "quote_health": quote_health,

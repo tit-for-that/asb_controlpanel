@@ -335,7 +335,23 @@ class Avisos:
         if not self.settings()["detail"]:
             return "Los importes están desactivados en el panel (Configuración → Avisos)."
         b = self.src["balances"]()
-        return f"Bitcoin: {fmt(b.get('btc'), 1e8, 'BTC', 8)}\nMonero: {fmt(b.get('xmr'), 1e12, 'XMR', 6)}"
+        try:
+            ext = self.src["btc_redeem"]() if "btc_redeem" in self.src else None
+        except Exception:  # noqa: BLE001
+            ext = {"address": "", "error": "no se pudo consultar"}
+        if not ext:
+            return f"Bitcoin: {fmt(b.get('btc'), 1e8, 'BTC', 8)}\nMonero: {fmt(b.get('xmr'), 1e12, 'XMR', 6)}"
+        # El BTC de los swaps va a una dirección externa: la wallet interna del ASB no lo ve.
+        a = str(ext.get("address") or "")
+        short = f"{a[:6]}…{a[-4:]}" if len(a) > 12 else a
+        conf, unc = ext.get("confirmed"), ext.get("unconfirmed")
+        if isinstance(conf, int):
+            cobro = fmt(conf, 1e8, "BTC", 8) + (f" (+{fmt(unc, 1e8, 'BTC', 8)} sin confirmar)" if isinstance(unc, int) and unc else "")
+        else:
+            cobro = "no disponible" + (f" ({str(ext.get('error'))[:80]})" if ext.get("error") else "")
+        return (f"Bitcoin, dirección de cobro {short}: {cobro}\n"
+                f"Bitcoin, wallet interna del ASB: {fmt(b.get('btc'), 1e8, 'BTC', 8)}\n"
+                f"Monero: {fmt(b.get('xmr'), 1e12, 'XMR', 6)}")
 
     def _swaps(self):
         lst = sorted(self._swap_list(), key=lambda s: str(pick(s, "start_date") or ""), reverse=True)[:5]
