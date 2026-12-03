@@ -115,12 +115,12 @@ Con el bot instalado (`scripts/instalar-simplex-bot.sh`, o desde el instalador):
 2. Escanea el QR con la app de SimpleX. El enlace es de un solo uso: solo tu móvil queda vinculado.
 3. Recibirás avisos de:
    - Minados encontrados.
-   - Swaps nuevos, completados o con problemas.
+   - Swaps nuevos, cada cambio de estado (BTC del cliente bloqueado, XMR bloqueado, firma recibida, BTC cobrado…), completados o con problemas. Con un swap en curso se mira cada 15 segundos. Los cambios de estado se pueden desactivar en **Avisos**.
    - El ASB caído o recuperado.
    - El nodo Monero caído o desincronizado.
    - El ASB más de 15 minutos sin poder dar precio (los clientes no lo ven), con el motivo: nodo Monero o fuentes de precio.
    - Saldo XMR bajo, disco casi lleno y fallos de la GPU.
-4. Puedes escribir al bot `/estado`, `/saldo`, `/swaps` o `/ayuda`. Son órdenes de solo lectura: nunca mueven fondos ni muestran claves.
+4. Puedes escribir al bot `/estado`, `/saldo` (incluye la dirección de cobro BTC externa, si la usas), `/swaps` (los 5 últimos con su estado y las cantidades de BTC y XMR) o `/ayuda`. Son órdenes de solo lectura: nunca mueven fondos ni muestran claves.
 
 La API del bot (`simplex-chat`) escucha solo en `127.0.0.1:5225`. El binario se descarga de las releases oficiales y se verifica su SHA-256.
 

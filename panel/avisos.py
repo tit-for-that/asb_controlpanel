@@ -21,6 +21,7 @@ from simplex_client import SimplexClient, WSError
 EVENTS = {  # clave: (texto en el panel, activo por defecto)
     "found": ("Minado encontrado", True),
     "swap_new": ("Swap nuevo", True),
+    "swap_step": ("Swap: cada cambio de estado (BTC bloqueado, XMR bloqueado, firma, cobro…)", True),
     "swap_end": ("Swap completado", True),
     "swap_problem": ("Swap reembolsado, fallido o retenido", True),
     "asb": ("ASB parado / recuperado", True),
@@ -50,11 +51,51 @@ def swap_cat(state):
     return "en curso"
 
 
+# Estados del ASB (texto de get_swaps) → qué significa, en orden: el primero que encaja.
+STATE_LABELS = [
+    (r"withheld", "depósito anti-spam retenido"),
+    (r"mercy", "depósito anti-spam devuelto"),
+    (r"punished", "cliente penalizado: el BTC es tuyo"),
+    (r"punish", "se puede penalizar al cliente"),
+    (r"early.?refund", "reembolso anticipado al cliente"),
+    (r"xmr.*refund|refund.*xmr", "XMR recuperado (swap reembolsado)"),
+    (r"btc.*refund|refund.*btc", "BTC devuelto al cliente"),
+    (r"waiting.*cancel", "esperando el plazo de cancelación"),
+    (r"cancel.*(expired|timelock)", "plazo de cancelación vencido: se cancela el swap"),
+    (r"cancel", "swap cancelado: en reembolso"),
+    (r"abort", "abortado sin riesgo (no se movió nada)"),
+    (r"btc.*redeemed|redeemed", "BTC cobrado"),
+    (r"redeem.*(publish|sent)", "cobro del BTC enviado"),
+    (r"enc.*sig", "firma del cliente recibida: cobrando el BTC"),
+    (r"transfer.?proof", "prueba del bloqueo XMR enviada al cliente"),
+    (r"xmr.*locked|xmr is lock", "XMR bloqueado y confirmado: esperando la firma del cliente"),
+    (r"xmr.*lock", "XMR enviado al bloqueo"),
+    (r"(btc|bitcoin).*(lock.*(mempool|seen)|(mempool|seen).*lock)", "BTC del cliente visto en la red, sin confirmar"),
+    (r"(btc|bitcoin).*(locked|is lock)", "BTC del cliente confirmado"),
+    (r"(btc|bitcoin).*(lock|mempool|seen)", "BTC del cliente visto en la red, sin confirmar"),
+    (r"start|setup|quote|negotiat", "preparando el swap"),
+]
+
+
+def state_label(state):
+    """Explica un estado del ASB en castellano; si no se conoce, devuelve el texto tal cual."""
+    s = str(state or "").strip()
+    low = s.lower()
+    for rx, label in STATE_LABELS:
+        if re.search(rx, low):
+            return label
+    return s or "estado desconocido"
+
+
 def pick(o, *keys):
     for k in keys:
         if isinstance(o, dict) and o.get(k) is not None:
             return o[k]
     return None
+
+
+def amounts(sw):
+    return f"{fmt(pick(sw, 'btc_amount'), 1e8, 'BTC', 8)} ↔ {fmt(pick(sw, 'xmr_amount'), 1e12, 'XMR', 4)}"
 
 
 def fmt(v, div, unit, dec):
@@ -76,6 +117,7 @@ class Avisos:
         self.pending_link = None  # {"link", "pcc", "until"}
         self.outbox = deque(maxlen=30)
         self.counters = {}
+        self.swaps_active = False  # hay algún swap en curso: sus estados se miran cada 15 s
         self.last_error = None
         self.state = self._load(self.state_file, {})
         self.state.setdefault("history", [])
@@ -360,11 +402,12 @@ class Avisos:
         det = self.settings()["detail"]
         out = []
         for s in lst:
-            line = f"{str(pick(s, 'start_date') or '')[:16]}  {str(pick(s, 'swap_id', 'id') or '')[:8]}  {swap_cat(self._state_of(s))}"
+            st = self._state_of(s)
+            line = f"{str(pick(s, 'start_date') or '')[:16]} · {str(pick(s, 'swap_id', 'id') or '')[:8]} · {swap_cat(st)}\n  {state_label(st)}"
             if det:
-                line += f"  {fmt(pick(s, 'btc_amount'), 1e8, 'BTC', 8)}"
+                line += f"\n  {amounts(s)}"
             out.append(line)
-        return "Últimos swaps:\n" + "\n".join(out)
+        return "Últimos swaps:\n\n" + "\n\n".join(out)
 
     # ------------------------------------------------------------------ comprobaciones periódicas
     @staticmethod
@@ -400,12 +443,67 @@ class Avisos:
                 self.check()
             except Exception as e:  # noqa: BLE001
                 print("avisos: error en la comprobación:", e, flush=True)
-            time.sleep(60)
+            # Con un swap en curso, sus estados se miran cada 15 s (algunos pasos duran menos de un minuto)
+            for _ in range(3):
+                time.sleep(15)
+                if self.swaps_active:
+                    try:
+                        self.check_swaps()
+                        self._save_state()
+                    except Exception as e:  # noqa: BLE001
+                        print("avisos: error al mirar los swaps:", e, flush=True)
+            time.sleep(15)
+
+    def check_swaps(self):
+        """Avisa de cada cambio de estado de un swap. Guarda el último estado visto de cada uno."""
+        s = self.settings()
+        ev, det = s["events"], s["detail"]
+        d = self.src["swaps"]()
+        if not (isinstance(d, dict) and "swaps" in d):
+            return
+        legacy = self.state.get("seen_swaps")  # versión anterior del panel: solo guardaba la categoría
+        first = "swap_states" not in self.state and legacy is None  # primera vez: se apunta sin avisar
+        upgrade = "swap_states" not in self.state and legacy is not None
+        seen = self.state.setdefault("swap_states", {})
+        active = False
+        for sw in d["swaps"]:
+            sid = str(pick(sw, "swap_id", "id") or "")
+            if not sid:
+                continue
+            st = str(self._state_of(sw) or "")
+            cat = swap_cat(st)
+            active = active or cat == "en curso"
+            old = seen.get(sid)
+            seen[sid] = st
+            if first or old == st:
+                continue
+            if upgrade:  # se compara con la categoría que guardaba la versión anterior
+                old_cat = legacy.get(sid)
+                if old_cat == cat:
+                    continue
+            else:
+                old_cat = swap_cat(old) if old is not None else None
+            amt = f" · {amounts(sw)}" if det else ""
+            label = state_label(st)
+            if cat != old_cat and cat in ("completado", "depósito devuelto"):
+                ev["swap_end"] and self.send(f"✅ Swap {sid[:8]} {cat}: {label}{amt}")
+            elif cat != old_cat and cat in ("reembolsado", "fallido", "retenido"):
+                ev["swap_problem"] and self.send(f"⚠️ Swap {sid[:8]} {cat}: {label}{amt}. Míralo en el panel.")
+            elif old is None and old_cat is None:
+                ev["swap_new"] and self.send(f"🔄 Swap nuevo {sid[:8]}: {label}{amt}")
+            else:  # otro paso dentro de la misma categoría (p. ej. del reembolso: cancelado → BTC devuelto → XMR recuperado)
+                ev["swap_step"] and self.send(f"➡️ Swap {sid[:8]}: {label}" + (f" (antes: {state_label(old)})" if old else ""))
+        if upgrade:
+            self.state.pop("seen_swaps", None)
+        if len(seen) > 500:  # no crecer sin fin: se quedan los que siguen en la lista del ASB
+            ids = {str(pick(sw, "swap_id", "id") or "") for sw in d["swaps"]}
+            for k in [k for k in seen if k not in ids]:
+                del seen[k]
+        self.swaps_active = active
 
     def check(self):
         s = self.settings()
         ev, det = s["events"], s["detail"]
-        first = "seen_swaps" not in self.state
 
         # ASB
         sv = self.src["service"]()
@@ -450,27 +548,9 @@ class Avisos:
             self._flag("gpu", not self.src["gpu_ok"](), 3, "⚠️ La GPU no responde: el minado irá por CPU. Revisa el driver, ejecuta gpu/build.sh o, si es remota, su servicio asb-gpu-worker",
                        "🟢 La GPU vuelve a funcionar", "gpu")
 
-        # Swaps: nuevos y cambios de estado
-        d = self.src["swaps"]()
-        if isinstance(d, dict) and "swaps" in d:
-            seen = self.state.setdefault("seen_swaps", {})
-            for sw in d["swaps"]:
-                sid = str(pick(sw, "swap_id", "id") or "")
-                if not sid:
-                    continue
-                cat = swap_cat(self._state_of(sw))
-                old = seen.get(sid)
-                seen[sid] = cat
-                if first or old == cat:
-                    continue
-                amt = f" · {fmt(pick(sw, 'btc_amount'), 1e8, 'BTC', 8)} ↔ {fmt(pick(sw, 'xmr_amount'), 1e12, 'XMR', 4)}" if det else ""
-                if old is None and cat == "en curso":
-                    ev["swap_new"] and self.send(f"🔄 Swap nuevo {sid[:8]}{amt}")
-                elif cat in ("completado", "depósito devuelto"):
-                    ev["swap_end"] and self.send(f"✅ Swap {sid[:8]} {cat}{amt}")
-                elif cat in ("reembolsado", "fallido", "retenido"):
-                    ev["swap_problem"] and self.send(f"⚠️ Swap {sid[:8]} {cat}{amt}. Míralo en el panel.")
-            self._save_state()
+        # Swaps: nuevos, cada cambio de estado y final
+        self.check_swaps()
+        self._save_state()
 
         # Minado
         res = self.src["vanity"]()
