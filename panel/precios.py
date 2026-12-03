@@ -39,8 +39,10 @@ MAX_POINTS = 400             # puntos por serie que se mandan a la página
 UA = "Mozilla/5.0"           # genérico: no se manda nada que identifique el nodo
 FEED_PATH = "/api/v2/rate"   # la ruta de la API de Exolix, que es lo que pide el ASB
 FEED_KEY = "coingecko-panel"  # la «clave» que se pone en config.toml: el ASB no usa Exolix sin una
-FEED_MAX_AGE = 360           # el precio que se da al ASB tiene como mucho 6 min (según la hora de CoinGecko)
-FEED_EVERY = 180             # mientras el ASB lo lee, los datos de mercado se piden cada 3 min (no cada 5)
+FEED_MAX_AGE = 480           # el precio que se da al ASB tiene como mucho 8 min (según la hora de CoinGecko)
+FEED_EVERY = 60              # mientras el ASB lo lee, los datos de mercado se piden cada minuto (no cada 5):
+                             # CoinGecko ya da el de XMR con unos minutos de retraso, y con 3 min se pasaba de 6
+
 FEED_ACTIVE = 120            # «lo está leyendo»: el ASB preguntó en los últimos 2 min (lo hace cada 10 s)
 SAT = Decimal("0.00000001")
 
@@ -312,7 +314,7 @@ class Prices:
             raise FeedStale("todavía no hay precio de CoinGecko")
         age = max(0, int(now - f["src_at"]))
         if age > FEED_MAX_AGE:
-            raise FeedStale(f"el último precio de CoinGecko es de hace {age // 60} min (máximo {FEED_MAX_AGE // 60})")
+            raise FeedStale(f"el último precio de CoinGecko es de hace {age // 60} min {age % 60} s (máximo {FEED_MAX_AGE // 60} min)")
         ask = (Decimal(repr(f["xmr"])) / Decimal(repr(f["btc"]))).quantize(SAT, rounding=ROUND_HALF_EVEN)
         if not SAT <= ask < 1:
             raise FeedStale(f"precio XMR/BTC fuera de rango ({ask})")
