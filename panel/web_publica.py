@@ -257,6 +257,7 @@ T = {
         "long": "El mensaje es demasiado largo.", "busy": "Demasiados mensajes ahora mismo. Prueba más tarde.",
         "how": "Los swaps se hacen con eigenwallet (github.com/eigenwallet/core): atómicos, sin custodia y sin cuenta.",
         "updated": "Actualizado", "days": "d", "hours": "h", "mins": "min", "lang": "Español", "choose": "Idioma",
+        "captcha": "Escribe las 5 cifras de la imagen", "captcha_bad": "El código no era correcto o ha caducado. Prueba con este nuevo.",
     },
     "en": {
         "title": "XMR ⇄ BTC atomic swap maker", "online": "Online time", "since": "running since",
@@ -270,6 +271,7 @@ T = {
         "long": "The message is too long.", "busy": "Too many messages right now. Please try again later.",
         "how": "Swaps run with eigenwallet (github.com/eigenwallet/core): atomic, non-custodial, no account.",
         "updated": "Updated", "days": "d", "hours": "h", "mins": "min", "lang": "English", "choose": "Language",
+        "captcha": "Type the 5 digits in the image", "captcha_bad": "The code was wrong or has expired. Try this new one.",
     },
     "de": {
         "title": "Atomic-Swap-Maker XMR ⇄ BTC", "online": "Online-Zeit", "since": "in Betrieb seit",
@@ -283,6 +285,7 @@ T = {
         "long": "Die Nachricht ist zu lang.", "busy": "Gerade zu viele Nachrichten. Bitte versuche es später noch einmal.",
         "how": "Die Swaps laufen über eigenwallet (github.com/eigenwallet/core): atomar, ohne Verwahrung und ohne Konto.",
         "updated": "Aktualisiert", "days": "T", "hours": "Std.", "mins": "Min.", "lang": "Deutsch", "choose": "Sprache",
+        "captcha": "Gib die 5 Ziffern aus dem Bild ein", "captcha_bad": "Der Code war falsch oder ist abgelaufen. Versuch es mit diesem neuen.",
     },
     "fr": {
         "title": "Maker d’atomic swaps XMR ⇄ BTC", "online": "Temps en ligne", "since": "en service depuis le",
@@ -296,6 +299,7 @@ T = {
         "long": "Le message est trop long.", "busy": "Trop de messages en ce moment. Réessayez plus tard.",
         "how": "Les swaps passent par eigenwallet (github.com/eigenwallet/core) : atomiques, sans dépositaire et sans compte.",
         "updated": "Mis à jour", "days": "j", "hours": "h", "mins": "min", "lang": "Français", "choose": "Langue",
+        "captcha": "Saisissez les 5 chiffres de l’image", "captcha_bad": "Le code était faux ou a expiré. Essayez avec ce nouveau code.",
     },
     "it": {
         "title": "Maker di atomic swap XMR ⇄ BTC", "online": "Tempo online", "since": "attivo dal",
@@ -309,6 +313,7 @@ T = {
         "long": "Il messaggio è troppo lungo.", "busy": "Troppi messaggi in questo momento. Riprova più tardi.",
         "how": "Gli swap si fanno con eigenwallet (github.com/eigenwallet/core): atomici, senza custodia e senza account.",
         "updated": "Aggiornato", "days": "g", "hours": "h", "mins": "min", "lang": "Italiano", "choose": "Lingua",
+        "captcha": "Scrivi le 5 cifre dell’immagine", "captcha_bad": "Il codice era sbagliato o è scaduto. Prova con questo nuovo.",
     },
     "ru": {
         "title": "Мейкер атомарных свопов XMR ⇄ BTC", "online": "Время онлайн", "since": "работает с",
@@ -322,6 +327,7 @@ T = {
         "long": "Сообщение слишком длинное.", "busy": "Сейчас слишком много сообщений. Попробуйте позже.",
         "how": "Свопы проходят через eigenwallet (github.com/eigenwallet/core): атомарно, без посредника и без регистрации.",
         "updated": "Обновлено", "days": "д", "hours": "ч", "mins": "мин", "lang": "Русский", "choose": "Язык",
+        "captcha": "Введите 5 цифр с картинки", "captcha_bad": "Код неверный или устарел. Попробуйте новый.",
     },
     "zh": {
         "title": "XMR ⇄ BTC 原子交换做市商", "online": "在线时长", "since": "运行始于",
@@ -335,6 +341,7 @@ T = {
         "long": "消息太长。", "busy": "当前消息过多，请稍后再试。",
         "how": "交换通过 eigenwallet（github.com/eigenwallet/core）进行：原子化、非托管、无需账户。",
         "updated": "更新于", "days": "天", "hours": "小时", "mins": "分钟", "lang": "中文", "choose": "语言",
+        "captcha": "请输入图片中的 5 位数字", "captcha_bad": "验证码错误或已过期，请输入新的验证码。",
     },
     "ja": {
         "title": "XMR ⇄ BTC アトミックスワップのメイカー", "online": "オンライン時間", "since": "稼働開始",
@@ -348,6 +355,7 @@ T = {
         "long": "メッセージが長すぎます。", "busy": "現在メッセージが多すぎます。しばらくしてからもう一度お試しください。",
         "how": "スワップは eigenwallet（github.com/eigenwallet/core）で行われます。アトミックで、資産を預ける必要がなく、アカウントも不要です。",
         "updated": "更新", "days": "日", "hours": "時間", "mins": "分", "lang": "日本語", "choose": "言語",
+        "captcha": "画像の 5 桁の数字を入力してください", "captcha_bad": "コードが間違っているか、有効期限が切れています。新しいコードでもう一度お試しください。",
     },
     "pt": {
         "title": "Maker de atomic swaps XMR ⇄ BTC", "online": "Tempo online", "since": "no ar desde",
@@ -361,6 +369,7 @@ T = {
         "long": "A mensagem é longa demais.", "busy": "Muitas mensagens agora. Tente novamente mais tarde.",
         "how": "Os swaps são feitos com o eigenwallet (github.com/eigenwallet/core): atômicos, sem custódia e sem conta.",
         "updated": "Atualizado", "days": "d", "hours": "h", "mins": "min", "lang": "Português", "choose": "Idioma",
+        "captcha": "Digite os 5 números da imagem", "captcha_bad": "O código estava errado ou expirou. Tente com este novo.",
     },
     "tr": {
         "title": "XMR ⇄ BTC atomik takas piyasa yapıcısı", "online": "Çevrimiçi süre", "since": "başlangıç:",
@@ -374,6 +383,7 @@ T = {
         "long": "Mesaj çok uzun.", "busy": "Şu anda çok fazla mesaj var. Lütfen daha sonra tekrar deneyin.",
         "how": "Takaslar eigenwallet ile yapılır (github.com/eigenwallet/core): atomik, emanetsiz ve hesap gerektirmez.",
         "updated": "Güncellendi", "days": "g", "hours": "sa", "mins": "dk", "lang": "Türkçe", "choose": "Dil",
+        "captcha": "Resimdeki 5 rakamı yazın", "captcha_bad": "Kod yanlış ya da süresi doldu. Bu yenisiyle deneyin.",
     },
     "ko": {
         "title": "XMR ⇄ BTC 아토믹 스왑 메이커", "online": "온라인 시간", "since": "운영 시작",
@@ -387,6 +397,7 @@ T = {
         "long": "메시지가 너무 깁니다.", "busy": "지금은 메시지가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
         "how": "스왑은 eigenwallet(github.com/eigenwallet/core)으로 이루어집니다. 아토믹 방식이며, 자산을 맡길 필요도, 계정을 만들 필요도 없습니다.",
         "updated": "업데이트", "days": "일", "hours": "시간", "mins": "분", "lang": "한국어", "choose": "언어",
+        "captcha": "이미지에 있는 숫자 5개를 입력하세요", "captcha_bad": "코드가 틀렸거나 만료되었습니다. 새 코드로 다시 시도해 주세요.",
     },
     "fa": {
         "title": "بازارساز سوآپ اتمی XMR ⇄ BTC", "online": "زمان آنلاین", "since": "فعال از",
@@ -400,6 +411,7 @@ T = {
         "long": "پیام خیلی طولانی است.", "busy": "در حال حاضر پیام‌ها زیاد است. لطفاً بعداً دوباره تلاش کنید.",
         "how": "سوآپ‌ها با eigenwallet (github.com/eigenwallet/core) انجام می‌شوند: اتمی، بدون امانت‌دار و بدون نیاز به حساب کاربری.",
         "updated": "به‌روزرسانی", "days": "روز", "hours": "ساعت", "mins": "دقیقه", "lang": "فارسی", "choose": "زبان",
+        "captcha": "5 رقم داخل تصویر را وارد کنید", "captcha_bad": "کد اشتباه بود یا منقضی شده است. با این کد جدید دوباره امتحان کنید.",
     },
     "ar": {
         "title": "صانع سوق للمبادلات الذرية XMR ⇄ BTC", "online": "مدة الاتصال", "since": "يعمل منذ",
@@ -413,6 +425,7 @@ T = {
         "long": "الرسالة طويلة جدًا.", "busy": "هناك رسائل كثيرة الآن. يرجى المحاولة لاحقًا.",
         "how": "تتم المبادلات عبر eigenwallet (github.com/eigenwallet/core): ذرّية، دون وسيط يحتفظ بالأموال ودون حساب.",
         "updated": "آخر تحديث", "days": "يوم", "hours": "ساعة", "mins": "دقيقة", "lang": "العربية", "choose": "اللغة",
+        "captcha": "اكتب الأرقام الخمسة الظاهرة في الصورة", "captcha_bad": "الرمز غير صحيح أو انتهت صلاحيته. جرّب هذا الرمز الجديد.",
     },
     "eo": {
         "title": "Ofertanto de atomaj interŝanĝoj XMR ⇄ BTC", "online": "Tempo enreta", "since": "funkcias ekde",
@@ -426,6 +439,7 @@ T = {
         "long": "La mesaĝo estas tro longa.", "busy": "Tro da mesaĝoj nun. Bonvolu reprovi poste.",
         "how": "La interŝanĝoj okazas per eigenwallet (github.com/eigenwallet/core): atomaj, sen gardanto kaj sen konto.",
         "updated": "Ĝisdatigita", "days": "t", "hours": "h", "mins": "min", "lang": "Esperanto", "choose": "Lingvo",
+        "captcha": "Tajpu la 5 ciferojn el la bildo", "captcha_bad": "La kodo estis malĝusta aŭ eksvalidiĝis. Provu per ĉi tiu nova.",
     },
 }
 HTML_LANG = {"zh": "zh-Hans"}
@@ -526,9 +540,10 @@ def lang_menu(lang, base="/"):
             f'<span class=caret>▾</span></summary><ul>{items}</ul></details>')
 
 
-def render(data, settings, lang="en", notice=None, base="/"):
+def render(data, settings, lang="en", notice=None, base="/", captcha=None, form=None):
     """HTML completo, sin JavaScript ni recursos externos (Tor Browser en modo «Más seguro» lo ve igual).
-    base: la ruta de la página, para los enlaces de idioma (la vista previa del panel no está en «/»)."""
+    base: la ruta de la página, para los enlaces de idioma (la vista previa del panel no está en «/»).
+    captcha: {"id", "img"} de captcha.Captchas.new(); form: lo que se había escrito, si hay que repetir."""
     lang = lang if lang in T else "en"
     t = T[lang]
     e = html.escape
@@ -584,6 +599,8 @@ textarea{{min-height:120px}}button{{background:#f26822;color:#fff;border:0;borde
 .lang li a:hover,.lang li a:focus{{background:#232834}}.lang li a[aria-current]{{background:#232834;font-weight:600}}
 .flag{{display:inline-block;position:relative;overflow:hidden;width:21px;height:14px;border-radius:2px;flex:none;box-shadow:0 0 0 1px rgba(255,255,255,.18)}}
 .flag i{{position:absolute;font-style:normal;line-height:1}}{FLAG_CSS}
+.cap{{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px}}.cap img{{border-radius:8px;flex:none}}
+.cap input{{flex:1 1 200px;width:auto}}
 .vh{{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 </style></head><body><main>
 <div class=top>{lang_menu(lang, base)}</div>
@@ -596,14 +613,20 @@ textarea{{min-height:120px}}button{{background:#f26822;color:#fff;border:0;borde
     if rows:
         out.append(f"<div class=card><h2>{e(t['offer'])}</h2><table>{''.join(rows)}</table></div>")
     if settings.get("contact"):
+        form = form or {}
+        captcha_html = ""
+        if captcha:
+            captcha_html = (f'<div class=cap><img src="{e(captcha["img"])}" width=220 height=64 alt="{e(t["captcha"])}">'
+                            f'<input type=hidden name=c value="{e(captcha["id"])}"><input name=answer dir=ltr inputmode=numeric '
+                            f'autocomplete=off maxlength=10 required placeholder="{e(t["captcha"])}" aria-label="{e(t["captcha"])}"></div>')
         note = ""
         if notice:
             note = f"<div class='notice {'ok' if notice == 'sent' else 'bad'}'>{e(t.get(notice, notice))}</div>"
         out.append(f"""<div class=card id=contact><h2>{e(t['contact'])}</h2>{note}<div class=sub style="margin-bottom:10px">{e(t['contact_sub'])}</div>
-<form method=post action="/contact?lang={lang}#contact"><textarea name=message dir=auto maxlength={MSG_MAX} required placeholder="{e(t['message'])}"></textarea>
+<form method=post action="/contact?lang={lang}#contact"><textarea name=message dir=auto maxlength={MSG_MAX} required placeholder="{e(t['message'])}">{e(form.get('message', ''))}</textarea>
 <div class=hp><label>Website <input name=website tabindex=-1 autocomplete=off></label></div>
-<input name=contact dir=auto maxlength={CONTACT_MAX} placeholder="{e(t['reply'])}" style="margin:10px 0">
-<button type=submit>{e(t['send'])}</button></form></div>""")
+<input name=contact dir=auto maxlength={CONTACT_MAX} placeholder="{e(t['reply'])}" value="{e(form.get('contact', ''))}" style="margin:10px 0">
+{captcha_html}<button type=submit>{e(t['send'])}</button></form></div>""")
     upd = datetime.fromtimestamp(data.get("generated", time.time()), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     out.append(f"<div class=sub style='margin-top:18px'>{e(t['how'])}<br>{e(t['updated'])}: {e(upd)}</div></main></body></html>")
     return "".join(out)

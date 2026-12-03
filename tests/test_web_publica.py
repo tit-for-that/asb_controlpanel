@@ -12,6 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 import panel as app  # noqa: E402
 import web_publica as WP  # noqa: E402
+import captcha as CAP  # noqa: E402
 
 DAY = 86400
 T0 = 1_796_000_000  # 2026-11-29 UTC
@@ -182,6 +183,9 @@ class ServerTest(unittest.TestCase):
         self.enterContext(patch.object(app, "WP_SETTINGS", self.settings))
         self.enterContext(patch.object(app, "WP_INBOX", WP.Inbox(d / "m.jsonl", self.sent.append)))
         self.enterContext(patch.object(app, "public_data", return_value=RenderTest.DATA))
+        self.enterContext(patch.object(app, "WP_CAPTCHA", CAP.Captchas()))
+        self.enterContext(patch.object(CAP, "MIN_AGE", 0))
+        self.enterContext(patch.object(CAP, "_random_text", lambda: "40417"))
         self.httpd = app.ThreadingHTTPServer(("127.0.0.1", 0), app.PublicHandler)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.addCleanup(self.httpd.shutdown)
@@ -193,6 +197,12 @@ class ServerTest(unittest.TestCase):
         out = r.status, dict(r.getheaders()), r.read()
         c.close()
         return out
+
+    def solve(self, body, wrong=False):
+        """Saca el id del captcha de la página y lo responde (la respuesta es siempre 40417 en estos tests)."""
+        import re
+        cid = re.search(rb'name=c value="([^"]+)"', body).group(1).decode()
+        return f"c={cid}&answer={'40418' if wrong else '40417'}".encode()
 
     def test_disabled_is_404(self):
         self.assertEqual(self.req("GET", "/")[0], 404)
@@ -207,18 +217,79 @@ class ServerTest(unittest.TestCase):
         self.assertIn(b"Tiempo online", body)
         self.assertEqual(self.req("GET", "/api/ajustes")[0], 404)
         self.assertEqual(self.req("GET", "/../panel.py")[0], 404)
-        code, h, _ = self.req("POST", "/contact?lang=es", b"message=Hola+maker%2C+%C2%BFliquidez%3F&contact=x",
+        self.assertIn("img-src data:", h["Content-Security-Policy"])
+        self.assertIn(b'<img src="data:image/png;base64,', body)
+        form = b"message=Hola+maker%2C+%C2%BFliquidez%3F&contact=x&"
+        # Sin captcha o con la respuesta mal: no se envía, se vuelve a pintar con lo escrito y un captcha nuevo.
+        code, h, again = self.req("POST", "/contact?lang=es", form + b"answer=12345")
+        self.assertEqual((code, self.sent), (200, []))
+        self.assertIn("El código no era correcto".encode(), again)
+        self.assertIn("¿liquidez?</textarea>".encode(), again)
+        long = "\r\n".join(["a" * 29] * 50)   # 1499 caracteres para el navegador, 1548 con los \r\n
+        again2 = self.req("POST", "/contact?lang=es", b"message=" + long.encode() + b"&answer=1")[2]
+        self.assertIn(("\n".join(["a" * 29] * 50) + "</textarea>").encode(), again2)
+        self.assertIn(b'value="x"', again)
+        bad = self.solve(again, wrong=True)
+        self.assertEqual(self.req("POST", "/contact?lang=es", form + bad)[0], 200)
+        good = self.solve(self.req("GET", "/?lang=es")[2])
+        code, h, _ = self.req("POST", "/contact?lang=es", form + good,
                               {"Content-Type": "application/x-www-form-urlencoded"})
         self.assertEqual(code, 303)
         self.assertEqual(h["Location"], "/?lang=es&n=sent#contact")
         self.assertIn("¿liquidez?", self.sent[0])
+        # Doble clic: el mismo id ya acertado no se vuelve a enviar, pero se le dice que llegó.
+        code, h, _ = self.req("POST", "/contact?lang=es", form + good)
+        self.assertEqual((code, h["Location"], len(self.sent)), (303, "/?lang=es&n=sent#contact", 1))
+        # Con el campo trampa relleno no se pide captcha: se finge que se envió y no llega nada.
+        code, h, _ = self.req("POST", "/contact?lang=es", form + b"website=spam")
+        self.assertEqual((code, h["Location"], len(self.sent)), (303, "/?lang=es&n=sent#contact", 1))
         self.assertIn("El mensaje ha llegado".lower(), self.req("GET", "/?lang=es&n=sent")[2].decode().lower())
         self.assertNotIn(b"class='notice", self.req("GET", "/?lang=es&n=%3Cb%3E")[2])
-        self.assertEqual(self.req("POST", "/contact", b"x" * 9000)[0], 413)
+        self.assertEqual(self.req("POST", "/contact", b"x" * 30000)[0], 413)
 
     def test_contact_off(self):
         self.settings.set({"enabled": True, "contact": False})
         self.assertEqual(self.req("POST", "/contact", b"message=hola+que+tal")[0], 404)
+
+
+class CaptchaTest(unittest.TestCase):
+    def test_png_and_rules(self):
+        import base64
+        c = CAP.Captchas()
+        OK, BAD, AGAIN = CAP.OK, CAP.BAD, CAP.AGAIN
+        with patch.object(CAP, "_random_text", lambda: "40417"):
+            new = lambda: c.new(now=1000)   # noqa: E731
+            png = base64.b64decode(new()["img"].split(",", 1)[1])
+            self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(CAP.normalize(" ۴۰۴۱۷ "), "40417")       # cifras persas
+            self.assertEqual(CAP.normalize("٤٠٤١٧"), "40417")         # cifras árabes
+            cid = new()["id"]
+            self.assertNotIn("40417", cid)
+            self.assertEqual(c.check(cid, "40417", now=1001), BAD)     # demasiado rápido (y ya se gastó)
+            self.assertEqual(c.check(cid, "40417", now=1010), BAD)
+            cid = new()["id"]
+            self.assertEqual(c.check(cid, "40418", now=1010), BAD)     # mal: se gasta
+            self.assertEqual(c.check(cid, "40417", now=1011), BAD)
+            self.assertEqual(c.check(new()["id"], "40417", now=1000 + CAP.TTL + 1), BAD)   # caducado
+            cid = new()["id"]
+            self.assertEqual(c.check(cid, "4 0 4 1 7", now=1010), OK)
+            self.assertEqual(c.check(cid, "40417", now=1011), AGAIN)    # cada id vale una vez (doble clic)
+            self.assertEqual(c.check(cid, "99999", now=1011), AGAIN)
+            ts, nonce, idm, okm = new()["id"].split(".")
+            self.assertEqual(c.check(f"{ts}.otro.{idm}.{okm}", "40417", now=1010), BAD)   # firma que no cuadra
+            self.assertEqual(CAP.Captchas().check(new()["id"], "40417", now=1010), BAD)   # otra clave (reinicio)
+            for bad in (None, "", "a.b.c.d", "1.2.3", "x" * 500, f"{ts}.{nonce}.ñ{idm[1:]}.{okm}", "١٠٠٠.a.b.c"):
+                self.assertEqual(c.check(bad, "40417", now=1010), BAD)
+
+    def test_invented_ids_are_not_remembered(self):
+        c = CAP.Captchas()
+        for i in range(50):
+            c.check(f"1000.n{i}.{'0' * 32}.{'0' * 32}", "1", now=1010)
+        self.assertEqual(c._used, {})
+        with patch.object(CAP, "MAX_USED", 5):
+            for _ in range(12):
+                c.check(c.new(now=1000)["id"], "1", now=1010)
+        self.assertEqual(len(c._used), 5)
 
 
 class AdminTest(unittest.TestCase):

@@ -3918,11 +3918,13 @@ PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html
 # --------------------------------------------------- web pública (.onion) ---
 # El asb parcheado reenvía el puerto 80 de su .onion a 127.0.0.1:PUBLIC_PORT (ASB_ONION_HTTP_FORWARD en su servicio).
 import web_publica as WP  # noqa: E402
+import captcha as CAP  # noqa: E402
 
 PUBLIC_PORT = int(os.environ.get("PANEL_PUBLIC_PORT", "8099"))  # 0 = sin web pública
 WP_SETTINGS = WP.Settings(HERE / "web-publica.json")
 WP_UPTIME = WP.Uptime(HERE / "uptime.json")
 WP_INBOX = WP.Inbox(HERE / "backups" / "mensajes-web.jsonl", lambda text: _notify(text))
+WP_CAPTCHA = CAP.Captchas()   # captcha de imagen del formulario de contacto (en memoria)
 _wp_cache = {"t": 0, "data": None, "ident_t": 0, "ident": {}}
 _wp_lock = threading.Lock()
 NOTICES = ("sent", "short", "long", "busy")
@@ -4052,7 +4054,7 @@ class PublicHandler(BaseHTTPRequestHandler):
     def _out(self, code, body, ctype="text/html; charset=utf-8", extra=None):
         self.send_response(code)
         for k, v in {"Content-Type": ctype, "Content-Length": str(len(body)), "Cache-Control": "no-store",
-                     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+                     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; "
                                                 "frame-ancestors 'none'; base-uri 'none'",
                      "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                      "X-Frame-Options": "DENY", **(extra or {})}.items():
@@ -4061,7 +4063,7 @@ class PublicHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _page(self, notice=None):
+    def _page(self, notice=None, form=None):
         st = WP_SETTINGS.get()
         if not self.loopback or not st["enabled"]:
             return self._out(404, WP.NOT_FOUND)
@@ -4069,7 +4071,8 @@ class PublicHandler(BaseHTTPRequestHandler):
         lang = WP.pick_lang(q.get("lang", [""])[0], self.headers.get("Accept-Language"))
         n = q.get("n", [""])[0]
         notice = notice or (n if n in NOTICES else None)
-        return self._out(200, WP.render(public_data(), st, lang, notice).encode())
+        cap = WP_CAPTCHA.new() if st["contact"] else None
+        return self._out(200, WP.render(public_data(), st, lang, notice, captcha=cap, form=form).encode())
 
     def do_GET(self):
         if urlsplit(self.path).path != "/":
@@ -4087,15 +4090,27 @@ class PublicHandler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             n = -1
-        if n < 0 or n > 8192:
+        if n < 0 or n > 24576:   # 1500 + 200 caracteres en chino o japonés ya son ~15 KB al codificarlos
             return self._out(413, b"Too large", "text/plain")
         form = WP.parse_form(self.rfile.read(n))
-        ok, code = WP_INBOX.submit(form)
+        # El campo trampa lo trata submit() (finge que se envió); si no, hace falta el captcha. Si falla,
+        # se vuelve a pintar la página con lo escrito y un captcha nuevo, para no perder el mensaje.
         q = parse_qs(urlsplit(self.path).query)
-        lang = q.get("lang", ["en"])[0]
-        lang = lang if lang in WP.T else "en"
+        if not (form.get("website") or "").strip():
+            res = WP_CAPTCHA.check(form.get("c"), form.get("answer"))
+            if res == CAP.AGAIN:      # doble clic: el primer envío ya llegó
+                return self._out(303, b"", "text/plain", {"Location": f"/?lang={self._post_lang(q)}&n=sent#contact"})
+            if res != CAP.OK:
+                return self._page("captcha_bad", {"message": WP.clean_text(form.get("message"), WP.MSG_MAX),
+                                                  "contact": WP.clean_text(form.get("contact"), WP.CONTACT_MAX)})
+        ok, code = WP_INBOX.submit(form)
         # Redirige (POST → GET) para que recargar la página no reenvíe el mensaje.
-        return self._out(303, b"", "text/plain", {"Location": f"/?lang={lang}&n={code}#contact"})
+        return self._out(303, b"", "text/plain", {"Location": f"/?lang={self._post_lang(q)}&n={code}#contact"})
+
+    @staticmethod
+    def _post_lang(q):
+        lang = q.get("lang", ["en"])[0]
+        return lang if lang in WP.T else "en"
 
 
 def public_server():
@@ -4313,7 +4328,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             return self._json(200, routes[path]())
         if path == "/web-publica":  # vista previa de la web de la .onion (con sesión del panel)
             lang = WP.pick_lang(qs.get("lang", [""])[0], self.headers.get("Accept-Language"))
-            body = WP.render(public_data(), WP_SETTINGS.get(), lang, base="/web-publica").replace(
+            body = WP.render(public_data(), WP_SETTINGS.get(), lang, base="/web-publica",
+                             captcha=CAP.Captchas().new()).replace(
                 'action="/contact', 'onsubmit="return false" action="/contact').encode()
             return self._send(200, body, "text/html; charset=utf-8")
         if path == "/api/qr/xmr":
