@@ -157,6 +157,20 @@ class Prices:
         self.feed = None             # último precio de BTC y XMR que llegó junto: {at, src_at, btc, xmr}
         self.feed_read_at = 0        # última vez que el ASB pidió el precio
         self.feed_error = None       # si no se pudo abrir el puerto del servidor para el ASB
+        self.feed = self._saved_feed()
+
+    def _saved_feed(self):
+        """Al arrancar, el último precio guardado: así un reinicio del panel no deja al ASB sin él mientras llega
+        el primero nuevo. Si ya es viejo, feed_ask lo rechaza igual que siempre (cuenta la hora de CoinGecko)."""
+        try:
+            m = self.store.meta("precios_markets") or {}
+            b, x = m.get("btc") or {}, m.get("xmr") or {}
+            if not all(_num(c.get("price")) and _num(c.get("price")) > 0 and _num(c.get("updated")) for c in (b, x)):
+                return None
+            src = int(min(_num(b["updated"]), _num(x["updated"])))
+            return {"at": src, "src_at": src, "btc": _num(b["price"]), "xmr": _num(x["price"])}
+        except Exception:  # noqa: BLE001
+            return None
 
     def request_refresh(self):
         """El botón «Actualizar»: en la próxima vuelta se piden ya los datos de mercado."""
@@ -311,7 +325,8 @@ class Prices:
         now = now or time.time()
         f = self.feed
         if not f:
-            raise FeedStale("todavía no hay precio de CoinGecko")
+            err = self.st.get("error")
+            raise FeedStale("todavía no hay precio de CoinGecko" + (f" (último error: {err})" if err else " (el panel acaba de arrancar)"))
         age = max(0, int(now - f["src_at"]))
         if age > FEED_MAX_AGE:
             raise FeedStale(f"el último precio de CoinGecko es de hace {age // 60} min {age % 60} s (máximo {FEED_MAX_AGE // 60} min)")

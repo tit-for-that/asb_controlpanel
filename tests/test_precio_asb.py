@@ -29,6 +29,18 @@ class FeedTest(unittest.TestCase):
         self.p = PR.Prices(self.store, proxy=lambda: None, fetch=lambda path, proxy=None: self.reply)
         self.now = 1_800_000_000  # = 2027-01-15T08:00:00Z
 
+    def test_restart_keeps_last_price(self):
+        self.p.fetch_markets(self.now)
+        again = PR.Prices(self.store, proxy=lambda: None, fetch=lambda path, proxy=None: self.reply)
+        self.assertEqual(again.feed_ask(self.now + 10)[0], "0.00660000")
+        self.assertRaises(PR.FeedStale, again.feed_ask, self.now + PR.FEED_MAX_AGE + 1)
+
+    def test_no_price_says_why(self):
+        self.p.st["error"] = "CoinGecko pide esperar"
+        with self.assertRaises(PR.FeedStale) as cm:
+            self.p.feed_ask(self.now)
+        self.assertIn("CoinGecko pide esperar", str(cm.exception))
+
     def test_ask_is_xmr_over_btc_in_sats(self):
         self.p.fetch_markets(self.now)
         ask, age = self.p.feed_ask(self.now + 10)
