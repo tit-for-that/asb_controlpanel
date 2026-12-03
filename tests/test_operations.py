@@ -73,6 +73,108 @@ class Withdrawals(unittest.TestCase):
             app.withdraw_action({**data, "action": "send", "token": preview["token"]})
         self.assertEqual([c.args[0] for c in call.call_args_list], ["transfer"])
 
+    def xmr_split_wallet(self, swaps=()):
+        wallet = {"dir": self.root, "address": "own", "label": "Wallet del ASB"}
+        sources = lambda: {"asb": wallet}
+        pool = app.XR.Pool(self.root, sources)
+        self.enterContext(patch.object(app, "XP", pool))
+        self.enterContext(patch.object(app, "xmr_sources", sources))
+        self.enterContext(patch.object(app, "xmr_daemon", return_value=("test", None)))
+        self.active = list(swaps)
+        self.enterContext(patch.object(app, "active_swaps", side_effect=lambda: self.active))
+        for method in ("_ensure_rpc", "_open", "_refresh"):
+            self.enterContext(patch.object(pool, method))
+        pool.state["asb"] = {"balance": 5 * 10 ** 12, "unlocked": 4 * 10 ** 12}
+
+        def rpc(method, params=None, timeout=60):
+            if method == "get_address":
+                return {"address": "own"}
+            if method == "incoming_transfers":
+                return {"transfers": [{"amount": 4 * 10 ** 12, "unlocked": True}, {"amount": 10 ** 12, "unlocked": False}]}
+            if method == "sweep_all":
+                return {"amount_list": [4 * 10 ** 12 - 300], "fee_list": [300], "tx_metadata_list": ["meta"]}
+            self.assertEqual(method, "relay_tx")
+            return {"tx_hash": "split-tx"}
+
+        call = self.enterContext(patch.object(pool, "call", side_effect=rpc))
+        self.bind_withdrawals()
+        return call
+
+    def test_xmr_split_sends_n_outputs_to_the_wallet_itself(self):
+        call = self.xmr_split_wallet()
+        self.rules.set_rules(allowlist_only=True, daily_limit_xmr="0.5")
+        data = {"wallet": "xmr:asb", "parts": 4, "address": "attacker"}
+        p = app.withdraw_action({**data, "action": "preview_split"})
+        sweep = next(c for c in call.call_args_list if c.args[0] == "sweep_all").args[1]
+        self.assertEqual((sweep["address"], sweep["outputs"], sweep["do_not_relay"], sweep["subaddr_indices_all"]), ("own", 4, True, True))
+        self.assertEqual((p["address"], p["outputs"], p["outputs_free"], p["outputs_locked"]), ("own", 4, 1, 1))
+        self.assertEqual(p["per_part"], app.RT.fmt_xmr((4 * 10 ** 12 - 300) // 4))
+        out = app.withdraw_action({**data, "action": "send_split", "token": p["token"]})
+        self.assertEqual(out["txids"], ["split-tx"])
+        self.assertEqual(self.rules.used_24h("xmr"), 0)
+        self.assertEqual(self.rules.history(1)[0]["kind"], "xmr_split")
+
+    def test_xmr_split_token_does_not_send_with_other_parts_or_as_withdrawal(self):
+        call = self.xmr_split_wallet()
+        p = app.withdraw_action({"wallet": "xmr:asb", "parts": 4, "action": "preview_split"})
+        with self.assertRaisesRegex(app.EditError, "no coinciden"):
+            app.withdraw_action({"wallet": "xmr:asb", "parts": 5, "action": "send_split", "token": p["token"]})
+        p = app.withdraw_action({"wallet": "xmr:asb", "parts": 4, "action": "preview_split"})
+        with self.assertRaises(app.EditError):
+            app.withdraw_action({"wallet": "xmr:asb", "address": "own", "amount": "todo", "action": "send", "token": p["token"]})
+        self.assertNotIn("relay_tx", [c.args[0] for c in call.call_args_list])
+
+    def test_xmr_split_checks_parts_and_swaps(self):
+        call = self.xmr_split_wallet()
+        for parts in (1, 16, "x", None):
+            with self.assertRaisesRegex(app.EditError, "partes"):
+                app.withdraw_action({"wallet": "xmr:asb", "parts": parts, "action": "preview_split"})
+        p = app.withdraw_action({"wallet": "xmr:asb", "parts": 3, "action": "preview_split"})
+        self.active = ["swap"]
+        with self.assertRaisesRegex(app.EditError, "swap"):
+            app.withdraw_action({"wallet": "xmr:asb", "parts": 3, "action": "send_split", "token": p["token"]})
+        with self.assertRaisesRegex(app.EditError, "swap"):
+            app.withdraw_action({"wallet": "xmr:asb", "parts": 3, "action": "preview_split"})
+        self.assertNotIn("relay_tx", [c.args[0] for c in call.call_args_list])
+        self.assertIsNone(app.XP.prepared)
+
+    def test_xmr_split_rejects_tiny_parts(self):
+        call = self.xmr_split_wallet()
+        call.side_effect = lambda m, p=None, timeout=60: ({"address": "own"} if m == "get_address" else {"transfers": []} if m == "incoming_transfers"
+                                                         else {"amount_list": [10 ** 9], "fee_list": [1], "tx_metadata_list": ["m"]})
+        with self.assertRaisesRegex(app.EditError, "menos partes"):
+            app.withdraw_action({"wallet": "xmr:asb", "parts": 2, "action": "preview_split"})
+        self.assertIsNone(app.XP.prepared)
+
+    def test_new_xmr_review_cancels_the_other_without_a_false_failure(self):
+        call = self.xmr_split_wallet()
+        base = call.side_effect
+
+        def rpc(method, params=None, timeout=60):
+            if method == "transfer":
+                return {"amount": params["destinations"][0]["amount"], "fee": 100, "tx_metadata": "withdraw-meta"}
+            return base(method, params, timeout)
+
+        call.side_effect = rpc
+        self.enterContext(patch.object(app.RT, "validate_xmr", side_effect=lambda addr, _: addr))
+        wd = {"wallet": "xmr:asb", "address": "dest", "amount": "1"}
+        w = app.withdraw_action({**wd, "action": "preview"})
+        sp = app.withdraw_action({"wallet": "xmr:asb", "parts": 4, "action": "preview_split"})
+        with self.assertRaisesRegex(app.EditError, "caducado"):
+            app.withdraw_action({**wd, "action": "send", "token": w["token"]})
+        self.assertEqual(self.rules.history(), [])
+        out = app.withdraw_action({"wallet": "xmr:asb", "parts": 4, "action": "send_split", "token": sp["token"]})
+        self.assertEqual(out["txids"], ["split-tx"])
+
+    def test_xmr_split_checks_the_smallest_tx_when_there_are_several(self):
+        call = self.xmr_split_wallet()
+        base = call.side_effect
+        call.side_effect = lambda m, p=None, timeout=60: ({"amount_list": [10 ** 12, 10 ** 9], "fee_list": [1, 1], "tx_metadata_list": ["a", "b"]}
+                                                         if m == "sweep_all" else base(m, p, timeout))
+        with self.assertRaisesRegex(app.EditError, "más pequeñas"):
+            app.withdraw_action({"wallet": "xmr:asb", "parts": 4, "action": "preview_split"})
+        self.assertIsNone(app.XP.prepared)
+
     def btc_wallet(self):
         (self.root / "info.json").write_text('{"address": "source"}')
         (self.root / "key.json").write_text('{"private_key_hex": "stub"}')

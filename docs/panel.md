@@ -18,7 +18,7 @@ Así nadie puede mover tus fondos sin ella.
 
 ## Carteras
 
-**Sincronizar las carteras Monero en segundo plano** (activado por defecto) mantiene al día el saldo de todas las carteras Monero (la del ASB y las minadas) en **Wallets → Todas las carteras**, con el nodo Monero del ASB, cada 10 minutos. Detalles en [retiradas.md](retiradas.md#todas-las-carteras). El `monero-wallet-rpc` de esta sincronización arranca con la prioridad más baja (`nice 19`) y usa como mucho la mitad de los núcleos: sincronizar una cartera desde una altura antigua deja la CPU al máximo mucho rato y eso frenaba el Tor del ASB hasta que los clientes no llegaban.
+**Sincronizar las carteras Monero en segundo plano** (activado por defecto) mantiene al día el saldo de todas las carteras Monero (la del ASB y las minadas) en **Wallets → Carteras**, con el nodo Monero del ASB, cada 10 minutos. Detalles en [retiradas.md](retiradas.md#todas-las-carteras). El `monero-wallet-rpc` de esta sincronización arranca con la prioridad más baja (`nice 19`) y usa como mucho la mitad de los núcleos: sincronizar una cartera desde una altura antigua deja la CPU al máximo mucho rato y eso frenaba el Tor del ASB hasta que los clientes no llegaban.
 
 ## GPU para el minado
 
@@ -29,6 +29,18 @@ Si hay un minado en curso con la CPU y la GPU está lista, avisa. Pasa cuando la
 ## Retiradas desde el panel
 
 Las retiradas de **BTC** y de **XMR** se activan por separado. El funcionamiento está en [retiradas.md](retiradas.md).
+
+La página **Wallets** tiene tres pestañas: **General** (las wallets del ASB, el destino del cobro BTC y el QR de depósito), **Carteras** (la tabla con todas las carteras; al elegir una aparece el formulario para retirar) y **Libreta y reglas** (direcciones de confianza, límites e historial).
+
+### Repartir el saldo XMR
+
+En **Wallets → Carteras**, al elegir una cartera Monero hay dos pestañas: **Retirar** y **Repartir (XMR)**. Repartir divide todo el saldo desbloqueado en varias partes iguales (de 2 a 15) que vuelven a la dirección principal de la misma cartera.
+
+Sirve para que el ASB pueda atender varios swaps seguidos. Cuando bloquea XMR en un swap, la salida que gasta y su cambio quedan bloqueados 10 bloques (unos 20 min). Si todo el saldo está en una sola salida, durante ese rato no puede ofrecer más swaps; repartido, solo se bloquea esa parte. Cada parte debería cubrir el swap más grande que aceptes.
+
+Va en dos pasos, como una retirada: **Revisar** prepara la transacción sin enviarla (comisión real, salidas antes y después) y **Repartir** la envía, con la contraseña de asb-controller. El destino lo pone la propia cartera, no se puede cambiar. No cuenta para el límite diario ni necesita la libreta, pero sí que las retiradas de XMR estén activadas. Queda en el historial y en `cambios.log`, y se avisa por SimpleX.
+
+Al repartir, **todo el saldo queda bloqueado unos 20 min** y el ASB no puede hacer swaps durante ese rato. Con swaps en curso no deja repartir la wallet del ASB.
 
 ### Bloquear las retiradas
 

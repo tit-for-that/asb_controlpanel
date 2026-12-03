@@ -6,7 +6,8 @@ No descarga la cadena: cada wallet pide al nodo solo los bloques nuevos. Trabaja
 en panel/xmr-sync/ (700), así nunca toca los archivos del ASB ni de la colección:
 - la copia se rehace si cambian las claves del original (otro .keys);
 - cada pocos minutos abre una a una, sincroniza, lee el saldo y la cierra;
-- para retirar: se prepara la transacción SIN enviarla (comisión real) y solo se envía al confirmar.
+- para retirar: se prepara la transacción SIN enviarla (comisión real) y solo se envía al confirmar;
+- para repartir: lo mismo, pero el saldo desbloqueado vuelve a la propia cartera en varias salidas iguales.
 Al enviar desde la copia, el original ve el gasto cuando se confirma en un bloque.
 """
 import hashlib
@@ -349,14 +350,46 @@ class Pool:
         finally:
             self.lock.release()
 
-    def _prepare_locked(self, wid, srcs, address, atomic):
+    def prepare_split(self, wid, parts):
+        """Reparte todo el saldo desbloqueado en `parts` salidas iguales a la dirección principal de la
+        propia cartera (sweep_all con outputs). La dirección la da la cartera, nunca quien lo pide."""
+        srcs = self.sources()
+        if wid not in srcs:
+            raise XmrError("Cartera Monero desconocida")
+        if not self.lock.acquire(timeout=LOCK_WAIT):
+            raise XmrError("se está sincronizando otra cartera Monero; vuelve a pulsar Revisar en un minuto")
+        try:
+            return self._prepare_locked(wid, srcs, None, None, parts)
+        finally:
+            self.lock.release()
+
+    def _outputs(self):
+        """(salidas desbloqueadas, salidas aún bloqueadas) sin gastar de la cartera abierta, o (None, None)."""
+        try:
+            ts = self.call("incoming_transfers", {"transfer_type": "available", "account_index": 0}).get("transfers") or []
+        except XmrError:
+            return None, None
+        free = sum(1 for t in ts if t.get("unlocked"))
+        return free, len(ts) - free
+
+    def _prepare_locked(self, wid, srcs, address, atomic, parts=None):
         if self.paused:
             raise XmrError("Sincronización Monero en pausa por restauración")
         self._ensure_rpc()
         self._open(wid, srcs[wid]["dir"], srcs[wid].get("address"))
         self._refresh(wid, timeout=900)
+        extra = {}
+        if parts:
+            address = self.call("get_address", {"account_index": 0}).get("address")
+            if not address:
+                raise XmrError("no se pudo leer la dirección de la cartera")
+            free, locked = self._outputs()
+            extra = {"address": address, "outputs_free": free, "outputs_locked": locked}
         if atomic is None:
-            r = self.call("sweep_all", {"address": address, "account_index": 0, "do_not_relay": True, "get_tx_metadata": True}, timeout=300)
+            r = self.call("sweep_all", {"address": address, "account_index": 0, "do_not_relay": True, "get_tx_metadata": True,
+                                        # repartir: todas las subdirecciones de la cuenta (sin esto, sweep_all
+                                        # coge solo una al azar)
+                                        **({"outputs": parts, "subaddr_indices_all": True} if parts else {})}, timeout=300)
             amounts, fees, metas = r.get("amount_list", []), r.get("fee_list", []), r.get("tx_metadata_list", [])
         else:
             r = self.call("transfer", {"destinations": [{"amount": atomic, "address": address}], "account_index": 0,
@@ -367,8 +400,8 @@ class Pool:
         revision = secrets.token_urlsafe(16)
         self.prepared = {"id": wid, "revision": revision, "metas": metas, "until": time.time() + PREP_TTL}
         st = self.state.get(wid, {})
-        return {"revision": revision, "amount": sum(amounts), "fee": sum(fees), "count": len(metas),
-                "balance": st.get("balance"), "unlocked": st.get("unlocked")}
+        return {"revision": revision, "amount": sum(amounts), "amounts": list(amounts), "fee": sum(fees), "count": len(metas),
+                "balance": st.get("balance"), "unlocked": st.get("unlocked"), **extra}
 
     def relay(self, wid, revision):
         srcs = self.sources()

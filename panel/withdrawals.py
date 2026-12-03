@@ -6,6 +6,9 @@ import btc_spend as BS
 import retiradas as RT
 import xmr_retiro as XR
 
+SPLIT_MAX = 15              # una transacción Monero lleva como mucho 16 salidas
+SPLIT_MIN_PART = 10 ** 9    # 0.001 XMR por parte como mínimo
+
 
 def _units(kind, data):
     amt = str(data.get("amount") or "").strip().lower()
@@ -64,6 +67,8 @@ class Withdrawals:
                 return self._asb_btc(action == "preview_btc", data, settings)
             if action in ("preview", "send"):
                 return self._wallet(action == "preview", data, settings)
+            if action in ("preview_split", "send_split"):
+                return self._split(action == "preview_split", data, settings)
             return self._change_rules(action, data, settings)
 
     def _wallet(self, preview, data, settings):
@@ -155,9 +160,7 @@ class Withdrawals:
                 self.xmr_pool.drop_prepared(prep["revision"])
                 raise
             tok = self.rules.issue(params)
-            for t in [t for t in self.xmr_prepared if t not in self.rules.pending]:
-                del self.xmr_prepared[t]
-            self.xmr_prepared[tok] = prep
+            self._keep_xmr_review(tok, prep)
             book = next((x["label"] for x in s["addresses"] if x["address"] == addr), None)
             total = prep["amount"] + prep["fee"]
             return {"ok": True, "token": tok, "kind": "xmr", "wallet": key, "from": srcs[wid]["label"], "from_address": srcs[wid].get("address"),
@@ -187,6 +190,92 @@ class Withdrawals:
                 + (f" ({book})" if book else "") + f"\ntx {', '.join(t or '?' for t in txids)}")
         self.invalidate_status()
         return {"ok": True, "txids": txids, "amount": RT.fmt_xmr(prep["amount"]), "fee": RT.fmt_xmr(prep["fee"])}
+
+    def _split(self, preview, data, settings):
+        """Reparte el saldo desbloqueado de una cartera Monero en varias salidas iguales a sí misma.
+        Así el ASB puede atender varios swaps seguidos: cada gasto bloquea 10 bloques solo la salida
+        que usa (y su cambio), no todo el saldo. No sale nada de la cartera: no cuenta para el límite
+        diario ni necesita la libreta, y el destino lo pone la propia cartera."""
+        key = str(data.get("wallet") or "")
+        kind, _, wid = key.partition(":")
+        if kind != "xmr":
+            raise RT.WithdrawError("Solo se puede repartir el saldo de una cartera Monero")
+        if not settings["withdraw_xmr"]:
+            raise RT.WithdrawError("Las retiradas de XMR están desactivadas. Se activan en Configuración → Panel.")
+        srcs = self.xmr_sources()
+        if wid not in srcs:
+            raise RT.WithdrawError("Cartera Monero desconocida")
+        if preview and wid == "asb":   # al enviar se mira más abajo, después de gastar la revisión
+            sw = self.active_swaps()
+            if sw:
+                raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para repartir la wallet del ASB")
+        if not self.xmr_daemon()[0]:
+            raise RT.WithdrawError("Repartir XMR necesita un nodo Monero (daemon_url o el nodo de reserva de la página Nodo)")
+        try:
+            parts = int(str(data.get("parts")).strip())
+        except (TypeError, ValueError):
+            raise RT.WithdrawError("Número de partes no válido") from None
+        if not 2 <= parts <= SPLIT_MAX:
+            raise RT.WithdrawError(f"Elige entre 2 y {SPLIT_MAX} partes")
+        params = {"kind": "xmr_split", "wallet": key, "parts": parts}
+        if preview:
+            try:
+                prep = self.xmr_pool.prepare_split(wid, parts)
+            except XR.XmrError as e:
+                raise RT.WithdrawError("monero-wallet-rpc no pudo preparar el reparto: " + str(e)) from None
+            outs = parts * prep["count"]
+            # sweep_all reparte cada transacción por separado: si salen varias, las partes de cada una son
+            # distintas. Se comprueba la más pequeña, no la media.
+            per = min(prep["amounts"]) // parts if prep.get("amounts") else 0
+            per_max = max(prep["amounts"]) // parts if prep.get("amounts") else 0
+            if per < SPLIT_MIN_PART:
+                self.xmr_pool.drop_prepared(prep["revision"])
+                raise RT.WithdrawError(f"Con {parts} partes {'cada una' if prep['count'] == 1 else 'las más pequeñas'} "
+                                       f"serían de {RT.fmt_xmr(per)} XMR: elige menos partes")
+            tok = self.rules.issue(params)
+            self._keep_xmr_review(tok, prep)
+            return {"ok": True, "token": tok, "kind": "xmr_split", "wallet": key, "from": srcs[wid]["label"],
+                    "address": prep["address"], "network": self.xmr_network(), "parts": parts, "outputs": outs,
+                    "amount": RT.fmt_xmr(prep["amount"]), "per_part": RT.fmt_xmr(per), "per_part_max": RT.fmt_xmr(per_max), "fee": RT.fmt_xmr(prep["fee"]),
+                    "txs": prep["count"], "outputs_free": prep.get("outputs_free"), "outputs_locked": prep.get("outputs_locked"),
+                    "balance": RT.fmt_xmr(prep["balance"] or 0), "unlocked": RT.fmt_xmr(prep["unlocked"] or 0),
+                    "after": RT.fmt_xmr(max(0, (prep["balance"] or 0) - prep["fee"])), "expires_in": RT.TOKEN_TTL}
+        self.rules.redeem(data.get("token"), params)
+        prep = self.xmr_prepared.pop(str(data.get("token")), None)
+        if not prep or "address" not in prep:
+            raise RT.WithdrawError("La transacción preparada ya no está: vuelve a revisar")
+        if wid == "asb":
+            sw = self.active_swaps()
+            if sw:
+                self.xmr_pool.drop_prepared(prep["revision"])
+                raise RT.WithdrawError(f"Ha empezado un swap ({len(sw)} en curso): espera a que termine y vuelve a revisar")
+        outs = parts * prep["count"]
+        per = min(prep["amounts"]) // parts
+        try:
+            txids = self.xmr_pool.relay(wid, prep["revision"])
+        except XR.XmrError as e:
+            self.rules.record({"kind": "xmr_split", "ok": False, "from": key, "address": prep["address"], "atomic": prep["amount"],
+                               "parts": parts, "error": str(e)[:300]})
+            raise RT.WithdrawError("No se pudo enviar: " + str(e)) from None
+        self.rules.record({"kind": "xmr_split", "ok": True, "from": key, "address": prep["address"], "atomic": prep["amount"],
+                           "fee": prep["fee"], "parts": parts, "outputs": outs, "txid": txids[0] if txids else None, "txids": txids})
+        self.log_change({"reparto_xmr": key, "partes": outs, "xmr": RT.fmt_xmr(prep["amount"]), "txids": txids})
+        self.notify(f"🔀 Saldo XMR repartido desde el panel: {RT.fmt_xmr(prep['amount'])} XMR de {srcs[wid]['label']} "
+                    f"en {outs} partes de ≈{RT.fmt_xmr(per)} XMR (comisión {RT.fmt_xmr(prep['fee'])})."
+                    f" Se desbloquean en unos 20 min.\ntx {', '.join(t or '?' for t in txids)}")
+        self.invalidate_status()
+        return {"ok": True, "txids": txids, "amount": RT.fmt_xmr(prep["amount"]), "fee": RT.fmt_xmr(prep["fee"]),
+                "parts": parts, "outputs": outs, "per_part": RT.fmt_xmr(per)}
+
+    def _keep_xmr_review(self, tok, prep):
+        """La copia Monero guarda una sola transacción preparada: la revisión nueva sustituye a la anterior.
+        Se anulan también los códigos de las revisiones anteriores (retirada o reparto), así su «Enviar»
+        falla al canjear el código, sin intentar enviar ni dejar un fallo falso en el historial."""
+        with self.rules.lock:
+            for t in list(self.xmr_prepared):
+                self.rules.pending.pop(t, None)
+        self.xmr_prepared.clear()
+        self.xmr_prepared[tok] = prep
 
     def _asb_btc(self, preview, data, settings):
         if not settings["withdraw_btc"]:
