@@ -6,6 +6,101 @@
 <title>Panel ASB</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
+<style>
+  /* ---- Página de estado ---- */
+  .ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .card h2 { display: flex; align-items: center; gap: 8px; }
+  .card h2 .ico { width: 16px; height: 16px; color: var(--accent); }
+  .sec { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin: 10px 0 -4px; color: var(--muted);
+         font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+  .sec::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .sec:first-child { margin-top: 0; }
+
+  /* Resumen arriba */
+  .hero { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 18px 20px; border-radius: 12px;
+          border: 1px solid var(--line); background: var(--card); position: relative; overflow: hidden; }
+  .hero::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--hc); }
+  .hero.ok { --hc: var(--ok); } .hero.warn { --hc: var(--warn); } .hero.bad { --hc: var(--bad); }
+  .hero { color: var(--text); background: linear-gradient(90deg, color-mix(in srgb, var(--hc) 10%, var(--card)), var(--card) 60%); }
+  .hero .badge { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; flex: none;
+                 color: var(--hc); background: color-mix(in srgb, var(--hc) 16%, transparent); }
+  .hero .badge .ico { width: 28px; height: 28px; stroke-width: 2; }
+  .hero h3 { margin: 0; font-size: 19px; letter-spacing: -.01em; }
+  .hero p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+  .hero .chips { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+          border: 1px solid var(--line); background: var(--bg); color: var(--muted); white-space: nowrap; }
+  .chip .ico { width: 14px; height: 14px; }
+  @media (max-width: 720px) { .hero { flex-wrap: wrap; } .hero .chips { margin-left: 0; justify-content: flex-start; width: 100%; } }
+
+  /* Mosaico de salud */
+  .tiles { grid-column: 1 / -1; display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 1000px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 440px) { .tiles { grid-template-columns: 1fr; } }
+  @media (max-width: 560px) { .tile { padding: 12px 10px; gap: 9px; } .tile .ti { width: 32px; height: 32px; border-radius: 8px; } .tile .ti .ico { width: 17px; height: 17px; }
+    .tile .tv { font-size: 15px; } .vias { display: none; } .hero { padding: 16px; } .hero h3 { font-size: 17px; } }
+  .tile { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: 10px; border: 1px solid var(--line);
+          background: var(--card); color: inherit; text-decoration: none; min-width: 0; transition: border-color .15s, transform .15s; }
+  a.tile:hover { text-decoration: none; border-color: color-mix(in srgb, var(--tc) 55%, var(--line)); transform: translateY(-1px); }
+  .tile { --tc: var(--muted); } .tile.ok { --tc: var(--ok); } .tile.warn { --tc: var(--warn); } .tile.bad { --tc: var(--bad); } .tile.info { --tc: var(--s1); }
+  .tile .ti { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; flex: none;
+              color: var(--tc); background: color-mix(in srgb, var(--tc) 15%, transparent); }
+  .tile .ti .ico { width: 20px; height: 20px; }
+  .tile .tl { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .tile .tv { font-size: 16px; font-weight: 650; margin-top: 2px; display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+  .tile .tv::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--tc); flex: none; }
+  .tile.info .tv::before, .tile.none .tv::before { display: none; }
+  .tile .td { font-size: 12px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box;
+              -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+  /* Dinero */
+  .money { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: 1.35fr 1fr 1fr; }
+  @media (max-width: 980px) { .money { grid-template-columns: 1fr 1fr; } .money .offer { grid-column: 1 / -1; } }
+  @media (max-width: 560px) { .money { grid-template-columns: 1fr; } }
+  .money > .card { display: flex; flex-direction: column; }
+  .grow { display: none; } .money .grow { display: block; flex: 1; min-height: 12px; } .money .foot { margin-top: 0; }
+  .coin { width: 34px; height: 34px; flex: none; }
+  .amt { display: flex; align-items: center; gap: 12px; }
+  .amt .big { font-size: 24px; line-height: 1.15; }
+  .eur { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .offer .price { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .offer .price .big { font-size: 30px; }
+  .margin { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; }
+  .kv3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+  .kv3 > div { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  .kv3 .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+  .kv3 .v { font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; margin-top: 2px; }
+  @media (max-width: 420px) { .kv3 { grid-template-columns: 1fr 1fr; } .kv3 > div:nth-child(3) { grid-column: 1 / -1; }
+    .tile .tv { font-size: 14px; } .hero .badge { width: 42px; height: 42px; } .hero .badge .ico { width: 22px; height: 22px; } }
+  .foot { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 12px; color: var(--muted); display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: center; }
+  .foot > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+  .foot .ico { width: 14px; height: 14px; }
+  .foot a { font-weight: 600; margin-left: auto; white-space: nowrap; }
+  .bar { height: 6px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; margin-top: 10px; }
+  .bar i { display: block; height: 100%; background: var(--ok); border-radius: 999px; }
+
+  .duo { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
+  .duo.rev { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  @media (max-width: 860px) { .duo, .duo.rev { grid-template-columns: 1fr; } }
+  /* Copiar */
+  .copy { display: flex; align-items: stretch; gap: 0; margin-top: 6px; }
+  .copy .addr { margin: 0; flex: 1; border-radius: 6px 0 0 6px; min-width: 0; }
+  .copy button { font: inherit; display: grid; place-items: center; padding: 0 10px; border: 1px solid var(--line); border-left: 0;
+                 border-radius: 0 6px 6px 0; background: var(--bg); color: var(--muted); cursor: pointer; }
+  .copy button:hover { color: var(--text); }
+  .copy button.done { color: var(--ok); }
+
+  /* Log */
+  .logl { list-style: none; margin: 0; padding: 0; }
+  .logl li { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); align-items: start; }
+  .logl li:last-child { border-bottom: 0; }
+  .logl .ico { width: 18px; height: 18px; margin-top: 1px; }
+  .logl .WARN { color: var(--warn); } .logl .ERROR { color: var(--bad); }
+  .logl time { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .logl .detail { margin-top: 2px; max-height: 64px; overflow: auto; }
+  @media (max-width: 560px) { .logl li { grid-template-columns: 22px 1fr; } .logl time { grid-column: 2; } }
+  .cnt { display: inline-flex; gap: 6px; margin-left: auto; text-transform: none; letter-spacing: 0; }
+</style>
 </head>
 <body>
 <header>
@@ -20,70 +115,40 @@ const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtTime = (ts) => { if (!ts) return "—"; const d = new Date(ts); return isNaN(d) ? esc(ts) : d.toLocaleString("es-ES"); };
 
-// Tarjeta del servicio .onion: un resumen claro; el error técnico de arti queda plegado.
-function torCard(on) {
-  if (on.err) return `<section class="card"><h2>Servicio Tor</h2><span class="pill bad">error</span><div class="detail">${esc(on.err)}</div></section>`;
-  const v = on.v || {}, p = String(v.problem || "");
-  const mins = v.since ? Math.floor((Date.now() / 1000 - v.since) / 60) : null;
-  const dur = mins === null ? "" : mins < 1 ? "desde hace menos de 1 min" : mins < 120 ? `desde hace ${mins} min` : `desde hace ${Math.floor(mins / 60)} h`;
-  let pill, text;
-  const inc = v.incoming;  // conexiones que de verdad entraron por Tor en la última hora (null si el ASB no las anota)
-  const ago = inc && inc.last ? Math.max(0, Math.floor((Date.now() / 1000 - inc.last) / 60)) : null;
-  const agoTxt = ago === null ? "" : ago < 1 ? "hace menos de 1 min" : ago < 120 ? `hace ${ago} min` : `hace ${Math.floor(ago / 60)} h`;
-  const fails = inc ? (inc.rend_fail || 0) + (inc.inc_fail || 0) : 0;
-  const failTxt = fails ? ` ${fails} intentos de clientes no llegaron a completarse${fails > (inc.count || 0) ? "" : " (algunos son normales: el cliente lo reintenta)"}.` : "";
-  // Tor lento: pings de varios segundos o CPU saturada. La app de los clientes corta a los 10 s.
-  const cpu = inc && inc.cpu, cpuBusy = cpu && (cpu.busy || cpu.load15 > cpu.cpus);
-  const slow = inc && (inc.rtt_slow || (cpuBusy && fails > 0));
-  const fmtS = (x) => x.toLocaleString("es-ES", { maximumFractionDigits: 1 });
-  const slowTxt = !slow ? "" :
-    (inc.rtt_slow ? ` Tor va muy lento: el ping con los clientes tarda ${fmtS(inc.rtt_med)} s (lo normal es menos de 1 s) y su app corta la conexión a los 10 s, así que muchos no llegan.` : "")
-    + (cpuBusy ? ` La CPU está saturada (carga ${fmtS(cpu.load1)} ahora, ${fmtS(cpu.load15)} en 15 min, con ${cpu.cpus} núcleos) y eso frena el Tor del ASB: si hay un minado u otra tarea pesada, párala o bájale la prioridad.`
-               : inc.rtt_slow ? " La CPU no está saturada: revisa la conexión a internet de este equipo." : "");
-  const rttTxt = inc && inc.rtt_med != null && !slow ? ` Ping con los clientes: ${fmtS(inc.rtt_med)} s.` : "";
-  if (inc && inc.count > 0) {
-    pill = slow ? `<span class="pill warn">Accesible · lento · ${inc.count} conexiones por Tor en la última hora</span>`
-                : `<span class="pill ok">Accesible · ${inc.count} conexiones por Tor en la última hora</span>`;
-    text = `Los clientes llegan al ASB por Tor; la última conexión entró ${agoTxt}.${failTxt}${slowTxt}${rttTxt}`
-      + (!v.reachable || p ? ` Tor dice «${v.state || "?"}» porque está renovando su publicación (pasa a menudo); las anteriores siguen valiendo y la gente sigue entrando.` : "");
-    return `<section class="card"><h2>Servicio Tor</h2>${pill}
-      <p class="sub" style="margin:8px 0 0">${esc(text)}</p>
-      ${p ? `<details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Detalle técnico</summary>
-        <div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(p)}</div></details>` : ""}</section>`;
-  }
-  if (inc && !v.reachable) {
-    pill = `<span class="pill bad">No accesible</span>`;
-    text = `Ninguna conexión ha entrado por Tor en la última hora y Tor dice «${v.state || "?"}».${failTxt}${slowTxt} Si sigue así, revisa la conexión a internet y el log del ASB.`;
-  } else if (!v.reachable) {
-    pill = `<span class="pill bad">No accesible</span>`;
-    text = "Los clientes no pueden encontrar el ASB por Tor ahora mismo. Si dura más de unos minutos, revisa la conexión a internet y el log del ASB.";
-  } else if (v.state === "Running" && !p) {
-    pill = `<span class="pill ok">Funcionando · accesible</span>`;
-    text = "";
-  } else {
-    const tries = (p.match(/Single\(\d+\)/g) || []).length;
-    const what = /DescriptorUpload/.test(p) ? "La última publicación del .onion en la red Tor no se completó" : "Tor avisa de un problema";
-    const why = /CircTimeout|Timeout/.test(p) ? " porque los circuitos tardaron demasiado" : "";
-    const long = mins !== null && mins >= 30;
-    pill = `<span class="pill ${long ? "warn" : ""}">Accesible · con avisos</span>`;
-    text = `${what}${why}${tries ? ` (${tries} intentos)` : ""}. El servicio sigue accesible y lo reintenta solo; las publicaciones anteriores siguen valiendo.`
-      + (long ? " Lleva así más de 30 minutos: si sigue, revisa la conexión y que la hora del equipo esté sincronizada." : "");
-  }
-  if (slowTxt && !text.includes(slowTxt)) { text = (text + slowTxt).trim(); if (/ok/.test(pill)) pill = `<span class="pill warn">Accesible · lento</span>`; }
-  return `<section class="card"><h2>Servicio Tor</h2>${pill}
-    ${text ? `<p class="sub" style="margin:8px 0 0">${esc(text)}</p>` : ""}
-    ${dur && (p || !v.reachable) ? `<p class="sub" style="margin:4px 0 0">${esc(v.state || "")} ${dur}</p>` : ""}
-    ${p ? `<details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Detalle técnico</summary>
-      <div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(p)}</div></details>` : ""}</section>`;
-}
+// ---- Iconos (trazos propios, 24×24, del color del texto) ----
+const P = {
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/>',
+  onion: '<path d="M12 3c0 2.5-6 5.5-6 11a6 6 0 0 0 12 0c0-5.5-6-8.5-6-11z"/><path d="M12 9c-1.5 2-3 3.5-3 6a3 3 0 0 0 6 0c0-2.5-1.5-4-3-6z"/><path d="M12 3v3"/>',
+  nodes: '<circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M7.3 11 16.7 6M7.3 13l9.4 5"/>',
+  db: '<ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13"/><path d="M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/>',
+  plug: '<path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0V7zM12 16v5"/>',
+  swap: '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
+  tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9z"/><circle cx="8" cy="8" r="1.6"/>',
+  chart: '<path d="M3 3v18h18"/><path d="m7 15 4-5 3 3 5-7"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 7l2.5 2.5M14 9l2 2"/>',
+  wallet: '<path d="M20 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15v12H5a2 2 0 0 1-2-2V6"/><circle cx="16.5" cy="14" r="1.3"/>',
+  alert: '<path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  xcirc: '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+};
+const ico = (n, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ""}</svg>`;
+// Monedas: círculo de su color con el símbolo.
+const COIN = {
+  btc: '<svg class="coin" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#f7931a"/><path fill="#fff" d="M22.6 14.1c.3-2.1-1.3-3.3-3.5-4l.7-2.9-1.7-.4-.7 2.8-1.4-.3.7-2.8-1.7-.4-.7 2.9-1.1-.3-2.4-.6-.5 1.9 1.3.3c.7.2.8.6.8 1l-.8 3.3.2.1-.2-.1-1.2 4.6c-.1.2-.3.6-.9.4l-1.3-.3-.9 2 2.3.6 1.2.3-.7 2.9 1.7.4.7-2.9 1.4.3-.7 2.9 1.7.4.7-2.9c3 .6 5.2.3 6.1-2.4.8-2.1 0-3.4-1.6-4.2 1.2-.3 2-1 2.2-2.6zm-4 5.6c-.5 2.1-4.1 1-5.3.7l.9-3.8c1.2.3 4.9.9 4.4 3.1zm.5-5.6c-.5 1.9-3.5.9-4.4.7l.9-3.4c1 .2 4.1.7 3.5 2.7z"/></svg>',
+  xmr: '<svg class="coin" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#f26822"/><path fill="#4c4c4c" d="M3.6 21.5A13.9 13.9 0 0 0 16 29.9a13.9 13.9 0 0 0 12.4-8.4h-5.6V12.6L16 19.4l-6.8-6.8v8.9z"/><path fill="#fff" d="M16 2.1A13.9 13.9 0 0 0 2.6 19.3h3.8V8.8l9.6 9.6 9.6-9.6v10.5h3.8A13.9 13.9 0 0 0 16 2.1z"/></svg>',
+};
 
 function val(r) {
   if (!r) return { err: "sin datos" };
   if (r.error) return { err: r.error };
   return { v: r.result };
 }
-
-// Muestra un resultado RPC de forma legible sin conocer su forma exacta.
 function show(v) {
   if (v === null || v === undefined) return '<span class="empty">—</span>';
   if (typeof v !== "object") return esc(v);
@@ -93,67 +158,64 @@ function show(v) {
   return "<dl>" + keys.map(k => `<dt>${esc(k)}</dt><dd>${show(v[k])}</dd>`).join("") + "</dl>";
 }
 
-function rpcCard(title, r, extra = "") {
-  const x = val(r);
-  const body = x.err ? `<span class="pill bad">error</span><div class="detail">${esc(x.err)}</div>` : `<div class="big">${show(x.v)}</div>`;
-  return `<section class="card"><h2>${esc(title)}</h2>${body}${extra}</section>`;
-}
-
-
 // Cantidades del ASB: satoshis (número) o texto «0.0065 BTC» / «7.0 XMR».
 const btcOf = (v) => typeof v === "number" ? v / 1e8 : (m => m ? Number(m[1]) : null)(/^\s*([\d.]+)/.exec(String(v ?? "")));
-const fmtBtc = (x) => x == null || !isFinite(x) ? "—" : x.toFixed(8).replace(/\.?0+$/, "") + " BTC";
-const fmtXmr = (pico) => { const n = Number(pico); return isFinite(n) ? (n / 1e12).toFixed(12).replace(/\.?0+$/, "") + " XMR" : "—"; };
-function agoText(ts) {
-  const t = new Date(ts).getTime();
-  if (!isFinite(t)) return "";
-  const min = Math.max(0, Math.floor((Date.now() - t) / 60000));
-  return min < 1 ? "hace menos de 1 min" : min < 120 ? `hace ${min} min` : min < 2880 ? `hace ${Math.floor(min / 60)} h` : `hace ${Math.floor(min / 1440)} días`;
+const trim = (s) => s.replace(/\.?0+$/, "") || "0";
+const fmtBtc = (x, d = 8) => x == null || !isFinite(x) ? "—" : trim(x.toFixed(d)) + " BTC";
+const fmtXmrN = (x, d = 6) => x == null || !isFinite(x) ? "—" : trim(x.toFixed(d)) + " XMR";
+const fmtEur = (x) => x == null || !isFinite(x) ? "" : x.toLocaleString("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: x < 100 ? 2 : 0 });
+const balOf = (r) => { const x = val(r); if (x.err) return { err: x.err }; const o = typeof x.v === "object" && x.v !== null ? x.v : { balance: x.v }; return { bal: Number(o.balance), unl: o.unlocked_balance != null ? Number(o.unlocked_balance) : null }; };
+function ago(sec) {
+  if (sec == null || !isFinite(sec)) return "";
+  const m = Math.max(0, Math.floor(sec / 60));
+  return m < 1 ? "hace menos de 1 min" : m < 120 ? `hace ${m} min` : m < 2880 ? `hace ${Math.floor(m / 60)} h` : `hace ${Math.floor(m / 1440)} días`;
 }
-// Quote: precio y límites en vivo (RPC get_current_quote, en cada refresco); el XMR libre para swaps solo lo
-// escribe el ASB en el log cuando calcula una oferta para un cliente, así que se enseña con su antigüedad.
-function quoteCard(q, lq, bal) {
-  const price = lq ? btcOf(lq.price) : btcOf(q && q.ask_price);
-  const maxBtc = lq ? btcOf(lq.max_quantity) : btcOf(q && q.max_bitcoin_for_monero);
-  const minBtc = lq ? btcOf(lq.min_quantity) : null;
-  const old = q && (Date.now() - new Date(q.timestamp).getTime()) > 15 * 60000;
-  const b = !bal.err && bal.v != null ? (typeof bal.v === "object" ? bal.v : { balance: bal.v }) : null;
-  const zero = lq ? Number(lq.max_quantity) === 0 || /^0(\.0+)? /.test(String(lq.max_quantity)) : /^0(\.0+)? /.test((q && q.unreserved_xmr_balance) || "");
-  return `<section class="card span2"><h2>Quote actual</h2>
-    <div class="big">${fmtBtc(price)}</div>
-    <div class="sub">precio pedido por 1 XMR · ${lq ? "en vivo (RPC del ASB)" : "del log, " + esc(agoText(q.timestamp))}</div>
-    <dl style="margin-top:12px">
-      ${minBtc != null ? `<dt>Mín. BTC</dt><dd>${fmtBtc(minBtc)}</dd>` : ""}
-      <dt>Máx. BTC aceptado</dt><dd>${fmtBtc(maxBtc)}${lq ? "" : ` <span class="sub">(log)</span>`}</dd>
-      ${b ? `<dt>Saldo wallet Monero</dt><dd>${fmtXmr(b.balance)}${b.unlocked_balance != null ? ` <span class="sub">· desbloqueado ${fmtXmr(b.unlocked_balance)}</span>` : ""} <span class="sub">(en vivo)</span></dd>` : ""}
-      ${q ? `<dt>XMR libre para swaps</dt><dd>${esc(q.unreserved_xmr_balance || "—")} <span class="${old ? "pill warn" : "sub"}">(log, ${esc(agoText(q.timestamp))})</span></dd>` : ""}
-    </dl>
-    ${old ? `<div class="sub" style="margin-top:8px">El ASB solo apunta el XMR libre cuando un cliente le pide precio: si nadie pregunta, ese dato no cambia. Un depósito cuenta cuando se desbloquea (10 confirmaciones, unos 20 min).</div>` : ""}
-    ${zero ? '<div class="notice" style="margin-top:12px">Sin XMR disponible: el ASB no puede ofrecer swaps hasta que deposites Monero (o se desbloquee).</div>' : ""}</section>`;
+const agoTs = (ts) => { const t = new Date(ts).getTime(); return isFinite(t) ? ago((Date.now() - t) / 1000) : ""; };
+function dur(sec) {
+  if (sec == null || !isFinite(sec) || sec < 0) return "—";
+  const m = Math.floor(sec / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  return d ? `${d} d ${h % 24} h` : h ? `${h} h ${m % 60} min` : `${m} min`;
 }
 
-function balanceCard(title, r, div, unit, dec, rawUnit) {
-  const x = val(r);
-  if (x.err) return rpcCard(title, r);
-  const raw = typeof x.v === "object" && x.v !== null ? x.v.balance : x.v;
-  const n = Number(raw);
-  const body = isFinite(n)
-    ? `<div class="big">${(n / div).toFixed(dec).replace(/\.?0+$/, "") || "0"} ${unit}</div><div class="sub">${esc(raw)} ${rawUnit}</div>`
-    : `<div class="big">${show(x.v)}</div>`;
-  return `<section class="card"><h2>${esc(title)}</h2>${body}</section>`;
-}
-
-// El BTC de los swaps va a una dirección externa: su saldo (Electrum) es el que cuenta; la interna suele estar a 0.
-function redeemCard(x, internal) {
-  const f = (v) => (Number(v) / 1e8).toFixed(8).replace(/\.?0+$/, "") || "0";
-  const iv = val(internal), ib = iv.err ? null : (typeof iv.v === "object" && iv.v !== null ? iv.v.balance : iv.v);
-  const a = String(x.address || "");
-  const body = x.confirmed == null
-    ? `<div class="big">—</div><div class="sub">${x.error ? esc(x.error) : "Consultando el servidor Electrum…"}</div>`
-    : `<div class="big">${f(x.confirmed)} BTC</div>${x.unconfirmed ? `<div class="sub">${x.unconfirmed > 0 ? "+" : "−"} ${f(Math.abs(x.unconfirmed))} BTC sin confirmar${x.unconfirmed < 0 ? " (saliendo)" : ""}</div>` : ""}
-       ${x.error ? `<div class="sub"><span class="pill warn">dato antiguo</span> Electrum: ${esc(x.error)}</div>` : ""}`;
-  return `<section class="card"><h2>Saldo Bitcoin</h2>${body}
-    <div class="sub" title="${esc(a)}">dirección de cobro ${esc(a.slice(0, 8))}…${esc(a.slice(-6))}${ib != null && isFinite(Number(ib)) ? ` · wallet interna ${f(ib)} BTC` : ""}</div></section>`;
+// ---- Tor: un resumen claro; el error técnico de arti queda plegado ----
+function torInfo(on) {
+  if (on.err) return { level: "bad", label: "Error", short: on.err, text: on.err };
+  const v = on.v || {}, p = String(v.problem || "");
+  const mins = v.since ? Math.floor((Date.now() / 1000 - v.since) / 60) : null;
+  const inc = v.incoming;  // conexiones que de verdad entraron por Tor en la última hora (null si el ASB no las anota)
+  const agoTxt = inc && inc.last ? ago(Date.now() / 1000 - inc.last) : "";
+  const fails = inc ? (inc.rend_fail || 0) + (inc.inc_fail || 0) : 0;
+  const failTxt = fails ? ` ${fails} intentos de clientes no llegaron a completarse${fails > (inc.count || 0) ? "" : " (algunos son normales: el cliente lo reintenta)"}.` : "";
+  const cpu = inc && inc.cpu, cpuBusy = cpu && (cpu.busy || cpu.load15 > cpu.cpus);
+  const slow = inc && (inc.rtt_slow || (cpuBusy && fails > 0));
+  const fmtS = (x) => x.toLocaleString("es-ES", { maximumFractionDigits: 1 });
+  const slowTxt = !slow ? "" :
+    (inc.rtt_slow ? ` Tor va muy lento: el ping con los clientes tarda ${fmtS(inc.rtt_med)} s (lo normal es menos de 1 s) y su app corta la conexión a los 10 s, así que muchos no llegan.` : "")
+    + (cpuBusy ? ` La CPU está saturada (carga ${fmtS(cpu.load1)} ahora, ${fmtS(cpu.load15)} en 15 min, con ${cpu.cpus} núcleos) y eso frena el Tor del ASB: si hay un minado u otra tarea pesada, párala o bájale la prioridad.`
+               : inc.rtt_slow ? " La CPU no está saturada: revisa la conexión a internet de este equipo." : "");
+  const rtt = inc && inc.rtt_med != null ? `ping ${fmtS(inc.rtt_med)} s` : "";
+  let o;
+  if (inc && inc.count > 0) {
+    o = { level: slow ? "warn" : "ok", label: slow ? "Accesible · lento" : "Accesible", short: `${inc.count} conexiones en 1 h${rtt ? " · " + rtt : ""}`,
+          text: `Los clientes llegan al ASB por Tor; la última conexión entró ${agoTxt}.${failTxt}${slowTxt}`
+            + (!v.reachable || p ? ` Tor dice «${v.state || "?"}» porque está renovando su publicación (pasa a menudo); las anteriores siguen valiendo y la gente sigue entrando.` : "") };
+  } else if (!v.reachable) {
+    o = { level: "bad", label: "No accesible", short: inc ? "ninguna conexión en 1 h" : (v.state || ""),
+          text: inc ? `Ninguna conexión ha entrado por Tor en la última hora y Tor dice «${v.state || "?"}».${failTxt}${slowTxt} Si sigue así, revisa la conexión a internet y el log del ASB.`
+                    : "Los clientes no pueden encontrar el ASB por Tor ahora mismo. Si dura más de unos minutos, revisa la conexión a internet y el log del ASB." };
+  } else if (v.state === "Running" && !p) {
+    o = { level: slow ? "warn" : "ok", label: slow ? "Accesible · lento" : "Funcionando", short: rtt || "accesible", text: slowTxt.trim() };
+  } else {
+    const tries = (p.match(/Single\(\d+\)/g) || []).length;
+    const what = /DescriptorUpload/.test(p) ? "La última publicación del .onion en la red Tor no se completó" : "Tor avisa de un problema";
+    const why = /CircTimeout|Timeout/.test(p) ? " porque los circuitos tardaron demasiado" : "";
+    const long = mins !== null && mins >= 30;
+    o = { level: long || slow ? "warn" : "ok", label: "Accesible · con avisos", short: `${v.state || ""}${mins !== null ? " · " + dur(mins * 60) : ""}`,
+          text: `${what}${why}${tries ? ` (${tries} intentos)` : ""}. El servicio sigue accesible y lo reintenta solo; las publicaciones anteriores siguen valiendo.`
+            + (long ? " Lleva así más de 30 minutos: si sigue, revisa la conexión y que la hora del equipo esté sincronizada." : "") + slowTxt };
+  }
+  o.problem = p;
+  return o;
 }
 
 // "/dns4/host/tcp/443/wss/p2p/..." o "/onion3/abc...:8891/p2p/..." -> {host, via}
@@ -162,122 +224,255 @@ function parseAddr(a) {
   if (p[1] === "onion3") { const h = p[2].split(":")[0]; return { host: h.slice(0, 10) + "…" + h.slice(-6) + ".onion", via: "Tor" }; }
   return { host: p[2] || a, via: p.includes("wss") ? "WSS" : (p[3] || "").toUpperCase() };
 }
-
 // Agrupa las direcciones por nodo (mismo peer ID): cada nodo tiene una dirección web y otra .onion.
-function rendezvousTable(r) {
+function rendezvousRows(r) {
   const x = val(r);
-  if (x.err) return `<span class="pill bad">error</span><div class="detail">${esc(x.err)}</div>`;
-  const list = (x.v && x.v.registrations) || [];
-  if (!list.length) return '<p class="empty">Sin nodos rendezvous.</p>';
+  if (x.err) return { err: x.err, rows: [] };
   const nodes = new Map();
-  list.forEach(e => {
+  ((x.v && x.v.registrations) || []).forEach(e => {
     const peer = (String(e.address).match(/\/p2p\/([^/]+)/) || [])[1] || e.address;
     const n = nodes.get(peer) || { peer, entries: [] };
     n.entries.push(e); nodes.set(peer, n);
   });
   const rows = [...nodes.values()].map(n => {
     const a = n.entries.map(e => parseAddr(e.address));
-    const name = (a.find(x => x.via !== "Tor") || a[0]).host;
-    const vias = [...new Set(a.map(x => x.via))];
-    const reg = n.entries.some(e => e.registration === "Registered");
-    const con = n.entries.some(e => e.connection === "Connected");
-    const st = reg ? ["registrado", "ok"] : con ? ["conectado, sin registrar", "warn"] : ["sin conexión", "bad"];
-    return { name, vias, st, reg, title: n.entries.map(e => e.address).join("\n") };
+    const reg = n.entries.some(e => e.registration === "Registered"), con = n.entries.some(e => e.connection === "Connected");
+    return { name: (a.find(x => x.via !== "Tor") || a[0]).host, vias: [...new Set(a.map(x => x.via))], reg,
+             st: reg ? ["registrado", "ok"] : con ? ["conectado, sin registrar", "warn"] : ["sin conexión", "bad"],
+             title: n.entries.map(e => e.address).join("\n") };
   }).sort((p, q) => q.reg - p.reg);
-  const ok = rows.filter(r => r.reg).length;
-  return `<p class="sub" style="margin:-4px 0 10px">Registrado en ${ok} de ${rows.length} nodos</p><div class="scroll"><table>
-    <thead><tr><th>Nodo</th><th>Vías</th><th>Estado</th></tr></thead><tbody>
-    ${rows.map(r => `<tr title="${esc(r.title)}"><td class="mono host">${esc(r.name)}</td>
-      <td>${r.vias.map(v => `<span class="tag">${esc(v)}</span>`).join(" ")}</td>
-      <td><span class="pill ${r.st[1]}">${esc(r.st[0])}</span></td></tr>`).join("")}
-    </tbody></table></div>`;
+  return { rows, ok: rows.filter(r => r.reg).length };
 }
 
-function swapsTable(r) {
+const FINISHED = /done|complete|redeemed|refunded|punished|cancel|abort|withheld|mercy/i;
+function swapList(r) {
   const x = val(r);
-  if (x.err) return `<span class="pill bad">error</span><div class="detail">${esc(x.err)}</div>`;
+  if (x.err) return null;
   let list = x.v;
-  if (list && !Array.isArray(list) && typeof list === "object") {
-    const arr = Object.values(list).find(Array.isArray);
-    list = arr || [list];
-  }
-  if (!Array.isArray(list) || !list.length) return '<p class="empty">No hay swaps.</p>';
-  if (typeof list[0] !== "object") return list.map(esc).join("<br>");
-  const cols = [...new Set(list.flatMap(o => Object.keys(o)))];
-  return `<div class="scroll"><table><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead>
-    <tbody>${list.map(o => `<tr>${cols.map(c => `<td class="mono">${typeof o[c] === "object" ? esc(JSON.stringify(o[c])) : esc(o[c])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  if (list && !Array.isArray(list) && typeof list === "object") list = Object.values(list).find(Array.isArray) || [];
+  return Array.isArray(list) ? list : [];
 }
 
-function render(d) {
-  const s = d.service || {};
-  const m = (d.rpc && d.rpc.methods) || {};
-  const q = d.log.last_quote;
+// ---- Estado de cada pieza (para el mosaico y el resumen) ----
+function health(d) {
+  const s = d.service || {}, m = (d.rpc && d.rpc.methods) || {}, cfg = d.rpc && d.rpc.configured;
+  const t = [];
   const stOk = s.active === "active" && s.sub === "running";
-  const pill = stOk ? '<span class="pill ok">en marcha</span>' : `<span class="pill bad">${esc(s.active || "?")} / ${esc(s.sub || "?")}</span>`;
+  const up = stOk && s.started ? Date.now() / 1000 - s.started : null;   // parado: systemd guarda la hora del último arranque
+  const nr = Number(s.restarts) || 0;
+  const mem = /^(\d+) kB$/.exec(String(s.memory || ""));
+  t.push({ k: "asb", icon: "server", label: "Servicio ASB", href: "/logs", level: s.error ? "bad" : stOk ? "ok" : "bad",
+           value: s.error ? "Sin datos" : stOk ? "En marcha" : `${s.active || "?"} / ${s.sub || "?"}`,
+           detail: s.error ? s.error : [up != null ? "lleva " + dur(up) : "", nr ? `${nr} reinicios` : "", mem ? `${Math.round(mem[1] / 1024)} MB` : ""].filter(Boolean).join(" · ") });
+  if (cfg) {
+    const live = val(m.get_current_quote), lq = !live.err && live.v && typeof live.v === "object" && live.v.price != null ? live.v : null;
+    const zero = lq && (Number(lq.max_quantity) === 0 || /^0(\.0+)? /.test(String(lq.max_quantity)));
+    t.push({ k: "quote", icon: "tag", label: "Oferta", href: "/mercado", level: live.err ? "bad" : !lq ? "warn" : zero ? "warn" : "ok",
+             value: live.err ? "Sin precio" : !lq ? "Sin datos" : zero ? "Sin XMR libre" : "Cotizando",
+             detail: live.err ? live.err : lq ? `1 XMR = ${fmtBtc(btcOf(lq.price), 6)}` : "" });
+    const tor = torInfo(val(m.onion_service_status));
+    t.push({ k: "tor", icon: "onion", label: "Tor (.onion)", href: "/conexiones", level: tor.level, value: tor.label, detail: tor.short });
+    const rv = rendezvousRows(m.registration_status);
+    t.push({ k: "rv", icon: "nodes", label: "Rendezvous", href: "/conexiones", level: rv.err ? "bad" : !rv.rows.length ? "warn" : rv.ok === rv.rows.length ? "ok" : rv.ok ? "warn" : "bad",
+             value: rv.err ? "Error" : rv.rows.length ? `${rv.ok} de ${rv.rows.length}` : "Ninguno", detail: rv.err || (rv.rows.length ? "nodos con registro" : "sin puntos de encuentro") });
+  }
+  const p = NODE && NODE.primary, l0 = p && p.last;
+  const l = l0 && (!l0.t || l0.t >= Date.now() / 1000 - 900) ? l0 : null;   // una prueba de hace más de 15 min no vale
+  const asbErr = NODE && NODE.health_errors && Array.isArray(NODE.health_errors.counts) ? NODE.health_errors.counts.reduce((a, c) => a + c, 0) : 0;
+  const pool = NODE && NODE.pool;
+  t.push({ k: "node", icon: "db", label: "Nodo Monero", href: "/nodo",
+           level: !NODE ? "none" : pool ? (asbErr >= 5 ? "warn" : "info") : !l ? "warn" : l.ok ? (l.synced === false || asbErr >= 5 ? "warn" : "ok") : "bad",
+           value: !NODE ? "Consultando…" : pool ? "Nodos públicos" : !l ? "Sin datos recientes" : l.ok ? (l.synced === false ? "Sincronizando" : `${l.ms} ms`) : "No responde",
+           detail: [pool ? "sin nodo propio configurado" : p && p.h24 && p.h24.uptime != null ? `disponible ${p.h24.uptime} % en 24 h` : (NODE && NODE.using_backup ? "usando el de reserva" : ""),
+                    asbErr ? `${asbErr} ${asbErr === 1 ? "fallo" : "fallos"} del ASB en 24 h` : ""].filter(Boolean).join(" · ") });
+  if (cfg) {
+    const r = d.btc_redeem;
+    if (r) t.push({ k: "electrum", icon: "bolt", label: "Electrum (BTC)", href: "/wallets", level: r.confirmed == null ? (r.error ? "bad" : "none") : r.error ? "warn" : "ok",
+                    value: r.confirmed == null ? (r.error ? "Sin respuesta" : "Consultando…") : r.error ? "Dato antiguo" : "Conectado", detail: r.error || "saldo de la dirección de cobro" });
+    const ac = val(m.active_connections), n = ac.err ? null : Number(typeof ac.v === "object" && ac.v ? ac.v.connections ?? Object.values(ac.v)[0] : ac.v);
+    t.push({ k: "conn", icon: "plug", label: "Conexiones", href: "/conexiones", level: "info", value: n == null || !isFinite(n) ? "—" : String(n), detail: "pares conectados ahora" });
+    const sw = swapList(m.get_swaps);
+    if (sw) {
+      // get_swaps trae «completed»; el texto del estado solo si falta (y solo el estado: «completed» lo contiene la clave).
+      const act = sw.filter(x => typeof x.completed === "boolean" ? !x.completed : !FINISHED.test(String(x.state || ""))).length;
+      t.push({ k: "swaps", icon: "swap", label: "Swaps", href: "/swaps", level: "info", value: act ? `${act} en curso` : String(sw.length),
+               detail: act ? `${sw.length} en total` : "en total, ninguno en curso" });
+    }
+  }
+  return t;
+}
 
+function tile(x) {
+  return `<a class="tile ${x.level}" href="${x.href}"><span class="ti">${ico(x.icon)}</span>
+    <span style="min-width:0"><span class="tl">${esc(x.label)}</span><span class="tv">${esc(x.value)}</span>${x.detail ? `<span class="td" title="${esc(x.detail)}">${esc(x.detail)}</span>` : ""}</span></a>`;
+}
+
+function hero(tiles, d) {
+  if (STALE) {
+    const when = new Date(d.generated_at).toLocaleTimeString("es-ES");
+    return `<section class="hero bad"><span class="badge">${ico("xcirc")}</span>
+      <div style="min-width:0"><h3>${esc(STALE)}</h3><p>${esc(`Las tarjetas muestran los últimos datos (de las ${when}) y pueden no estar al día. Si el ASB se ha parado, mira el servicio y el log.`)}</p></div>
+      <div class="chips"><span class="chip">${ico("clock")}datos de las ${esc(when)}</span></div></section>`;
+  }
+  const cfg = d.rpc && d.rpc.configured;
+  const bad = tiles.filter(t => t.level === "bad"), warn = tiles.filter(t => t.level === "warn" && t.k !== "swaps");
+  const lvl = bad.length ? "bad" : warn.length || !cfg ? "warn" : "ok";
+  // Qué pasa, dicho en corto (si no, el nombre de la tarjeta).
+  const WHAT = { asb: { bad: "el servicio ASB no está en marcha" }, quote: { bad: "el ASB no tiene precio para cotizar", warn: "el ASB no tiene XMR libre para ofrecer" },
+                 tor: { bad: "no se llega al ASB por Tor", warn: "Tor va lento o con avisos" }, rv: { bad: "sin registro en los puntos de encuentro", warn: "falta registro en algún punto de encuentro" },
+                 node: { bad: "el nodo Monero no responde", warn: "el nodo Monero da avisos" }, electrum: { bad: "Electrum no responde", warn: "el saldo BTC no está al día" } };
+  const names = (l) => l.map(t => (WHAT[t.k] || {})[t.level] || t.label).join("; ");
+  const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+  const title = bad.length ? cap(names(bad)) : warn.length ? `Funciona, pero ${names(warn)}` : cfg ? "Todo en orden" : "Servicio en marcha";
+  const sub = bad.length ? (warn.length ? `Además: ${names(warn)}. ` : "") + "Pulsa en las tarjetas en rojo para ver el detalle."
+    : warn.length ? "El ASB sigue dando servicio. Las tarjetas en amarillo dicen qué mirar."
+    : cfg ? "El ASB está en marcha, cotiza y se puede llegar a él por Tor." : "Sin el RPC no se puede comprobar la oferta, Tor ni los rendezvous.";
+  const c = (d.log && d.log.counts_in_window) || { WARN: 0, ERROR: 0 };
+  const q = d.rpc && d.rpc.methods && val(d.rpc.methods.get_current_quote);
+  const swaps = tiles.find(t => t.k === "swaps");
+  const chips = [
+    swaps && /en curso/.test(swaps.value) ? `<span class="chip">${ico("swap")}${esc(swaps.value)}</span>` : "",
+    c.ERROR ? `<span class="chip" style="color:var(--bad)">${ico("xcirc")}${c.ERROR} errores en el log</span>` : "",
+    c.WARN ? `<span class="chip" style="color:var(--warn)">${ico("alert")}${c.WARN} avisos en el log</span>` : "",
+    `<span class="chip">${ico("clock")}actualizado ${new Date(d.generated_at).toLocaleTimeString("es-ES")}</span>`,
+  ].join("");
+  return `<section class="hero ${lvl}"><span class="badge">${ico(lvl === "ok" ? "check" : lvl === "warn" ? "alert" : "xcirc")}</span>
+    <div style="min-width:0"><h3>${esc(title)}</h3><p>${esc(sub)}</p></div><div class="chips">${chips}</div></section>`;
+}
+
+// ---- Dinero: oferta y saldos ----
+function marketNow() {
+  const pts = PRICES && PRICES.market;
+  return pts && pts.length ? pts[pts.length - 1][1] : null;
+}
+function offerCard(q, lq, live) {
+  const price = lq ? btcOf(lq.price) : btcOf(q && q.ask_price);
+  const maxBtc = lq ? btcOf(lq.max_quantity) : btcOf(q && q.max_bitcoin_for_monero);
+  const minBtc = lq ? btcOf(lq.min_quantity) : null;
+  const mk = marketNow(), margin = price && mk ? (price / mk - 1) * 100 : null;
+  const old = q && (Date.now() - new Date(q.timestamp).getTime()) > 15 * 60000;
+  const zero = lq ? Number(lq.max_quantity) === 0 || /^0(\.0+)? /.test(String(lq.max_quantity)) : /^0(\.0+)? /.test((q && q.unreserved_xmr_balance) || "");
+  const be = EUR.btc;
+  if (live.err && !price) return `<section class="card offer">
+      <h2>${ico("tag")}Tu oferta</h2><span class="pill bad">sin precio</span><div class="detail" style="margin-top:8px">${esc(live.err)}</div>
+      <div class="grow"></div><div class="foot">El ASB no puede cotizar si no le llega el precio de los exchanges. <a href="/config">Fuentes de precio →</a></div></section>`;
+  return `<section class="card offer"><h2>${ico("tag")}Tu oferta <span class="sub" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500">${lq ? "en vivo" : q ? "del log, " + esc(agoTs(q.timestamp)) : ""}</span></h2>
+    <div class="price"><span class="big">${fmtBtc(price)}</span><span class="sub">por 1 XMR</span>
+      ${margin != null ? `<span class="margin ${margin < 0 ? "bad" : margin > 3 ? "warn" : "ok"}" title="Frente al precio de mercado que registra el ASB">${margin > 0 ? "+" : ""}${margin.toFixed(2)} % sobre mercado</span>` : ""}</div>
+    ${be && price ? `<div class="eur">≈ ${fmtEur(price * be)} por XMR</div>` : ""}
+    ${live.err ? `<div class="notice" style="margin:10px 0 0">Ahora no cotiza: ${esc(live.err)}</div>` : ""}
+    <div class="kv3">
+      <div><div class="k">Mínimo</div><div class="v">${minBtc != null ? fmtBtc(minBtc) : "—"}</div></div>
+      <div><div class="k">Máximo</div><div class="v">${fmtBtc(maxBtc)}</div></div>
+      <div><div class="k">XMR libre</div><div class="v">${q && q.unreserved_xmr_balance ? (x => x != null && isFinite(x) ? fmtXmrN(x, 4) : esc(q.unreserved_xmr_balance))(Number(String(q.unreserved_xmr_balance).split(" ")[0])) : "—"}</div></div>
+    </div>
+    ${zero ? '<div class="notice" style="margin:12px 0 0">Sin XMR disponible: el ASB no puede ofrecer swaps hasta que deposites Monero (o se desbloquee).</div>' : ""}
+    <div class="grow"></div><div class="foot">${q ? `<span>${ico("clock")} XMR libre según el log, ${esc(agoTs(q.timestamp))}${old ? " (el ASB solo lo apunta cuando un cliente pide precio)" : ""}</span>` : ""}<a href="/mercado">Mercado →</a></div></section>`;
+}
+
+function btcCard(r, internal) {
+  const f = (v) => trim((Number(v) / 1e8).toFixed(8));
+  const ib = balOf(internal);
+  let big, extra = "";
+  if (r) {
+    const a = String(r.address || "");
+    big = r.confirmed == null ? null : Number(r.confirmed) / 1e8;
+    extra = (r.unconfirmed ? `<div class="sub">${r.unconfirmed > 0 ? "+" : "−"} ${f(Math.abs(r.unconfirmed))} BTC sin confirmar${r.unconfirmed < 0 ? " (saliendo)" : ""}</div>` : "")
+      + (r.error ? `<div class="sub" style="margin-top:4px"><span class="pill warn">dato antiguo</span> ${esc(r.error)}</div>` : "")
+      + `<div class="grow"></div><div class="foot"><span title="${esc(a)}">${ico("wallet")} cobro ${esc(a.slice(0, 6))}…${esc(a.slice(-4))}</span>${!ib.err && isFinite(ib.bal) ? `<span>interna ${f(ib.bal)} BTC</span>` : ""}<a href="/wallets">Wallets →</a></div>`;
+  } else {
+    big = ib.err ? null : ib.bal / 1e8;
+    extra = ib.err ? `<div class="detail">${esc(ib.err)}</div>` : `<div class="grow"></div><div class="foot"><span>wallet interna del ASB</span><a href="/wallets">Wallets →</a></div>`;
+  }
+  return `<section class="card"><h2>${ico("wallet")}Saldo Bitcoin</h2>
+    <div class="amt">${COIN.btc}<div><div class="big">${big == null ? "—" : fmtBtc(big)}</div>${big != null && EUR.btc ? `<div class="eur">≈ ${fmtEur(big * EUR.btc)}</div>` : ""}</div></div>${extra}</section>`;
+}
+
+function xmrCard(r) {
+  const b = balOf(r);
+  if (b.err) return `<section class="card"><h2>${ico("wallet")}Saldo Monero</h2><div class="amt">${COIN.xmr}<div class="big">—</div></div><div class="detail">${esc(b.err)}</div></section>`;
+  const tot = b.bal / 1e12, unl = b.unl != null ? b.unl / 1e12 : null, pct = unl != null && tot > 0 ? Math.min(100, unl / tot * 100) : null;
+  return `<section class="card"><h2>${ico("wallet")}Saldo Monero</h2>
+    <div class="amt">${COIN.xmr}<div><div class="big">${fmtXmrN(tot)}</div>${EUR.xmr ? `<div class="eur">≈ ${fmtEur(tot * EUR.xmr)}</div>` : ""}</div></div>
+    ${pct != null && pct < 100 ? `<div class="bar" title="Desbloqueado"><i style="width:${pct.toFixed(1)}%"></i></div><div class="sub" style="margin-top:4px">desbloqueado ${fmtXmrN(unl)} · el resto en unos 20 min (10 confirmaciones)</div>` : ""}
+    <div class="grow"></div><div class="foot"><span>${unl != null && pct === 100 ? "todo desbloqueado" : "wallet del ASB"}</span><a href="/wallets">Wallets →</a></div></section>`;
+}
+
+function copyBox(text, label) {
+  return `<div class="copy"><div class="addr mono">${esc(text)}</div><button type="button" data-copy="${esc(text)}" title="Copiar ${esc(label)}" aria-label="Copiar ${esc(label)}">${ico("copy")}</button></div>`;
+}
+
+// ---- Página ----
+function render(d) {
+  const m = (d.rpc && d.rpc.methods) || {}, cfg = d.rpc && d.rpc.configured;
+  const tiles = health(d);
   let html = "";
-  if (!d.rpc.configured) {
-    html += `<section class="card wide"><div class="notice"><b>RPC sin configurar.</b> Guarda la contraseña de <code>asb-controller</code> en
+  if (!cfg) html += `<section class="card wide"><div class="notice" style="margin:0"><b>RPC sin configurar.</b> Guarda la contraseña de <code>asb-controller</code> en
       <code>panel/rpc-password</code> (permisos 600; o vuelve a ejecutar <code>install.sh</code>) para ver saldos, swaps y conexiones.</div></section>`;
+  html += hero(tiles, d);
+  html += `<div class="tiles">${tiles.map(tile).join("")}</div>`;
+
+  if (cfg) {
+    const q = d.log.last_quote, live = val(m.get_current_quote);
+    const lq = !live.err && live.v && typeof live.v === "object" && live.v.price != null ? live.v : null;
+    html += `<div class="sec">Oferta y saldos</div><div class="money">${offerCard(q, lq, live)}${d.btc_redeem ? btcCard(d.btc_redeem, m.bitcoin_balance) : btcCard(null, m.bitcoin_balance)}${xmrCard(m.monero_balance)}</div>`;
   }
 
-  html += `<section class="card"><h2>Servicio</h2>${pill}
-    <dl style="margin-top:12px"><dt>Desde</dt><dd>${esc(s.since || "—")}</dd>
-    <dt>Reinicios</dt><dd>${esc(s.restarts ?? "—")}</dd><dt>Memoria</dt><dd>${esc(s.memory || "—")}</dd></dl></section>`;
-
-  const live = val(m.get_current_quote), lq = !live.err && live.v && typeof live.v === "object" && live.v.price != null ? live.v : null;
-  if (q || lq) html += quoteCard(q, lq, val(m.monero_balance));
-
-  html += nodeCard();
-  html += `<section class="card wide"><div class="toolbar" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-      <h2 style="margin:0">Precio de 1 XMR en BTC: tu precio frente al mercado</h2>
+  html += `<div class="sec">Precio</div><section class="card wide"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <h2 style="margin:0">${ico("chart")}1 XMR en BTC: tu precio frente al mercado</h2>
       <div class="seg">${["24h", "7d"].map(r => `<button data-range="${r}" class="${r === RANGE ? "on" : ""}">${r === "24h" ? "24 h" : "7 días"}</button>`).join("")}</div></div>
-    <div class="legend"><span><i style="background:var(--s1)"></i>Mercado (Kraken, y media del ASB cuando la registra)</span><span><i style="background:var(--s2)"></i>Tu precio (quote)</span></div>
-    <div id="pchart"></div></section>`;
+    <div class="legend"><span><i style="background:var(--s1)"></i>Mercado (media de los exchanges que registra el ASB)</span><span><i style="background:var(--s2)"></i>Tu precio (quote)</span></div>
+    <div id="pchart">${PRICES ? "" : `<p class="empty">${esc(PRICES_MSG)}</p>`}</div></section>`;
 
-  if (d.rpc.configured) {
-    html += d.btc_redeem ? redeemCard(d.btc_redeem, m.bitcoin_balance) : balanceCard("Saldo Bitcoin", m.bitcoin_balance, 1e8, "BTC", 8, "sats");
-    html += balanceCard("Saldo Monero", m.monero_balance, 1e12, "XMR", 12, "piconero");
-    html += rpcCard("Conexiones activas", m.active_connections);
-    html += torCard(val(m.onion_service_status));
+  if (cfg) {
+    const tor = torInfo(val(m.onion_service_status));
+    const rv = rendezvousRows(m.registration_status);
+    html += `<div class="sec">Red</div><div class="duo">
+      <section class="card"><h2>${ico("onion")}Servicio Tor</h2><span class="pill ${tor.level}">${esc(tor.label)}</span>
+        ${tor.text ? `<p class="sub" style="margin:8px 0 0">${esc(tor.text)}</p>` : ""}
+        ${tor.problem ? `<details data-k="tor"><summary>Detalle técnico</summary><div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(tor.problem)}</div></details>` : ""}
+        <div class="foot"><a href="/conexiones">Conexiones →</a></div></section>
+      <section class="card"><h2>${ico("nodes")}Rendezvous${rv.rows.length ? `<span class="sub cnt">registrado en ${rv.ok} de ${rv.rows.length}</span>` : ""}</h2>
+        ${rv.err ? `<span class="pill bad">error</span><div class="detail">${esc(rv.err)}</div>` : !rv.rows.length ? '<p class="empty">Sin nodos rendezvous.</p>'
+          : `<div class="scroll"><table><thead><tr><th>Nodo</th><th class="vias">Vías</th><th>Estado</th></tr></thead><tbody>
+            ${rv.rows.map(r => `<tr title="${esc(r.title)}"><td class="mono host">${esc(r.name)}</td><td class="vias">${r.vias.map(v => `<span class="tag">${esc(v)}</span>`).join(" ")}</td>
+              <td><span class="pill ${r.st[1]}">${esc(r.st[0])}</span></td></tr>`).join("")}</tbody></table></div>`}</section></div>`;
 
-    const addr = val(m.monero_address);
-    const pid = val(m.peer_id);
-    const ma = val(m.multiaddresses);
-    html += `<section class="card wide"><div class="row">
-      <div><h2>Dirección de depósito XMR</h2>${addr.err ? `<span class="pill bad">error</span><div class="detail">${esc(addr.err)}</div>` : `<div class="addr mono">${esc(addr.v.address ?? show(addr.v))}</div>`}</div>
-      <div><h2>Identidad</h2><dl><dt>Peer ID</dt><dd class="mono">${pid.err ? esc(pid.err) : esc(pid.v.peer_id ?? JSON.stringify(pid.v))}</dd>
-        <dt>Direcciones</dt><dd class="mono">${ma.err ? esc(ma.err) : (ma.v.multiaddresses || []).map(esc).join("<br>")}</dd></dl></div>
-    </div></section>`;
-
-    html += `<section class="card wide"><h2>Rendezvous</h2>${rendezvousTable(m.registration_status)}</section>`;
-    const sw = val(m.get_swaps); const nsw = Array.isArray(sw.v) ? sw.v.length : 0;
-    html += `<section class="card"><h2>Swaps</h2><div class="big">${sw.err ? "—" : nsw}</div><div class="sub"><a href="/swaps">Ver historial →</a></div></section>`;
+    const addr = val(m.monero_address), pid = val(m.peer_id), ma = val(m.multiaddresses);
+    const a = addr.err ? null : String(addr.v && addr.v.address || (typeof addr.v === "string" ? addr.v : ""));
+    const peer = pid.err ? null : String(pid.v && pid.v.peer_id || (typeof pid.v === "string" ? pid.v : ""));
+    html += `<div class="sec">Identidad</div><div class="duo rev">
+      <section class="card"><h2>${ico("wallet")}Dirección de depósito XMR</h2>
+        ${a ? copyBox(a, "la dirección") + '<div class="sub" style="margin-top:6px">Lo que envíes aquí lo usa el ASB para los swaps. Cuenta cuando se desbloquea (10 confirmaciones).</div>'
+            : `<span class="pill bad">error</span><div class="detail">${esc(addr.err || "")}</div>`}</section>
+      <section class="card"><h2>${ico("key")}Peer ID</h2>${peer ? copyBox(peer, "el Peer ID") : `<div class="detail">${esc(pid.err || "")}</div>`}
+        <details data-k="maddr"><summary>Direcciones anunciadas (${ma.err ? 0 : (ma.v.multiaddresses || []).length})</summary>
+          <div class="mono sub" style="margin-top:6px;overflow-wrap:anywhere">${ma.err ? esc(ma.err) : (ma.v.multiaddresses || []).map(esc).join("<br>") || "ninguna"}</div></details>
+        <div class="foot"><a href="/identidad">Identidad →</a></div></section></div>`;
   }
 
-  const c = d.log.counts_in_window;
-  html += `<section class="card wide"><h2>Avisos recientes del log · ${c.WARN} WARN · ${c.ERROR} ERROR (en la parte final del log)</h2>
-    ${d.log.recent.length ? `<div class="scroll"><table><thead><tr><th>Hora</th><th>Nivel</th><th>Mensaje</th></tr></thead><tbody>
-    ${d.log.recent.slice(0, 8).map(e => `<tr><td class="mono" style="white-space:nowrap">${fmtTime(e.timestamp)}</td><td class="lvl-${esc(e.level)}">${esc(e.level)}</td>
-      <td>${esc(e.message)}${e.detail ? `<div class="detail">${esc(e.detail)}</div>` : ""}</td></tr>`).join("")}
-    </tbody></table></div><p class="sub"><a href="/logs">Ver todos en Logs →</a></p>` : '<p class="empty">Sin avisos.</p>'}</section>`;
+  const c = d.log.counts_in_window, rec = d.log.recent || [];
+  html += `<div class="sec">Log</div><section class="card wide"><h2>${ico("alert")}Avisos recientes del log
+      <span class="cnt"><span class="pill warn">${c.WARN} WARN</span><span class="pill bad">${c.ERROR} ERROR</span></span></h2>
+    ${rec.length ? `<ul class="logl">${rec.slice(0, 8).map(e => `<li><span class="${esc(e.level)}">${ico(e.level === "ERROR" ? "xcirc" : "alert")}</span>
+        <div style="min-width:0">${esc(e.message)}${e.detail ? `<div class="detail">${esc(e.detail)}</div>` : ""}</div>
+        <time datetime="${esc(e.timestamp)}" title="${esc(fmtTime(e.timestamp))}">${esc(agoTs(e.timestamp) || fmtTime(e.timestamp))}</time></li>`).join("")}</ul>
+      <div class="foot"><span>en la parte final del log</span><a href="/logs">Ver todos en Logs →</a></div>`
+      : `<p class="empty">${ico("check")} Sin avisos.</p>`}</section>`;
 
-  $("#app").innerHTML = html;
+  // Se rehace cada pocos segundos: se conservan los desplegables abiertos y su scroll.
+  const app = $("#app");
+  const open = new Set([...app.querySelectorAll("details[open][data-k]")].map(e => e.dataset.k));
+  const scr = [...app.querySelectorAll("details[data-k] .detail")].map(e => [e.closest("details").dataset.k, e.scrollTop]);
+  app.innerHTML = html;
+  open.forEach(k => { const e = app.querySelector(`details[data-k="${k}"]`); if (e) e.open = true; });
+  scr.forEach(([k, t]) => { const e = app.querySelector(`details[data-k="${k}"] .detail`); if (e) e.scrollTop = t; });
   drawPrices();
 }
 
-let RANGE = "24h", PRICES = null, NODE = null, LASTD = null;
+let RANGE = "24h", PRICES = null, NODE = null, LASTD = null, EUR = {}, STALE = null, PRICES_MSG = "Cargando gráfico…";
 let pricesLoading = false;
-
-function nodeCard() {
-  const p = NODE && NODE.primary, l = p && p.last;
-  const st = !l ? '<span class="pill warn">sin datos</span>' : l.ok ? '<span class="pill ok">funcionando</span>' : '<span class="pill bad">no responde</span>';
-  const errs = NODE ? NODE.health_errors.counts.reduce((a, c) => a + c, 0) : "—";
-  return `<section class="card" id="node-card"><h2>Nodo Monero</h2>${st}
-    <dl style="margin-top:12px"><dt>Latencia</dt><dd>${l && l.ok ? l.ms + " ms" : "—"}</dd>
-    <dt>Disponib. 24 h</dt><dd>${p && p.h24.uptime !== null ? p.h24.uptime + " %" : "—"}</dd>
-    <dt>Fallos ASB 24 h</dt><dd>${errs}</dd></dl><div class="sub"><a href="/nodo">Detalles →</a></div></section>`;
-}
+const rerender = () => { if (LASTD) render(LASTD); };
 
 function drawPrices() {
   const el = document.getElementById("pchart");
@@ -315,11 +510,12 @@ async function loadPrices() {
   try {
     const prices = await readJSON("/api/prices?range=" + range);
     if (range === RANGE) {
+      const first = !PRICES;
       PRICES = prices;
-      drawPrices();
+      if (first && LASTD) rerender(); else drawPrices();   // el margen de la oferta usa el último precio de mercado
     }
   } catch (_) {
-    if (range === RANGE && !PRICES && $("#pchart")) $("#pchart").textContent = "No se pudo cargar el gráfico.";
+    if (range === RANGE && !PRICES) { PRICES_MSG = "No se pudo cargar el gráfico."; if ($("#pchart")) $("#pchart").textContent = PRICES_MSG; }
   } finally {
     pricesLoading = false;
     if (range !== RANGE) loadPrices();
@@ -329,22 +525,28 @@ async function loadPrices() {
 async function loadDetails() {
   await Promise.allSettled([
     loadPrices(),
-    (async () => {
-      NODE = await readJSON("/api/node");
-      const card = $("#node-card");
-      if (card) card.outerHTML = nodeCard();
-    })(),
+    readJSON("/api/node").then(n => { NODE = n; }),
+    // Euros: el precio de CoinGecko que ya guarda el panel (pestaña Precios de Mercado).
+    readJSON("/api/precios?range=24h").then(p => { const c = (p && p.coins) || {}; EUR = { btc: (c.btc || {}).price, xmr: (c.xmr || {}).price }; }),
   ]);
+  rerender();
   setTimeout(loadDetails, 60000);
 }
 
 document.addEventListener("click", (e) => {
+  const cp = e.target.closest && e.target.closest("[data-copy]");
+  if (cp) {
+    const text = cp.dataset.copy, done = () => { cp.classList.add("done"); cp.innerHTML = ico("check"); setTimeout(() => { cp.classList.remove("done"); cp.innerHTML = ico("copy"); }, 1500); };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, () => {});
+    else { const r = document.createRange(); r.selectNodeContents(cp.previousElementSibling); const s = getSelection(); s.removeAllRanges(); s.addRange(r); try { document.execCommand("copy"); done(); } catch (_) {} }
+    return;
+  }
   const range = e.target.dataset?.range;
   if (!range || range === RANGE) return;
   RANGE = range;
-  PRICES = null;
+  PRICES = null; PRICES_MSG = "Cargando gráfico…";
   document.querySelectorAll("[data-range]").forEach(b => b.classList.toggle("on", b.dataset.range === range));
-  $("#pchart").textContent = "Cargando gráfico…";
+  $("#pchart").textContent = PRICES_MSG;
   loadPrices();
 });
 window.addEventListener("resize", drawPrices);
@@ -366,14 +568,16 @@ async function load() {
   let delay = 15000;
   try {
     const data = await readJSON("/api/status");
-    if (data.generated_at && data.generated_at !== LASTD?.generated_at) {
-      render(data);
-      LASTD = data;
-    }
+    const err = data.refresh_error || null;
+    const fresh = data.generated_at && data.generated_at !== LASTD?.generated_at;
+    if (fresh) LASTD = data;
+    if (LASTD && (fresh || err !== STALE)) { STALE = err; render(LASTD); }
     updateStatus(data.refreshing, data.refresh_error);
     if (data.refreshing) delay = 2000;
   } catch (_) {
-    updateStatus(false, "No se pudo contactar con el panel");
+    const msg = "No se pudo contactar con el panel";
+    if (LASTD && STALE !== msg) { STALE = msg; render(LASTD); }
+    updateStatus(false, msg);
   } finally {
     setTimeout(load, delay);
   }

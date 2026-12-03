@@ -114,7 +114,7 @@ def status(name):
     if i.get("error"):
         return {"error": i["error"]}
     return {"active": i["active"], "sub": i["sub"], "restarts": i["restarts"], "since": i["since"],
-            "memory": memory_kb(i["pid"]) if i["pid"] else None}
+            "started": i.get("started"), "memory": memory_kb(i["pid"]) if i["pid"] else None}
 
 
 def pid(name):
