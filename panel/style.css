@@ -50,6 +50,13 @@
   pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; margin: 6px 0 0; }
 
   nav { display: flex; gap: 4px; margin-left: auto; }
+  /* Pestañas dentro de una página: siempre a la izquierda */
+  .tabs { grid-column: 1 / -1; display: flex; gap: 4px; justify-content: flex-start; margin-left: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .tabs a { padding: 8px 14px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 13px; border-bottom: 2px solid transparent;
+            margin-bottom: -1px; white-space: nowrap; border-radius: 0; background: none; box-shadow: none; }
+  .tabs a:hover { color: var(--text); background: none; }
+  .tabs a.on { color: var(--text); border-bottom-color: var(--accent); }
+  .pane { display: contents; } .pane[hidden] { display: none; }
   nav a { color: var(--muted); text-decoration: none; padding: 6px 12px; border-radius: 6px; font-weight: 600; font-size: 13px; }
   nav a:hover { color: var(--text); background: var(--card); }
   nav a.active { color: var(--text); background: var(--card); box-shadow: inset 0 -2px 0 var(--accent); }

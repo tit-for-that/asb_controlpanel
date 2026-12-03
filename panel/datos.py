@@ -38,6 +38,8 @@ create table if not exists txs (
 create index if not exists txs_wallet on txs(wallet, time);
 create table if not exists meta (k text primary key, v text);
 create table if not exists rawtx (txid text primary key, hex text not null);
+create table if not exists prices (
+    coin text not null, at integer not null, price real not null, market_cap real, volume real, primary key (coin, at));
 """
 SWAP_FIELDS = ("start_date", "state", "completed", "btc_amount", "xmr_amount", "exchange_rate", "btc_redeem_fee",
                "btc_lock_txid", "btc_redeem_txid", "btc_punish_txid", "btc_redeem_address", "peer_id")
@@ -287,11 +289,54 @@ class Store:
             c.commit()
         return len(gone)
 
+    # --------------------------------------------------------------- precios ---
+    def save_prices(self, coin, points):
+        """points: [(hora, precio, capitalización, volumen)]. Un precio por moneda y segundo (el último gana)."""
+        rows = [(coin, *r) for r in _price_rows(points)]
+        if not rows:
+            return 0
+        with self.lock:
+            c = self.db()
+            c.executemany("insert into prices (coin, at, price, market_cap, volume) values (?, ?, ?, ?, ?) "
+                          "on conflict(coin, at) do update set price = excluded.price, "
+                          "market_cap = coalesce(excluded.market_cap, market_cap), volume = coalesce(excluded.volume, volume)", rows)
+            c.commit()
+        return len(rows)
+
+    def prices(self, coin, since=0, bucket=1):
+        """[[inicio del tramo, precio medio]] desde `since`, en tramos de `bucket` segundos (para que una serie de
+        años no mande cientos de miles de puntos). Los tramos son los mismos para todas las monedas."""
+        bucket = max(1, int(bucket))
+        with self.lock:
+            rows = self.db().execute("select (at / ?) * ? as b, avg(price) from prices where coin = ? and at >= ? group by b order by b",
+                                     (bucket, bucket, coin, int(since))).fetchall()
+        return [[r[0], r[1]] for r in rows]
+
+    def price_last(self):
+        with self.lock:
+            r = self.db().execute("select max(at) from prices").fetchone()
+        return r[0] if r else None
+
+    def price_first(self):
+        with self.lock:
+            r = self.db().execute("select min(at) from prices").fetchone()
+        return r[0] if r else None
+
     def txs(self, wallet, limit=TXS_MAX):
         with self.lock:
             rows = self.db().execute("select txid, direction, amount, fee, height, time, status, address, first_seen from txs "
                                      "where wallet = ? order by coalesce(time, first_seen) desc limit ?", (wallet, int(limit))).fetchall()
         return [dict(r) for r in rows]
+
+
+def _price_rows(points):
+    for p in points or []:
+        try:
+            t, price = int(p[0]), float(p[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if price > 0:
+            yield t, price, *(float(v) if isinstance(v, (int, float)) else None for v in (list(p[2:4]) + [None, None])[:2])
 
 
 def xmr_transfers(result):

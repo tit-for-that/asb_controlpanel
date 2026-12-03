@@ -73,9 +73,21 @@ function rotationLine(r) {
   return `<div class="msg ${cls}">${r.state === "esperando" ? "⏳ " : ""}${esc(r.msg)} <span class="sub">(${fmtDate(r.at)})</span></div>`;
 }
 
+// Pestañas (alineadas a la izquierda). Se recuerda la elegida en la dirección (#explorador…).
+const TABS = [["general", "General"], ["explorador", "Explorador de bloques"], ["web", "Web pública"], ["https", "Certificado HTTPS"], ["backups", "Backups"]];
+const tabOf = () => { const h = location.hash.slice(1); return TABS.some(t => t[0] === h) ? h : "general"; };
+let TAB = tabOf();
+const pane = (k, inner) => `<div class="pane" data-pane="${k}"${k === TAB ? "" : " hidden"}>${inner}</div>`;
+window.addEventListener("hashchange", () => {
+  TAB = tabOf();
+  document.querySelectorAll("[data-pane]").forEach(p => { p.hidden = p.dataset.pane !== TAB; });
+  document.querySelectorAll(".tabs a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + TAB));
+});
+
 function render() {
   const both = !D.login && !D.asb_password;
   const lock = D.withdraw_locked ? " locked" : "";
+  const tabs = `<div class="tabs" role="navigation" aria-label="Secciones">${TABS.map(([k, l]) => `<a href="#${k}"${k === TAB ? ' class="on"' : ""}>${esc(l)}</a>`).join("")}</div>`;
   let h = `<section class="card"><h2>Acceso</h2>
     ${opt("login", "Pedir contraseña para entrar al panel", D.has_panel_password
       ? "Si lo desactivas, cualquiera que llegue al panel desde tu red local lo verá sin contraseña."
@@ -116,12 +128,10 @@ function render() {
     ${!D.auth_file ? `<div class="alert">El ASB no arranca con <code>--rpc-auth-file</code>: aquí no se puede cambiar (usa <code>scripts/instalar-asb.sh</code>).</div>` : ""}
     <div style="margin-top:10px"><button class="btn" id="rotate" type="button" ${!D.auth_file || (D.rotation || {}).state === "esperando" ? "disabled" : ""}>Generar contraseña nueva</button></div>
     ${rotationLine(D.rotation)}<div class="msg" id="m-rot"></div></section>`;
-  h += `<section class="card wide" id="excard">${exBox()}</section>`;
-  h += `<section class="card wide" id="webcard">${webBox()}</section>`;
-  h += `<section class="card wide" id="tlscard">${tlsBox()}</section>`;
+  const general = h;
   const b = D.backup || {}, pr = b.parts || {};
   const mb = (n) => n == null ? "—" : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB";
-  h += `<section class="card wide"><h2>Backups</h2>
+  h = `<section class="card wide"><h2>Backups</h2>
     <div class="sub">Un archivo <code>.tar.bz2</code> con todo lo necesario para dejar el ASB y el panel tal como están ahora, en este equipo o en otro.</div>
     <table class="bk"><tbody>
       <tr><td>ASB</td><td><code>config.toml</code>, <code>seed.pem</code> (de ahí salen sus claves), base de datos de swaps, wallet BTC, wallet Monero, claves del .onion y el verificador de la contraseña de asb-controller</td><td class="num">${mb(pr.asb)}</td></tr>
@@ -135,7 +145,11 @@ function render() {
       <span class="sub">Pide la contraseña de asb-controller, queda registrado y avisa por SimpleX. Para restaurarlo: <code>scripts/restaurar-backup.sh</code>.</span></div>
     <div class="msg" id="m-bk"></div></section>`;
   h += `<section class="card wide" id="rs"><h2>Restaurar backup</h2>${restoreBox()}</section>`;
-  $("#app").innerHTML = h;
+  $("#app").innerHTML = tabs + pane("general", general)
+    + pane("explorador", `<section class="card wide" id="excard">${exBox()}</section>`)
+    + pane("web", `<section class="card wide" id="webcard">${webBox()}</section>`)
+    + pane("https", `<section class="card wide" id="tlscard">${tlsBox()}</section>`)
+    + pane("backups", h);
 }
 
 // ------------------------------------------------------------ GPU remota ---

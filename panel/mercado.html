@@ -36,6 +36,35 @@
   .chunks { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; overflow-wrap: anywhere; line-height: 1.7; }
   .chunks b { color: var(--accent); }
   .wdok { border: 1px solid var(--ok); border-radius: 8px; padding: 12px; margin-top: 10px; }
+  .tabs { grid-column: 1 / -1; display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .tabs a { padding: 8px 14px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 13px; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+  .tabs a.on { color: var(--text); border-bottom-color: var(--accent); }
+  .pane { display: contents; } .pane[hidden] { display: none; }
+  /* Precios */
+  .pcards { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .pc h2 { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
+  .pc .coin { width: 22px; height: 22px; border-radius: 50%; background: #f7931a; color: #fff; display: inline-grid; place-items: center; font-size: 13px; font-weight: 800; }
+  .pc .coin.xmr { background: #f26822; }
+  .pc .price { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 34px; font-weight: 750; font-variant-numeric: tabular-nums; margin-top: 6px; letter-spacing: -0.5px; }
+  .pc .price small { font-size: 15px; color: var(--muted); font-weight: 500; margin-left: 4px; }
+  .pc .under { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); margin-top: 2px; min-height: 16px; }
+  .pc .chips { margin-top: 12px; }
+  .chip.up { color: var(--ok); } .chip.down { color: var(--bad); }
+  .chip b { font-weight: 600; color: var(--muted); margin-right: 4px; }
+  .spark { position: relative; margin: 26px 0 22px; height: 96px; }
+  .spark svg { display: block; width: 100%; height: 96px; overflow: visible; }
+  .spark .lab { position: absolute; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); pointer-events: none; }
+  .spark .tip { position: absolute; top: -20px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; pointer-events: none; white-space: nowrap; }
+  .rows { display: grid; gap: 6px; font-size: 13px; margin-top: 4px; }
+  .rows div { display: flex; justify-content: space-between; gap: 10px; }
+  .rows span:first-child { color: var(--muted); }
+  .rows span:last-child { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; text-align: right; }
+  .rows small { color: var(--muted); font-weight: 400; }
+  .conv .grid4 { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-top: 8px; }
+  .conv label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+  .conv input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 17px; font-weight: 600; }
+  .pbar { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  @media (max-width: 560px) { .pc .price { font-size: 28px; } }
   @media (max-width: 560px) { .kpis { grid-template-columns: 1fr 1fr; gap: 10px; } .kpi .big { font-size: 20px; } .mk { grid-template-columns: 36px 1fr; } .rank { display: none; } svg.ava { width: 36px; height: 36px; } }
 </style>
 </head>
@@ -45,7 +74,11 @@
   <nav id="nav"></nav><script src="/nav.js"></script>
   <div class="meta" id="meta">Cargando…</div>
 </header>
-<main id="app"></main>
+<main id="app">
+  <div class="tabs" role="navigation" aria-label="Mercado"><a href="#makers">Makers</a><a href="#precios">Precios</a></div>
+  <div class="pane" data-pane="makers" id="mk"><p class="empty" style="grid-column:1/-1">Cargando…</p></div>
+  <div class="pane" data-pane="precios" id="pr" hidden><p class="empty" style="grid-column:1/-1">Cargando precios…</p></div>
+</main>
 
 <script>
 const $ = (s) => document.querySelector(s);
@@ -156,9 +189,10 @@ function render() {
       ${[["price", "Precio"], ["markup", "Markup"], ["max", "Máximo"], ["min", "Mínimo"]].map(([k, t]) => `<button data-sort="${k}" class="${SORT === k ? "on" : ""}">${t}</button>`).join("")}
     </div><button class="btn" data-act="reload">Actualizar</button></div>`;
   const err = d.error ? `<div class="notice" style="grid-column:1/-1">No se pudo consultar el registro: ${esc(d.error)}${d.makers.length ? " (se muestra la última lista)" : ""}</div>` : "";
-  $("#app").innerHTML = kp + buyCard(d) + bar + err + `<div class="makers">${list.map(card).join("") || '<p class="empty">Ningún maker en el registro.</p>'}</div>`
+  $("#mk").innerHTML = kp + buyCard(d) + bar + err + `<div class="makers">${list.map(card).join("") || '<p class="empty">Ningún maker en el registro.</p>'}</div>`
     + `<p class="note" style="grid-column:1/-1">Lista del registro público que usa la app de eigenwallet (<span class="mono">${esc(d.source)}</span>). La app, además, pregunta a los puntos de encuentro de la red P2P y puede ver algún maker más. Precio en BTC por cada XMR que vende el maker: cuanto más bajo, mejor para quien compra XMR. Markup frente al precio de mercado que usa tu ASB.</p>`;
-  $("#meta").textContent = `Registro consultado ${d.fetched ? new Date(d.fetched * 1000).toLocaleTimeString("es-ES") : "—"} · se refresca cada 2 min`;
+  MK_META = `Registro consultado ${d.fetched ? new Date(d.fetched * 1000).toLocaleTimeString("es-ES") : "—"} · se refresca cada 2 min`;
+  if (TAB === "makers") $("#meta").textContent = MK_META;
 }
 
 async function load(force) {
@@ -198,6 +232,171 @@ document.addEventListener("click", async e => {
   if (e.target.dataset.act === "reload") { e.target.disabled = true; e.target.textContent = "Actualizando…"; load(true); }
 });
 load(); setInterval(() => { if (!BUSY) load(false); }, 120000);
+
+// ------------------------------------------------------------------ pestañas ---
+let MK_META = "", PR_META = "";
+const tabOf = () => location.hash.slice(1) === "precios" ? "precios" : "makers";
+let TAB = tabOf();
+function showTab() {
+  TAB = tabOf();
+  document.querySelectorAll("[data-pane]").forEach(p => { p.hidden = p.dataset.pane !== TAB; });
+  document.querySelectorAll(".tabs a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + TAB));
+  $("#meta").textContent = (TAB === "precios" ? PR_META : MK_META) || "Cargando…";
+  if (TAB === "precios" && !P) loadPrices();
+}
+window.addEventListener("hashchange", showTab);
+
+// ------------------------------------------------------------------- precios ---
+let P = null, PRANGE = (() => { try { return localStorage.getItem("pr_range") || "7d"; } catch { return "7d"; } })();
+let NEXT_AT = 0, CONV_SRC = "btc", CONV_TXT = "1", P_ERR = null, RETRY_AT = 0;
+const RANGES = [["24h", "24 h", "Últimas 24 horas"], ["7d", "7 d", "7 días"], ["30d", "30 d", "30 días"], ["1y", "1 año", "1 año"], ["all", "Todo", "todo el historial"]];
+const nf = (v, min, max) => v == null || !isFinite(v) ? "—" : Number(v).toLocaleString("es-ES", { minimumFractionDigits: min, maximumFractionDigits: max ?? min });
+const eur = (v) => v == null ? "—" : nf(v, v >= 1000 ? 0 : 2);
+const big = (v) => v == null ? "—" : v >= 1e12 ? `${nf(v / 1e12, 2)} billones €` : v >= 1e9 ? `${nf(v / 1e9, 2)} mil M€` : v >= 1e6 ? `${nf(v / 1e6, 1)} M€` : `${nf(v, 0)} €`;
+const pct = (label, v) => v == null ? "" : `<span class="chip ${v >= 0 ? "up" : "down"}"><b>${label}</b>${v >= 0 ? "▲" : "▼"} ${nf(Math.abs(v), 2)} %</span>`;
+const month = (t) => t ? new Date(t * 1000).toLocaleDateString("es-ES", { month: "short", year: "numeric" }) : "";
+
+function spark(id, pts, fmt, color) {
+  if (!pts || pts.length < 2) return `<div class="spark"><p class="empty">Aún sin historial para la gráfica.</p></div>`;
+  const W = 400, H = 96, vs = pts.map(p => p[1]), lo = Math.min(...vs), hi = Math.max(...vs), t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+  const X = t => (t - t0) / Math.max(1, t1 - t0) * W, Y = v => 6 + (hi - v) / ((hi - lo) || 1) * (H - 12);
+  const line = pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+  const label = (RANGES.find(r => r[0] === PRANGE) || RANGES[1])[2];
+  return `<div class="spark" data-spark="${id}">
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="g-${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".35"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+      <path d="${line}L${W},${H}L0,${H}Z" fill="url(#g-${id})"/>
+      <path d="${line}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+      <line class="xh" x1="0" x2="0" y1="0" y2="${H}" stroke="var(--muted)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" visibility="hidden"/>
+    </svg>
+    <span class="lab" style="right:0;top:-18px">${esc(fmt(hi))}</span><span class="lab" style="right:0;bottom:-18px">${esc(fmt(lo))}</span>
+    <span class="lab" style="left:0;bottom:-18px">${esc(label)}</span><span class="tip" hidden></span></div>`;
+}
+
+function rows(list) { return `<div class="rows">${list.map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join("")}</div>`; }
+
+function renderPrices() {
+  const d = P, c = d.coins || {}, s = d.series || {}, b = c.btc || {}, x = c.xmr || {}, r = c.xmrbtc || {};
+  const card = (id, icon, cls, title, price, unit, under, ch, chart, list) => `<section class="card pc">
+      <h2><span class="coin ${cls}">${icon}</span>${title}</h2>
+      <div class="price">${price}<small>${unit}</small></div><div class="under">${under}</div>
+      <div class="chips">${pct("24 h", ch[0])}${pct("7 d", ch[1])}</div>${chart}${rows(list)}</section>`;
+  const fx = v => nf(v, 8);
+  const sats = r.price ? Math.round(r.price * 1e8) : null;
+  const seg = `<div class="seg" role="group" aria-label="Periodo de la gráfica">${RANGES.map(([k, t]) => `<button data-range="${k}" class="${PRANGE === k ? "on" : ""}">${t}</button>`).join("")}</div>`;
+  const err = d.error ? `<div class="notice" style="grid-column:1/-1">No se pudieron actualizar los precios: ${esc(d.error)}${b.price ? " (se muestran los últimos guardados)" : ""}</div>` : "";
+  const html = `<div class="pbar">${seg}<button class="btn" data-pr="reload">Actualizar</button></div>${err}<div class="pcards">
+    ${card("btc", "₿", "", "BTC / EUR", eur(b.price), "€", "", [b.ch24, b.ch7], spark("btc", s.btc, eur, "#f7931a"), [
+      ["Máximo 24 h", `${eur(b.high24)} €`], ["Mínimo 24 h", `${eur(b.low24)} €`],
+      ["Capitalización", `${big(b.market_cap)}${b.rank ? ` · n.º ${b.rank}` : ""}`], ["Volumen 24 h", big(b.volume)],
+      ["Máximo histórico", b.ath ? `${eur(b.ath)} € <small>(${esc(month(b.ath_date))})</small>` : "—"]])}
+    ${card("xmr", "ɱ", "xmr", "XMR / EUR", eur(x.price), "€", "", [x.ch24, x.ch7], spark("xmr", s.xmr, eur, "#f26822"), [
+      ["Máximo 24 h", `${eur(x.high24)} €`], ["Mínimo 24 h", `${eur(x.low24)} €`],
+      ["Capitalización", `${big(x.market_cap)}${x.rank ? ` · n.º ${x.rank}` : ""}`], ["Volumen 24 h", big(x.volume)],
+      ["Máximo histórico", x.ath ? `${eur(x.ath)} € <small>(${esc(month(x.ath_date))})</small>` : "—"]])}
+    ${card("xmrbtc", "ɱ", "xmr", "XMR / BTC", r.price ? fx(r.price) : "—", "BTC",
+      sats ? `${nf(sats, 0)} sats por XMR · ${nf(1 / r.price, 2)} XMR por BTC` : "", [r.ch24, r.ch7], spark("xmrbtc", s.xmrbtc, v => nf(v, 8) + " BTC", "#f26822"), [
+      ["Máximo 24 h", r.high24 ? `${fx(r.high24)} BTC` : "—"], ["Mínimo 24 h", r.low24 ? `${fx(r.low24)} BTC` : "—"], ["Cálculo", "XMR/EUR ÷ BTC/EUR"]])}
+  </div>
+  <section class="card wide conv"><h2>Conversor</h2><div class="grid4">
+    <label>Euros (EUR)<input class="field" data-conv="eur" inputmode="decimal" autocomplete="off"></label>
+    <label>Bitcoin (BTC)<input class="field" data-conv="btc" inputmode="decimal" autocomplete="off"></label>
+    <label>Satoshis (sats)<input class="field" data-conv="sats" inputmode="numeric" autocomplete="off"></label>
+    <label>Monero (XMR)<input class="field" data-conv="xmr" inputmode="decimal" autocomplete="off"></label></div></section>
+  <p class="note" style="grid-column:1/-1" id="prfoot"></p>`;
+  const keep = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.conv;
+  const pos = keep ? document.activeElement.selectionStart : null;
+  $("#pr").innerHTML = html;
+  convFill();
+  if (keep) { const el = document.querySelector(`[data-conv="${keep}"]`); el.focus(); try { el.setSelectionRange(pos, pos); } catch {} }
+  foot();
+}
+
+function foot() {
+  const d = P; if (!d) return;
+  const label = (RANGES.find(r => r[0] === PRANGE) || RANGES[1])[2].toLowerCase();
+  const left = Math.max(0, Math.round((NEXT_AT - Date.now()) / 1000));
+  const el = $("#prfoot");
+  if (el) el.textContent = `Datos de CoinGecko, pedidos ${d.route ? (d.route.startsWith("Tor") ? "por " + d.route : d.route) : "por Tor si hay"} desde el nodo cada ${d.every / 60} min (las gráficas cada ${d.charts_every / 60} min).`
+    + ` XMR/BTC se calcula dividiendo XMR/EUR entre BTC/EUR. Gráfica: ${label}.`
+    + (d.since ? ` El panel guarda el historial de precios desde el ${new Date(d.since * 1000).toLocaleDateString("es-ES")}.` : "")
+    + ` Próxima actualización en ${left} s.`;
+  PR_META = P_ERR ? `No se pudo cargar del panel: ${P_ERR} (se muestran los últimos datos)`
+    : `Precios ${d.updated ? "actualizados a las " + new Date(d.updated * 1000).toLocaleTimeString("es-ES") : "pendientes de la primera consulta"}`;
+  if (TAB === "precios") $("#meta").textContent = PR_META;
+}
+
+// Conversor: se escribe en una casilla y las otras se recalculan con el precio actual.
+// Números como se escriben aquí: «1.234,5» o «0,5». En euros y sats, «84.123» son miles (como los muestra la página);
+// en BTC y XMR un punto solo es el decimal («0.05»). No se aceptan exponentes ni negativos.
+function parseNum(t, field) {
+  t = String(t || "").replace(/[\s\u00a0]/g, "");
+  if (!/^[0-9.,]+$/.test(t)) return null;
+  const lastC = t.lastIndexOf(","), lastD = t.lastIndexOf(".");
+  if (lastC >= 0 && lastD >= 0) t = lastC > lastD ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  else if (lastC >= 0) t = field === "sats" ? t.replace(/,/g, "") : t.replace(",", ".");
+  else if (lastD >= 0 && (field === "sats" || (field === "eur" && /^\d{1,3}(\.\d{3})+$/.test(t)))) t = t.replace(/\./g, "");
+  if ((t.match(/\./g) || []).length > 1) return null;
+  const v = Number(t);
+  return t && isFinite(v) && v >= 0 ? v : null;
+}
+const plain = (v, dec) => { if (v == null || !isFinite(v)) return ""; let s = v.toFixed(dec); if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, ""); return s.replace(".", ","); };
+function convFill() {
+  const c = (P || {}).coins || {}, be = (c.btc || {}).price, xe = (c.xmr || {}).price;
+  if (!be || !xe) return;
+  const v = parseNum(CONV_TXT, CONV_SRC);
+  const btcAmt = v == null ? null : { eur: v / be, btc: v, sats: v / 1e8, xmr: v * xe / be }[CONV_SRC];
+  const out = { eur: plain(btcAmt == null ? null : btcAmt * be, 2), btc: plain(btcAmt, 8), sats: btcAmt == null ? "" : String(Math.round(btcAmt * 1e8)),
+                xmr: plain(btcAmt == null ? null : btcAmt * be / xe, 5) };
+  document.querySelectorAll("[data-conv]").forEach(el => { el.value = el.dataset.conv === CONV_SRC ? CONV_TXT : out[el.dataset.conv]; });
+}
+document.addEventListener("input", e => { const k = e.target.dataset && e.target.dataset.conv; if (!k) return; CONV_SRC = k; CONV_TXT = e.target.value; convFill(); });
+
+// Pasar el ratón por la gráfica: precio y hora de ese punto.
+document.addEventListener("mousemove", e => {
+  const sp = e.target.closest && e.target.closest("[data-spark]");
+  document.querySelectorAll("[data-spark]").forEach(el => { if (el !== sp) { el.querySelector(".tip").hidden = true; const xh = el.querySelector(".xh"); xh && xh.setAttribute("visibility", "hidden"); } });
+  if (!sp || !P) return;
+  const id = sp.dataset.spark, pts = (P.series || {})[id] || [];
+  if (pts.length < 2) return;
+  const r = sp.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  const t = pts[0][0] + f * (pts[pts.length - 1][0] - pts[0][0]);
+  const p = pts.reduce((a, q) => Math.abs(q[0] - t) < Math.abs(a[0] - t) ? q : a, pts[0]);
+  const xh = sp.querySelector(".xh"), x = (p[0] - pts[0][0]) / Math.max(1, pts[pts.length - 1][0] - pts[0][0]) * 400;
+  xh.setAttribute("x1", x); xh.setAttribute("x2", x); xh.setAttribute("visibility", "visible");
+  const tip = sp.querySelector(".tip"), when = new Date(p[0] * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" });
+  tip.textContent = `${id === "xmrbtc" ? nf(p[1], 8) + " BTC" : eur(p[1]) + " €"} · ${when}`;
+  tip.hidden = false;
+  tip.style.left = Math.min(Math.max(0, f * r.width - tip.offsetWidth / 2), r.width - tip.offsetWidth) + "px";
+});
+
+async function loadPrices(force) {
+  try {
+    const r = await fetch(`/api/precios?range=${encodeURIComponent(PRANGE)}${force ? "&force=1" : ""}`, { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    P = await r.json();
+    P_ERR = null;
+    NEXT_AT = Date.now() + (P.next_in || 0) * 1000;
+    renderPrices();
+  } catch (e) {
+    P_ERR = e.message; RETRY_AT = Date.now() + 15000;
+    if (P) renderPrices();   // vuelve a habilitar «Actualizar»; los datos que ya había siguen
+    PR_META = (P ? "No se pudo cargar del panel: " : "No se pudieron cargar los precios: ") + e.message + " · se reintenta en 15 s";
+    if (TAB === "precios") $("#meta").textContent = PR_META;
+  }
+}
+document.addEventListener("click", e => {
+  const rg = e.target.dataset && e.target.dataset.range;
+  if (rg) { PRANGE = rg; try { localStorage.setItem("pr_range", rg); } catch {} loadPrices(); return; }
+  if (e.target.dataset && e.target.dataset.pr === "reload") { e.target.disabled = true; e.target.textContent = "Actualizando…"; loadPrices(true); setTimeout(() => loadPrices(), 8000); }
+});
+setInterval(() => {
+  if (TAB !== "precios") return;
+  if (!P || P_ERR) { if (Date.now() >= RETRY_AT && !document.hidden) { RETRY_AT = Date.now() + 15000; loadPrices(); } if (!P) return; }
+  foot();
+  if (Date.now() >= NEXT_AT + 5000 && !document.hidden) { NEXT_AT = Date.now() + 30000; loadPrices(); }
+}, 1000);
+showTab();
 </script>
 </body>
 </html>

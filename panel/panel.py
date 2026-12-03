@@ -2414,6 +2414,19 @@ def _xmr_refreshed(wid, st, transfers):
 
 XP.on_refresh = _xmr_refreshed
 
+# Precios de CoinGecko (pestaña Precios de Mercado), con todo el historial en la base de datos del panel.
+import precios as PR  # noqa: E402
+
+PRECIOS = PR.Prices(DATOS)
+
+
+def precios_data(qs):
+    if qs.get("force", ["0"])[0] == "1":
+        PRECIOS.request_refresh()   # se pide en segundo plano; la página vuelve a preguntar en unos segundos
+    elif not PRECIOS.st["markets_at"]:
+        PRECIOS.wake.set()
+    return PRECIOS.data(qs.get("range", ["7d"])[0])
+
 
 def datos_swaps():
     with _swaps_lock:
@@ -4572,6 +4585,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/wallets": wallets_data,
             "/api/swaps": swaps_data,
             "/api/movimientos": lambda: movimientos_data(qs),
+            "/api/precios": lambda: precios_data(qs),
             "/api/node": node_data,
             "/api/conexiones": lambda: conexiones_data(qs.get("publica", ["0"])[0] == "1"),
             "/api/mercado": lambda: market_data(qs.get("force", ["0"])[0] == "1"),
@@ -4786,6 +4800,7 @@ if __name__ == "__main__":
         AVISOS.start()
     threading.Thread(target=uptime_loop, daemon=True).start()
     threading.Thread(target=datos_loop, daemon=True).start()
+    threading.Thread(target=PRECIOS.loop, daemon=True).start()
     threading.Thread(target=btc_loop, daemon=True).start()
     if PUBLIC_PORT:
         threading.Thread(target=public_server, daemon=True).start()
