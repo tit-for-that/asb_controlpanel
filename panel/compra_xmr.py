@@ -186,7 +186,7 @@ def _pid_alive(pid):
 class Compra:
     def __init__(self, data_dir, here, *, network, electrum_urls, monero_node, xmr_address, validate_btc=None,
                  check_withdraw=None, withdraw_enabled=None, record=None, reserve=None, release=None,
-                 log_change=None, notify=None):
+                 on_deposit=None, log_change=None, notify=None):
         """network, electrum_urls, monero_node y xmr_address son funciones: la config del ASB puede cambiar.
         validate_btc(addr) normaliza una dirección o lanza; check_withdraw(addr, sats) aplica las reglas de retirada
         del panel (libreta, límite en 24 h) a lo que sale de la herramienta hacia fuera."""
@@ -199,6 +199,7 @@ class Compra:
         self.record = record or (lambda e: None)
         self.reserve = reserve or (lambda k, s: None)
         self.release = release or (lambda k: None)
+        self.on_deposit = on_deposit or (lambda a: None)
         self.log_change = log_change or (lambda e: None)
         self.notify = notify or (lambda t: None)
         self.lock = threading.RLock()
@@ -431,6 +432,10 @@ class Compra:
             a = self._address(j["out_file"])
             if a:   # se corta a propósito tras darla: cuenta como bien
                 self.st["deposit"], self.st["deposit_at"] = a, int(time.time())
+                try:
+                    self.on_deposit(a)   # a la libreta del panel, para poder enviarle BTC desde las carteras
+                except Exception:  # noqa: BLE001
+                    pass
                 res["ok"], res["error"], res["code"] = True, None, 0
             else:
                 res["ok"], res["error"] = False, err or "La herramienta no devolvió la dirección"

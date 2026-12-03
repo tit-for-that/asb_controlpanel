@@ -2429,6 +2429,50 @@ def _compra_electrum():
     return [u for u in urls if not (urlsplit(u if "://" in u else "tcp://" + u).hostname or "").endswith(".onion")]
 
 
+def _compra_to_book(addr):
+    """La dirección de depósito de la herramienta entra en la libreta: es del propio panel, y así se le puede
+    enviar BTC desde las carteras aunque esté activado «solo direcciones de la libreta»."""
+    if not any(a["address"] == addr for a in WD.settings()["addresses"]):
+        WD.add_address("btc", addr, "Compra de XMR (panel)")
+        _log_change({"libreta_añadida": addr, "motivo": "compra de XMR"})
+
+
+_csrc = {"v": [], "t": 0}
+
+
+def _compra_sources():
+    """Carteras BTC del panel (Wallets → Carteras) desde las que se puede pagar la compra; se lee como mucho cada 20 s."""
+    if time.time() - _csrc["t"] > 20:
+        rpc = {}
+        if PASSWORD_FILE.exists():
+            pw = PASSWORD_FILE.read_text().strip()
+            rpc = {m: rpc_call(m, pw) for m in ("bitcoin_balance", "get_external_bitcoin_redeem_address")}
+        try:
+            rows = [r for r in all_wallets(rpc) if r["kind"] == "btc"]
+        except Exception as e:  # noqa: BLE001  (no tumbar la pestaña por un saldo)
+            print(f"compra: no se pudieron leer las carteras: {e}", flush=True)
+            rows = None
+        if rows is not None:
+            _csrc.update(t=time.time(), v=[{k: r.get(k) for k in ("key", "label", "address", "balance", "available", "can_send", "why_not")}
+                                         for r in rows])
+    return _csrc["v"]
+
+
+_cbook = {"done": None}
+
+
+def _compra_state():
+    st = COMPRA.state()
+    if st.get("deposit") and _cbook["done"] != st["deposit"]:   # depósitos pedidos antes de que se añadieran solos
+        try:
+            _compra_to_book(st["deposit"])
+            _cbook["done"] = st["deposit"]
+        except RT.WithdrawError:
+            pass
+    st["sources"] = _compra_sources()
+    return st
+
+
 def _compra_monero_node():
     base, cred = xmr_daemon()
     return base if base and not cred else None   # con usuario y contraseña, la herramienta usa sus nodos
@@ -2440,6 +2484,7 @@ COMPRA = CPX.Compra(HERE / "compra-xmr", HERE, network=btc_network, electrum_url
                     check_withdraw=lambda a, sats: WD.check("btc", a, sats),
                     withdraw_enabled=lambda: PS.get()["withdraw_btc"], record=WD.record,
                     reserve=lambda key, sats: WD.reserve(key, "btc", sats), release=WD.release,
+                    on_deposit=lambda a: _compra_to_book(a),
                     log_change=_log_change, notify=_notify)
 # El ASB puede usar este precio como una fuente más: el panel contesta como Exolix en 127.0.0.1 (0 = no).
 try:
@@ -4634,7 +4679,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/node": node_data,
             "/api/conexiones": lambda: conexiones_data(qs.get("publica", ["0"])[0] == "1"),
             "/api/mercado": lambda: market_data(qs.get("force", ["0"])[0] == "1"),
-            "/api/compra": lambda: COMPRA.state(),
+            "/api/compra": _compra_state,
             "/api/identity": identity_data,
             "/api/avisos": avisos_data,
             "/api/ajustes": ajustes_data,

@@ -177,19 +177,25 @@ function buyCard(d, tool) {
 }
 
 // Enviar BTC del ASB al monedero de la herramienta de compra (mismas reglas que una retirada).
-let TP = null, TR = null, TAMT = "";
+let TP = null, TR = null, TAMT = "", TSRC = null;
 function sendBlock(b, addr) {
-  if (!b.enabled) return `<div class="note">Para enviar desde la wallet del ASB hay que activar las retiradas de BTC (en <a href="/panel">Configuración → Panel</a>). También puedes enviar a esta dirección desde cualquier otro monedero.</div>`;
-  if (TR) return `<div class="wdok"><b class="msg-ok">BTC enviado ✓</b> ${esc(TR.amount)} BTC · <span class="mono" style="overflow-wrap:anywhere">${esc(TR.txid || "")}</span>
+  if (!b.enabled) return `<div class="note">Para pasar BTC desde las carteras del panel hay que activar las retiradas de BTC (en <a href="/panel">Configuración → Panel</a>). También puedes enviar a esta dirección desde cualquier otro monedero.</div>`;
+  if (TR) return `<div class="wdok"><b class="msg-ok">BTC enviado ✓</b> ${esc(TR.amount)} BTC${TR.fee ? ` (comisión ${esc(TR.fee)})` : ""} · <span class="mono" style="overflow-wrap:anywhere">${esc(TR.txid || "")}</span>
       <div class="note">Cuando tenga 1 confirmación, pulsa «Leer saldo».</div><div style="margin-top:8px"><button class="btn" data-buy="tdone">Cerrar</button></div></div>`;
-  let h = `<div class="row2"><input class="field" id="tamt" inputmode="decimal" placeholder="BTC a enviar desde el ASB" value="${esc(TAMT)}" autocomplete="off" style="flex:0 1 220px">
+  const all = (C && C.sources) || [], src = all.filter(x => x.can_send);
+  if (!src.length) return `<div class="note">No hay carteras BTC del panel desde las que enviar (Wallets → Carteras). Puedes enviar a esta dirección desde cualquier otro monedero.</div>`;
+  if (!src.some(x => x.key === TSRC)) TSRC = (src.find(x => (x.available || 0) > 0) || src[0]).key;
+  const cur = src.find(x => x.key === TSRC);
+  let h = `<div class="note" style="margin-top:10px">Pasar BTC desde una cartera del panel:</div>
+    <div class="row2"><select class="field" id="tsrc" style="flex:1 1 260px">${src.map(x => `<option value="${esc(x.key)}" ${x.key === TSRC ? "selected" : ""}>${esc(x.label)} · ${x.available == null ? "saldo —" : s8(x.available) + " BTC"}</option>`).join("")}</select>
+      <input class="field" id="tamt" inputmode="decimal" placeholder="BTC (vacío = todo)" value="${esc(TAMT)}" autocomplete="off" style="flex:0 1 170px">
       <button class="btn" data-buy="tpreview">Revisar envío</button><span id="tmsg"></span></div>
-    <div class="note">Sale de la wallet BTC del ASB (saldo ${esc(b.btc_balance ?? "—")} BTC) con las reglas de las retiradas: ${b.allowlist_only ? "<b>solo direcciones de la libreta</b>, así que añade antes esta dirección en Wallets → Libreta" : "libreta opcional"}${b.daily_limit_btc != null ? `, límite ${b.daily_limit_btc} BTC/24 h (usado ${esc(b.used_24h_btc)})` : ""}.</div>`;
+    <div class="note">Con las reglas de las retiradas${b.daily_limit_btc != null ? ` (límite ${b.daily_limit_btc} BTC/24 h, usado ${esc(b.used_24h_btc)})` : ""}. La dirección de la herramienta se añade sola a la libreta.${all.some(x => !x.can_send) ? ` No salen las carteras sin clave guardada.` : ""}</div>`;
   if (TP) {
     const left = Math.max(0, Math.round((TP.until - Date.now()) / 1000));
-    h += `<div class="wdconf"><div class="note">Vas a enviar desde la wallet del ASB</div><div class="big">${esc(TP.amount)} BTC</div>
+    h += `<div class="wdconf"><div class="note">Vas a enviar desde ${esc(TP.srcLabel)}</div><div class="big">${TP.amount ? esc(TP.amount) + " BTC" : "Todo el saldo"}</div>
       <div class="note" style="margin-top:6px">al monedero de la herramienta de compra:</div><div class="chunks">${chunks(TP.address)}</div>
-      <div class="note">Saldo después ≈ ${esc(TP.after)} BTC. ${esc(TP.fee_note || "")}</div>
+      <div class="note">${TP.fee ? `Comisión ${esc(TP.fee)} BTC. ` : ""}Saldo después ≈ ${esc(TP.after)} BTC. ${esc(TP.fee_note || "")}</div>
       <div class="row2" style="margin-top:8px"><button class="btn primary" data-buy="tsend" ${left ? "" : "disabled"}>Enviar${left ? ` (${left} s)` : ": caducado"}</button>
         <button class="btn" data-buy="tcancel">Cancelar</button><span id="tmsg2"></span></div></div>`;
   }
@@ -232,7 +238,7 @@ function renderCompra(force) {
   const el = $("#cp");
   if (!el || !C) return;
   const ae = document.activeElement;
-  if (!force && el.contains(ae) && ae.tagName === "INPUT" && ae.type !== "radio") return;  // no pisar lo que se escribe
+  if (!force && el.contains(ae) && ((ae.tagName === "INPUT" && ae.type !== "radio") || ae.tagName === "SELECT")) return;  // no pisar lo que se escribe
   const c = C, d = D || {}, b = d.buy || {};
   const mine = ((d.makers || []).find(m => m.mine) || {}).peer;
   if (!c.available) {
@@ -254,7 +260,8 @@ function renderCompra(force) {
     <div id="cmsg" style="margin-top:6px"></div></section>`;
 
   // 1 · monedero
-  h += `<section class="card wide buy"><h2>1 · Monedero de la herramienta</h2>
+  h += `<section class="card wide buy"><h2>1 · Pasar BTC al monedero de compra</h2>
+    <div class="note" style="margin-bottom:8px">En un atomic swap es la herramienta la que firma el bloqueo del BTC y, si algo falla, el reembolso, así que el BTC tiene que estar en su monedero: no puede gastarlo directamente de las carteras del panel. Lo pasas aquí abajo desde la cartera que elijas, y lo que sobre se devuelve con «Sacar BTC».</div>
     <div class="rows"><div><span>Saldo</span><span>${bal == null ? "—" : s8(bal) + " BTC"} <small>${c.balance_total != null && c.balance_total !== bal ? `(total ${s8(c.balance_total)}, el resto aún sin confirmar o reservado) ` : ""}${c.balance_at ? "leído " + hhmm(c.balance_at) : ""}</small></span></div></div>
     <div class="row2"><button class="btn" data-cp="saldo" ${busy ? "disabled" : ""}>Leer saldo</button>${c.deposit ? "" : `<button class="btn primary" data-cp="direccion" ${busy ? "disabled" : ""}>Pedir dirección de depósito</button>`}</div>
     ${c.deposit ? `<div class="note" style="margin-top:8px">Dirección de depósito:</div><div class="copyrow">${`<div class="addrbox">${esc(c.deposit)}</div>`}${copyBtn(c.deposit)}</div>${sendBlock(b, c.deposit)}` : ""}
@@ -343,22 +350,26 @@ document.addEventListener("input", e => {
   if (e.target.id === "crm") CRM = e.target.value;
   if (e.target.id === "tamt") TAMT = e.target.value;
 });
-document.addEventListener("change", e => { if (e.target.name === "cpsel") { CSEL = e.target.value; CMAX = ""; renderCompra(true); } });
+document.addEventListener("change", e => {
+  if (e.target.name === "cpsel") { CSEL = e.target.value; CMAX = ""; renderCompra(true); }
+  if (e.target.id === "tsrc") { TSRC = e.target.value; TP = null; renderCompra(true); }
+});
 document.addEventListener("click", async e => {
   const a = e.target.dataset?.cp, ba = e.target.dataset?.buy;
   if (ba === "tpreview") {
-    if (!TAMT.trim()) return void ($("#tmsg").innerHTML = '<span class="msg-bad">Falta la cantidad.</span>');
-    const j = await buyPost({ action: "preview_btc", address: C.deposit, amount: TAMT.trim() }, "#tmsg", "Para revisar el envío de BTC al monedero de compra (todavía no se envía nada).");
+    const srcRow = ((C && C.sources) || []).find(x => x.key === TSRC);
+    if (!srcRow) return;
+    const j = await buyPost({ action: "preview", wallet: TSRC, address: C.deposit, amount: TAMT.trim() }, "#tmsg", "Para revisar el envío de BTC al monedero de compra (todavía no se envía nada).");
     if (!j) return;
-    TP = { ...j, amountIn: TAMT.trim(), until: Date.now() + j.expires_in * 1000 }; renderCompra(true);
+    TP = { ...j, srcKey: TSRC, srcLabel: srcRow.label, amountIn: TAMT.trim(), until: Date.now() + j.expires_in * 1000 }; renderCompra(true);
     const tick = setInterval(() => { if (!TP) return clearInterval(tick); const btn = document.querySelector('[data-buy="tsend"]'); if (!btn) return;
       const l = Math.max(0, Math.round((TP.until - Date.now()) / 1000)); btn.textContent = l ? `Enviar (${l} s)` : "Enviar: caducado"; btn.disabled = !l; }, 1000);
     return;
   }
   if (ba === "tsend" && TP) {
-    if (!confirm(`¿Enviar ${TP.amount} BTC desde la wallet del ASB al monedero de compra?\n${TP.address}\n\nNo se puede deshacer.`)) return;
+    if (!confirm(`¿Enviar ${TP.amount ? TP.amount + " BTC" : "todo el saldo"} desde ${TP.srcLabel} al monedero de compra?\n${TP.address}\n\nNo se puede deshacer.`)) return;
     e.target.disabled = true;
-    const j = await buyPost({ action: "send_btc", address: TP.address, amount: TP.amountIn, token: TP.token }, "#tmsg2", "Para ENVIAR el BTC al monedero de compra.");
+    const j = await buyPost({ action: "send", wallet: TP.srcKey, address: TP.address, amount: TP.amountIn, token: TP.token }, "#tmsg2", "Para ENVIAR el BTC al monedero de compra.");
     if (!j) { e.target.disabled = false; return; }
     TP = null; TR = j; renderCompra(true); return;
   }
