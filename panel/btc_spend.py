@@ -107,6 +107,33 @@ class Electrum:
         except Exception:  # noqa: BLE001
             pass
 
+    def calls(self, reqs, chunk=100):
+        """[(método, params)] → [resultado], enviando cada tanda de golpe y leyendo luego las respuestas."""
+        out = []
+        for i in range(0, len(reqs), chunk):
+            part, ids, buf = reqs[i:i + chunk], {}, b""
+            for method, params in part:
+                self.n += 1
+                ids[self.n] = len(ids)
+                buf += json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params or []}).encode() + b"\n"
+            self.sock.sendall(buf)
+            res, left = [None] * len(part), len(part)
+            while left:
+                line = self.f.readline()
+                if not line:
+                    raise SpendError("El servidor Electrum cerró la conexión")
+                r = json.loads(line)
+                k = ids.get(r.get("id")) if isinstance(r, dict) else None
+                if k is None or res[k] is not None:
+                    continue
+                if r.get("error"):
+                    e = r["error"]
+                    raise SpendError("Electrum: " + str(e.get("message") if isinstance(e, dict) else e)[:300])
+                res[k] = (r.get("result"),)
+                left -= 1
+            out += [x[0] for x in res]
+        return out
+
     def call(self, method, params=None):
         self.n += 1
         self.sock.sendall(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params or []}).encode() + b"\n")

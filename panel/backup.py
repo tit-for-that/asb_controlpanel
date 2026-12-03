@@ -39,7 +39,8 @@ from pathlib import Path
 VERSION = 1
 ROOT = "asb-backup"
 PANEL_FILES = ("rpc-password", "panel-password", "ajustes.json", "retiradas.json", "avisos.json", "avisos-state.json",
-               "gpu-remote.json", "node-backup.json", "node-history.jsonl", "price-history.jsonl", "exploradores.json")
+               "gpu-remote.json", "node-backup.json", "node-history.jsonl", "price-history.jsonl", "exploradores.json",
+               "datos.sqlite")
 PANEL_DIRS = ("vanity", "tls", "backups", "xmr-sync/w")
 DATA_SKIP = ("logs", "tor/cache")
 IMPORT_SCRIPT = "importar-btc-macos.sh"
@@ -322,6 +323,13 @@ def restore(archive, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, p
         shutil.rmtree(work, ignore_errors=True)
 
 
+def _previous_path(previous_dir, dst):
+    """Dónde se guarda la versión anterior de dst al restaurar."""
+    dst = Path(dst)
+    return (Path(previous_dir) / dst.relative_to(Path.home()) if dst.is_relative_to(Path.home())
+            else Path(previous_dir) / "fuera-de-home" / dst.relative_to(dst.anchor))
+
+
 def apply(man, root, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, previous_dir, log=print, config_file=None):
     """Pone en su sitio un backup ya extraído y comprobado (stage). Con los servicios parados: solo mueve carpetas."""
     asb_home, panel_dir, previous_dir, root = Path(asb_home), Path(panel_dir), Path(previous_dir), Path(root)
@@ -349,8 +357,7 @@ def apply(man, root, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, p
             else:
                 shutil.move(str(src), str(incoming))
             if dst.exists() or dst.is_symlink():
-                keep = (previous_dir / dst.relative_to(Path.home()) if dst.is_relative_to(Path.home())
-                        else previous_dir / "fuera-de-home" / dst.relative_to(dst.anchor))
+                keep = _previous_path(previous_dir, dst)
                 keep.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 if keep.exists() or keep.is_symlink():
                     raise BackupError(f"Ya existe la copia anterior: {keep}")
@@ -414,6 +421,24 @@ def apply(man, root, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, p
             if p.name == "xmr-sync":
                 put(p / "w", panel_dir / "xmr-sync" / "w")
             else:
+                if p.is_file() and _is_sqlite(p):
+                    # El -wal/-shm de la base de datos que se sustituye no vale para la restaurada: se guardan junto a
+                    # la copia anterior de su archivo principal (puede tener las últimas filas), nunca se borran.
+                    for suf in ("-wal", "-shm"):
+                        side = panel_dir / (p.name + suf)
+                        if side.exists():
+                            keep = _previous_path(previous_dir, side)
+                            keep.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                            try:
+                                os.replace(side, keep)
+                            except OSError as exc:
+                                if exc.errno != errno.EXDEV:
+                                    raise
+                                shutil.copy2(side, keep)
+                                side.unlink()
+                                rollback.callback(undo, shutil.copy2, keep, side)
+                            else:
+                                rollback.callback(undo, os.replace, keep, side)
                 put(p, panel_dir / p.name)
         if wallets_dir:
             put(root / "wallets", wallets_dir)

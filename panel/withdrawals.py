@@ -25,6 +25,20 @@ def _units(kind, data):
     return v
 
 
+def xmr_error(what, e, wid=None):
+    """El error de monero-wallet-rpc, con una explicación cuando es de los habituales."""
+    msg, low = str(e), str(e).lower()
+    if "no unlocked balance" in low:
+        why = "esta cartera no tiene XMR desbloqueados"
+    elif "not enough unlocked money" in low:
+        why = "no hay bastantes XMR desbloqueados para esa cantidad más la comisión"
+    else:
+        return f"{what}: {msg}"
+    tail = (" Si acabas de cambiar la cartera del ASB, los XMR siguen en la anterior: retíralos desde ella en la pestaña Carteras."
+            if wid == "asb" else "")
+    return f"{what}: {why} ({msg}). Lo recibido tarda 10 bloques (unos 20 min) en poder gastarse.{tail}"
+
+
 class Withdrawals:
     def __init__(self, *, rules, settings, xmr_pool, password_file, btc_network, xmr_network,
                  electrum_url, wallet_dir, active_swaps, xmr_sources, xmr_daemon, rpc_call,
@@ -153,7 +167,7 @@ class Withdrawals:
             try:
                 prep = self.xmr_pool.prepare_tx(wid, addr, atomic)
             except XR.XmrError as e:
-                raise RT.WithdrawError("monero-wallet-rpc no pudo preparar la transacción: " + str(e)) from None
+                raise RT.WithdrawError(xmr_error("monero-wallet-rpc no pudo preparar la transacción", e, wid)) from None
             try:
                 s = self.rules.check("xmr", addr, prep["amount"])
             except RT.WithdrawError:
@@ -222,7 +236,7 @@ class Withdrawals:
             try:
                 prep = self.xmr_pool.prepare_split(wid, parts)
             except XR.XmrError as e:
-                raise RT.WithdrawError("monero-wallet-rpc no pudo preparar el reparto: " + str(e)) from None
+                raise RT.WithdrawError(xmr_error("monero-wallet-rpc no pudo preparar el reparto", e, wid)) from None
             outs = parts * prep["count"]
             # sweep_all reparte cada transacción por separado: si salen varias, las partes de cada una son
             # distintas. Se comprueba la más pequeña, no la media.

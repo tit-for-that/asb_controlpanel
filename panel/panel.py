@@ -821,8 +821,16 @@ BTC_DB = Path(os.environ.get("ASB_BTC_DB", str(ASB_HOME / "data" / "wallet" / "w
 LOG_DIR = LOG_FILE.parent
 
 
-def xmr_from_logs():
-    """Saldo total/desbloqueado y sincronización, leídos del log de la wallet Monero."""
+def _ts_epoch(ts):
+    try:
+        return calendar.timegm(time.strptime(str(ts)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, TypeError):
+        return None
+
+
+def xmr_from_logs(since=None):
+    """Saldo total/desbloqueado y sincronización, leídos del log de la wallet Monero. since: hora del último
+    cambio de cartera; lo anterior es de la cartera de antes y no se usa."""
     out = {}
     files = sorted(LOG_DIR.glob("tracing-monero-wallet.*"), key=lambda p: p.stat().st_mtime, reverse=True)
     for f in files[:2]:
@@ -830,7 +838,7 @@ def xmr_from_logs():
             if "Refresh done" in line and "refresh" not in out:
                 m = re.search(r"balance \(all accounts\): ([\d.]+), unlocked: ([\d.]+)", line)
                 ts = re.search(r'"timestamp":"([^"]+)"', line)
-                if m:
+                if m and not (since and (_ts_epoch(ts.group(1) if ts else None) or 0) < since):
                     out["refresh"] = {"total": m.group(1), "unlocked": m.group(2), "timestamp": ts.group(1) if ts else None}
             if "Pulled blocks" in line and "sync" not in out:
                 # "count 0" significa que no había bloques nuevos y la altura viene a 0: se ignora.
@@ -884,7 +892,8 @@ def wallets_data():
             rpc[m] = rpc_call(m, pw)
     out["rpc"] = rpc
     out["btc_redeem"] = btc_redeem_cached(rpc.get("get_external_bitcoin_redeem_address"))
-    out["xmr_log"] = xmr_from_logs()
+    changed = wallets_state().get("xmr_changed_at")
+    out["xmr_log"] = xmr_from_logs(changed)
     out["btc_db"] = btc_from_db()
     q = log_summary().get("last_quote") or {}
     def finfo(p):
@@ -905,7 +914,8 @@ def wallets_data():
         "xmr_keys": finfo(xmr_dir / "asb-wallet.keys"),
         "seed": finfo(BTC_DB.parent.parent.parent / "seed.pem"),
     }
-    out["unreserved_xmr"] = q.get("unreserved_xmr_balance")
+    stale_q = changed and (_ts_epoch(q.get("timestamp")) or 0) < changed   # cotización de la cartera anterior
+    out["unreserved_xmr"] = None if stale_q else q.get("unreserved_xmr_balance")
     out["quote_time"] = q.get("timestamp")
     out["withdraw"] = withdraw_info()
     out["all"] = all_wallets(rpc)
@@ -1047,6 +1057,10 @@ def all_wallets(rpc):
     rows = [{"key": "btc:asb", "kind": "btc", "label": "Wallet interna del ASB", "address": None,
              "balance": num("bitcoin_balance"), "available": num("bitcoin_balance"), "source": "asb",
              "tags": ["cobro"] if not ext else [], "can_send": True}]
+    if rows[0]["balance"] is None:   # el ASB no responde: el último saldo que vio el panel en Electrum
+        last = DATOS.last_balance(btc_asb_key())
+        if last:
+            rows[0].update(balance=last["balance"], available=last["unlocked"], at=last["at"], source="electrum")
     mined = mined_btc()
     bals = btc_balances([m["address"] for m in mined])
     for m in mined:
@@ -1059,6 +1073,9 @@ def all_wallets(rpc):
     xs = XP.snapshot()["wallets"]
     for wid, src in xmr_sources().items():
         st = xs.get(wid, {})
+        if st.get("address") and src.get("address") and st["address"] != src["address"]:
+            # lo guardado es de otra cartera: la nueva se está sincronizando (o su copia no corresponde y hay error)
+            st = {"syncing": not st.get("error"), "error": st.get("error")}
         bal = st.get("balance")
         if wid == "asb" and num("monero_balance") is not None:
             bal = num("monero_balance")  # el saldo que ve el propio ASB
@@ -2165,15 +2182,14 @@ def xmr_lock_txids(db=None):
 
 
 def swaps_data():
-    if not PASSWORD_FILE.exists():
-        return {"configured": False}
-    r = rpc_call("get_swaps", PASSWORD_FILE.read_text().strip())
-    if "error" in r:
-        return {"configured": True, "error": r["error"]}
-    lst = r.get("result")
-    if isinstance(lst, dict):
-        lst = next((v for v in lst.values() if isinstance(v, list)), [lst])
-    return {"configured": True, "swaps": lst or [], "xmr_lock_txids": xmr_lock_txids(), "explorers": EXPLORERS.get()}
+    """Desde la base de datos del panel (al momento). La recogida en segundo plano la mantiene al día."""
+    if _datos["swaps_at"] is None and not DATOS.swaps():
+        datos_swaps()   # primera vez y sin nada guardado: se espera a la primera recogida
+    swaps = DATOS.swaps()
+    xtx = {s["swap_id"]: {"txid": s["_panel"]["xmr_lock_txid"], "sent": s["_panel"]["xmr_lock_sent"]}
+           for s in swaps if s["_panel"].get("xmr_lock_txid")}
+    return {"configured": True, "swaps": swaps, "xmr_lock_txids": xtx, "explorers": EXPLORERS.get(),
+            "updated": _datos["swaps_at"], "source": _datos["swaps_source"], "warning": _datos["swaps_error"]}
 
 
 def grant_mercy(swap_id):
@@ -2254,6 +2270,202 @@ from status_cache import StatusCache  # noqa: E402
 from withdrawals import Withdrawals  # noqa: E402
 STATUS = StatusCache(_collect_status, CACHE_SECS)
 XP = XR.Pool(HERE / "xmr-sync", lambda: xmr_sources())
+
+# ------------------------------------------------- datos propios del panel ---
+# El panel guarda en su base de datos (panel/datos.sqlite) lo que va viendo, y lo saca por su cuenta:
+# swaps de la base de datos del asb (y del RPC si responde), Monero de sus copias de las carteras y BTC
+# del servidor Electrum. Así las páginas no esperan al asb y el historial no se pierde.
+import datos as DB  # noqa: E402
+import recogida as RC  # noqa: E402
+
+DATOS = DB.Store(HERE / "datos.sqlite")
+DATOS_EVERY = 15         # swaps
+BTC_SCAN_EVERY = 300     # historial BTC por Electrum
+BTC_LOOKAHEAD = 25
+BTC_SCRIPTS_MAX = 50000   # solo un tope de seguridad
+_datos = {"swaps_at": None, "swaps_source": None, "swaps_error": None, "btc_at": 0, "btc_error": None, "running": False}
+_swaps_lock = threading.Lock()
+_btc_lock = threading.Lock()
+_datos_wake = threading.Event()
+_btc_wake = threading.Event()
+
+
+def collect_swaps():
+    """Swaps: el RPC del asb si responde (es lo más completo) y siempre su base de datos (txid de XMR, y
+    todo lo demás si el RPC no responde). Se guardan en la del panel."""
+    rpc_swaps, err = None, None
+    if PASSWORD_FILE.exists():
+        r = rpc_call("get_swaps", PASSWORD_FILE.read_text().strip())
+        if "error" in r:
+            err = r["error"]
+        else:
+            lst = r.get("result")
+            if isinstance(lst, dict):
+                lst = next((v for v in lst.values() if isinstance(v, list)), [lst])
+            rpc_swaps = lst or []
+    db_swaps, xtx = [], {}
+    try:
+        db_swaps, xtx = RC.asb_db_swaps(swap_db())
+    except Exception as e:  # noqa: BLE001
+        err = err or f"No se pudo leer la base de datos del asb: {scrub(str(e))[:200]}"
+    if rpc_swaps is not None:
+        known = {str(s.get("swap_id")) for s in rpc_swaps if isinstance(s, dict)}
+        swaps, source = rpc_swaps + [s for s in db_swaps if s["swap_id"] not in known], "rpc"
+    else:
+        swaps, source = db_swaps, "asb-db"
+    changes = DATOS.save_swaps(swaps, xtx)
+    _datos.update(swaps_at=int(time.time()), swaps_source=source, swaps_error=err if rpc_swaps is None else None)
+    if any(old is not None for _sid, old, _new in changes):
+        XP.sync_asb()   # un swap avanzó: la cartera del ASB puede haber cambiado, que se vea ya
+    return changes
+
+
+def _bdk_scripts():
+    """Scripts de la wallet BTC interna del asb, de su base de datos (BDK): todos los ya usados de cada cadena
+    (recepción y cambio) y unos pocos más. Nunca se leen descriptores ni claves."""
+    import sqlite3
+    c = sqlite3.connect(f"file:{BTC_DB}?mode=ro", uri=True, timeout=3)
+    try:
+        try:
+            rows = c.execute("select s.spk from bdk_descriptor_derived_spks s left join bdk_descriptor_last_revealed r "
+                             "on r.descriptor_id = s.descriptor_id where s.spk_index <= coalesce(r.last_revealed, -1) + ? "
+                             "order by s.descriptor_id, s.spk_index limit ?", (BTC_LOOKAHEAD, BTC_SCRIPTS_MAX)).fetchall()
+        except sqlite3.Error:
+            rows = c.execute("select spk from bdk_descriptor_derived_spks limit ?", (BTC_SCRIPTS_MAX,)).fetchall()
+        return [bytes(r[0]) for r in rows]
+    finally:
+        c.close()
+
+
+def btc_asb_key():
+    """Clave de la wallet BTC interna en la base de datos del panel: «btc:asb:<huella>», con la huella sacada de
+    los descriptor_id de BDK (hashes públicos). Si el asb pasa a otra wallet (otra seed, otra copia restaurada),
+    su historial va aparte y no se mezcla con el de la anterior."""
+    import sqlite3
+    try:
+        c = sqlite3.connect(f"file:{BTC_DB}?mode=ro", uri=True, timeout=3)
+        try:
+            ids = sorted(str(r[0]) for r in c.execute("select distinct descriptor_id from bdk_descriptor_derived_spks"))
+        finally:
+            c.close()
+        if ids:
+            key = "btc:asb:" + hashlib.sha256("|".join(ids).encode()).hexdigest()[:16]
+            if key != DATOS.meta("btc_asb_key"):
+                DATOS.set_meta("btc_asb_key", key)
+            return key
+    except Exception:  # noqa: BLE001
+        pass
+    return DATOS.meta("btc_asb_key") or "btc:asb"
+
+
+def btc_wallets():
+    """{clave en la base de datos del panel: lista de scripts} de las carteras BTC: la interna, la de cobro
+    externa y las minadas."""
+    out, net = {}, btc_network()
+    try:
+        out[btc_asb_key()] = _bdk_scripts()
+    except Exception:  # noqa: BLE001
+        pass
+    ext = _extaddr["v"]
+    if ext and ext != DATOS.meta("btc_external"):
+        DATOS.set_meta("btc_external", ext)   # para seguirla tras reiniciar el panel aunque el asb no responda
+    for a in [ext or DATOS.meta("btc_external")] + [m.get("address") for m in mined_btc()]:
+        if a and "btc:" + a not in out:
+            try:
+                out["btc:" + a] = [BS.script_for(a, net)]
+            except Exception:  # noqa: BLE001
+                pass
+    return out
+
+
+def collect_btc():
+    url = electrum_url()
+    if not url:
+        _datos.update(btc_error="El ASB no tiene servidor Electrum configurado")
+        return
+    errors = []
+    try:
+        with BS.Electrum(url) as el:
+            h = RC.BtcHistory(el, DATOS.raw_get, DATOS.raw_put)
+            for key, scripts in btc_wallets().items():
+                try:
+                    bal, txs = h.scan(scripts)
+                    DATOS.save_balance(key, "btc", bal["confirmed"] + bal["unconfirmed"], bal["confirmed"])
+                    DATOS.save_txs(key, "btc", txs)
+                    DATOS.prune_unconfirmed(key, [t["txid"] for t in txs])
+                except Exception as e:  # noqa: BLE001
+                    errors.append(f"{key}: {scrub(str(e))[:120]}")
+    except Exception as e:  # noqa: BLE001
+        errors.append(scrub(str(e))[:200])
+    _datos.update(btc_at=int(time.time()), btc_error="; ".join(errors) or None)
+
+
+def _xmr_refreshed(wid, st, transfers):
+    """Tras sincronizar una copia Monero: saldo y movimientos a la base de datos, por la dirección de la cartera."""
+    addr = st.get("address") or (xmr_sources().get(wid) or {}).get("address")
+    if not addr:
+        return
+    DATOS.save_balance("xmr:" + addr, "xmr", st.get("balance"), st.get("unlocked"))
+    if transfers is not None:
+        rows = DB.xmr_transfers(transfers)
+        DATOS.save_txs("xmr:" + addr, "xmr", rows)
+        DATOS.prune_unconfirmed("xmr:" + addr, [t["txid"] for t in rows])
+
+
+XP.on_refresh = _xmr_refreshed
+
+
+def datos_swaps():
+    with _swaps_lock:
+        try:
+            collect_swaps()
+        except Exception as e:  # noqa: BLE001
+            _datos.update(swaps_error=scrub(str(e))[:200])
+
+
+def datos_loop():
+    time.sleep(5)
+    while True:
+        datos_swaps()
+        _datos_wake.wait(DATOS_EVERY)
+        _datos_wake.clear()
+
+
+def btc_loop():
+    """Aparte de los swaps: un Electrum lento no tiene que retrasar la recogida de swaps."""
+    time.sleep(20)
+    while True:
+        with _btc_lock:
+            try:
+                collect_btc()
+            except Exception as e:  # noqa: BLE001
+                _datos.update(btc_at=int(time.time()), btc_error=scrub(str(e))[:200])
+        _btc_wake.wait(BTC_SCAN_EVERY)   # o antes, si se pulsa «Actualizar saldos»
+        _btc_wake.clear()
+
+
+def wallet_db_key(row_key):
+    """Clave de una fila de Wallets («btc:asb», «btc:<id minada>», «xmr:<id>») → clave en la base de datos."""
+    kind, _, wid = str(row_key).partition(":")
+    if kind == "btc":
+        if wid == "asb":
+            return btc_asb_key()
+        m = next((m for m in mined_btc() if m.get("id") == wid), None)
+        return "btc:" + m["address"] if m and m.get("address") else None
+    if kind == "xmr":
+        src = xmr_sources().get(wid) or {}
+        addr = src.get("address") or (XP.snapshot()["wallets"].get(wid) or {}).get("address")
+        return "xmr:" + addr if addr else None
+    return None
+
+
+def movimientos_data(qs):
+    key = wallet_db_key(qs.get("wallet", [""])[0])
+    if not key:
+        return {"txs": [], "balances": [], "note": "Esta cartera aún no tiene dirección conocida."}
+    return {"wallet": key, "kind": key.split(":")[0], "txs": DATOS.txs(key),
+            "balances": DATOS.balances(key, time.time() - 90 * 86400),
+            "btc_at": _datos["btc_at"] or None, "btc_error": _datos["btc_error"], "explorers": EXPLORERS.get()}
 
 VANITY_DIR = HERE / "vanity"
 VANITY_PROCS = int(os.environ.get("VANITY_PROCS", str(max(1, (os.cpu_count() or 4) - 2))))
@@ -3012,7 +3224,11 @@ def use_xmr_wallet(wid, stopped=False, orig_addr=None):
         if (target / f).exists():
             os.replace(target / f, live / f)
     st["xmr_active"] = wid
+    st["xmr_changed_at"] = int(time.time())
     save_wallets_state(st)
+    # El panel tiene que olvidar la cartera anterior: su dirección (en caché 5 min) y los saldos de su copia.
+    _asbaddr.update(v=None, t=0)
+    XP.forget("asb")
     with open(HERE / "backups" / "cambios.log", "a") as fh:
         fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "wallet_xmr": wid, "anterior": cur_id, "direccion": tinfo.get("address")}) + "\n")
     STATUS.invalidate()
@@ -3800,6 +4016,7 @@ def make_backup():
         meta = {"btc_network": btc_network(), "xmr_network": xmr_network(),
                 "peer_id": ((rpc_call("peer_id", pw).get("result") or {}).get("peer_id") if pw else None),
                 "xmr_address": _asb_xmr_address(), "xmr_active": wallets_state().get("xmr_active")}
+        DATOS.checkpoint()   # que datos.sqlite tenga todo (sin depender del -wal)
         man = BK.create(tmp / name, meta, _service_texts(), **backup_sources())
         _log_change({"backup": name, "archivos": len(man["files"]), "bytes": man["total_bytes"]})
         _notify(f"🗄️ Se ha descargado un backup completo del ASB desde el panel ({name}). Contiene las claves de las wallets.")
@@ -3911,6 +4128,7 @@ def _restore_apply(tok, force):
     def before_apply():
         XP.stop()
         XP.paused = True
+        DATOS.shutdown()   # sin -wal pendiente que se aplicara luego a la datos.sqlite restaurada
         WITHDRAWALS.clear_reviews()
         _restore.pop(tok)
 
@@ -3918,9 +4136,11 @@ def _restore_apply(tok, force):
         logs, warning = restoration.restore(r, services=(SERVICE, "simplex-bot"), required=(SERVICE,), previous_dir=prev,
                                             sources=src, before_apply=before_apply)
     except BK.RollbackError as exc:
+        DATOS.reopen()
         raise EditError(str(exc)) from exc
     except restoration.RestoreError as exc:
         XP.paused = False
+        DATOS.reopen()
         raise EditError(str(exc)) from exc
     finally:
         if tok not in _restore:
@@ -4351,6 +4571,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/config": config_data,
             "/api/wallets": wallets_data,
             "/api/swaps": swaps_data,
+            "/api/movimientos": lambda: movimientos_data(qs),
             "/api/node": node_data,
             "/api/conexiones": lambda: conexiones_data(qs.get("publica", ["0"])[0] == "1"),
             "/api/mercado": lambda: market_data(qs.get("force", ["0"])[0] == "1"),
@@ -4461,6 +4682,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         if path == "/api/wallets/sync":  # solo vuelve a leer saldos: no cambia nada
             XP.sync_now()
             btc_balances([m["address"] for m in mined_btc()], force=True)
+            _btc_wake.set()     # historial BTC por Electrum
+            _datos_wake.set()   # swaps
             return self._json(200, {"ok": True})
         if path == "/api/avisos" and data.get("action") == "test":
             try:
@@ -4562,6 +4785,8 @@ if __name__ == "__main__":
     if os.environ.get("AVISOS", "1") != "0":
         AVISOS.start()
     threading.Thread(target=uptime_loop, daemon=True).start()
+    threading.Thread(target=datos_loop, daemon=True).start()
+    threading.Thread(target=btc_loop, daemon=True).start()
     if PUBLIC_PORT:
         threading.Thread(target=public_server, daemon=True).start()
     if not TLS_ON:

@@ -26,7 +26,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-INTERVAL = 600      # entre rondas de sincronización
+INTERVAL = 600      # cada cuánto se sincronizan las carteras de la colección
+INTERVAL_ASB = 120  # y la que usa el ASB (la que cambia con cada swap)
 PREP_TTL = 300      # una transacción preparada se guarda 5 minutos
 LOCK_WAIT = 20      # segundos que se espera a que termine la sincronización de otra cartera
 
@@ -110,6 +111,9 @@ class Pool:
         self.status = {"running": False, "msg": "", "round": None}
         self.prepared = None               # {"id", "revision", "metas", "until"}
         self.wake = threading.Event()
+        self.on_refresh = None             # función(wid, estado, movimientos de get_transfers) tras cada sincronización
+        self._last = {}                    # wid -> hora del último intento de sincronizarla en esta ejecución
+        self._force = False                # sync_now(): la próxima ronda las sincroniza todas
         self._load()
 
     # ---------------------------------------------------------------- estado ---
@@ -135,6 +139,12 @@ class Pool:
         threading.Thread(target=self._loop, daemon=True).start()
 
     def sync_now(self):
+        self._force = True
+        self.wake.set()
+
+    def sync_asb(self):
+        """Que la cartera del ASB se sincronice en la próxima vuelta (un swap acaba de cambiar de estado)."""
+        self._last.pop("asb", None)
         self.wake.set()
 
     # ------------------------------------------------------------------- RPC ---
@@ -232,6 +242,16 @@ class Pool:
                 p.kill()
         self.wake.set()
 
+    def forget(self, wid):
+        """La cartera `wid` ha cambiado (el ASB usa otra wallet): borra sus saldos guardados y corta la
+        sincronización en curso para que la siguiente ronda copie y sincronice la nueva."""
+        self.state[wid] = {}
+        self._last.pop(wid, None)
+        if self.prepared and self.prepared.get("id") == wid:
+            self.prepared = None    # una retirada revisada con la cartera anterior ya no vale
+        self._save()
+        self.restart()
+
     def stop(self):
         with self.lock:
             self._kill()
@@ -245,6 +265,10 @@ class Pool:
         if not (Path(src) / "asb-wallet.keys").exists():
             raise XmrError("No tiene archivos de wallet (asb-wallet.keys)")
         if _sha(Path(src) / "asb-wallet.keys") != _sha(keys):
+            # Otra cartera (p. ej. el ASB cambió de wallet): fuera la caché y los saldos de la anterior.
+            # (_open ya la ha cerrado antes de llamar aquí.)
+            self.state[wid] = {}
+            self._save()
             cache.unlink(missing_ok=True)
             shutil.copy2(Path(src) / "asb-wallet.keys", keys)
             os.chmod(keys, 0o600)
@@ -253,7 +277,7 @@ class Pool:
                 os.chmod(cache, 0o600)
 
     def _open(self, wid, src, expected=None):
-        if self.open_id == wid:
+        if self.open_id == wid and _sha(Path(src) / "asb-wallet.keys") == _sha(self.dir / "w" / f"{wid}.keys"):
             return
         if self.open_id:
             try:
@@ -270,6 +294,12 @@ class Pool:
             self.call("open_wallet", {"filename": wid, "password": ""}, timeout=300)
         self.open_id = wid
         addr = self.call("get_address", {"account_index": 0}).get("address")
+        st = self.state.setdefault(wid, {})
+        if addr and st.get("address") != addr:
+            # saldos de otra cartera, o guardados sin dirección por una versión anterior: no valen para esta
+            self.state[wid] = st = {}
+        if addr:
+            st["address"] = addr
         if expected and addr and addr != expected:
             self.call("close_wallet", {}, timeout=60)
             self.open_id = None
@@ -284,6 +314,17 @@ class Pool:
             h = self.call("get_height").get("height")
             st.update(balance=int(b.get("balance", 0)), unlocked=int(b.get("unlocked_balance", 0)), height=h,
                       synced=int(time.time()), error=None)
+            self._last[wid] = time.time()
+            if self.on_refresh:
+                try:
+                    tr = self.call("get_transfers", {"in": True, "out": True, "pending": True, "pool": True, "failed": True,
+                                                     "account_index": 0, "all_accounts": False}, timeout=120)
+                except Exception:  # noqa: BLE001
+                    tr = None
+                try:
+                    self.on_refresh(wid, dict(st), tr)
+                except Exception:  # noqa: BLE001
+                    pass
             try:
                 self.call("store", {}, timeout=120)
             except Exception:  # noqa: BLE001
@@ -300,10 +341,14 @@ class Pool:
                 self.round()
             except Exception as e:  # noqa: BLE001
                 self.status.update(msg=str(e)[:300])
-            self.wake.wait(INTERVAL)
+            self.wake.wait(INTERVAL_ASB)
             self.wake.clear()
 
-    def round(self):
+    def _due(self, wid, force):
+        """La del ASB cada INTERVAL_ASB; las demás cada INTERVAL (o todas si se pidió sincronizar ya)."""
+        return force or time.time() - self._last.get(wid, 0) >= (INTERVAL_ASB if wid == "asb" else INTERVAL) - 5
+
+    def round(self, force=None):
         _url, _login, _bin, on = self.config()
         srcs = self.sources()
         for k in [k for k in self.state if k not in srcs]:
@@ -318,10 +363,15 @@ class Pool:
             self.prepared = None
             self._ensure_rpc()
             self.status.update(running=True, msg="", round=int(time.time()))
+        if force is None:
+            force, self._force = self._force, False
         for wid, s in srcs.items():
+            if not self._due(wid, force):
+                continue
             with self.lock:
                 if self.paused or (self.prepared and self.prepared["until"] > time.time()):
                     return
+                self._last[wid] = time.time()
                 try:
                     self._ensure_rpc()
                     self._open(wid, s["dir"], s.get("address"))
@@ -398,7 +448,8 @@ class Pool:
         if not metas or not all(metas):
             raise XmrError("monero-wallet-rpc no devolvió la transacción preparada")
         revision = secrets.token_urlsafe(16)
-        self.prepared = {"id": wid, "revision": revision, "metas": metas, "until": time.time() + PREP_TTL}
+        self.prepared = {"id": wid, "revision": revision, "metas": metas, "until": time.time() + PREP_TTL,
+                         "address": self.state.get(wid, {}).get("address")}
         st = self.state.get(wid, {})
         return {"revision": revision, "amount": sum(amounts), "amounts": list(amounts), "fee": sum(fees), "count": len(metas),
                 "balance": st.get("balance"), "unlocked": st.get("unlocked"), **extra}
@@ -412,6 +463,8 @@ class Pool:
             self.prepared = None
             self._ensure_rpc()
             self._open(wid, srcs[wid]["dir"], srcs[wid].get("address"))
+            if p.get("address") and self.state.get(wid, {}).get("address") != p["address"]:
+                raise XmrError("La cartera ha cambiado desde que se revisó la transacción: vuelve a revisar")
             out = [self.call("relay_tx", {"hex": m}, timeout=120).get("tx_hash") for m in p["metas"]]
             try:
                 self._refresh(wid, timeout=300)

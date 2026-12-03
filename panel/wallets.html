@@ -73,6 +73,10 @@
   .subtabs button.on { color: var(--text); border-bottom-color: var(--accent); }
   .wd input.parts { flex: 0 0 80px; margin: 0; }
   .pane { display: contents; } .pane[hidden] { display: none; }
+  .movs { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .movs table { width: 100%; font-size: 13px; }
+  .movs .num { text-align: right; white-space: nowrap; }
+  .movs .in { color: var(--ok); } .movs .out { color: var(--bad); }
 </style>
 </head>
 <body>
@@ -261,14 +265,54 @@ function allCard(d) {
   const syncTxt = !w.xmr_sync_on ? 'Sincronización Monero desactivada (<a href="/panel">Configuración → Panel</a>).'
     : !w.xmr_rpc ? "Para el saldo de las carteras Monero falta <code>monero-wallet-rpc</code> (<code>scripts/instalar-monero-cli.sh</code>)."
     : !w.xmr_node ? "Para el saldo de las carteras Monero hace falta un nodo Monero (daemon_url o el de reserva en Nodo)."
-    : sy.msg ? `Monero: ${esc(sy.msg)}` : sy.round ? `Monero: última ronda ${ago(sy.round)}; se repite cada 10 min.` : "Monero: la primera ronda empieza en unos segundos.";
+    : sy.msg ? `Monero: ${esc(sy.msg)}` : sy.round ? `Monero: última ronda ${ago(sy.round)}; la cartera del ASB se sincroniza cada 2 min y las demás cada 10.` : "Monero: la primera ronda empieza en unos segundos.";
   const sel = rows.find(x => x.key === SEL);
   return `<section class="card wide" id="allw"><h2>Todas las carteras</h2>
     <div class="scroll"><table class="allt"><thead><tr><th></th><th>Moneda</th><th>Cartera</th><th>Dirección</th><th class="num">Saldo</th><th class="num">Disponible</th><th>Estado</th></tr></thead>
       <tbody>${tr || '<tr><td colspan="7" class="empty">Sin carteras.</td></tr>'}</tbody></table></div>
     <div class="actions"><button class="btn" data-w="sync">Actualizar saldos</button><span class="sub">${syncTxt} BTC minado: saldo del servidor Electrum del ASB${w.electrum ? ` (<code>${esc(w.electrum)}</code>)` : ""}.</span></div>
-    ${sel ? formBox(d, sel) : '<div class="hint">Elige una cartera en la tabla para retirar sus fondos. «Disponible»: confirmado (BTC) o desbloqueado (XMR).</div>'}
+    ${sel ? formBox(d, sel) + movBox(sel) : '<div class="hint">Elige una cartera en la tabla para retirar sus fondos y ver sus movimientos. «Disponible»: confirmado (BTC) o desbloqueado (XMR).</div>'}
   </section>`;
+}
+
+// Movimientos de la cartera elegida: los guarda el panel en su base de datos (copias Monero y Electrum).
+let MOV = { key: null, d: null, at: 0, all: false };
+function movBox(x) {
+  if (MOV.key !== x.key || !MOV.d) return `<div class="movs" id="movs"><div class="label">Movimientos</div><div class="hint">Cargando…</div></div>`;
+  const d = MOV.d, txs = d.txs || [], ex = (d.explorers || {})[x.kind] || {};
+  const link = (t) => ex.root && ex.tx ? `<a href="${esc(ex.root + "/" + ex.tx + "/" + encodeURIComponent(t))}" target="_blank" rel="noopener noreferrer" class="mono">${short(t)}</a>`
+    : `<span class="mono" title="${esc(t)}">${short(t)}</span>`;
+  const st = { ok: "", pending: '<span class="pill warn">pendiente</span>', pool: '<span class="pill warn">sin confirmar</span>', failed: '<span class="pill bad">fallida</span>' };
+  const when = (t) => (t.time || t.first_seen) ? new Date((t.time || t.first_seen) * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "—";
+  const shown = MOV.all ? txs : txs.slice(0, 25);
+  const rows = shown.map(t => `<tr><td class="mono" style="white-space:nowrap">${esc(when(t))}</td>
+      <td class="${t.direction}">${t.direction === "in" ? "Entrada" : "Salida"}</td>
+      <td class="num mono ${t.direction}">${t.direction === "in" ? "+" : "−"}${amt(x, t.amount)}</td>
+      <td class="num mono sub">${t.fee != null ? amt(x, t.fee) : ""}</td>
+      <td>${link(t.txid)} ${copyBtn(t.txid)} ${st[t.status] || ""}</td></tr>`).join("");
+  const bal = d.balances || [], cut = Date.now() / 1000 - 30 * 86400;
+  const at30 = bal.filter(b => b.at <= cut).pop();   // el saldo que tenía hace 30 días (el último punto anterior)
+  const since = at30 ? ` Hace 30 días el saldo era ${amt(x, at30.balance)} ${U(x.kind)}.`
+    : bal.length ? ` El panel guarda su saldo desde el ${esc(new Date(bal[0].at * 1000).toLocaleDateString("es-ES"))} (${amt(x, bal[0].balance)} ${U(x.kind)}).` : "";
+  const src = x.kind === "xmr" ? "de la copia de la cartera que sincroniza el panel"
+    : `del servidor Electrum${d.btc_at ? `, revisado ${ago(d.btc_at)}` : ""}${d.btc_error ? ` (aviso: ${esc(d.btc_error)})` : ""}`;
+  return `<div class="movs" id="movs"><div class="label">Movimientos</div>
+    ${d.note ? `<div class="hint">${esc(d.note)}</div>` : !txs.length ? '<div class="hint">Todavía no hay movimientos guardados de esta cartera.</div>'
+      : `<div class="scroll"><table><thead><tr><th>Fecha</th><th>Tipo</th><th class="num">Importe</th><th class="num">Comisión</th><th>Transacción</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+        ${txs.length > 25 ? `<button class="btn" data-w="movall">${MOV.all ? "Ver solo los últimos 25" : `Ver los ${txs.length}`}</button>` : ""}`}
+    <div class="sub">Guardados por el panel, ${src}.${since}</div></div>`;
+}
+async function loadMov(force) {
+  const key = SEL;
+  if (!key || (!force && MOV.key === key && Date.now() - MOV.at < 30000)) return;
+  try {
+    const d = await (await fetch("/api/movimientos?wallet=" + encodeURIComponent(key), { cache: "no-store" })).json();
+    if (key !== SEL) return;
+    MOV = { key, d, at: Date.now(), all: MOV.key === key && MOV.all };
+    const el = $("#movs"), x = ((LAST || {}).all || []).find(r => r.key === key);
+    if (el && x) el.outerHTML = movBox(x);
+  } catch { /* se reintenta en el próximo refresco */ }
 }
 
 function formBox(d, x) {
@@ -382,10 +426,12 @@ document.addEventListener("click", async (e) => {
   if (ft) { if (FT !== ft) { FT = ft; formBusy = !!(WP || SP); render(LAST); } return; }
   const act = e.target.dataset?.w;
   if (!act) return;
+  if (act === "movall") { MOV.all = !MOV.all; const x = ((LAST || {}).all || []).find(r => r.key === SEL); const el = $("#movs"); if (el && x) el.outerHTML = movBox(x); return; }
   if (act === "sync") {
     e.target.disabled = true;
     await fetch("/api/wallets/sync", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: "{}" });
-    setTimeout(load, 3000);
+    setTimeout(() => { load(); loadMov(true); }, 3000);
+    setTimeout(() => loadMov(true), 20000);   // el historial BTC por Electrum tarda algo más
   } else if (act === "preview") {
     wfSave();
     const address = WF.sel && WF.sel !== "__otra" ? WF.sel : WF.addr.trim();
@@ -533,6 +579,7 @@ function render(d) {
     : "No puede mover fondos: lo único que se puede cambiar aquí es el destino del cobro BTC, con contraseña."}</div></section>`;
   $("#app").innerHTML = html;
   $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")} · se refresca cada 30 s`;
+  loadMov();
 }
 
 document.addEventListener("click", async (e) => {
@@ -550,6 +597,7 @@ async function load() {
 }
 load();
 setInterval(() => { if (!formBusy) load(); }, 30000);
+setInterval(() => { if (formBusy) loadMov(true); }, 30000);   // con el formulario abierto la página no se redibuja, los movimientos sí
 </script>
 </body>
 </html>

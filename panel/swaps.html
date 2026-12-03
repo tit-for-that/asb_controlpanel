@@ -82,7 +82,7 @@ function render() {
   let html = "";
   if (!d.configured) { $("#app").innerHTML = `<section class="card wide"><div class="notice">RPC sin configurar.</div></section>`; return; }
   if (d.error) { $("#app").innerHTML = `<section class="card wide"><span class="pill bad">error</span><div class="detail">${esc(d.error)}</div></section>`; return; }
-  const swaps = d.swaps.slice().sort((a, b) => String(pick(b, "start_date") || "").localeCompare(String(pick(a, "start_date") || "")));
+  const swaps = d.swaps.slice();   // ya vienen ordenados por fecha (el panel los ordena por la fecha real)
   const counts = {};
   swaps.forEach(s => { const k = kind(stateOf(s))[0]; counts[k] = (counts[k] || 0) + 1; });
   const tile = (t, v) => `<section class="card"><h2>${t}</h2><div class="big">${v}</div></section>`;
@@ -123,7 +123,8 @@ function render() {
         <td class="mono">${amount(pick(s, "xmr_amount"), "XMR", 1e12)}</td><td class="mono price">${fmtRate(rateBtc(s))}</td>
         <td><span class="pill ${c}">${esc(k)}</span> <span class="sub">${esc(st || "")}</span></td></tr>`;
       if (!open.has(id)) return row;
-      const xmrTx = (DATA.xmr_lock_txids || {})[id];
+      const P = s._panel || {};
+      const xmrTx = P.xmr_lock_txid ? { txid: P.xmr_lock_txid, sent: P.xmr_lock_sent !== false } : (DATA.xmr_lock_txids || {})[id];
       const redeemed = k === "completado", punished = /punished/i.test(st || "");
       const f = (label, html) => `<div><span>${label}</span>${html}</div>`;
       const fee = pick(s, "btc_redeem_fee");
@@ -141,8 +142,10 @@ function render() {
         f("Comisión del cobro", typeof fee === "number" ? `${fee.toLocaleString("es-ES")} sats` : "—"),
         ...(punished ? [f("Tx BTC de castigo (punish)", exLink("btc", "tx", pick(s, "btc_punish_txid")))] : []),
         f("Peer del cliente", `<code>${esc(pick(s, "peer_id") || "—")}</code>`),
+        ...(P.events && P.events.length ? [f("Estados vistos por el panel", P.events.map(e =>
+          `<div class="sub"><span class="mono">${esc(new Date(e.at * 1000).toLocaleString("es-ES"))}</span> · ${esc(e.state || "—")}</div>`).join(""))] : []),
       ].join("");
-      const raw = Object.entries(s).map(([key, v]) => `<div><span>${esc(key)}</span><code>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</code></div>`).join("");
+      const raw = Object.entries(s).filter(([key]) => key !== "_panel").map(([key, v]) => `<div><span>${esc(key)}</span><code>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</code></div>`).join("");
       const mercy = k === "retenido" ? `<div class="mercy"><b>Depósito anti-spam retenido.</b>
           <input type="password" class="field" id="pw-${esc(id)}" placeholder="Contraseña de asb-controller" autocomplete="new-password">
           <button class="btn primary" data-mercy="${esc(id)}">Devolver depósito</button><span id="m-${esc(id)}"></span></div>` : "";
@@ -152,7 +155,9 @@ function render() {
 
   html += `<section class="card wide"><h2>Historial de swaps</h2><div class="filters">${filt}</div>${table}</section>`;
   $("#app").innerHTML = html;
-  $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")} · se refresca cada 20 s`;
+  const src = { rpc: "del asb", "asb-db": "de la base de datos del asb (el asb no responde)" }[d.source] || "";
+  $("#meta").textContent = (d.updated ? `Datos guardados en el panel · recogidos ${src} a las ${new Date(d.updated * 1000).toLocaleTimeString("es-ES")}`
+    : "Datos guardados en el panel") + (d.warning ? ` · aviso: ${d.warning}` : "") + " · se refresca cada 20 s";
 }
 
 document.addEventListener("click", async (e) => {

@@ -18,6 +18,9 @@ panel/gpu-worker/
 # Historiales y cachés
 panel/node-history.jsonl
 panel/price-history.jsonl
+panel/datos.sqlite
+panel/datos.sqlite-wal
+panel/datos.sqlite-shm
 panel/updates-cache.json
 panel/node-backup.json
 *.tmp
