@@ -2419,6 +2419,28 @@ XP.on_refresh = _xmr_refreshed
 import precios as PR  # noqa: E402
 
 PRECIOS = PR.Prices(DATOS)
+
+import compra_xmr as CPX  # noqa: E402
+
+
+def _compra_electrum():
+    urls = flatten(effective_config() or {}).get("bitcoin.electrum_rpc_urls") or []
+    urls = [urls] if isinstance(urls, str) else urls
+    return [u for u in urls if not (urlsplit(u if "://" in u else "tcp://" + u).hostname or "").endswith(".onion")]
+
+
+def _compra_monero_node():
+    base, cred = xmr_daemon()
+    return base if base and not cred else None   # con usuario y contraseña, la herramienta usa sus nodos
+
+
+COMPRA = CPX.Compra(HERE / "compra-xmr", HERE, network=btc_network, electrum_urls=_compra_electrum,
+                    monero_node=_compra_monero_node, xmr_address=_asb_xmr_address,
+                    validate_btc=lambda a: RT.validate_btc(a, btc_network()),
+                    check_withdraw=lambda a, sats: WD.check("btc", a, sats),
+                    withdraw_enabled=lambda: PS.get()["withdraw_btc"], record=WD.record,
+                    reserve=lambda key, sats: WD.reserve(key, "btc", sats), release=WD.release,
+                    log_change=_log_change, notify=_notify)
 # El ASB puede usar este precio como una fuente más: el panel contesta como Exolix en 127.0.0.1 (0 = no).
 try:
     FEED_PORT = int(os.environ.get("PANEL_FEED_PORT", "8098"))
@@ -3805,7 +3827,8 @@ def needs_asb_password(path, data):
     """Acciones que piden SIEMPRE la contraseña de asb-controller, aunque esté desactivada para el resto:
     mover fondos, cambiar a dónde van, cambiar de wallet, ver claves y los ajustes del panel."""
     if not PS.get()["asb_password"]:
-        if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes", "/api/backup", "/api/backup/restore", "/api/config/raw"):
+        if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes", "/api/backup", "/api/backup/restore", "/api/config/raw",
+                    "/api/compra"):
             return True
         if path == "/api/identity" and data.get("action") in ("use_wallet", "use_internal_btc", "reveal", "trash", "fix_height"):
             return True
@@ -4611,6 +4634,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/node": node_data,
             "/api/conexiones": lambda: conexiones_data(qs.get("publica", ["0"])[0] == "1"),
             "/api/mercado": lambda: market_data(qs.get("force", ["0"])[0] == "1"),
+            "/api/compra": lambda: COMPRA.state(),
             "/api/identity": identity_data,
             "/api/avisos": avisos_data,
             "/api/ajustes": ajustes_data,
@@ -4747,6 +4771,11 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, config_raw_action(data))
             if path == "/api/withdraw":
                 return self._json(200, withdraw_action(data))
+            if path == "/api/compra":
+                try:
+                    return self._json(200, COMPRA.act(data))
+                except CPX.CompraError as e:
+                    return self._json(400, {"error": str(e)})
             if path == "/api/ajustes":
                 return self._json(200, ajustes_action(data))
             if path == "/api/backup/restore":
@@ -4823,6 +4852,8 @@ if __name__ == "__main__":
     threading.Thread(target=uptime_loop, daemon=True).start()
     threading.Thread(target=datos_loop, daemon=True).start()
     threading.Thread(target=PRECIOS.loop, daemon=True).start()
+    # Vigilante de la compra de XMR: reanuda los swaps sin terminar (tras un reinicio o un corte), con margen al arrancar.
+    threading.Thread(target=lambda: (CPX.ensure_bin(HERE), time.sleep(45), COMPRA.supervise()), daemon=True).start()
     if FEED_PORT:
         PR.serve_feed(PRECIOS, FEED_PORT)
     threading.Thread(target=btc_loop, daemon=True).start()

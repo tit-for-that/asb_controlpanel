@@ -48,3 +48,7 @@ panel/ajustes.json
 panel/exploradores.json
 panel/xmr-retiro/
 panel/xmr-sync/
+# Comprar XMR: monedero, swaps y registros de la herramienta swap-compra; y el binario
+panel/compra-xmr/
+bin/swap-compra
+bin/swap-compra.tmp

@@ -1,0 +1,414 @@
+diff --git a/swap/src/cli/api/request.rs b/swap/src/cli/api/request.rs
+index 072f77d..0a8ab24 100644
+--- a/swap/src/cli/api/request.rs
++++ b/swap/src/cli/api/request.rs
+@@ -76,7 +76,36 @@ impl Request for BuyXmrArgs {
+         let swap_id = Uuid::new_v4();
+         let swap_span = get_swap_tracing_span(swap_id);
+ 
+-        buy_xmr(self, swap_id, ctx).instrument(swap_span).await
++        buy_xmr(self, swap_id, ctx, None).instrument(swap_span).await
++    }
++}
++
++/// Chooses the maker without the GUI: only offers from `peer_id` are accepted,
++/// and only if their price is at most `max_price` (BTC per XMR) when one is given.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct AutoSelectMaker {
++    pub peer_id: PeerId,
++    pub max_price: Option<bitcoin::Amount>,
++}
++
++/// `buy_xmr` for the command line: the maker is picked by [`AutoSelectMaker`]
++/// instead of an approval request to the GUI.
++#[derive(Debug)]
++pub struct BuyXmrAutoArgs {
++    pub args: BuyXmrArgs,
++    pub auto_select: AutoSelectMaker,
++}
++
++impl Request for BuyXmrAutoArgs {
++    type Response = ();
++
++    async fn request(self, ctx: Arc<Context>) -> Result<Self::Response> {
++        let swap_id = Uuid::new_v4();
++        let swap_span = get_swap_tracing_span(swap_id);
++
++        buy_xmr(self.args, swap_id, ctx, Some(self.auto_select))
++            .instrument(swap_span)
++            .await
+     }
+ }
+ 
+@@ -1059,9 +1088,17 @@ pub async fn buy_xmr(
+     buy_xmr: BuyXmrArgs,
+     swap_id: Uuid,
+     context: Arc<Context>,
++    auto_select: Option<AutoSelectMaker>,
+ ) -> Result<(), anyhow::Error> {
+     let _span = get_swap_tracing_span(swap_id);
+ 
++    tracing::info!(
++        %swap_id,
++        auto_select_peer_id = ?auto_select.as_ref().map(|a| a.peer_id.to_string()),
++        auto_select_max_price = ?auto_select.as_ref().and_then(|a| a.max_price).map(|p| p.to_string()),
++        "Starting buy_xmr"
++    );
++
+     let BuyXmrArgs {
+         bitcoin_change_address,
+         monero_receive_pool,
+@@ -1195,7 +1232,39 @@ pub async fn buy_xmr(
+             tauri_handle_for_determine,
+             swap_id,
+             enable_apollo.then(|| apollo_fee_rx.clone()),
+-            |quote_with_address| {
++            move |quote_with_address| {
++                if let Some(auto_select) = auto_select.clone() {
++                    return Box::new(async move {
++                        let quote = &quote_with_address.quote;
++                        let peer_matches = quote_with_address.peer_id == auto_select.peer_id;
++                        let price_ok = auto_select
++                            .max_price
++                            .is_none_or(|max_price| quote.price <= max_price);
++
++                        if peer_matches && price_ok {
++                            tracing::info!(
++                                %swap_id,
++                                peer_id = %quote_with_address.peer_id,
++                                multiaddr = %quote_with_address.multiaddr,
++                                price = %quote.price,
++                                min_quantity = %quote.min_quantity,
++                                max_quantity = %quote.max_quantity,
++                                "Automatically selected maker"
++                            );
++                        } else if peer_matches {
++                            tracing::info!(
++                                %swap_id,
++                                peer_id = %quote_with_address.peer_id,
++                                price = %quote.price,
++                                max_price = ?auto_select.max_price.map(|p| p.to_string()),
++                                "Not selecting maker: price is above --max-price"
++                            );
++                        }
++
++                        Ok(peer_matches && price_ok)
++                    }) as Box<dyn Future<Output = Result<bool>> + Send>;
++                }
++
+                 let tauri_handle_clone = tauri_handle_for_selection.clone();
+                 Box::new(async move {
+                     let details = SelectMakerDetails {
+diff --git a/swap/src/cli/command.rs b/swap/src/cli/command.rs
+index 37b338a..7dd9969 100644
+--- a/swap/src/cli/command.rs
++++ b/swap/src/cli/command.rs
+@@ -1,12 +1,17 @@
+ use crate::cli::api::Context;
+ use crate::cli::api::request::{
+-    BalanceArgs, CancelAndRefundArgs, ExportBitcoinWalletArgs, GetConfigArgs, GetHistoryArgs,
++    AutoSelectMaker, BalanceArgs, BuyXmrArgs, BuyXmrAutoArgs, CancelAndRefundArgs,
++    ExportBitcoinWalletArgs, GetBitcoinAddressArgs, GetConfigArgs, GetHistoryArgs,
+     MoneroRecoveryArgs, Request, ResumeSwapArgs, WithdrawBtcArgs,
+ };
+-use anyhow::Result;
++use crate::monero::MoneroAddressPool;
++use anyhow::{Context as _, Result, bail};
+ use bitcoin::address::NetworkUnchecked;
+ use bitcoin_wallet::{Amount, bitcoin_address};
++use libp2p::PeerId;
+ use libp2p::core::Multiaddr;
++use serde_json::json;
++use swap_p2p::libp2p_ext::{MultiAddrExt, MultiAddrVecExt};
+ use std::ffi::OsString;
+ use std::path::PathBuf;
+ use std::sync::Arc;
+@@ -23,6 +28,46 @@ const DEFAULT_ELECTRUM_RPC_URL: &str = "ssl://blockstream.info:700";
+ pub const DEFAULT_ELECTRUM_RPC_URL_TESTNET: &str = "tcp://electrum.blockstream.info:60001";
+ 
+ const DEFAULT_BITCOIN_CONFIRMATION_TARGET: u16 = 1;
++
++/// The rendezvous points the GUI uses by default (src-gui/src/store/defaults.ts, 5.1.0).
++const DEFAULT_RENDEZVOUS_POINTS: &[&str] = &[
++    "/dns4/discovery.eigenwallet.org/tcp/443/wss/p2p/12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw",
++    "/onion3/3xl2zfur4tpebogsrgn3l7l2illzkhwi3755jplmycmn4q77nxsrl6qd:8888/p2p/12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw",
++    "/dns4/rendezvous.atomicworld.fun/tcp/443/wss/p2p/12D3KooWMc39w7bZz4RLmJKuUiK9YkbKoEHACZWcL71XNns5dPuD",
++    "/onion3/m2iuwp3fvdlqtlqqaz3egrzjl5uehmdhjgmzhznvjoudljl2xzjaomyd:8890/p2p/12D3KooWMc39w7bZz4RLmJKuUiK9YkbKoEHACZWcL71XNns5dPuD",
++    "/dns4/dht.stealthswap.ninja/tcp/443/wss/p2p/12D3KooWGjcxdpsEWspGGwkQJ9BRJQjtBQFsLk36zJxrXSBPQWov",
++    "/onion3/m6rboz5lv4wxldgybgox4pr4s6xci3h2exi5nogxaox762xji2gokuad:8891/p2p/12D3KooWGjcxdpsEWspGGwkQJ9BRJQjtBQFsLk36zJxrXSBPQWov",
++    "/dns4/discovery2.eigenwallet.org/tcp/443/wss/p2p/12D3KooWA6cnqJpVnreBVnoro8midDL9Lpzmg8oJPoAGi7YYaamE",
++    "/onion3/av2jauifny7dgpvzhsnhra3cwivf6ofaefxvwhhuh5y7hsolabehhaad:8888/p2p/12D3KooWA6cnqJpVnreBVnoro8midDL9Lpzmg8oJPoAGi7YYaamE",
++    "/dns4/p2p.myexchange.cash/tcp/443/wss/p2p/12D3KooWQQeUXdMkwJo8zESkKo7xek7NtVgqh1Q4RPnJCTmESX1Z",
++];
++
++/// Groups the rendezvous multiaddrs by peer id. Without any, the GUI defaults are used.
++fn rendezvous_points_or_default(points: Vec<Multiaddr>) -> Result<Vec<(PeerId, Vec<Multiaddr>)>> {
++    let points = if points.is_empty() {
++        DEFAULT_RENDEZVOUS_POINTS
++            .iter()
++            .map(|addr| addr.parse::<Multiaddr>())
++            .collect::<Result<Vec<_>, _>>()
++            .context("Invalid default rendezvous point")?
++    } else {
++        points
++    };
++
++    for point in &points {
++        if point.extract_peer_id().is_none() {
++            bail!("Rendezvous point {point} has no /p2p/<peer id> part");
++        }
++    }
++
++    Ok(points.extract_peer_addresses())
++}
++
++/// Parses an amount given in BTC without a unit, e.g. `0.0065`.
++fn parse_btc(s: &str) -> Result<Amount> {
++    Amount::from_str_in(s.trim(), bitcoin::Denomination::Bitcoin)
++        .with_context(|| format!("Failed to parse {s} as an amount in BTC"))
++}
+ pub const DEFAULT_BITCOIN_CONFIRMATION_TARGET_TESTNET: u16 = 1;
+ 
+ /// Represents the result of parsing the command-line parameters.
+@@ -200,6 +245,154 @@ async fn apply_defaults(
+ 
+             MoneroRecoveryArgs { swap_id }.request(context).await?;
+         }
++        CliCommand::DepositAddress { bitcoin } => {
++            ContextBuilder::new(is_testnet)
++                .with_bitcoin(bitcoin)
++                .with_data_dir(data)
++                .with_json(json)
++                .build(context.clone())
++                .await?;
++
++            let response = GetBitcoinAddressArgs.request(context).await?;
++            println!("{}", json!({ "address": response.address.to_string() }));
++        }
++        CliCommand::ListSellers {
++            rendezvous_point,
++            wait_secs,
++            tor,
++            bitcoin,
++        } => {
++            let rendezvous_points = rendezvous_points_or_default(rendezvous_point)?;
++
++            // The event loop (rendezvous discovery and quotes) only exists with a Bitcoin wallet.
++            ContextBuilder::new(is_testnet)
++                .with_tor(tor.enable_tor)
++                .with_bitcoin(bitcoin)
++                .with_rendezvous_points(rendezvous_points)
++                .with_data_dir(data)
++                .with_json(json)
++                .build(context.clone())
++                .await?;
++
++            let event_loop_handle = context.try_get_event_loop_handle().await?;
++            let quotes_rx = event_loop_handle.cached_quotes();
++
++            tracing::info!(wait_secs, "Waiting for makers to be discovered and to send quotes");
++            tokio::time::sleep(std::time::Duration::from_secs(wait_secs)).await;
++
++            let quotes = quotes_rx.borrow().clone();
++            let sellers: Vec<serde_json::Value> = quotes
++                .iter()
++                .map(|q| {
++                    json!({
++                        "peer_id": q.peer_id.to_string(),
++                        "multiaddr": q.multiaddr.to_string(),
++                        "price": q.quote.price.to_btc(),
++                        "min_quantity": q.quote.min_quantity.to_btc(),
++                        "max_quantity": q.quote.max_quantity.to_btc(),
++                        "price_sat": q.quote.price.to_sat(),
++                        "min_quantity_sat": q.quote.min_quantity.to_sat(),
++                        "max_quantity_sat": q.quote.max_quantity.to_sat(),
++                        "version": q.version.as_ref().map(|v| v.to_string()),
++                    })
++                })
++                .collect();
++
++            tracing::info!(count = sellers.len(), "Makers with a quote");
++            println!("{}", serde_json::Value::Array(sellers));
++        }
++        CliCommand::BuyXmr {
++            seller_peer_id,
++            seller,
++            receive_address,
++            change_address,
++            max_price,
++            max_offer_difference,
++            no_apollo,
++            rendezvous_point,
++            bitcoin,
++            monero,
++            tor,
++        } => {
++            let receive_address =
++                swap_serde::monero::address::validate_is_testnet(receive_address, is_testnet)?;
++
++            if let Some(seller) = &seller {
++                match seller.extract_peer_id() {
++                    Some(peer_id) if peer_id == seller_peer_id => {}
++                    Some(peer_id) => bail!(
++                        "--seller has peer id {peer_id} but --seller-peer-id is {seller_peer_id}"
++                    ),
++                    None => bail!("--seller must include a /p2p/<peer id> part"),
++                }
++            }
++
++            let rendezvous_points = rendezvous_points_or_default(rendezvous_point)?;
++
++            ContextBuilder::new(is_testnet)
++                .with_tor(tor.enable_tor)
++                .with_bitcoin(bitcoin)
++                .with_monero(monero)
++                .with_rendezvous_points(rendezvous_points)
++                .with_data_dir(data)
++                .with_json(json)
++                .build(context.clone())
++                .await?;
++
++            if let Some(seller) = seller {
++                let mut event_loop_handle = context.try_get_event_loop_handle().await?;
++                event_loop_handle
++                    .queue_peer_address(seller_peer_id, seller.clone())
++                    .await?;
++                tracing::info!(peer_id = %seller_peer_id, %seller, "Added seller address");
++            }
++
++            let bitcoin_wallet = context.try_get_bitcoin_wallet().await?;
++            if let Err(error) = bitcoin_wallet.sync().await {
++                tracing::warn!(%error, "Failed to sync the internal Bitcoin wallet");
++            }
++            let balance = bitcoin_wallet.balance_split().await;
++            match balance {
++                Ok(split) => tracing::info!(
++                    total = %split.total,
++                    spendable = %split.spendable,
++                    "Internal Bitcoin wallet balance. The swap starts once the maker's quote fits what the wallet can spend"
++                ),
++                Err(error) => tracing::warn!(%error, "Failed to read the internal Bitcoin wallet balance"),
++            }
++
++            let enable_apollo = !no_apollo;
++            if enable_apollo {
++                // Without the GUI nobody else publishes the Apollo transaction, so the
++                // manager runs for as long as this process does.
++                let db = context.try_get_db().await?;
++                let config = context.try_get_config().await?;
++                let (apollo, _manager_task) =
++                    crate::protocol::bob::apollo::spawn_apollo_manager(
++                        bitcoin_wallet.clone(),
++                        db,
++                        crate::protocol::bob::apollo::ApolloManagerConfig::new(
++                            config.env_config.bitcoin_apollo_rebroadcast_interval,
++                        ),
++                    );
++                *context.apollo.write().await = Some(apollo);
++            }
++
++            BuyXmrAutoArgs {
++                args: BuyXmrArgs {
++                    bitcoin_change_address: change_address,
++                    monero_receive_pool: MoneroAddressPool::from(receive_address),
++                    enable_apollo,
++                    max_offer_difference_to_quote_percent: max_offer_difference,
++                },
++                auto_select: AutoSelectMaker {
++                    peer_id: seller_peer_id,
++                    max_price,
++                },
++            }
++            .request(context)
++            .await?;
++        }
+     }
+     Ok(())
+ }
+@@ -320,6 +513,86 @@ enum CliCommand {
+         #[structopt(flatten)]
+         swap_id: SwapId,
+     },
++    /// Prints a new address of the internal Bitcoin wallet as JSON: {"address": "..."}
++    DepositAddress {
++        #[structopt(flatten)]
++        bitcoin: Bitcoin,
++    },
++    /// Discovers makers at rendezvous points and prints their quotes as a JSON array
++    ListSellers {
++        #[structopt(
++            long = "rendezvous-point",
++            help = "Rendezvous point multiaddr with a /p2p/ part. Repeatable. Defaults to the GUI's list"
++        )]
++        rendezvous_point: Vec<Multiaddr>,
++
++        #[structopt(
++            long = "wait-secs",
++            default_value = "90",
++            help = "How long to collect quotes before printing them"
++        )]
++        wait_secs: u64,
++
++        #[structopt(flatten)]
++        tor: Tor,
++
++        #[structopt(flatten)]
++        bitcoin: Bitcoin,
++    },
++    /// Buys XMR from one maker with the BTC already in the internal Bitcoin wallet, without the GUI
++    BuyXmr {
++        #[structopt(long = "seller-peer-id", help = "Only this maker's offers are accepted")]
++        seller_peer_id: PeerId,
++
++        #[structopt(
++            long = "seller",
++            help = "The maker's address, with a /p2p/ part. Added on top of what the rendezvous points report"
++        )]
++        seller: Option<Multiaddr>,
++
++        #[structopt(long = "receive-address",
++            help = "The Monero address that receives all of the XMR",
++            parse(try_from_str = swap_serde::monero::address::parse)
++        )]
++        receive_address: monero_address::MoneroAddress,
++
++        #[structopt(long = "change-address",
++            help = "Bitcoin address for the change. Defaults to the internal wallet",
++            parse(try_from_str = bitcoin_address::parse)
++        )]
++        change_address: Option<bitcoin::Address<NetworkUnchecked>>,
++
++        #[structopt(long = "max-price",
++            help = "Highest accepted price in BTC per XMR, e.g. 0.0065",
++            parse(try_from_str = parse_btc)
++        )]
++        max_price: Option<Amount>,
++
++        #[structopt(
++            long = "max-offer-difference",
++            default_value = "2",
++            help = "Abort if the maker offers more than this many percent less XMR than its quote implies"
++        )]
++        max_offer_difference: u32,
++
++        #[structopt(long = "no-apollo", help = "Do not back up the swap on the Bitcoin chain with Apollo")]
++        no_apollo: bool,
++
++        #[structopt(
++            long = "rendezvous-point",
++            help = "Rendezvous point multiaddr with a /p2p/ part. Repeatable. Defaults to the GUI's list"
++        )]
++        rendezvous_point: Vec<Multiaddr>,
++
++        #[structopt(flatten)]
++        bitcoin: Bitcoin,
++
++        #[structopt(flatten)]
++        monero: Monero,
++
++        #[structopt(flatten)]
++        tor: Tor,
++    },
+ }
+ 
+ #[derive(structopt::StructOpt, Debug, PartialEq, Default)]

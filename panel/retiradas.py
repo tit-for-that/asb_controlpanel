@@ -184,6 +184,7 @@ class Rules:
         self.log = Path(here) / "backups" / "retiradas.jsonl"
         self.lock = threading.Lock()
         self.pending = {}
+        self.inflight = {}   # retiradas en curso fuera del panel (la herramienta de compra): cuentan ya para el límite
 
     def settings(self):
         try:
@@ -237,7 +238,13 @@ class Rules:
                         total += entry.get(field) or 0
         except FileNotFoundError:
             pass
-        return total
+        return total + sum(u for k, u in list(self.inflight.values()) if k == kind)
+
+    def reserve(self, key, kind, units):
+        self.inflight[key] = (kind, int(units or 0))
+
+    def release(self, key):
+        self.inflight.pop(key, None)
 
     # Libreta
     def add_address(self, kind, address, label):
