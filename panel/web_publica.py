@@ -336,6 +336,84 @@ T = {
         "how": "交换通过 eigenwallet（github.com/eigenwallet/core）进行：原子化、非托管、无需账户。",
         "updated": "更新于", "days": "天", "hours": "小时", "mins": "分钟", "lang": "中文", "choose": "语言",
     },
+    "ja": {
+        "title": "XMR ⇄ BTC アトミックスワップのメイカー", "online": "オンライン時間", "since": "稼働開始",
+        "avail": "可用性（過去 30 日間）", "now_on": "現在オンライン", "now_off": "現在オフライン",
+        "id": "eigenwallet でこのメイカーを見分ける方法", "onion": "Onion アドレス", "peer": "Peer ID",
+        "offer": "現在のオファー", "price": "価格", "per": "BTC / XMR", "min": "最小", "max": "最大",
+        "swaps": "完了したスワップ", "version": "ソフトウェア", "contact": "お問い合わせ",
+        "contact_sub": "メッセージは私だけに届きます。返信をご希望の場合は連絡方法を書いてください。",
+        "message": "メッセージ", "reply": "返信先（任意）：SimpleX リンク、メール、Nostr など", "send": "送信",
+        "sent": "ありがとうございます。メッセージが届きました。", "short": "メッセージが短すぎます。",
+        "long": "メッセージが長すぎます。", "busy": "現在メッセージが多すぎます。しばらくしてからもう一度お試しください。",
+        "how": "スワップは eigenwallet（github.com/eigenwallet/core）で行われます。アトミックで、資産を預ける必要がなく、アカウントも不要です。",
+        "updated": "更新", "days": "日", "hours": "時間", "mins": "分", "lang": "日本語", "choose": "言語",
+    },
+    "pt": {
+        "title": "Maker de atomic swaps XMR ⇄ BTC", "online": "Tempo online", "since": "no ar desde",
+        "avail": "disponibilidade, últimos 30 dias", "now_on": "Online agora", "now_off": "Offline no momento",
+        "id": "Como reconhecer este maker no eigenwallet", "onion": "Endereço onion", "peer": "Peer ID",
+        "offer": "Oferta atual", "price": "Preço", "per": "BTC por XMR", "min": "Mínimo", "max": "Máximo",
+        "swaps": "Swaps concluídos", "version": "Software", "contact": "Contato",
+        "contact_sub": "A mensagem chega só para mim. Deixe uma forma de contato se quiser resposta.",
+        "message": "Mensagem", "reply": "Como te responder (opcional): link SimpleX, e-mail, Nostr…", "send": "Enviar",
+        "sent": "Obrigado, a mensagem foi entregue.", "short": "A mensagem é curta demais.",
+        "long": "A mensagem é longa demais.", "busy": "Muitas mensagens agora. Tente novamente mais tarde.",
+        "how": "Os swaps são feitos com o eigenwallet (github.com/eigenwallet/core): atômicos, sem custódia e sem conta.",
+        "updated": "Atualizado", "days": "d", "hours": "h", "mins": "min", "lang": "Português", "choose": "Idioma",
+    },
+    "tr": {
+        "title": "XMR ⇄ BTC atomik takas piyasa yapıcısı", "online": "Çevrimiçi süre", "since": "başlangıç:",
+        "avail": "kullanılabilirlik, son 30 gün", "now_on": "Şu an çevrimiçi", "now_off": "Şu an çevrimdışı",
+        "id": "Bu piyasa yapıcıyı eigenwallet'ta nasıl tanırsınız", "onion": "Onion adresi", "peer": "Peer ID",
+        "offer": "Güncel teklif", "price": "Fiyat", "per": "BTC / XMR", "min": "En az", "max": "En fazla",
+        "swaps": "Tamamlanan takaslar", "version": "Yazılım", "contact": "İletişim",
+        "contact_sub": "Mesajınız yalnızca bana ulaşır. Yanıt isterseniz bir iletişim yolu bırakın.",
+        "message": "Mesaj", "reply": "Size nasıl yanıt vereyim (isteğe bağlı): SimpleX bağlantısı, e-posta, Nostr…", "send": "Gönder",
+        "sent": "Teşekkürler, mesajınız ulaştı.", "short": "Mesaj çok kısa.",
+        "long": "Mesaj çok uzun.", "busy": "Şu anda çok fazla mesaj var. Lütfen daha sonra tekrar deneyin.",
+        "how": "Takaslar eigenwallet ile yapılır (github.com/eigenwallet/core): atomik, emanetsiz ve hesap gerektirmez.",
+        "updated": "Güncellendi", "days": "g", "hours": "sa", "mins": "dk", "lang": "Türkçe", "choose": "Dil",
+    },
+    "ko": {
+        "title": "XMR ⇄ BTC 아토믹 스왑 메이커", "online": "온라인 시간", "since": "운영 시작",
+        "avail": "가용성 (최근 30일)", "now_on": "현재 온라인", "now_off": "현재 오프라인",
+        "id": "eigenwallet에서 이 메이커를 알아보는 방법", "onion": "Onion 주소", "peer": "Peer ID",
+        "offer": "현재 제안", "price": "가격", "per": "BTC / XMR", "min": "최소", "max": "최대",
+        "swaps": "완료된 스왑", "version": "소프트웨어", "contact": "문의",
+        "contact_sub": "메시지는 저에게만 전달됩니다. 답장을 원하시면 연락 방법을 남겨 주세요.",
+        "message": "메시지", "reply": "답장 받을 방법 (선택): SimpleX 링크, 이메일, Nostr…", "send": "보내기",
+        "sent": "감사합니다. 메시지가 전달되었습니다.", "short": "메시지가 너무 짧습니다.",
+        "long": "메시지가 너무 깁니다.", "busy": "지금은 메시지가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+        "how": "스왑은 eigenwallet(github.com/eigenwallet/core)으로 이루어집니다. 아토믹 방식이며, 자산을 맡길 필요도, 계정을 만들 필요도 없습니다.",
+        "updated": "업데이트", "days": "일", "hours": "시간", "mins": "분", "lang": "한국어", "choose": "언어",
+    },
+    "fa": {
+        "title": "بازارساز سوآپ اتمی XMR ⇄ BTC", "online": "زمان آنلاین", "since": "فعال از",
+        "avail": "دسترس‌پذیری در 30 روز گذشته", "now_on": "اکنون آنلاین", "now_off": "اکنون آفلاین",
+        "id": "چگونه این بازارساز را در eigenwallet بشناسید", "onion": "آدرس Onion", "peer": "Peer ID",
+        "offer": "پیشنهاد فعلی", "price": "قیمت", "per": "BTC برای هر XMR", "min": "حداقل", "max": "حداکثر",
+        "swaps": "سوآپ‌های انجام‌شده", "version": "نرم‌افزار", "contact": "تماس",
+        "contact_sub": "پیام شما فقط به دست من می‌رسد. اگر پاسخ می‌خواهید، راهی برای تماس بگذارید.",
+        "message": "پیام", "reply": "راه پاسخ‌گویی (اختیاری): لینک SimpleX، ایمیل، Nostr…", "send": "ارسال",
+        "sent": "سپاس، پیام شما رسید.", "short": "پیام خیلی کوتاه است.",
+        "long": "پیام خیلی طولانی است.", "busy": "در حال حاضر پیام‌ها زیاد است. لطفاً بعداً دوباره تلاش کنید.",
+        "how": "سوآپ‌ها با eigenwallet (github.com/eigenwallet/core) انجام می‌شوند: اتمی، بدون امانت‌دار و بدون نیاز به حساب کاربری.",
+        "updated": "به‌روزرسانی", "days": "روز", "hours": "ساعت", "mins": "دقیقه", "lang": "فارسی", "choose": "زبان",
+    },
+    "ar": {
+        "title": "صانع سوق للمبادلات الذرية XMR ⇄ BTC", "online": "مدة الاتصال", "since": "يعمل منذ",
+        "avail": "نسبة التوفر خلال آخر 30 يومًا", "now_on": "متصل الآن", "now_off": "غير متصل حاليًا",
+        "id": "كيف تتعرّف على صانع السوق هذا في eigenwallet", "onion": "عنوان Onion", "peer": "Peer ID",
+        "offer": "العرض الحالي", "price": "السعر", "per": "BTC لكل XMR", "min": "الحد الأدنى", "max": "الحد الأقصى",
+        "swaps": "المبادلات المكتملة", "version": "البرنامج", "contact": "تواصل",
+        "contact_sub": "تصلني رسالتك بشكل خاص. اترك وسيلة للتواصل إذا أردت ردًّا.",
+        "message": "الرسالة", "reply": "كيف أردّ عليك (اختياري): رابط SimpleX، بريد إلكتروني، Nostr…", "send": "إرسال",
+        "sent": "شكرًا، وصلت رسالتك.", "short": "الرسالة قصيرة جدًا.",
+        "long": "الرسالة طويلة جدًا.", "busy": "هناك رسائل كثيرة الآن. يرجى المحاولة لاحقًا.",
+        "how": "تتم المبادلات عبر eigenwallet (github.com/eigenwallet/core): ذرّية، دون وسيط يحتفظ بالأموال ودون حساب.",
+        "updated": "آخر تحديث", "days": "يوم", "hours": "ساعة", "mins": "دقيقة", "lang": "العربية", "choose": "اللغة",
+    },
     "eo": {
         "title": "Ofertanto de atomaj interŝanĝoj XMR ⇄ BTC", "online": "Tempo enreta", "since": "funkcias ekde",
         "avail": "disponebleco, lastaj 30 tagoj", "now_on": "Nun enreta", "now_off": "Nun ne enreta",
@@ -351,6 +429,8 @@ T = {
     },
 }
 HTML_LANG = {"zh": "zh-Hans"}
+RTL = {"fa", "ar"}                      # se leen de derecha a izquierda
+ORDER = ["es", "en", "de", "fr", "it", "pt", "ru", "tr", "zh", "ja", "ko", "fa", "ar", "eo"]   # orden del menú
 
 
 # Banderas dibujadas con CSS (degradados y una estrella de texto): los emojis de bandera no se ven en
@@ -371,14 +451,34 @@ FLAGS = {
     "it": "linear-gradient(90deg,#009246 33.4%,#fff 33.4% 66.7%,#CE2B37 66.7%)",
     "ru": "linear-gradient(#fff 33.4%,#0039A6 33.4% 66.7%,#D52B1E 66.7%)",
     "zh": "#DE2910",
+    "ja": "radial-gradient(circle,#BC002D 4.2px,#fff 4.6px)",
+    "pt": ("radial-gradient(circle,#002776 3.1px,transparent 3.5px),"
+           "linear-gradient(to top left,#FEDF00 50%,transparent 50%) 2px 1.5px/8.5px 5.5px no-repeat,"
+           "linear-gradient(to top right,#FEDF00 50%,transparent 50%) 10.5px 1.5px/8.5px 5.5px no-repeat,"
+           "linear-gradient(to bottom left,#FEDF00 50%,transparent 50%) 2px 7px/8.5px 5.5px no-repeat,"
+           "linear-gradient(to bottom right,#FEDF00 50%,transparent 50%) 10.5px 7px/8.5px 5.5px no-repeat,#009C3B"),
+    "tr": ("radial-gradient(circle at 9.2px 7px,#E30A17 2.8px,transparent 3.1px),"
+           "radial-gradient(circle at 7.8px 7px,#fff 3.5px,transparent 3.8px),#E30A17"),
+    "ko": ("linear-gradient(#000,#000) 2px 2px/3px 1.4px no-repeat,linear-gradient(#000,#000) 16px 2px/3px 1.4px no-repeat,"
+           "linear-gradient(#000,#000) 2px 10.6px/3px 1.4px no-repeat,linear-gradient(#000,#000) 16px 10.6px/3px 1.4px no-repeat,"
+           "radial-gradient(circle,transparent 3.6px,#fff 3.9px),linear-gradient(#CD2E3A 50%,#0047A0 50%)"),
+    # Persa y árabe: sin escudos ni emblemas de un Estado concreto (los hablantes son de muchos países y bandos):
+    # la tricolor iraní lisa y un distintivo con la letra «ع».
+    "fa": "linear-gradient(#239F40 33.4%,#fff 33.4% 66.7%,#DA0000 66.7%)",
+    "ar": "#1f6f43",
     "eo": f"{_W} 0 0/7px 7px no-repeat,#009900",
 }
-STARS = {"zh": "color:#FFDE00;left:2px;top:1px;font-size:7px", "eo": "color:#009900;left:1px;top:1px;font-size:5.5px"}
-FLAG_CSS = "".join(f".f-{k}{{background:{v}}}" for k, v in FLAGS.items()) + "".join(f".f-{k} i{{{v}}}" for k, v in STARS.items())
+STARS = {"zh": "color:#FFDE00;left:2px;top:1px;font-size:7px", "eo": "color:#009900;left:1px;top:1px;font-size:5.5px",
+         "tr": "color:#fff;left:11.2px;top:4.6px;font-size:4.6px"}
+GLYPHS = {"ar": "ع"}                    # distintivo de texto en vez de bandera
+GLYPH_CSS = "color:#fff;left:0;right:0;top:1px;text-align:center;font-size:10px;font-weight:700"
+FLAG_CSS = ("".join(f".f-{k}{{background:{v}}}" for k, v in FLAGS.items()) + "".join(f".f-{k} i{{{v}}}" for k, v in STARS.items())
+            + "".join(f".f-{k} i{{{GLYPH_CSS}}}" for k in GLYPHS))
 
 
 def flag(lang):
-    return f'<span class="flag f-{lang}" aria-hidden="true">{"<i>★</i>" if lang in STARS else ""}</span>'
+    mark = "<i>★</i>" if lang in STARS else f"<i>{GLYPHS[lang]}</i>" if lang in GLYPHS else ""
+    return f'<span class="flag f-{lang}" aria-hidden="true">{mark}</span>'
 
 
 def pick_lang(query_lang, accept):
@@ -392,17 +492,36 @@ def pick_lang(query_lang, accept):
     return "en"
 
 
+# El árabe concuerda el sustantivo con el número: 1 singular, 2 dual, 3-10 plural, 11 o más singular acusativo.
+AR_UNITS = {"days": ("يوم", "يومان", "أيام", "يومًا"), "hours": ("ساعة", "ساعتان", "ساعات", "ساعةً"),
+            "mins": ("دقيقة", "دقيقتان", "دقائق", "دقيقةً")}
+
+
+def _unit(n, key, t):
+    if t is T.get("ar"):
+        one, two, few, many = AR_UNITS[key]
+        if n == 2:
+            return two
+        return few if 3 <= n % 100 <= 10 else many if n >= 11 else one
+    return t[key]
+
+
 def fmt_duration(s, t):
     s = int(s or 0)
-    d, h = s // 86400, (s % 86400) // 3600
-    return f"{d} {t['days']} {h} {t['hours']}" if d else f"{h} {t['hours']} {(s % 3600) // 60} {t['mins']}"
+    d, h, m = s // 86400, (s % 86400) // 3600, (s % 3600) // 60
+    return f"{d} {_unit(d, 'days', t)} {h} {_unit(h, 'hours', t)}" if d else f"{h} {_unit(h, 'hours', t)} {m} {_unit(m, 'mins', t)}"
+
+
+# Cómo se escribe el porcentaje de disponibilidad (en turco el signo va delante y con coma decimal).
+PCT = {"tr": lambda p, a: f"%{str(p).replace('.', ',')} {a}"}
 
 
 def lang_menu(lang, base="/"):
     """Menú de idiomas con banderas, sin JavaScript (<details>): funciona con Tor Browser en «El más seguro»."""
     e = html.escape
     items = "".join(f'<li><a href="{e(base)}?lang={k}" hreflang="{HTML_LANG.get(k, k)}" lang="{HTML_LANG.get(k, k)}"'
-                    f'{" aria-current=true" if k == lang else ""}>{flag(k)}{e(v["lang"])}</a></li>' for k, v in T.items())
+                    f'{" aria-current=true" if k == lang else ""}>{flag(k)}{e(T[k]["lang"])}</a></li>'
+                    for k in ORDER)
     return (f'<details class=lang><summary title="{e(T[lang]["choose"])}"><span class=vh>{e(T[lang]["choose"])}: </span>{flag(lang)}<span>{e(T[lang]["lang"])}</span>'
             f'<span class=caret>▾</span></summary><ul>{items}</ul></details>')
 
@@ -421,13 +540,14 @@ def render(data, settings, lang="en", notice=None, base="/"):
         online_line += f" · {e(t['since'])} {e(datetime.fromtimestamp(since, timezone.utc).strftime('%Y-%m-%d'))}"
     online_line += "</div>"
     if up.get("pct_30d") is not None:
-        online_line += f"<div class=sub>{e(str(up['pct_30d']))} % {e(t['avail'])}</div>"
+        pct = PCT.get(lang, lambda p, a: f"{p} % {a}")(up["pct_30d"], t["avail"])
+        online_line += f"<div class=sub>{e(pct)}</div>"
     status = f"<span class='dot {'on' if data.get('online') else 'off'}'></span>{e(t['now_on'] if data.get('online') else t['now_off'])}"
     ident = ""
     if data.get("onion"):
-        ident += f"<tr><td>{e(t['onion'])}</td><td><code>{e(data['onion'])}.onion</code></td></tr>"
+        ident += f"<tr><td>{e(t['onion'])}</td><td><code dir=ltr>{e(data['onion'])}.onion</code></td></tr>"
     if data.get("peer_id"):
-        ident += f"<tr><td>{e(t['peer'])}</td><td><code>{e(data['peer_id'])}</code></td></tr>"
+        ident += f"<tr><td>{e(t['peer'])}</td><td><code dir=ltr>{e(data['peer_id'])}</code></td></tr>"
     if settings.get("show_version") and data.get("version"):
         ident += f"<tr><td>{e(t['version'])}</td><td>asb {e(data['version'])}</td></tr>"
     if settings.get("show_price") and data.get("price"):
@@ -441,7 +561,7 @@ def render(data, settings, lang="en", notice=None, base="/"):
         rows.append(f"<tr><td>{e(t['swaps'])}</td><td>{e(str(data['swaps_done']))}</td></tr>")
     name = settings.get("name") or ""
     about = settings.get("about") or ""
-    out = [f"""<!doctype html><html lang="{HTML_LANG.get(lang, lang)}"><head><meta charset="utf-8">
+    out = [f"""<!doctype html><html lang="{HTML_LANG.get(lang, lang)}" dir="{'rtl' if lang in RTL else 'ltr'}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
 <title>{e(name or t['title'])}</title><style>
 body{{margin:0;background:#0f1115;color:#e7e9ee;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}}
@@ -449,17 +569,17 @@ main{{max-width:720px;margin:0 auto;padding:24px 16px 48px}}h1{{font-size:24px;m
 .card{{background:#171a21;border:1px solid #262b36;border-radius:12px;padding:16px 18px;margin:14px 0}}
 h2{{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#9aa3b2;margin:0 0 10px}}
 .big{{font-size:30px;font-weight:700}}.sub{{color:#9aa3b2;font-size:14px}}code{{font-size:13px;overflow-wrap:anywhere}}
-table{{width:100%;border-collapse:collapse}}td{{padding:6px 0;vertical-align:top}}td:first-child{{color:#9aa3b2;width:38%;padding-right:10px}}
-.dot{{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}}.on{{background:#3ccf7a}}.off{{background:#d9534f}}
+table{{width:100%;border-collapse:collapse}}td{{padding:6px 0;vertical-align:top}}td:first-child{{color:#9aa3b2;width:38%;padding-inline-end:10px}}
+.dot{{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:8px}}.on{{background:#3ccf7a}}.off{{background:#d9534f}}
 textarea,input{{width:100%;box-sizing:border-box;background:#0f1115;color:#e7e9ee;border:1px solid #333a48;border-radius:8px;padding:10px;font:inherit}}
 textarea{{min-height:120px}}button{{background:#f26822;color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;font-weight:600;cursor:pointer}}
-.hp{{position:absolute;left:-9999px}}.notice{{padding:10px 12px;border-radius:8px;margin-bottom:10px}}
+.hp{{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}.notice{{padding:10px 12px;border-radius:8px;margin-bottom:10px}}
 .ok{{background:#16351f;color:#8fe3a8}}.bad{{background:#3a1717;color:#f3a5a5}}a{{color:#f8a26d}}p{{white-space:pre-line}}
 .top{{display:flex;justify-content:flex-end;margin-bottom:6px}}.lang{{position:relative}}
 .lang summary{{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid #333a48;border-radius:8px;font-size:14px;user-select:none}}
 .lang summary::-webkit-details-marker{{display:none}}.lang summary:hover,.lang[open] summary{{border-color:#f26822}}
 .caret{{color:#9aa3b2;font-size:12px}}.lang[open] .caret{{transform:rotate(180deg)}}
-.lang ul{{position:absolute;right:0;top:calc(100% + 6px);margin:0;padding:6px;list-style:none;background:#171a21;border:1px solid #333a48;border-radius:10px;min-width:180px;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.45)}}
+.lang ul{{position:absolute;inset-inline-end:0;top:calc(100% + 6px);margin:0;padding:6px;list-style:none;background:#171a21;border:1px solid #333a48;border-radius:10px;min-width:180px;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.45)}}
 .lang li a{{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:6px;color:#e7e9ee;text-decoration:none;font-size:15px}}
 .lang li a:hover,.lang li a:focus{{background:#232834}}.lang li a[aria-current]{{background:#232834;font-weight:600}}
 .flag{{display:inline-block;position:relative;overflow:hidden;width:21px;height:14px;border-radius:2px;flex:none;box-shadow:0 0 0 1px rgba(255,255,255,.18)}}
@@ -467,9 +587,9 @@ textarea{{min-height:120px}}button{{background:#f26822;color:#fff;border:0;borde
 .vh{{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 </style></head><body><main>
 <div class=top>{lang_menu(lang, base)}</div>
-<h1>{e(name or t['title'])}</h1><div class=sub>{status}</div>"""]
+<h1 dir=auto>{e(name or t['title'])}</h1><div class=sub>{status}</div>"""]
     if about:
-        out.append(f"<div class=card><p style='margin:0'>{e(about)}</p></div>")
+        out.append(f"<div class=card><p dir=auto style='margin:0'>{e(about)}</p></div>")
     out.append(f"<div class=card>{online_line}</div>")
     if ident:
         out.append(f"<div class=card><h2>{e(t['id'])}</h2><table>{ident}</table></div>")
@@ -480,9 +600,9 @@ textarea{{min-height:120px}}button{{background:#f26822;color:#fff;border:0;borde
         if notice:
             note = f"<div class='notice {'ok' if notice == 'sent' else 'bad'}'>{e(t.get(notice, notice))}</div>"
         out.append(f"""<div class=card id=contact><h2>{e(t['contact'])}</h2>{note}<div class=sub style="margin-bottom:10px">{e(t['contact_sub'])}</div>
-<form method=post action="/contact?lang={lang}#contact"><textarea name=message maxlength={MSG_MAX} required placeholder="{e(t['message'])}"></textarea>
+<form method=post action="/contact?lang={lang}#contact"><textarea name=message dir=auto maxlength={MSG_MAX} required placeholder="{e(t['message'])}"></textarea>
 <div class=hp><label>Website <input name=website tabindex=-1 autocomplete=off></label></div>
-<input name=contact maxlength={CONTACT_MAX} placeholder="{e(t['reply'])}" style="margin:10px 0">
+<input name=contact dir=auto maxlength={CONTACT_MAX} placeholder="{e(t['reply'])}" style="margin:10px 0">
 <button type=submit>{e(t['send'])}</button></form></div>""")
     upd = datetime.fromtimestamp(data.get("generated", time.time()), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     out.append(f"<div class=sub style='margin-top:18px'>{e(t['how'])}<br>{e(t['updated'])}: {e(upd)}</div></main></body></html>")

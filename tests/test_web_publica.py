@@ -144,13 +144,28 @@ class RenderTest(unittest.TestCase):
                 self.assertIn(f'href="/?lang={other}"', out)
             self.assertEqual(out.count("aria-current=true"), 1)
             self.assertNotIn("<script", out)
-        self.assertIn('<html lang="zh-Hans">', WP.render(self.DATA, st, "zh"))
+        self.assertIn('<html lang="zh-Hans" dir="ltr">', WP.render(self.DATA, st, "zh"))
+        for rtl in ("fa", "ar"):
+            out = WP.render(self.DATA, st, rtl)
+            self.assertIn(f'<html lang="{rtl}" dir="rtl">', out)
+            self.assertIn("<code dir=ltr>" + "a" * 56 + ".onion</code>", out)
+        self.assertEqual(sorted(WP.ORDER), sorted(WP.T))
         self.assertIn('href="/web-publica?lang=ru"', WP.render(self.DATA, st, "es", base="/web-publica"))
         self.assertIn("Online time", WP.render(self.DATA, st, "xx"))
 
+    def test_units_and_percent_per_language(self):
+        ar = WP.T["ar"]
+        self.assertEqual(WP.fmt_duration(1 * 86400 + 2 * 3600, ar), "1 يوم 2 ساعتان")
+        self.assertEqual(WP.fmt_duration(3 * 86400 + 11 * 3600, ar), "3 أيام 11 ساعةً")
+        self.assertEqual(WP.fmt_duration(5 * 3600 + 45 * 60, ar), "5 ساعات 45 دقيقةً")
+        self.assertEqual(WP.fmt_duration(3 * 86400 + 7200, WP.T["en"]), "3 d 2 h")
+        self.assertIn("%99,1 kullanılabilirlik", WP.render(self.DATA, {**WP.DEFAULTS, "enabled": True}, "tr"))
+        self.assertIn("99.1 % de disponibilité", WP.render(self.DATA, {**WP.DEFAULTS, "enabled": True}, "fr"))
+
     def test_lang(self):
         self.assertEqual(WP.pick_lang("", "ru-RU,ru;q=0.9,en;q=0.5"), "ru")
-        self.assertEqual(WP.pick_lang("", "pt-BR,de;q=0.8"), "de")
+        self.assertEqual(WP.pick_lang("", "pt-BR,de;q=0.8"), "pt")
+        self.assertEqual(WP.pick_lang("", "nl-NL,fa;q=0.8"), "fa")
         self.assertEqual(WP.pick_lang("", "zh-CN"), "zh")
         self.assertEqual(WP.pick_lang("eo", "en"), "eo")
         self.assertEqual(WP.pick_lang("", "es-ES,es;q=0.9"), "es")
