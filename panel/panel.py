@@ -4313,7 +4313,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             return self._json(200, routes[path]())
         if path == "/web-publica":  # vista previa de la web de la .onion (con sesión del panel)
             lang = WP.pick_lang(qs.get("lang", [""])[0], self.headers.get("Accept-Language"))
-            body = WP.render(public_data(), WP_SETTINGS.get(), lang).replace(
+            body = WP.render(public_data(), WP_SETTINGS.get(), lang, base="/web-publica").replace(
                 'action="/contact', 'onsubmit="return false" action="/contact').encode()
             return self._send(200, body, "text/html; charset=utf-8")
         if path == "/api/qr/xmr":

@@ -245,19 +245,6 @@ def parse_form(body):
 
 # ------------------------------------------------------------------ página ---
 T = {
-    "en": {
-        "title": "XMR ⇄ BTC atomic swap maker", "online": "Online time", "since": "running since",
-        "avail": "availability, last 30 days", "now_on": "Online now", "now_off": "Offline right now",
-        "id": "How to recognise this maker in eigenwallet", "onion": "Onion address", "peer": "Peer ID",
-        "offer": "Current offer", "price": "Price", "per": "BTC per XMR", "min": "Minimum", "max": "Maximum",
-        "swaps": "Completed swaps", "version": "Software", "contact": "Contact",
-        "contact_sub": "Your message reaches me privately. Leave a way to reply if you want an answer.",
-        "message": "Message", "reply": "How to reply (optional): SimpleX link, email, Nostr…", "send": "Send",
-        "sent": "Thanks, your message was delivered.", "short": "The message is too short.",
-        "long": "The message is too long.", "busy": "Too many messages right now. Please try again later.",
-        "how": "Swaps run with eigenwallet (github.com/eigenwallet/core): atomic, non-custodial, no account.",
-        "updated": "Updated", "days": "d", "hours": "h", "lang": "Español",
-    },
     "es": {
         "title": "Maker de atomic swaps XMR ⇄ BTC", "online": "Tiempo online", "since": "en marcha desde",
         "avail": "disponibilidad, últimos 30 días", "now_on": "En línea ahora", "now_off": "Ahora mismo no está en línea",
@@ -269,25 +256,161 @@ T = {
         "sent": "Gracias, el mensaje ha llegado.", "short": "El mensaje es demasiado corto.",
         "long": "El mensaje es demasiado largo.", "busy": "Demasiados mensajes ahora mismo. Prueba más tarde.",
         "how": "Los swaps se hacen con eigenwallet (github.com/eigenwallet/core): atómicos, sin custodia y sin cuenta.",
-        "updated": "Actualizado", "days": "d", "hours": "h", "lang": "English",
+        "updated": "Actualizado", "days": "d", "hours": "h", "mins": "min", "lang": "Español", "choose": "Idioma",
+    },
+    "en": {
+        "title": "XMR ⇄ BTC atomic swap maker", "online": "Online time", "since": "running since",
+        "avail": "availability, last 30 days", "now_on": "Online now", "now_off": "Offline right now",
+        "id": "How to recognise this maker in eigenwallet", "onion": "Onion address", "peer": "Peer ID",
+        "offer": "Current offer", "price": "Price", "per": "BTC per XMR", "min": "Minimum", "max": "Maximum",
+        "swaps": "Completed swaps", "version": "Software", "contact": "Contact",
+        "contact_sub": "Your message reaches me privately. Leave a way to reply if you want an answer.",
+        "message": "Message", "reply": "How to reply (optional): SimpleX link, email, Nostr…", "send": "Send",
+        "sent": "Thanks, your message was delivered.", "short": "The message is too short.",
+        "long": "The message is too long.", "busy": "Too many messages right now. Please try again later.",
+        "how": "Swaps run with eigenwallet (github.com/eigenwallet/core): atomic, non-custodial, no account.",
+        "updated": "Updated", "days": "d", "hours": "h", "mins": "min", "lang": "English", "choose": "Language",
+    },
+    "de": {
+        "title": "Atomic-Swap-Maker XMR ⇄ BTC", "online": "Online-Zeit", "since": "in Betrieb seit",
+        "avail": "Verfügbarkeit, letzte 30 Tage", "now_on": "Gerade online", "now_off": "Gerade nicht online",
+        "id": "So erkennst du diesen Maker in eigenwallet", "onion": "Onion-Adresse", "peer": "Peer-ID",
+        "offer": "Aktuelles Angebot", "price": "Preis", "per": "BTC pro XMR", "min": "Minimum", "max": "Maximum",
+        "swaps": "Abgeschlossene Swaps", "version": "Software", "contact": "Kontakt",
+        "contact_sub": "Die Nachricht erreicht mich privat. Hinterlasse eine Kontaktmöglichkeit, wenn du eine Antwort möchtest.",
+        "message": "Nachricht", "reply": "Wie ich dir antworten kann (optional): SimpleX-Link, E-Mail, Nostr…", "send": "Senden",
+        "sent": "Danke, die Nachricht ist angekommen.", "short": "Die Nachricht ist zu kurz.",
+        "long": "Die Nachricht ist zu lang.", "busy": "Gerade zu viele Nachrichten. Bitte versuche es später noch einmal.",
+        "how": "Die Swaps laufen über eigenwallet (github.com/eigenwallet/core): atomar, ohne Verwahrung und ohne Konto.",
+        "updated": "Aktualisiert", "days": "T", "hours": "Std.", "mins": "Min.", "lang": "Deutsch", "choose": "Sprache",
+    },
+    "fr": {
+        "title": "Maker d’atomic swaps XMR ⇄ BTC", "online": "Temps en ligne", "since": "en service depuis le",
+        "avail": "de disponibilité sur les 30 derniers jours", "now_on": "En ligne", "now_off": "Hors ligne pour le moment",
+        "id": "Comment reconnaître ce maker dans eigenwallet", "onion": "Adresse onion", "peer": "Peer ID",
+        "offer": "Offre actuelle", "price": "Prix", "per": "BTC par XMR", "min": "Minimum", "max": "Maximum",
+        "swaps": "Swaps terminés", "version": "Logiciel", "contact": "Contact",
+        "contact_sub": "Votre message me parvient en privé. Laissez un moyen de vous répondre si vous souhaitez une réponse.",
+        "message": "Message", "reply": "Comment vous répondre (facultatif) : lien SimpleX, e-mail, Nostr…", "send": "Envoyer",
+        "sent": "Merci, votre message a bien été reçu.", "short": "Le message est trop court.",
+        "long": "Le message est trop long.", "busy": "Trop de messages en ce moment. Réessayez plus tard.",
+        "how": "Les swaps passent par eigenwallet (github.com/eigenwallet/core) : atomiques, sans dépositaire et sans compte.",
+        "updated": "Mis à jour", "days": "j", "hours": "h", "mins": "min", "lang": "Français", "choose": "Langue",
+    },
+    "it": {
+        "title": "Maker di atomic swap XMR ⇄ BTC", "online": "Tempo online", "since": "attivo dal",
+        "avail": "disponibilità, ultimi 30 giorni", "now_on": "Online ora", "now_off": "Al momento non è online",
+        "id": "Come riconoscere questo maker in eigenwallet", "onion": "Indirizzo onion", "peer": "Peer ID",
+        "offer": "Offerta attuale", "price": "Prezzo", "per": "BTC per XMR", "min": "Minimo", "max": "Massimo",
+        "swaps": "Swap completati", "version": "Software", "contact": "Contatto",
+        "contact_sub": "Il messaggio mi arriva in privato. Lascia un modo per risponderti se vuoi una risposta.",
+        "message": "Messaggio", "reply": "Come risponderti (facoltativo): link SimpleX, email, Nostr…", "send": "Invia",
+        "sent": "Grazie, il messaggio è arrivato.", "short": "Il messaggio è troppo corto.",
+        "long": "Il messaggio è troppo lungo.", "busy": "Troppi messaggi in questo momento. Riprova più tardi.",
+        "how": "Gli swap si fanno con eigenwallet (github.com/eigenwallet/core): atomici, senza custodia e senza account.",
+        "updated": "Aggiornato", "days": "g", "hours": "h", "mins": "min", "lang": "Italiano", "choose": "Lingua",
+    },
+    "ru": {
+        "title": "Мейкер атомарных свопов XMR ⇄ BTC", "online": "Время онлайн", "since": "работает с",
+        "avail": "доступность за последние 30 дней", "now_on": "Сейчас онлайн", "now_off": "Сейчас не в сети",
+        "id": "Как узнать этого мейкера в eigenwallet", "onion": "Onion-адрес", "peer": "Peer ID",
+        "offer": "Текущее предложение", "price": "Цена", "per": "BTC за XMR", "min": "Минимум", "max": "Максимум",
+        "swaps": "Завершённые свопы", "version": "Программа", "contact": "Связаться",
+        "contact_sub": "Сообщение придёт мне лично. Если хотите получить ответ, оставьте способ связи.",
+        "message": "Сообщение", "reply": "Как вам ответить (необязательно): ссылка SimpleX, e-mail, Nostr…", "send": "Отправить",
+        "sent": "Спасибо, сообщение доставлено.", "short": "Сообщение слишком короткое.",
+        "long": "Сообщение слишком длинное.", "busy": "Сейчас слишком много сообщений. Попробуйте позже.",
+        "how": "Свопы проходят через eigenwallet (github.com/eigenwallet/core): атомарно, без посредника и без регистрации.",
+        "updated": "Обновлено", "days": "д", "hours": "ч", "mins": "мин", "lang": "Русский", "choose": "Язык",
+    },
+    "zh": {
+        "title": "XMR ⇄ BTC 原子交换做市商", "online": "在线时长", "since": "运行始于",
+        "avail": "近 30 天可用率", "now_on": "当前在线", "now_off": "当前离线",
+        "id": "如何在 eigenwallet 中识别此做市商", "onion": "Onion 地址", "peer": "Peer ID",
+        "offer": "当前报价", "price": "价格", "per": "BTC / XMR", "min": "最小", "max": "最大",
+        "swaps": "已完成的交换", "version": "软件", "contact": "联系",
+        "contact_sub": "消息会私下发送给我。如需回复，请留下联系方式。",
+        "message": "消息", "reply": "回复方式（可选）：SimpleX 链接、电子邮件、Nostr…", "send": "发送",
+        "sent": "谢谢，消息已送达。", "short": "消息太短。",
+        "long": "消息太长。", "busy": "当前消息过多，请稍后再试。",
+        "how": "交换通过 eigenwallet（github.com/eigenwallet/core）进行：原子化、非托管、无需账户。",
+        "updated": "更新于", "days": "天", "hours": "小时", "mins": "分钟", "lang": "中文", "choose": "语言",
+    },
+    "eo": {
+        "title": "Ofertanto de atomaj interŝanĝoj XMR ⇄ BTC", "online": "Tempo enreta", "since": "funkcias ekde",
+        "avail": "disponebleco, lastaj 30 tagoj", "now_on": "Nun enreta", "now_off": "Nun ne enreta",
+        "id": "Kiel rekoni ĉi tiun ofertanton en eigenwallet", "onion": "Onion-adreso", "peer": "Peer ID",
+        "offer": "Nuna oferto", "price": "Prezo", "per": "BTC por unu XMR", "min": "Minimumo", "max": "Maksimumo",
+        "swaps": "Finitaj interŝanĝoj", "version": "Programo", "contact": "Kontakto",
+        "contact_sub": "Via mesaĝo venas private al mi. Lasu manieron respondi al vi, se vi deziras respondon.",
+        "message": "Mesaĝo", "reply": "Kiel respondi al vi (nedevige): SimpleX-ligilo, retpoŝto, Nostr…", "send": "Sendi",
+        "sent": "Dankon, la mesaĝo alvenis.", "short": "La mesaĝo estas tro mallonga.",
+        "long": "La mesaĝo estas tro longa.", "busy": "Tro da mesaĝoj nun. Bonvolu reprovi poste.",
+        "how": "La interŝanĝoj okazas per eigenwallet (github.com/eigenwallet/core): atomaj, sen gardanto kaj sen konto.",
+        "updated": "Ĝisdatigita", "days": "t", "hours": "h", "mins": "min", "lang": "Esperanto", "choose": "Lingvo",
     },
 }
+HTML_LANG = {"zh": "zh-Hans"}
+
+
+# Banderas dibujadas con CSS (degradados y una estrella de texto): los emojis de bandera no se ven en
+# Windows, la página no carga nada de fuera y Tor Browser en «El más seguro» desactiva el SVG.
+# El esperanto tiene su propia bandera (verde, estrella verde sobre blanco).
+_W = "linear-gradient(#fff,#fff)"
+_R = "linear-gradient(#C8102E,#C8102E)"
+FLAGS = {
+    "es": "linear-gradient(#AA151B 25%,#F1BF00 25% 75%,#AA151B 75%)",
+    "en": (f"{_R} center/100% 20% no-repeat,{_R} center/16% 100% no-repeat,"
+           f"{_W} center/100% 36% no-repeat,{_W} center/28% 100% no-repeat,"
+           "linear-gradient(to top right,transparent 46%,#C8102E 46% 54%,transparent 54%),"
+           "linear-gradient(to bottom right,transparent 46%,#C8102E 46% 54%,transparent 54%),"
+           "linear-gradient(to top right,transparent 40%,#fff 40% 60%,transparent 60%),"
+           "linear-gradient(to bottom right,transparent 40%,#fff 40% 60%,transparent 60%),#012169"),
+    "de": "linear-gradient(#000 33.4%,#DD0000 33.4% 66.7%,#FFCE00 66.7%)",
+    "fr": "linear-gradient(90deg,#0055A4 33.4%,#fff 33.4% 66.7%,#EF4135 66.7%)",
+    "it": "linear-gradient(90deg,#009246 33.4%,#fff 33.4% 66.7%,#CE2B37 66.7%)",
+    "ru": "linear-gradient(#fff 33.4%,#0039A6 33.4% 66.7%,#D52B1E 66.7%)",
+    "zh": "#DE2910",
+    "eo": f"{_W} 0 0/7px 7px no-repeat,#009900",
+}
+STARS = {"zh": "color:#FFDE00;left:2px;top:1px;font-size:7px", "eo": "color:#009900;left:1px;top:1px;font-size:5.5px"}
+FLAG_CSS = "".join(f".f-{k}{{background:{v}}}" for k, v in FLAGS.items()) + "".join(f".f-{k} i{{{v}}}" for k, v in STARS.items())
+
+
+def flag(lang):
+    return f'<span class="flag f-{lang}" aria-hidden="true">{"<i>★</i>" if lang in STARS else ""}</span>'
 
 
 def pick_lang(query_lang, accept):
+    """El idioma de ?lang= y, si no, el primero de Accept-Language que haya; inglés por defecto."""
     if query_lang in T:
         return query_lang
-    return "es" if (accept or "").lower().lstrip().startswith("es") else "en"
+    for part in (accept or "").split(","):
+        code = part.split(";")[0].strip().lower().split("-")[0]
+        if code in T:
+            return code
+    return "en"
 
 
 def fmt_duration(s, t):
     s = int(s or 0)
     d, h = s // 86400, (s % 86400) // 3600
-    return f"{d} {t['days']} {h} {t['hours']}" if d else f"{h} {t['hours']} {(s % 3600) // 60} min"
+    return f"{d} {t['days']} {h} {t['hours']}" if d else f"{h} {t['hours']} {(s % 3600) // 60} {t['mins']}"
 
 
-def render(data, settings, lang="en", notice=None):
-    """HTML completo, sin JavaScript ni recursos externos (Tor Browser en modo «Más seguro» lo ve igual)."""
+def lang_menu(lang, base="/"):
+    """Menú de idiomas con banderas, sin JavaScript (<details>): funciona con Tor Browser en «El más seguro»."""
+    e = html.escape
+    items = "".join(f'<li><a href="{e(base)}?lang={k}" hreflang="{HTML_LANG.get(k, k)}" lang="{HTML_LANG.get(k, k)}"'
+                    f'{" aria-current=true" if k == lang else ""}>{flag(k)}{e(v["lang"])}</a></li>' for k, v in T.items())
+    return (f'<details class=lang><summary title="{e(T[lang]["choose"])}"><span class=vh>{e(T[lang]["choose"])}: </span>{flag(lang)}<span>{e(T[lang]["lang"])}</span>'
+            f'<span class=caret>▾</span></summary><ul>{items}</ul></details>')
+
+
+def render(data, settings, lang="en", notice=None, base="/"):
+    """HTML completo, sin JavaScript ni recursos externos (Tor Browser en modo «Más seguro» lo ve igual).
+    base: la ruta de la página, para los enlaces de idioma (la vista previa del panel no está en «/»)."""
+    lang = lang if lang in T else "en"
     t = T[lang]
     e = html.escape
     up = data.get("uptime") or {}
@@ -318,8 +441,7 @@ def render(data, settings, lang="en", notice=None):
         rows.append(f"<tr><td>{e(t['swaps'])}</td><td>{e(str(data['swaps_done']))}</td></tr>")
     name = settings.get("name") or ""
     about = settings.get("about") or ""
-    other = "es" if lang == "en" else "en"
-    out = [f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
+    out = [f"""<!doctype html><html lang="{HTML_LANG.get(lang, lang)}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
 <title>{e(name or t['title'])}</title><style>
 body{{margin:0;background:#0f1115;color:#e7e9ee;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}}
@@ -333,8 +455,18 @@ textarea,input{{width:100%;box-sizing:border-box;background:#0f1115;color:#e7e9e
 textarea{{min-height:120px}}button{{background:#f26822;color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;font-weight:600;cursor:pointer}}
 .hp{{position:absolute;left:-9999px}}.notice{{padding:10px 12px;border-radius:8px;margin-bottom:10px}}
 .ok{{background:#16351f;color:#8fe3a8}}.bad{{background:#3a1717;color:#f3a5a5}}a{{color:#f8a26d}}p{{white-space:pre-line}}
+.top{{display:flex;justify-content:flex-end;margin-bottom:6px}}.lang{{position:relative}}
+.lang summary{{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid #333a48;border-radius:8px;font-size:14px;user-select:none}}
+.lang summary::-webkit-details-marker{{display:none}}.lang summary:hover,.lang[open] summary{{border-color:#f26822}}
+.caret{{color:#9aa3b2;font-size:12px}}.lang[open] .caret{{transform:rotate(180deg)}}
+.lang ul{{position:absolute;right:0;top:calc(100% + 6px);margin:0;padding:6px;list-style:none;background:#171a21;border:1px solid #333a48;border-radius:10px;min-width:180px;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.45)}}
+.lang li a{{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:6px;color:#e7e9ee;text-decoration:none;font-size:15px}}
+.lang li a:hover,.lang li a:focus{{background:#232834}}.lang li a[aria-current]{{background:#232834;font-weight:600}}
+.flag{{display:inline-block;position:relative;overflow:hidden;width:21px;height:14px;border-radius:2px;flex:none;box-shadow:0 0 0 1px rgba(255,255,255,.18)}}
+.flag i{{position:absolute;font-style:normal;line-height:1}}{FLAG_CSS}
+.vh{{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 </style></head><body><main>
-<div class=sub style="text-align:right"><a href="/?lang={other}">{e(t['lang'])}</a></div>
+<div class=top>{lang_menu(lang, base)}</div>
 <h1>{e(name or t['title'])}</h1><div class=sub>{status}</div>"""]
     if about:
         out.append(f"<div class=card><p style='margin:0'>{e(about)}</p></div>")

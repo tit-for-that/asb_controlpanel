@@ -131,7 +131,28 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("<form", WP.render(self.DATA, {**st, "contact": False}, "es"))
         self.assertIn("Tiempo online", WP.render(self.DATA, st, "es"))
 
+    def test_all_languages_complete_and_menu(self):
+        keys = set(WP.T["en"])
+        st = {**WP.DEFAULTS, "enabled": True}
+        for lang, t in WP.T.items():
+            self.assertEqual(set(t), keys, lang)
+            self.assertIn(lang, WP.FLAGS)
+            out = WP.render(self.DATA, st, lang)
+            self.assertIn(t["online"], out)
+            self.assertIn(f'action="/contact?lang={lang}#contact"', out)
+            for other in WP.T:
+                self.assertIn(f'href="/?lang={other}"', out)
+            self.assertEqual(out.count("aria-current=true"), 1)
+            self.assertNotIn("<script", out)
+        self.assertIn('<html lang="zh-Hans">', WP.render(self.DATA, st, "zh"))
+        self.assertIn('href="/web-publica?lang=ru"', WP.render(self.DATA, st, "es", base="/web-publica"))
+        self.assertIn("Online time", WP.render(self.DATA, st, "xx"))
+
     def test_lang(self):
+        self.assertEqual(WP.pick_lang("", "ru-RU,ru;q=0.9,en;q=0.5"), "ru")
+        self.assertEqual(WP.pick_lang("", "pt-BR,de;q=0.8"), "de")
+        self.assertEqual(WP.pick_lang("", "zh-CN"), "zh")
+        self.assertEqual(WP.pick_lang("eo", "en"), "eo")
         self.assertEqual(WP.pick_lang("", "es-ES,es;q=0.9"), "es")
         self.assertEqual(WP.pick_lang("", "en-US,en;q=0.5"), "en")
         self.assertEqual(WP.pick_lang("es", "en-US"), "es")
