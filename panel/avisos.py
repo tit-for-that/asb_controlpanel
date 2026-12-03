@@ -95,7 +95,11 @@ def pick(o, *keys):
 
 
 def amounts(sw):
-    return f"{fmt(pick(sw, 'btc_amount'), 1e8, 'BTC', 8)} ↔ {fmt(pick(sw, 'xmr_amount'), 1e12, 'XMR', 4)}"
+    btc, xmr = pick(sw, "btc_amount"), pick(sw, "xmr_amount")
+    out = f"{fmt(btc, 1e8, 'BTC', 8)} ↔ {fmt(xmr, 1e12, 'XMR', 4)}"
+    if isinstance(btc, (int, float)) and isinstance(xmr, (int, float)) and xmr > 0:
+        out += f" · precio {(btc / 1e8) / (xmr / 1e12):.8f} BTC/XMR"   # lo que se pagó por 1 XMR en este swap
+    return out
 
 
 def fmt(v, div, unit, dec):
