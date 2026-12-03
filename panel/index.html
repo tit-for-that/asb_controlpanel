@@ -100,6 +100,38 @@ function rpcCard(title, r, extra = "") {
 }
 
 
+// Cantidades del ASB: satoshis (número) o texto «0.0065 BTC» / «7.0 XMR».
+const btcOf = (v) => typeof v === "number" ? v / 1e8 : (m => m ? Number(m[1]) : null)(/^\s*([\d.]+)/.exec(String(v ?? "")));
+const fmtBtc = (x) => x == null || !isFinite(x) ? "—" : x.toFixed(8).replace(/\.?0+$/, "") + " BTC";
+const fmtXmr = (pico) => { const n = Number(pico); return isFinite(n) ? (n / 1e12).toFixed(12).replace(/\.?0+$/, "") + " XMR" : "—"; };
+function agoText(ts) {
+  const t = new Date(ts).getTime();
+  if (!isFinite(t)) return "";
+  const min = Math.max(0, Math.floor((Date.now() - t) / 60000));
+  return min < 1 ? "hace menos de 1 min" : min < 120 ? `hace ${min} min` : min < 2880 ? `hace ${Math.floor(min / 60)} h` : `hace ${Math.floor(min / 1440)} días`;
+}
+// Quote: precio y límites en vivo (RPC get_current_quote, en cada refresco); el XMR libre para swaps solo lo
+// escribe el ASB en el log cuando calcula una oferta para un cliente, así que se enseña con su antigüedad.
+function quoteCard(q, lq, bal) {
+  const price = lq ? btcOf(lq.price) : btcOf(q && q.ask_price);
+  const maxBtc = lq ? btcOf(lq.max_quantity) : btcOf(q && q.max_bitcoin_for_monero);
+  const minBtc = lq ? btcOf(lq.min_quantity) : null;
+  const old = q && (Date.now() - new Date(q.timestamp).getTime()) > 15 * 60000;
+  const b = !bal.err && bal.v != null ? (typeof bal.v === "object" ? bal.v : { balance: bal.v }) : null;
+  const zero = lq ? Number(lq.max_quantity) === 0 || /^0(\.0+)? /.test(String(lq.max_quantity)) : /^0(\.0+)? /.test((q && q.unreserved_xmr_balance) || "");
+  return `<section class="card span2"><h2>Quote actual</h2>
+    <div class="big">${fmtBtc(price)}</div>
+    <div class="sub">precio pedido por 1 XMR · ${lq ? "en vivo (RPC del ASB)" : "del log, " + esc(agoText(q.timestamp))}</div>
+    <dl style="margin-top:12px">
+      ${minBtc != null ? `<dt>Mín. BTC</dt><dd>${fmtBtc(minBtc)}</dd>` : ""}
+      <dt>Máx. BTC aceptado</dt><dd>${fmtBtc(maxBtc)}${lq ? "" : ` <span class="sub">(log)</span>`}</dd>
+      ${b ? `<dt>Saldo wallet Monero</dt><dd>${fmtXmr(b.balance)}${b.unlocked_balance != null ? ` <span class="sub">· desbloqueado ${fmtXmr(b.unlocked_balance)}</span>` : ""} <span class="sub">(en vivo)</span></dd>` : ""}
+      ${q ? `<dt>XMR libre para swaps</dt><dd>${esc(q.unreserved_xmr_balance || "—")} <span class="${old ? "pill warn" : "sub"}">(log, ${esc(agoText(q.timestamp))})</span></dd>` : ""}
+    </dl>
+    ${old ? `<div class="sub" style="margin-top:8px">El ASB solo apunta el XMR libre cuando un cliente le pide precio: si nadie pregunta, ese dato no cambia. Un depósito cuenta cuando se desbloquea (10 confirmaciones, unos 20 min).</div>` : ""}
+    ${zero ? '<div class="notice" style="margin-top:12px">Sin XMR disponible: el ASB no puede ofrecer swaps hasta que deposites Monero (o se desbloquee).</div>' : ""}</section>`;
+}
+
 function balanceCard(title, r, div, unit, dec, rawUnit) {
   const x = val(r);
   if (x.err) return rpcCard(title, r);
@@ -180,14 +212,8 @@ function render(d) {
     <dl style="margin-top:12px"><dt>Desde</dt><dd>${esc(s.since || "—")}</dd>
     <dt>Reinicios</dt><dd>${esc(s.restarts ?? "—")}</dd><dt>Memoria</dt><dd>${esc(s.memory || "—")}</dd></dl></section>`;
 
-  if (q) {
-    const zero = /^0(\.0+)? /.test(q.unreserved_xmr_balance || "");
-    html += `<section class="card span2"><h2>Quote actual (log)</h2>
-      <div class="big">${esc(q.ask_price)}</div><div class="sub">precio pedido por 1 XMR · ${fmtTime(q.timestamp)}</div>
-      <dl style="margin-top:12px"><dt>XMR disponible</dt><dd>${esc(q.unreserved_xmr_balance)}</dd>
-      <dt>Máx. BTC aceptado</dt><dd>${esc(q.max_bitcoin_for_monero)}</dd></dl>
-      ${zero ? '<div class="notice" style="margin-top:12px">Sin XMR disponible: el ASB no puede ofrecer swaps hasta que deposites Monero.</div>' : ""}</section>`;
-  }
+  const live = val(m.get_current_quote), lq = !live.err && live.v && typeof live.v === "object" && live.v.price != null ? live.v : null;
+  if (q || lq) html += quoteCard(q, lq, val(m.monero_balance));
 
   html += nodeCard();
   html += `<section class="card wide"><div class="toolbar" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">

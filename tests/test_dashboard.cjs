@@ -73,3 +73,25 @@ test("the dashboard keeps its snapshot and schedules each poll after the previou
   assert.deepEqual(rendered, [first, recovered]);
   assert.doesNotMatch(meta.textContent, /No se pudo|últimos datos disponibles/);
 });
+
+test("the quote card shows the live quote, the wallet balance and how old the log quote is", () => {
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  const ts = new Date(Date.now() - 42 * 60000).toISOString();
+  const q = { ask_price: "0.00651234 BTC", unreserved_xmr_balance: "1.5 XMR", max_bitcoin_for_monero: "0.0097 BTC", timestamp: ts };
+  ctx.args = [q, { price: 651234, min_quantity: 10000, max_quantity: 977000 }, { v: { balance: 3250000000000 } }];
+  const html = vm.runInContext("quoteCard(...args)", ctx);
+  assert.match(html, /0\.00651234 BTC/);
+  assert.match(html, /en vivo/);
+  assert.match(html, /0\.00977 BTC/);
+  assert.match(html, /3\.25 XMR/);
+  assert.match(html, /hace 42 min/);
+  assert.match(html, /pill warn/);
+  assert.doesNotMatch(html, /Sin XMR disponible/);
+
+  ctx.args = [{ ...q, timestamp: new Date().toISOString(), unreserved_xmr_balance: "0 XMR" }, null, { err: "x" }];
+  const fromLog = vm.runInContext("quoteCard(...args)", ctx);
+  assert.match(fromLog, /del log, hace menos de 1 min/);
+  assert.match(fromLog, /Sin XMR disponible/);
+  assert.doesNotMatch(fromLog, /Saldo wallet|pill warn/);
+});
