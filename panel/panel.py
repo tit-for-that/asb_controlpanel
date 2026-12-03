@@ -2131,6 +2131,39 @@ def restart_check_only():
 
 
 # ------------------------------------------------------------------ swaps ---
+_TXHASH = re.compile(r'"tx_hash"\s*:\s*"([0-9a-fA-F]{64})"')
+_STATE_NAME = re.compile(r'^\s*\{\s*"Alice"\s*:\s*\{\s*"(\w+)"')
+
+
+def swap_db():
+    """La base de datos de swaps del asb: <data.dir del config.toml>/sqlite (o ASB_SWAP_DB)."""
+    return Path(os.environ.get("ASB_SWAP_DB") or asb_data_dir() / "sqlite")
+
+
+def xmr_lock_txids(db=None):
+    """{swap_id: {"txid", "sent"}} del bloqueo de XMR. get_swaps no lo da: sale del transfer_proof guardado en los
+    estados del swap en la base de datos del asb (solo lectura; el tx_key nunca se devuelve). Vale el último
+    (si el asb rehízo la transacción, la primera nunca llegó a la cadena); «sent» es False mientras el último
+    estado con ella sea XmrLockTransactionConstructed (construida pero quizá sin publicar)."""
+    import sqlite3
+    out = {}
+    try:
+        c = sqlite3.connect(f"file:{db or swap_db()}?mode=ro", uri=True, timeout=3)
+    except Exception:  # noqa: BLE001
+        return out
+    try:
+        for sid, state in c.execute("select swap_id, state from swap_states where state like '%transfer_proof%' order by id"):
+            m = _TXHASH.search(state or "")
+            if m:
+                name = _STATE_NAME.match(state or "")
+                out[sid] = {"txid": m.group(1).lower(), "sent": not (name and name.group(1) == "XmrLockTransactionConstructed")}
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        c.close()
+    return out
+
+
 def swaps_data():
     if not PASSWORD_FILE.exists():
         return {"configured": False}
@@ -2140,7 +2173,7 @@ def swaps_data():
     lst = r.get("result")
     if isinstance(lst, dict):
         lst = next((v for v in lst.values() if isinstance(v, list)), [lst])
-    return {"configured": True, "swaps": lst or []}
+    return {"configured": True, "swaps": lst or [], "xmr_lock_txids": xmr_lock_txids(), "explorers": EXPLORERS.get()}
 
 
 def grant_mercy(swap_id):
@@ -2210,7 +2243,9 @@ import conexiones as CX  # noqa: E402
 import retiradas as RT  # noqa: E402
 WD = RT.Rules(HERE)
 import ajustes as AJ  # noqa: E402
+import exploradores as EX  # noqa: E402
 PS = AJ.Settings(HERE)
+EXPLORERS = EX.Explorers(HERE / "exploradores.json", lambda: {"btc": btc_network(), "xmr": xmr_network()})
 import xmr_retiro as XR  # noqa: E402
 import btc_spend as BS  # noqa: E402
 import backup as BK  # noqa: E402
@@ -3535,7 +3570,7 @@ def ajustes_data():
     return {**st, "has_panel_password": PANEL_PASSWORD_FILE.exists() and bool(PANEL_PASSWORD_FILE.read_text().strip()),
             "has_rpc_password": PASSWORD_FILE.exists(), "auth_file": str(asb_auth_file() or ""),
             "rotation": dict(_rot), "sessions": sum(1 for e in _sessions.values() if e > time.time()),
-            "backup": backup_info(), "tls": tls_data(), "web": web_admin_data()}
+            "backup": backup_info(), "tls": tls_data(), "web": web_admin_data(), "explorers": EXPLORERS.get()}
 
 
 def asb_cmdline(pid):
@@ -3700,6 +3735,13 @@ def ajustes_action(data):
         return gpu_remote_action(a, data)
     if a == "web_set":
         return web_set(data.get("changes") or {})
+    if a == "explorers_set":
+        try:
+            ex = EXPLORERS.set(data.get("changes"))
+        except ValueError as e:
+            raise EditError(str(e)) from e
+        _log_change({"exploradores": ex})
+        return {"ok": True, **ajustes_data()}
     if a == "tls_renew":
         return tls_renew(data.get("names"), bool(data.get("new_ca")))
     raise EditError("Acción desconocida")

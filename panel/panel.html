@@ -27,6 +27,16 @@
   .tlsips input { width: 16px; height: 16px; }
   .tlsrow { margin: 4px 0; }
   main#app { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 1100px; }
+  .exgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 10px; }
+  .exbox { border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--bg); }
+  .exbox h3 { margin: 0 0 10px; font-size: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .exbox label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  .exrow { display: flex; gap: 8px; align-items: center; }
+  .exrow .field { flex: 1 1 auto; min-width: 0; }
+  .exrow .root { flex: 1 1 60%; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-family: ui-monospace, monospace; font-size: 13px; }
+  .exrow .slash { color: var(--muted); }
+  .exrow .path { flex: 0 1 40%; }
   @media (max-width: 800px) { main#app { grid-template-columns: minmax(0, 1fr); } }
 </style>
 </head>
@@ -106,6 +116,7 @@ function render() {
     ${!D.auth_file ? `<div class="alert">El ASB no arranca con <code>--rpc-auth-file</code>: aquí no se puede cambiar (usa <code>scripts/instalar-asb.sh</code>).</div>` : ""}
     <div style="margin-top:10px"><button class="btn" id="rotate" type="button" ${!D.auth_file || (D.rotation || {}).state === "esperando" ? "disabled" : ""}>Generar contraseña nueva</button></div>
     ${rotationLine(D.rotation)}<div class="msg" id="m-rot"></div></section>`;
+  h += `<section class="card wide" id="excard">${exBox()}</section>`;
   h += `<section class="card wide" id="webcard">${webBox()}</section>`;
   h += `<section class="card wide" id="tlscard">${tlsBox()}</section>`;
   const b = D.backup || {}, pr = b.parts || {};
@@ -191,6 +202,58 @@ document.addEventListener("click", async (e) => {
     try { const j = await post({ action: "gpu_unlink" }, "Para desvincular la GPU remota."); if (j) { GPU = j; await gpuLoad(); $("#m-gpu").innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`; } }
     catch (err) { $("#m-gpu").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
   }
+});
+
+// ------------------------------------------------------ exploradores de bloques ---
+let EXF = null;   // borrador: {btc: {root, tx, address}, xmr: {root, tx}}
+const EXNAMES = { btc: ["Bitcoin", "https://mempool.space"], xmr: ["Monero", "https://xmrchain.net"] };
+function exBox() {
+  const ex = D.explorers || {};
+  if (!EXF) EXF = JSON.parse(JSON.stringify(ex));
+  const box = (c) => {
+    const f = EXF[c] || {}, saved = ex[c] || {};
+    const row = (k, label) => `<label for="ex-${c}-${k}">${label}</label><div class="exrow"><span class="root" data-exroot="${c}">${esc(f.root || "")}</span>
+      <span class="slash">/</span><input class="field path mono" id="ex-${c}-${k}" data-ex="${c}.${k}" value="${esc(f[k] || "")}" maxlength="60" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></div>`;
+    return `<div class="exbox"><h3>${EXNAMES[c][0]}${saved.custom ? ' <span class="pill warn">personalizado</span>' : ""}</h3>
+      <label for="ex-${c}-root">URL raíz</label><div class="exrow"><input class="field mono" id="ex-${c}-root" data-ex="${c}.root" value="${esc(f.root || "")}" maxlength="200" spellcheck="false" placeholder="${EXNAMES[c][1]}"
+          type="url" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off">
+        <button class="btn" type="button" data-exreset="${c}" aria-label="Volver al explorador predeterminado de ${EXNAMES[c][0]}">Predeterminado</button></div>
+      ${row("tx", "Transacción")}${"address" in f ? row("address", "Dirección") : ""}</div>`;
+  };
+  return `<h2>Exploradores de bloques</h2>
+    <div class="sub">Para los enlaces de los txid y las direcciones en Swaps. Puedes poner los tuyos (por ejemplo tu mempool.space en casa, <code>http://192.168.1.x:8080</code>).
+      Al abrir un enlace, ese explorador ve qué transacción miras: con uno propio no se entera nadie más.</div>
+    <div class="exgrid">${box("btc")}${box("xmr")}</div>
+    <div style="margin-top:12px"><button class="btn primary" id="exsave" type="button">Guardar exploradores</button></div><div class="msg" id="m-ex" role="status" aria-live="polite"></div>`;
+}
+function exRepaint() { const el = $("#excard"); if (el) el.innerHTML = exBox(); }
+document.addEventListener("input", (e) => {
+  const k = e.target.dataset && e.target.dataset.ex;
+  if (!k || !EXF) return;
+  const [c, f] = k.split(".");
+  EXF[c][f] = e.target.value;
+  if (f === "root") document.querySelectorAll(`[data-exroot="${c}"]`).forEach(s => { s.textContent = e.target.value.replace(/\/+$/, ""); });
+});
+async function exSave(changes) {
+  const m = $("#m-ex");
+  try {
+    const j = await post({ action: "explorers_set", changes }, "Para cambiar los exploradores de bloques.");
+    if (!j) return;
+    // Lo guardado vuelve del servidor; lo que se estaba escribiendo en la otra moneda (sin guardar) se mantiene.
+    const keep = EXF; D = { ...D, ...j }; EXF = JSON.parse(JSON.stringify(D.explorers || {}));
+    for (const c of Object.keys(EXF)) if (!(c in changes) && keep && keep[c]) EXF[c] = { ...keep[c], custom: EXF[c].custom };
+    exRepaint();
+    $("#m-ex").innerHTML = '<span class="msg-ok">Guardado ✓</span>';
+  } catch (err) { m.innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+}
+document.addEventListener("click", (e) => {
+  if (e.target.id === "exsave" && EXF) {
+    const ch = {};
+    for (const c of ["btc", "xmr"]) { ch[c] = {}; for (const [k, v] of Object.entries(EXF[c] || {})) if (k !== "custom") ch[c][k] = v; }
+    exSave(ch);
+  }
+  const r = e.target.dataset && e.target.dataset.exreset;
+  if (r) exSave({ [r]: null });
 });
 
 // ------------------------------------------------- web pública de la .onion ---

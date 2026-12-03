@@ -7,7 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
-  .kpis { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+  .kpis { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
   tr.swap { cursor: pointer; }
   tr.swap:hover td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
   tr.detail td { background: var(--bg); }
@@ -16,6 +16,16 @@
   .grid-detail div code { overflow-wrap: anywhere; }
   .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
   .mercy { margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grid-detail a { overflow-wrap: anywhere; font-family: ui-monospace, monospace; font-size: 13px; }
+  .grid-detail small { color: var(--muted); font-size: 12px; }
+  .kpis .big small { font-size: 13px; font-weight: 500; color: var(--muted); }
+  .kpis.stats .big { font-size: 21px; overflow-wrap: anywhere; }
+  .kpis .sub { margin-top: 4px; }
+  td.price { white-space: nowrap; }
+  details.raw { margin-top: 8px; } details.raw summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  tr.detail td { white-space: normal; }
+  /* En el móvil la tabla se desplaza de lado: el detalle se queda fijo y del ancho de la pantalla. */
+  tr.detail td > * { position: sticky; left: 0; max-width: calc(100vw - 84px); }
 </style>
 </head>
 <body>
@@ -45,11 +55,27 @@ const pick = (o, ...keys) => { for (const k of keys) if (o[k] !== undefined && o
 const stateOf = (s) => { const v = pick(s, "state", "status", "swap_state"); return typeof v === "object" ? JSON.stringify(v) : v; };
 function amount(v, unit, div) {
   if (v === undefined || v === null) return "—";
-  if (typeof v === "number") return `${(v / div).toFixed(unit === "BTC" ? 8 : 12).replace(/\.?0+$/, "")} ${unit}`;
+  if (typeof v === "number") return `${(v / div).toLocaleString("es-ES", { maximumFractionDigits: unit === "BTC" ? 8 : 12 })} ${unit}`;
   return esc(v);
 }
+// exchange_rate llega en satoshis por 1 XMR (p. ej. 512345 = 0.00512345 BTC por XMR).
+const rateBtc = (s) => { const v = pick(s, "exchange_rate"); return typeof v === "number" && v > 0 ? v / 1e8 : null; };
+const num = (v, d) => v.toLocaleString("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtRate = (r) => r == null ? "—" : `${num(r, 8)} BTC`;
 
-let DATA = null, open = new Set(), filter = "todos";
+// Enlaces al explorador (Configuración → Panel → Exploradores de bloques).
+const HEX64 = /^[0-9a-fA-F]{64}$/;
+function exLink(coin, kind, value, note) {
+  const ex = (DATA.explorers || {})[coin] || {};
+  const v = String(value || "");
+  const ok = kind === "address" ? /^[a-zA-Z0-9]{20,100}$/.test(v) : HEX64.test(v);
+  const n = note ? ` <small>${esc(note)}</small>` : "";
+  if (!v) return "—";
+  if (!ok || !ex.root || !ex[kind]) return `<code>${esc(v)}</code>${n}`;
+  return `<a href="${esc(ex.root + "/" + ex[kind] + "/" + v)}" target="_blank" rel="noopener noreferrer">${esc(v)} ↗</a>${n}`;
+}
+
+let DATA = null, open = new Set(), rawOpen = new Set(), filter = "todos";
 
 function render() {
   const d = DATA;
@@ -63,6 +89,24 @@ function render() {
   html += `<div class="kpis">${tile("Total", swaps.length)}${tile("En curso", counts["en curso"] || 0)}${tile("Completados", counts["completado"] || 0)}
     ${tile("Reembolsados", counts["reembolsado"] || 0)}${tile("Depósito retenido", counts["retenido"] || 0)}</div>`;
 
+  // Estadísticas de los swaps completados: lo que de verdad se cambió.
+  const done = swaps.filter(s => kind(stateOf(s))[0] === "completado");
+  const btcS = done.reduce((a, s) => a + (typeof s.btc_amount === "number" ? s.btc_amount : 0), 0);
+  const feeS = done.reduce((a, s) => a + (typeof s.btc_redeem_fee === "number" ? s.btc_redeem_fee : 0), 0);
+  const xmrP = done.reduce((a, s) => a + (typeof s.xmr_amount === "number" ? s.xmr_amount : 0), 0);
+  const rates = done.map(s => [rateBtc(s), s]).filter(([r]) => r != null);
+  const best = rates.reduce((a, x) => (!a || x[0] > a[0] ? x : a), null), worst = rates.reduce((a, x) => (!a || x[0] < a[0] ? x : a), null);
+  const when = (x) => x ? `<div class="sub">${fmtTime(pick(x[1], "start_date"))}</div>` : "";
+  const stat = (t, v, sub = "") => `<section class="card"><h2>${t}</h2><div class="big">${v}</div>${sub}</section>`;
+  if (done.length) {
+    html += `<div class="kpis stats">
+      ${stat("BTC cobrados", `${num((btcS - feeS) / 1e8, 8)} <small>BTC</small>`, `<div class="sub">en ${done.length} swap${done.length === 1 ? "" : "s"} completado${done.length === 1 ? "" : "s"}, ya sin ${feeS.toLocaleString("es-ES")} sats de comisión de cobro</div>`)}
+      ${stat("XMR entregados", `${num(xmrP / 1e12, 4)} <small>XMR</small>`)}
+      ${stat("Precio medio", xmrP ? `${num(btcS / 1e8 / (xmrP / 1e12), 8)} <small>BTC/XMR</small>` : "—", '<div class="sub">BTC de los swaps ÷ XMR entregados</div>')}
+      ${stat("Mejor precio", best ? `${num(best[0], 8)} <small>BTC/XMR</small>` : "—", when(best))}
+      ${stat("Peor precio", worst ? `${num(worst[0], 8)} <small>BTC/XMR</small>` : "—", when(worst))}</div>`;
+  }
+
   const shown = swaps.filter(s => filter === "todos" || kind(stateOf(s))[0] === filter);
   const filt = ["todos", "en curso", "completado", "reembolsado", "retenido", "fallido"]
     .map(f => `<button class="btn${f === filter ? " primary" : ""}" data-filter="${f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("");
@@ -70,20 +114,40 @@ function render() {
   let table;
   if (!swaps.length) table = '<p class="empty">Todavía no hay swaps. Aparecerán aquí en cuanto un cliente haga el primero.</p>';
   else if (!shown.length) table = '<p class="empty">Ningún swap con ese estado.</p>';
-  else table = `<div class="scroll"><table><thead><tr><th>Fecha</th><th>ID</th><th>BTC</th><th>XMR</th><th>Precio</th><th>Estado</th></tr></thead><tbody>
+  else table = `<div class="scroll"><table><thead><tr><th>Fecha</th><th>ID</th><th>BTC</th><th>XMR</th><th>Precio (1 XMR)</th><th>Estado</th></tr></thead><tbody>
     ${shown.map(s => {
       const id = String(pick(s, "swap_id", "id") || "");
       const st = stateOf(s), [k, c] = kind(st);
       const row = `<tr class="swap" data-id="${esc(id)}"><td class="mono" style="white-space:nowrap">${fmtTime(pick(s, "start_date"))}</td>
         <td class="mono">${esc(id.slice(0, 8))}…</td><td class="mono">${amount(pick(s, "btc_amount"), "BTC", 1e8)}</td>
-        <td class="mono">${amount(pick(s, "xmr_amount"), "XMR", 1e12)}</td><td class="mono">${esc(pick(s, "exchange_rate") ?? "—")}</td>
+        <td class="mono">${amount(pick(s, "xmr_amount"), "XMR", 1e12)}</td><td class="mono price">${fmtRate(rateBtc(s))}</td>
         <td><span class="pill ${c}">${esc(k)}</span> <span class="sub">${esc(st || "")}</span></td></tr>`;
       if (!open.has(id)) return row;
-      const fields = Object.entries(s).map(([key, v]) => `<div><span>${esc(key)}</span><code>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</code></div>`).join("");
+      const xmrTx = (DATA.xmr_lock_txids || {})[id];
+      const redeemed = k === "completado", punished = /punished/i.test(st || "");
+      const f = (label, html) => `<div><span>${label}</span>${html}</div>`;
+      const fee = pick(s, "btc_redeem_fee");
+      const fields = [
+        f("ID del swap", `<code>${esc(id)}</code>`),
+        f("Inicio", esc(fmtTime(pick(s, "start_date")))),
+        f("Estado", `<code>${esc(st || "—")}</code>`),
+        f("BTC", amount(pick(s, "btc_amount"), "BTC", 1e8)),
+        f("XMR", amount(pick(s, "xmr_amount"), "XMR", 1e12)),
+        f("Precio de 1 XMR", fmtRate(rateBtc(s))),
+        f("Tx BTC de bloqueo (cliente)", exLink("btc", "tx", pick(s, "btc_lock_txid"))),
+        f("Tx XMR de bloqueo (tuya)", xmrTx && xmrTx.txid ? exLink("xmr", "tx", xmrTx.txid, xmrTx.sent ? "" : "(construida, puede que aún sin publicar)") : "— <small>(aún no hay, o no se pudo leer la base de datos del asb)</small>"),
+        f("Tx BTC de cobro (redeem)", exLink("btc", "tx", pick(s, "btc_redeem_txid"), redeemed ? "" : "(se conoce de antemano: puede no estar publicada)")),
+        f("Dirección de cobro", exLink("btc", "address", pick(s, "btc_redeem_address"))),
+        f("Comisión del cobro", typeof fee === "number" ? `${fee.toLocaleString("es-ES")} sats` : "—"),
+        ...(punished ? [f("Tx BTC de castigo (punish)", exLink("btc", "tx", pick(s, "btc_punish_txid")))] : []),
+        f("Peer del cliente", `<code>${esc(pick(s, "peer_id") || "—")}</code>`),
+      ].join("");
+      const raw = Object.entries(s).map(([key, v]) => `<div><span>${esc(key)}</span><code>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</code></div>`).join("");
       const mercy = k === "retenido" ? `<div class="mercy"><b>Depósito anti-spam retenido.</b>
           <input type="password" class="field" id="pw-${esc(id)}" placeholder="Contraseña de asb-controller" autocomplete="new-password">
           <button class="btn primary" data-mercy="${esc(id)}">Devolver depósito</button><span id="m-${esc(id)}"></span></div>` : "";
-      return row + `<tr class="detail"><td colspan="6"><div class="grid-detail">${fields}</div>${mercy}</td></tr>`;
+      return row + `<tr class="detail"><td colspan="6"><div class="grid-detail">${fields}</div>
+        <details class="raw" data-raw="${esc(id)}"${rawOpen.has(id) ? " open" : ""}><summary>Todos los datos que da el asb</summary><div class="grid-detail">${raw}</div></details>${mercy}</td></tr>`;
     }).join("")}</tbody></table></div><p class="sub">Pulsa en un swap para ver todos sus datos.</p>`;
 
   html += `<section class="card wide"><h2>Historial de swaps</h2><div class="filters">${filt}</div>${table}</section>`;
@@ -116,6 +180,11 @@ async function load() {
   try { DATA = await (await fetch("/api/swaps", { cache: "no-store" })).json(); render(); }
   catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
 }
+// Recuerda qué «Todos los datos» están abiertos, para que el refresco de cada 20 s no los cierre.
+document.addEventListener("toggle", (e) => {
+  const id = e.target.dataset && e.target.dataset.raw;
+  if (id !== undefined) e.target.open ? rawOpen.add(id) : rawOpen.delete(id);
+}, true);
 load(); setInterval(load, 20000);
 </script>
 </body>
