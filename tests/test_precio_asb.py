@@ -33,7 +33,6 @@ class FeedTest(unittest.TestCase):
         self.p.fetch_markets(self.now)
         again = PR.Prices(self.store, proxy=lambda: None, fetch=lambda path, proxy=None: self.reply)
         self.assertEqual(again.feed_ask(self.now + 10)[0], "0.00660000")
-        self.assertRaises(PR.FeedStale, again.feed_ask, self.now + PR.FEED_MAX_AGE + 1)
 
     def test_no_price_says_why(self):
         self.p.st["error"] = "CoinGecko pide esperar"
@@ -52,34 +51,24 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(Decimal(ask), (Decimal("387.21") / Decimal("84123.45")).quantize(Decimal("0.00000001")))
         self.assertEqual(len(ask.split(".")[1]), 8)   # el ASB no acepta más de 8 decimales
 
-    def test_no_price_when_old_by_coingecko_time(self):
-        self.assertRaises(PR.FeedStale, self.p.feed_ask, self.now)            # aún nada
-        self.reply = markets(updated="2027-01-15T07:50:00.000Z")              # CoinGecko lo tenía de hace 10 min
+    def test_old_price_is_still_given(self):
+        # ismael (2026-12-03): al ASB siempre el último precio, aunque sea viejo, para que esta fuente no falle.
+        self.assertRaises(PR.FeedStale, self.p.feed_ask, self.now)            # aún nada: lo único que da error
+        self.reply = markets(updated="2027-01-15T07:00:00.000Z")              # CoinGecko lo tenía de hace 1 h
         self.p.fetch_markets(self.now)
-        with self.assertRaises(PR.FeedStale) as c:
-            self.p.feed_ask(self.now)
-        self.assertIn("10 min", str(c.exception))
-        self.reply = markets()
-        self.p.fetch_markets(self.now)
-        self.p.feed_ask(self.now + PR.FEED_MAX_AGE)
-        self.assertRaises(PR.FeedStale, self.p.feed_ask, self.now + PR.FEED_MAX_AGE + 1)
+        ask, age = self.p.feed_ask(self.now + 86400)
+        self.assertEqual(ask, "0.00660000")
+        self.assertEqual(age, 3600 + 86400)
+
+    def test_coingecko_every_20_min(self):
+        self.assertEqual(self.p.markets_every(self.now), 1200)
+        self.p.feed_read_at = self.now - 10                                   # aunque el ASB lo esté leyendo
+        self.assertEqual(self.p.markets_every(self.now), 1200)
 
     def test_needs_both_coins_from_the_same_answer(self):
         self.reply = [markets()[0]]   # solo BTC
         self.p.fetch_markets(self.now)
         self.assertRaises(PR.FeedStale, self.p.feed_ask, self.now)
-
-    def test_future_timestamp_does_not_extend_life(self):
-        self.reply = markets(updated="2027-01-15T09:00:00.000Z")   # reloj de CoinGecko adelantado
-        self.p.fetch_markets(self.now)
-        self.assertRaises(PR.FeedStale, self.p.feed_ask, self.now + PR.FEED_MAX_AGE + 1)
-
-    def test_markets_more_often_while_asb_reads(self):
-        self.assertEqual(self.p.markets_every(self.now), PR.MARKETS_EVERY)
-        self.p.feed_read_at = self.now - 10
-        self.assertEqual(self.p.markets_every(self.now), PR.FEED_EVERY)
-        self.assertLess(PR.FEED_EVERY + 60, PR.FEED_MAX_AGE)   # con margen para el retraso de CoinGecko
-        self.assertEqual(self.p.markets_every(self.now + PR.FEED_ACTIVE), PR.MARKETS_EVERY)
 
     def test_http_server_answers_like_exolix(self):
         httpd = PR.serve_feed(self.p, 0)

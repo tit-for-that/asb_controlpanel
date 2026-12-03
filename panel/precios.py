@@ -1,16 +1,16 @@
 """Precios de BTC y XMR en euros (CoinGecko) para la pestaña Precios de Mercado.
 
 - Se piden por Tor (SOCKS5 en 127.0.0.1:9050, o ASB_PANEL_TOR) si está en marcha; si no, directamente.
-- Cada 5 min los datos de mercado (precio, cambio 24 h / 7 d, máximo y mínimo 24 h, capitalización, volumen,
-  máximo histórico) y cada 30 min la gráfica de 7 días. La primera vez, además, un año de historial diario.
+- Cada 20 min los datos de mercado (precio, cambio 24 h / 7 d, máximo y mínimo 24 h, capitalización, volumen,
+  máximo histórico) y cada 6 h la gráfica de 7 días. La primera vez, además, un año de historial diario.
 - Todo se guarda en la base de datos del panel (tabla prices): el historial no se pierde y crece sin límite.
 - XMR/BTC no lo da CoinGecko directamente: es XMR/EUR ÷ BTC/EUR.
 - Fuente de precio para el ASB: un servidor solo en 127.0.0.1 que contesta como la API de Exolix
   (GET /api/v2/rate → {"fromAmount": BTC por 1 XMR}). El ASB lo usa si en config.toml su URL de Exolix
-  apunta aquí y tiene una clave puesta. Solo se da un precio reciente: el ASB pone la hora al recibirlo,
-  así que uno viejo lo tomaría por nuevo. Si no lo hay, se contesta con error: el ASB deja de recibir precios
-  nuevos de aquí, pero (como con cualquier fuente) sigue contando el último que recibió durante su tiempo de
-  validez (price_ticker_validity_duration_secs, 600 s por defecto). Lo peor posible: FEED_MAX_AGE + validez.
+  apunta aquí y tiene una clave puesta. Siempre se le da el último precio que trajo el panel (decisión de
+  ismael, 2026-12-03: que esta fuente no falle nunca), aunque tenga hasta 20 min o más si CoinGecko no contesta.
+  El ASB pone la hora al recibirlo, así que lo cuenta como nuevo; con otras fuentes vivas, su control de
+  diferencia entre fuentes (10 %) lo frena si se desvía mucho. Solo se contesta con error si nunca hubo precio.
 """
 import calendar
 import http.client
@@ -30,8 +30,8 @@ from urllib.parse import parse_qs, urlsplit
 API_HOST = "api.coingecko.com"
 COINS = {"btc": "bitcoin", "xmr": "monero"}
 VS = "eur"
-MARKETS_EVERY = 300
-CHARTS_EVERY = 1800
+MARKETS_EVERY = 1200         # a CoinGecko, cada 20 min (lo pidió ismael)
+CHARTS_EVERY = 6 * 3600
 BACKFILL_DAYS = 365          # lo máximo que da la API pública
 FORCE_MIN = 30               # «Actualizar» no pide a CoinGecko más de una vez cada 30 s
 RANGES = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "1y": 365 * 86400, "all": None}
@@ -39,10 +39,6 @@ MAX_POINTS = 400             # puntos por serie que se mandan a la página
 UA = "Mozilla/5.0"           # genérico: no se manda nada que identifique el nodo
 FEED_PATH = "/api/v2/rate"   # la ruta de la API de Exolix, que es lo que pide el ASB
 FEED_KEY = "coingecko-panel"  # la «clave» que se pone en config.toml: el ASB no usa Exolix sin una
-FEED_MAX_AGE = 480           # el precio que se da al ASB tiene como mucho 8 min (según la hora de CoinGecko)
-FEED_EVERY = 60              # mientras el ASB lo lee, los datos de mercado se piden cada minuto (no cada 5):
-                             # CoinGecko ya da el de XMR con unos minutos de retraso, y con 3 min se pasaba de 6
-
 FEED_ACTIVE = 120            # «lo está leyendo»: el ASB preguntó en los últimos 2 min (lo hace cada 10 s)
 SAT = Decimal("0.00000001")
 
@@ -160,8 +156,7 @@ class Prices:
         self.feed = self._saved_feed()
 
     def _saved_feed(self):
-        """Al arrancar, el último precio guardado: así un reinicio del panel no deja al ASB sin él mientras llega
-        el primero nuevo. Si ya es viejo, feed_ask lo rechaza igual que siempre (cuenta la hora de CoinGecko)."""
+        """Al arrancar, el último precio guardado: así un reinicio del panel no deja al ASB sin precio."""
         try:
             m = self.store.meta("precios_markets") or {}
             b, x = m.get("btc") or {}, m.get("xmr") or {}
@@ -241,9 +236,8 @@ class Prices:
             self.store.save_prices(coin, pts)
 
     def markets_every(self, now=None):
-        """Cada cuánto se piden los datos de mercado: más a menudo mientras el ASB usa el precio."""
-        now = now or time.time()
-        return FEED_EVERY if now - self.feed_read_at < FEED_ACTIVE else MARKETS_EVERY
+        """Cada cuánto se piden los datos de mercado (igual lea o no el ASB el precio)."""
+        return MARKETS_EVERY
 
     def round(self, force=False, now=None):
         """Lo que toque pedir ahora. → True si se pidió algo."""
@@ -321,15 +315,14 @@ class Prices:
 
     # ------------------------------------------------ fuente para el ASB ---
     def feed_ask(self, now=None):
-        """BTC por 1 XMR, con 8 decimales, para el ASB. → (texto, edad en s). FeedStale si no hay uno reciente."""
+        """BTC por 1 XMR, con 8 decimales, para el ASB: el último que hay, sea de cuando sea. → (texto, edad en s).
+        FeedStale solo si nunca hubo precio (o sale uno imposible)."""
         now = now or time.time()
         f = self.feed
         if not f:
             err = self.st.get("error")
             raise FeedStale("todavía no hay precio de CoinGecko" + (f" (último error: {err})" if err else " (el panel acaba de arrancar)"))
         age = max(0, int(now - f["src_at"]))
-        if age > FEED_MAX_AGE:
-            raise FeedStale(f"el último precio de CoinGecko es de hace {age // 60} min {age % 60} s (máximo {FEED_MAX_AGE // 60} min)")
         ask = (Decimal(repr(f["xmr"])) / Decimal(repr(f["btc"]))).quantize(SAT, rounding=ROUND_HALF_EVEN)
         if not SAT <= ask < 1:
             raise FeedStale(f"precio XMR/BTC fuera de rango ({ask})")
@@ -338,7 +331,7 @@ class Prices:
     def feed_status(self, now=None):
         now = now or time.time()
         out = {"read_at": int(self.feed_read_at) or None, "reading": now - self.feed_read_at < FEED_ACTIVE,
-               "max_age": FEED_MAX_AGE, "ask": None, "age": None, "why": None, "error": self.feed_error}
+               "every": MARKETS_EVERY, "ask": None, "age": None, "why": None, "error": self.feed_error}
         try:
             out["ask"], out["age"] = self.feed_ask(now)
         except FeedStale as e:

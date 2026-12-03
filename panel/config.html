@@ -572,8 +572,8 @@ window.addEventListener("beforeunload", (e) => { if (rawDirty()) { e.preventDefa
 // el ASB sigue teniendo precio.
 function cgFeedCard(cg) {
   const ago = cg.read_at ? Math.max(0, Math.round(Date.now() / 1000 - cg.read_at)) : null;
-  const now = cg.ask ? `Ahora mismo se le da 1 XMR = <b>${esc(cg.ask)} BTC</b> (precio de hace ${Math.round(cg.age / 60)} min).`
-    : `Ahora mismo no se le da precio nuevo: ${esc(cg.why || "")}. El ASB aún cuenta el último que recibió durante su tiempo de validez; después usa solo las demás fuentes.`;
+  const now = cg.ask ? `Ahora mismo se le da 1 XMR = <b>${esc(cg.ask)} BTC</b> (precio de CoinGecko de hace ${Math.round(cg.age / 60)} min).`
+    : `Ahora mismo no se le puede dar precio: ${esc(cg.why || "")}.`;
   let state;
   if (cg.error) state = `<div class="alert" style="margin-top:8px">El panel no pudo abrir su puerto para el ASB: ${esc(cg.error)}.</div>`;
   else if (cg.on) state = `<p><b class="msg-ok">Activado.</b> ${cg.reading ? `El ASB lo está leyendo (última vez hace ${ago} s).`
@@ -587,9 +587,9 @@ function cgFeedCard(cg) {
     <div class="sub">El ASB saca el precio XMR/BTC de los exchanges (Kraken, Bitfinex, Hyperliquid…) directamente, sin Tor. Si deja de recibirlos durante el tiempo de validez
     (${valid} s) no puede dar precio y salta
     «All exchange data is stale beyond the configured validity window». Con esto el panel le da además el precio de CoinGecko, que trae por Tor:
-    se suma a la media de las otras fuentes, y si las otras se caen el ASB sigue con este. Solo se le da un precio de menos de ${cg.max_age / 60} min;
-    como el ASB guarda el último que recibe durante el tiempo de validez, si se cortara todo podría llegar a cotizar con uno de hasta ${Math.round((cg.max_age + valid) / 60)} min
-    (igual que pasa con cualquier otra fuente: bajar el tiempo de validez lo acorta para todas).</div>
+    se suma a la media de las otras fuentes, y si las otras se caen el ASB sigue con este. El panel pide el precio a CoinGecko cada ${Math.round((cg.every || 1200) / 60)} min
+    y al ASB le da siempre el último que tiene, para que esta fuente no falle nunca. Ojo: el ASB lo cuenta como recién llegado aunque tenga hasta
+    ${Math.round((cg.every || 1200) / 60)} min (o más si CoinGecko no contesta); mientras haya otras fuentes, si se aleja más de un 10 % de ellas el ASB lo detecta.</div>
     ${state}${btn}</section>`;
 }
 
