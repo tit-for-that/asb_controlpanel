@@ -792,6 +792,7 @@ def config_data():
     out["readonly"] = sorted(READONLY)
     out["obsolete_on"] = sorted(obsolete_forced(eff, cur))
     out["pending_restart"] = config_pending_restart()
+    out["coingecko_feed"] = coingecko_feed_config(eff, cur)
     out["can_edit"] = PASSWORD_FILE.exists()
     out["config_backups"] = config_backup_list()
     if PASSWORD_FILE.exists():
@@ -2418,6 +2419,27 @@ XP.on_refresh = _xmr_refreshed
 import precios as PR  # noqa: E402
 
 PRECIOS = PR.Prices(DATOS)
+# El ASB puede usar este precio como una fuente más: el panel contesta como Exolix en 127.0.0.1 (0 = no).
+try:
+    FEED_PORT = int(os.environ.get("PANEL_FEED_PORT", "8098"))
+except ValueError:
+    FEED_PORT = -1
+if not 0 <= FEED_PORT <= 65535:
+    print(f"PANEL_FEED_PORT no válido ({os.environ.get('PANEL_FEED_PORT')}): sin precio para el ASB", flush=True)
+    FEED_PORT = 0
+FEED_URL = f"http://127.0.0.1:{FEED_PORT}{PR.FEED_PATH}"
+FEED_URL_KEY = "maker.price_ticker_rest_url_exolix"
+FEED_API_KEY = "maker.price_ticker_source_exolix_api_key"
+
+
+def coingecko_feed_config(eff, cur):
+    """Si config.toml usa el precio de CoinGecko del panel (la fuente Exolix apuntando aquí, con clave)."""
+    vals = {**flatten(eff), **flatten(cur)}
+    key, url = vals.get(FEED_API_KEY), vals.get(FEED_URL_KEY)
+    on = bool(key) and url == FEED_URL
+    return {"available": FEED_PORT > 0, "known": FEED_URL_KEY in vals, "on": on, "other_exolix": bool(key) and not on,
+            "url": FEED_URL, "key": PR.FEED_KEY, "url_key": FEED_URL_KEY, "api_key": FEED_API_KEY,
+            **PRECIOS.feed_status()}
 
 
 def precios_data(qs):
@@ -4801,6 +4823,8 @@ if __name__ == "__main__":
     threading.Thread(target=uptime_loop, daemon=True).start()
     threading.Thread(target=datos_loop, daemon=True).start()
     threading.Thread(target=PRECIOS.loop, daemon=True).start()
+    if FEED_PORT:
+        PR.serve_feed(PRECIOS, FEED_PORT)
     threading.Thread(target=btc_loop, daemon=True).start()
     if PUBLIC_PORT:
         threading.Thread(target=public_server, daemon=True).start()
