@@ -492,7 +492,7 @@ class Avisos:
             elif old is None and old_cat is None:
                 ev["swap_new"] and self.send(f"🔄 Swap nuevo {sid[:8]}: {label}{amt}")
             else:  # otro paso dentro de la misma categoría (p. ej. del reembolso: cancelado → BTC devuelto → XMR recuperado)
-                ev["swap_step"] and self.send(f"➡️ Swap {sid[:8]}: {label}" + (f" (antes: {state_label(old)})" if old else ""))
+                ev["swap_step"] and self.send(f"➡️ Swap {sid[:8]}: {label}")
         if upgrade:
             self.state.pop("seen_swaps", None)
         if len(seen) > 500:  # no crecer sin fin: se quedan los que siguen en la lista del ASB

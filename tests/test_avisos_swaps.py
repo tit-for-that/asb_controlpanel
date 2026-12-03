@@ -60,7 +60,7 @@ class Alerts(unittest.TestCase):
         self.assertTrue(self.sent[0].startswith("🔄 Swap nuevo a1b2c3d4: BTC del cliente visto en la red"))
         self.assertIn("0.0105 BTC ↔ 6.997 XMR", self.sent[0])
         self.assertTrue(self.sent[3].startswith("➡️ Swap a1b2c3d4: XMR bloqueado y confirmado"))
-        self.assertIn("antes: XMR enviado al bloqueo", self.sent[3])
+        self.assertNotIn("antes", self.sent[3])
         self.assertTrue(self.sent[-1].startswith("✅ Swap a1b2c3d4 completado: BTC cobrado"))
 
     def test_step_alerts_can_be_turned_off(self):
