@@ -82,13 +82,19 @@
   .duo { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
   .duo.rev { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   @media (max-width: 860px) { .duo, .duo.rev { grid-template-columns: 1fr; } }
-  /* Copiar */
-  .copy { display: flex; align-items: stretch; gap: 0; margin-top: 6px; }
-  .copy .addr { margin: 0; flex: 1; border-radius: 6px 0 0 6px; min-width: 0; }
-  .copy button { font: inherit; display: grid; place-items: center; padding: 0 10px; border: 1px solid var(--line); border-left: 0;
-                 border-radius: 0 6px 6px 0; background: var(--bg); color: var(--muted); cursor: pointer; }
-  .copy button:hover { color: var(--text); }
-  .copy button.done { color: var(--ok); }
+  /* Identidad compacta */
+  .idcard { padding: 10px 14px; }
+  .idg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; }
+  @media (max-width: 900px) { .idg { grid-template-columns: minmax(0, 1fr); } }
+  .idr { display: grid; grid-template-columns: 84px minmax(0, 1fr) 28px; align-items: center; gap: 8px; min-height: 30px; }
+  .idl { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+  .idl .ico, .idl .coin { width: 14px; height: 14px; color: var(--accent); }
+  .idv { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; min-width: 0; }
+  a.idv { color: var(--accent); }
+  .idc { font: inherit; width: 28px; height: 26px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px;
+         background: var(--bg); color: var(--muted); cursor: pointer; padding: 0; }
+  .idc:hover { color: var(--text); } .idc.done { color: var(--ok); }
+  .idc .ico { width: 14px; height: 14px; }
 
   /* Log */
   .logl { list-style: none; margin: 0; padding: 0; }
@@ -399,8 +405,30 @@ function xmrCard(r) {
     <div class="grow"></div><div class="foot"><span>${unl != null && pct === 100 ? "todo desbloqueado" : "wallet del ASB"}</span><a href="/wallets">Wallets →</a></div></section>`;
 }
 
-function copyBox(text, label) {
-  return `<div class="copy"><div class="addr mono">${esc(text)}</div><button type="button" data-copy="${esc(text)}" title="Copiar ${esc(label)}" aria-label="Copiar ${esc(label)}">${ico("copy")}</button></div>`;
+// ---- Identidad: arriba del todo, una tarjeta compacta ----
+function idRow(icon, label, value, opts = {}) {
+  const lab = `<span class="idl" title="${esc(opts.full || label)}">${icon.startsWith("<svg") ? icon : ico(icon)}${esc(label)}</span>`;
+  if (!value) return `<div class="idr">${lab}<span class="idv empty">${esc(opts.err || "—")}</span><span></span></div>`;
+  const shown = opts.href ? `<a class="idv mono" href="${esc(opts.href)}" target="_blank" rel="noopener noreferrer" title="${esc(value)}">${esc(opts.show || value)}</a>`
+    : `<span class="idv mono" title="${esc(value)}">${esc(value)}</span>`;
+  return `<div class="idr">${lab}${shown}
+    <button type="button" class="idc" data-copy="${esc(value)}" title="Copiar ${esc(opts.full || label)}" aria-label="Copiar ${esc(opts.full || label)}">${ico("copy")}</button></div>`;
+}
+function idCard(d) {
+  const m = d.rpc.methods || {};
+  const addr = val(m.monero_address), pid = val(m.peer_id), ma = val(m.multiaddresses);
+  const xmr = addr.err ? null : String(addr.v && addr.v.address || (typeof addr.v === "string" ? addr.v : "")) || null;
+  const peer = pid.err ? null : String(pid.v && pid.v.peer_id || (typeof pid.v === "string" ? pid.v : "")) || null;
+  const btc = d.btc_redeem && d.btc_redeem.address ? String(d.btc_redeem.address) : null;
+  // La .onion del ASB: la de sus direcciones anunciadas (/onion3/<56 letras>:<puerto>). La web pública va en el puerto 80.
+  const oh = ((ma.err ? [] : (ma.v && ma.v.multiaddresses) || []).map(x => (/^\/onion3\/([a-z2-7]{56}):\d+/.exec(String(x)) || [])[1]).find(Boolean));
+  const onion = oh ? `http://${oh}.onion` : null;
+  return `<section class="card wide idcard"><div class="idg">
+    ${idRow("key", "Peer ID", peer, { err: pid.err })}
+    ${idRow("onion", "Onion", onion, { full: "enlace .onion", href: onion, show: oh && oh + ".onion", err: ma.err || "sin .onion anunciada" })}
+    ${idRow(COIN.xmr, "XMR", xmr, { err: addr.err, full: "dirección XMR del ASB" })}
+    ${idRow(COIN.btc, "BTC", btc, { err: "sin dirección externa", full: "dirección BTC de cobro" })}
+  </div></section>`;
 }
 
 // ---- Página ----
@@ -410,6 +438,7 @@ function render(d) {
   let html = "";
   if (!cfg) html += `<section class="card wide"><div class="notice" style="margin:0"><b>RPC sin configurar.</b> Guarda la contraseña de <code>asb-controller</code> en
       <code>panel/rpc-password</code> (permisos 600; o vuelve a ejecutar <code>install.sh</code>) para ver saldos, swaps y conexiones.</div></section>`;
+  if (cfg) html += idCard(d);
   html += hero(tiles, d);
   html += `<div class="tiles">${tiles.map(tile).join("")}</div>`;
 
@@ -438,18 +467,6 @@ function render(d) {
           : `<div class="scroll"><table><thead><tr><th>Nodo</th><th class="vias">Vías</th><th>Estado</th></tr></thead><tbody>
             ${rv.rows.map(r => `<tr title="${esc(r.title)}"><td class="mono host">${esc(r.name)}</td><td class="vias">${r.vias.map(v => `<span class="tag">${esc(v)}</span>`).join(" ")}</td>
               <td><span class="pill ${r.st[1]}">${esc(r.st[0])}</span></td></tr>`).join("")}</tbody></table></div>`}</section></div>`;
-
-    const addr = val(m.monero_address), pid = val(m.peer_id), ma = val(m.multiaddresses);
-    const a = addr.err ? null : String(addr.v && addr.v.address || (typeof addr.v === "string" ? addr.v : ""));
-    const peer = pid.err ? null : String(pid.v && pid.v.peer_id || (typeof pid.v === "string" ? pid.v : ""));
-    html += `<div class="sec">Identidad</div><div class="duo rev">
-      <section class="card"><h2>${ico("wallet")}Dirección de depósito XMR</h2>
-        ${a ? copyBox(a, "la dirección") + '<div class="sub" style="margin-top:6px">Lo que envíes aquí lo usa el ASB para los swaps. Cuenta cuando se desbloquea (10 confirmaciones).</div>'
-            : `<span class="pill bad">error</span><div class="detail">${esc(addr.err || "")}</div>`}</section>
-      <section class="card"><h2>${ico("key")}Peer ID</h2>${peer ? copyBox(peer, "el Peer ID") : `<div class="detail">${esc(pid.err || "")}</div>`}
-        <details data-k="maddr"><summary>Direcciones anunciadas (${ma.err ? 0 : (ma.v.multiaddresses || []).length})</summary>
-          <div class="mono sub" style="margin-top:6px;overflow-wrap:anywhere">${ma.err ? esc(ma.err) : (ma.v.multiaddresses || []).map(esc).join("<br>") || "ninguna"}</div></details>
-        <div class="foot"><a href="/identidad">Identidad →</a></div></section></div>`;
   }
 
   const c = d.log.counts_in_window, rec = d.log.recent || [];
