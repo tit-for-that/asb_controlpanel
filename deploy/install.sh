@@ -27,7 +27,17 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   install -m 644 /opt/atomic-market/deploy/atomic-market.service /etc/systemd/system/
   systemctl daemon-reload
 fi
+# Under systemd stdout can be a journal socket. Supervisor opens the log by
+# pathname, which works for Docker pipes but fails with ENXIO on that socket.
+conf=/opt/atomic-market/deploy/supervisord.conf
+if grep -qx 'stdout_logfile=/dev/stdout' "$conf"; then
+  sed -i 's@^stdout_logfile=/dev/stdout$@stdout_logfile=/var/lib/atomic-market/panel.log@; s/^stdout_logfile_maxbytes=0$/stdout_logfile_maxbytes=2MB/' "$conf"
+fi
 systemctl enable --now atomic-market.service
+if [ -S /var/lib/atomic-market/supervisor.sock ]; then
+  supervisorctl -c "$conf" reread >/dev/null
+  supervisorctl -c "$conf" update panel >/dev/null
+fi
 i=0
 while [ ! -s /var/lib/atomic-market/panel-url ] || { [ ! -s /var/lib/atomic-market/configured ] && [ ! -s /var/lib/atomic-market/setup-token ]; }; do
   i=$((i+1)); [ "$i" -lt 60 ] || { journalctl -u atomic-market -n 12 --no-pager; exit 1; }; sleep 1
