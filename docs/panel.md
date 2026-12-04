@@ -94,7 +94,11 @@ Se configura en la tarjeta **Web pública en la .onion**: publicarla o no, un no
 
 Cómo funciona: el asb oficial solo atiende el puerto de libp2p (9939) en su .onion y rechaza el resto. El **asb parcheado con web** reenvía además el puerto 80 a una dirección local, y el panel sirve allí la página. El servidor de la página es aparte del panel: escucha solo en `127.0.0.1:8099` (`PANEL_PUBLIC_PORT`; `0` lo desactiva), no tiene sesiones ni API, y solo pinta la página y recibe mensajes, con un límite de 4 cada 10 minutos y 30 al día. Mientras la web esté desactivada responde «no encontrado».
 
-Para activarlo en el asb parcheado, añade la variable a su servicio:
+En la instalación en LXC o Docker (paquete Atomic Market, con Supervisor) no hay que hacer nada: desde v1.0.11 `deploy/asb-start` pone `ASB_ONION_HTTP_FORWARD=127.0.0.1:8099` (o el `PANEL_PUBLIC_PORT` que tenga el contenedor; con `0` no la pone, y si ya viene puesta la respeta). Tras actualizar desde una versión anterior, reinicia el ASB una vez para que la coja.
+
+La tarjeta comprueba si el asb que está en marcha tiene el reenvío (mirando su entorno o, si no puede, su log) y solo enseña la indicación cuando falta.
+
+En una instalación manual con systemd, añade la variable al servicio del asb parcheado:
 
 ```
 sudo mkdir -p /etc/systemd/system/asb.service.d

@@ -4410,9 +4410,52 @@ def uptime_loop():
         time.sleep(60)
 
 
+_fwd_cache = {"t": 0, "pid": None, "state": None}
+FORWARD_ON_LOG = "Onion port 80 is forwarded to a local web page"
+FORWARD_OFF_LOG = "the onion web page stays off"
+
+
+def onion_forward_state(pid=None, now=None):
+    """«on» / «off» / «unknown»: si el asb en marcha reenvía el puerto 80 de la .onion a esta web.
+    Mira ASB_ONION_HTTP_FORWARD en /proc/<pid>/environ (mismo usuario en el paquete LXC/Docker); si no
+    se puede leer, lo último que dijo el asb en su log desde que arrancó (lo dice con la primera visita)."""
+    now = time.time() if now is None else now
+    if pid is None:
+        try:
+            pid = SVC.pid(SERVICE)
+        except Exception:  # noqa: BLE001
+            pid = None
+    c = _fwd_cache
+    if c["state"] and c["pid"] == pid and now - c["t"] < 30:
+        return c["state"]
+    state = None
+    if pid:
+        try:
+            env = Path(f"/proc/{int(pid)}/environ").read_bytes().split(b"\0")
+        except (OSError, ValueError):
+            env = None
+        if env is not None:
+            want = f"ASB_ONION_HTTP_FORWARD=127.0.0.1:{PUBLIC_PORT}".encode()
+            state = "on" if PUBLIC_PORT and want in env else "off"
+    if state is None:
+        state = "unknown"
+        for line in reversed(tail_lines(LOG_FILE, 2_000_000)):
+            if FORWARD_ON_LOG in line:
+                state = "on"
+                break
+            if FORWARD_OFF_LOG in line:
+                state = "off"
+                break
+            if "Setting up context" in line:   # arranque del asb: lo anterior es de otra ejecución
+                break
+    c.update(t=now, pid=pid, state=state)
+    return state
+
+
 def web_admin_data():
     return {"settings": WP_SETTINGS.get(), "uptime": WP_UPTIME.summary(), "messages": WP_INBOX.recent(8),
             "port": PUBLIC_PORT, "forward_env": f"ASB_ONION_HTTP_FORWARD=127.0.0.1:{PUBLIC_PORT}",
+            "forward": onion_forward_state(), "managed": SVC.MANAGER == "supervisor",
             "onion": (_wp_cache["ident"] or {}).get("onion")}
 
 

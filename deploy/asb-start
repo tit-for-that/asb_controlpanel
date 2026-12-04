@@ -1,4 +1,10 @@
 #!/bin/sh
 set -eu
 while [ ! -f "$HOME/configured" ]; do sleep 1; done
+# Web pública de la .onion: el ASB reenvía su puerto 80 a la página que sirve el panel en
+# 127.0.0.1:PANEL_PUBLIC_PORT (8099 por defecto; 0 la desactiva). Un valor ya puesto se respeta.
+port=${PANEL_PUBLIC_PORT:-8099}
+if [ "$port" != 0 ] && [ -z "${ASB_ONION_HTTP_FORWARD:-}" ]; then
+  export ASB_ONION_HTTP_FORWARD="127.0.0.1:$port"
+fi
 exec /usr/local/bin/asb --config "$ASB_HOME/config.toml" start --rpc-bind-host 127.0.0.1 --rpc-bind-port 9944 --rpc-auth-file "$ASB_HOME/rpc-auth"

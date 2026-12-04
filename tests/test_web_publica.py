@@ -311,5 +311,89 @@ class AdminTest(unittest.TestCase):
             app.ajustes_action({"action": "web_set", "changes": {"enabled": "sí"}})
 
 
+class ForwardStateTest(unittest.TestCase):
+    """onion_forward_state(): ¿el asb en marcha reenvía el puerto 80 de la .onion a la web?"""
+    def setUp(self):
+        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.log = self.dir / "swap-all.log"
+        self.log.write_text("")
+        app._fwd_cache.update(t=0, pid=None, state=None)
+        self.enterContext(patch.object(app, "LOG_FILE", self.log))
+        self.enterContext(patch.object(app, "PUBLIC_PORT", 8099))
+        real = Path.read_bytes
+        self.environ = {}
+
+        def fake(path):
+            s = str(path)
+            if s.startswith("/proc/") and s.endswith("/environ"):
+                v = self.environ.get(s.split("/")[2])
+                if v is None:
+                    raise PermissionError(s)
+                return v
+            return real(path)
+        self.enterContext(patch.object(Path, "read_bytes", fake))
+
+    def state(self, pid=4242):
+        app._fwd_cache.update(t=0, pid=None, state=None)
+        return app.onion_forward_state(pid=pid)
+
+    def test_environ(self):
+        self.environ["4242"] = b"HOME=/x\0ASB_ONION_HTTP_FORWARD=127.0.0.1:8099\0"
+        self.assertEqual(self.state(), "on")
+        self.environ["4242"] = b"HOME=/x\0ASB_ONION_HTTP_FORWARD=127.0.0.1:9000\0"
+        self.assertEqual(self.state(), "off")
+        self.environ["4242"] = b"HOME=/x\0"
+        self.assertEqual(self.state(), "off")
+        with patch.object(app, "PUBLIC_PORT", 0):
+            self.environ["4242"] = b"ASB_ONION_HTTP_FORWARD=127.0.0.1:0\0"
+            self.assertEqual(self.state(), "off")
+
+    def test_log_fallback(self):
+        start = '{"fields":{"message":"Setting up context","version":"4.0.0"}}'
+        self.assertEqual(self.state(), "unknown")             # entorno ilegible y log vacío
+        self.assertEqual(self.state(pid=None), "unknown")     # asb parado
+        self.log.write_text(f"{start}\n" + '{"fields":{"message":"Onion port 80 is forwarded to a local web page"}}\n')
+        self.assertEqual(self.state(), "on")
+        self.log.write_text(f"{start}\n" + '{"fields":{"message":"ASB_ONION_HTTP_FORWARD=x; the onion web page stays off"}}\n')
+        self.assertEqual(self.state(), "off")
+        # Lo dicho antes del último arranque no cuenta.
+        self.log.write_text('{"fields":{"message":"Onion port 80 is forwarded to a local web page"}}\n' + f"{start}\n")
+        self.assertEqual(self.state(), "unknown")
+
+    def test_cache(self):
+        self.environ["4242"] = b"ASB_ONION_HTTP_FORWARD=127.0.0.1:8099\0"
+        self.assertEqual(app.onion_forward_state(pid=4242, now=1000), "on")
+        self.environ["4242"] = b""
+        self.assertEqual(app.onion_forward_state(pid=4242, now=1010), "on")    # caché de 30 s
+        self.assertEqual(app.onion_forward_state(pid=4243, now=1010), "unknown")  # otro pid: se mira de nuevo
+        self.assertEqual(app.onion_forward_state(pid=4242, now=1100), "off")
+
+
+class AsbStartTest(unittest.TestCase):
+    """deploy/asb-start pone ASB_ONION_HTTP_FORWARD para el asb del paquete LXC/Docker."""
+    SCRIPT = Path(__file__).resolve().parents[1] / "deploy" / "asb-start"
+
+    def run_start(self, **extra):
+        import subprocess
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (home / "configured").touch()
+        fake = home / "asb-start"
+        fake.write_text(self.SCRIPT.read_text().replace("exec /usr/local/bin/asb ", "exec env #"))
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "ASB_HOME": str(home / "asb"), **extra}
+        out = subprocess.run(["/bin/sh", str(fake)], env=env, capture_output=True, text=True, timeout=10, check=True).stdout
+        return dict(line.split("=", 1) for line in out.splitlines() if "=" in line).get("ASB_ONION_HTTP_FORWARD")
+
+    def test_syntax(self):
+        import subprocess
+        subprocess.run(["/bin/sh", "-n", str(self.SCRIPT)], check=True)
+        self.assertIn("exec /usr/local/bin/asb ", self.SCRIPT.read_text())
+
+    def test_forward(self):
+        self.assertEqual(self.run_start(), "127.0.0.1:8099")
+        self.assertEqual(self.run_start(PANEL_PUBLIC_PORT="8100"), "127.0.0.1:8100")
+        self.assertIsNone(self.run_start(PANEL_PUBLIC_PORT="0"))
+        self.assertEqual(self.run_start(ASB_ONION_HTTP_FORWARD="[::1]:9000"), "[::1]:9000")
+
+
 if __name__ == "__main__":
     unittest.main()

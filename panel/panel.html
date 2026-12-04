@@ -294,9 +294,15 @@ function webBox() {
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="websave" type="button">Guardar</button>
         <a class="btn" href="/web-publica" target="_blank" rel="noopener">Ver cómo queda</a></div>
     </div>
-    <div class="sub" style="margin-top:10px">Necesita el <b>asb parcheado con web</b> y esta línea en su servicio: <code>Environment=${esc(w.forward_env || "")}</code> (ver docs/panel.md).</div>
+    <div class="sub" style="margin-top:10px">${webForwardHint(w)}</div>
     ${msgs ? `<div style="margin-top:12px"><b>Últimos mensajes</b></div><table class="bk"><tbody>${msgs}</tbody></table>` : ""}
     <div class="msg" id="m-web"></div>`;
+}
+function webForwardHint(w) {
+  if (w.forward === "on") return "✓ El asb reenvía el puerto 80 de la .onion a esta web.";
+  if (w.forward === "off" && w.managed) return "El asb en marcha todavía no reenvía el puerto 80 de la .onion a esta web. <b>Reinicia el ASB</b> para que la coja.";
+  const env = `Necesita el <b>asb parcheado con web</b> y esta línea en su servicio: <code>Environment=${esc(w.forward_env || "")}</code> (ver docs/panel.md).`;
+  return w.forward === "off" ? `El asb en marcha no reenvía el puerto 80 de la .onion a esta web. ${env}` : env;
 }
 function webRepaint() { const el = $("#webcard"); if (el) el.innerHTML = webBox(); }
 document.addEventListener("input", (e) => {
