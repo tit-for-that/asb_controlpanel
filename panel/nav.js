@@ -6,7 +6,7 @@
     { main: ["/swaps", "Swaps"], items: [] },
     { main: ["/mercado", "Mercado"], items: [] },
     { main: ["/wallets", "Wallets"], items: [] },
-    { main: ["/red", "Red"], items: [["/red", "Conexiones"], ["/red#logs", "Logs de conexión"], ["/red#info", "Información"]] },
+    { main: ["/red", "Red"], items: [] },  // Conexiones, Logs, Onion website, Información: pestañas dentro de /red
     { main: ["/config", "Configuración"], items: [["/panel", "Panel"], ["/avisos", "Avisos"], ["/updates", "Updates"], ["/logs", "Logs"]] },
   ];
   const here = location.pathname.replace(/\.html$/, "").replace(/\/index$/, "/") || "/";
