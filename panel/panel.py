@@ -3782,6 +3782,30 @@ def ver_tuple(tag):
     return tuple(map(int, match.groups())) if match else None
 
 
+def root_release(wait=20, sleep=None):
+    """Si el panel no llega a GitHub (con el kill switch de Nym solo sale por el túnel), se lo pregunta al
+    actualizador, que corre como root y sí sale. Devuelve la publicación o None."""
+    sleep = sleep or time.sleep
+    request, answer = UPDATE_STATE / "request", UPDATE_STATE / "release.json"
+    if not os.access(request, os.W_OK) or NYM.update_busy(time.time(), UPDATE_STATE):
+        return None
+    asked = time.time()
+    try:
+        request.write_text("check\n")
+    except OSError:
+        return None
+    end = asked + wait
+    while time.time() < end:
+        try:
+            data = json.loads(answer.read_text())
+            if data.get("t", 0) >= int(asked) and answer.stat().st_mtime >= asked - 1:
+                return data.get("release") if isinstance(data.get("release"), dict) else None
+        except (OSError, ValueError):
+            pass
+        sleep(0.5)
+    return None
+
+
 def updates_data(force=False):
     with _release_lock:
         try:
@@ -3791,9 +3815,14 @@ def updates_data(force=False):
         ttl = 60 if cache.get("error") else 3600
         if force or time.time() - cache.get("checked", 0) > ttl:
             try:
-                req = urllib.request.Request(RELEASES_URL, headers={"User-Agent": "Atomic-Market"})
-                with urllib.request.urlopen(req, timeout=15) as response:
-                    release = json.load(response)
+                try:
+                    req = urllib.request.Request(RELEASES_URL, headers={"User-Agent": "Atomic-Market"})
+                    with urllib.request.urlopen(req, timeout=15) as response:
+                        release = json.load(response)
+                except OSError:
+                    release = root_release()  # p. ej. bloqueo sin VPN de Nym: root sí sale
+                    if release is None:
+                        raise
                 tag = release["tag_name"]
                 if not ver_tuple(tag) or release["prerelease"] or release["draft"]:
                     raise ValueError("GitHub no indica una versión estable.")
@@ -4896,6 +4925,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             if path.startswith("/api/"):
                 return self._json(401, {"error": "Sesión caducada", "login": True})
             return self._send(302, b"", "text/plain", {"Location": "/login"})
+        if path.startswith("/api/"):
+            NYM.browser_seen()  # Red → Nym: el navegador sigue llegando al panel → confirma el último cambio de Nym
         if path == "/logout":
             for part in self.headers.get("Cookie", "").split(";"):
                 k, _, v = part.strip().partition("=")

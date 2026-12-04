@@ -10,6 +10,20 @@ bloqueo sin VPN (kill switch) activado y «asb fuera de Nym» activado: el asb (
 directo y el resto del servidor por Nym. Eso lo hace el ayudante root con un cgroup para el asb y la marca de «fuera
 del túnel» de nym-vpnd (ver scripts/nym-helper.py); se pide en /var/lib/atomic-market-nym/asb-request.
 
+Nunca dejar a nadie fuera (lo que pasó en v1.0.19-v1.0.21):
+- El kill switch es solo nuestro bloqueo (tabla atomic_market_nym). Se pide con el estado completo (sync) cada vez que
+  cambia algo, esté Nym activado o no, y la pestaña enseña lo que hay de verdad en nftables (firewall.json del
+  ayudante). nym-vpnd, además, bloquea internet por su cuenta (también a root) mientras conecta, sin conexión o en
+  error: eso no lo quita el kill switch, solo desconectar; la pestaña lo dice.
+- La red local: nym-vpnd deja en la tabla main solo las rutas directas, así que la respuesta a un navegador de otra
+  192.168.x se iba por el túnel. Con «Permitir la red local», el ayudante pone reglas de rutas propias para todas las
+  redes privadas (y deja pasar el DNS hacia ellas). Antes de conectar se comprueba con `nym-vpnc lan get` que
+  nym-vpnd permite la red local; si no se puede comprobar, no se conecta.
+- Vuelta atrás automática: al conectar o cambiar la configuración con Nym activado, el ayudante programa deshacerlo
+  todo en GUARD_SECONDS; el panel lo confirma cuando el navegador le sigue llegando después del cambio (cualquier
+  petición de la API con sesión, p. ej. la propia pestaña cada 8 s). Si no llega, se desconecta Nym y se quitan el
+  bloqueo y las reglas.
+
 La frase de recuperación solo pasa por la memoria: nym-vpnc la recibe como argumento (no admite otra vía) y la
 guarda nym-vpnd en su propio almacén de root. Para borrar otro dispositivo de la cuenta se vuelve a pedir: con
 ella se firma la petición a la API de Nym, igual que hace nym-vpnc, y se olvida.
@@ -17,6 +31,7 @@ ella se firma la petición a la API de Nym, igual que hace nym-vpnc, y se olvida
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -39,7 +54,10 @@ SETTINGS = HERE / "nym.json"
 API = "https://nymvpn.com/api/public/v1"
 VERSION = "2026.17.0"
 DEFAULTS = {"mode": "dvpn", "entry": "", "exit": "", "allow_lan": True, "killswitch": True, "asb_direct": True,
-            "enabled": False}
+            "lan_dns": "", "enabled": False, "reverted_seen": 0}
+GUARD_SECONDS = 150   # sin confirmación del navegador en este tiempo, el ayudante deshace el cambio
+CONFIRM_AFTER = 12    # la confirmación solo vale pasado este tiempo desde el cambio (ya aplicado de verdad)
+RESOLV = Path(os.environ.get("NYM_RESOLV", "/etc/resolv.conf"))
 ENV = {"LC_ALL": "C", "LANG": "C", "PATH": "/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "NO_COLOR": "1"}
 CC = re.compile(r"[A-Z]{2}")
 NODE = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,64}")
@@ -48,6 +66,8 @@ _lock = threading.Lock()
 _gw_cache = {}
 _setup = {"t": 0.0}
 _asb = {"t": 0.0}
+_sync = {"t": 0.0}
+_confirm = {"t": 0.0}
 
 
 class NymError(Exception):
@@ -243,9 +263,10 @@ def setup_report():
         return {}
 
 
-def update_busy(now):
+def update_busy(now, base=None):
     """¿Hay una actualización pedida o en curso? Entonces no se pisa su solicitud."""
-    req, st = UPDATER / "request", UPDATER / "status.json"
+    base = base or UPDATER
+    req, st = base / "request", base / "status.json"
     try:
         if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", req.read_text()[:64].strip()):
             return False
@@ -292,6 +313,133 @@ def lockdown_applied():
         return (STATE / "lockdown").read_text().strip() == "1"
     except OSError:
         return False
+
+
+def read_state(name):
+    try:
+        d = json.loads((STATE / name).read_text()[:8192])
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def firewall():
+    """Lo que el ayudante vio de verdad en nftables y en las reglas de rutas: {t, lockdown, lan_rules, nym, …}."""
+    return read_state("firewall.json")
+
+
+def desired(s=None):
+    """El bloqueo, solo con Nym activado. Las reglas de la red local, siempre que se permita la red local: sin Nym
+    no cambian nada (la tabla del túnel está vacía y main es lo de siempre) y así ya están puestas si nym-vpnd conecta
+    por su cuenta (conexión automática al arrancar o tras reinstalar el cliente) antes de que el panel lo sepa."""
+    s = s or settings()
+    return {"lockdown": s["enabled"] and s["killswitch"], "lan": s["allow_lan"]}
+
+
+def guard():
+    """La vuelta atrás pendiente ({token, t, deadline, kind}) o {} si no hay."""
+    g = read_state("guard.json")
+    return g if isinstance(g.get("token"), str) else {}
+
+
+def sync(guard_kind=None, wait=0, sleep=None):
+    """Pide al ayudante el estado completo (bloqueo y red local según los ajustes) y, si se da guard_kind, una vuelta
+    atrás automática. Con wait espera a que lo aplique (y falla si no puede)."""
+    sleep = sleep or time.sleep
+    want = desired()
+    pending = guard()
+    token = secrets.token_hex(8) if guard_kind else pending.get("token", "")
+    if guard_kind and not os.access(STATE / "confirm", os.W_OK):
+        raise NymError("Falta preparar el ayudante de Nym de esta versión (se hace solo al actualizar el panel): "
+                       "sin él no hay vuelta atrás automática y no se conecta.")
+    req_id = ask_helper("sync", lockdown=want["lockdown"], lan=want["lan"], guard=token,
+                        guard_seconds=GUARD_SECONDS, guard_kind=guard_kind or pending.get("kind", "config"))
+    _sync["t"] = time.time()
+    end = time.time() + wait
+    while wait and time.time() < end:
+        job = helper_job()
+        if job.get("id") == req_id and job.get("phase") == "done":
+            return req_id
+        if job.get("id") == req_id and job.get("phase") == "error":
+            raise NymError("El ayudante de Nym no pudo aplicar la red: " + str(job.get("message", ""))[:300])
+        sleep(0.25)
+    if wait:
+        raise NymError("El ayudante de Nym no ha contestado: no se conecta sin las reglas de la red local.")
+    return req_id
+
+
+def try_confirm(now=None, status_fn=None):
+    """Confirma la vuelta atrás pendiente si el cambio ya está aplicado (y, si era conectar, Nym ya está conectado).
+    Se llama con cada petición del navegador: que llegue es la prueba de que no se ha quedado fuera."""
+    now = time.time() if now is None else now
+    if not (STATE / "guard.json").exists() or now - _confirm["t"] < 3:
+        return False
+    g = guard()
+    if not g or read_state("confirm").get("token") == g["token"] or now - g.get("t", now) < CONFIRM_AFTER:
+        return False
+    _confirm["t"] = now
+    if g.get("kind") == "connect":
+        code, out = (status_fn or (lambda: vpnc("status", timeout=6)))()
+        if code or parse_status(out)["state"] != "connected":
+            return False
+    try:
+        (STATE / "confirm").write_text(json.dumps({"token": g["token"], "t": int(now)}) + "\n")
+    except OSError:
+        return False
+    return True
+
+
+def browser_seen():
+    """Gancho de panel.py para cada GET de la API con sesión."""
+    try:
+        try_confirm()
+    except Exception as exc:  # noqa: BLE001 - nunca debe romper una petición
+        print(f"Nym (confirmación): {exc}", flush=True)
+
+
+def reverted():
+    """Si el ayudante deshizo un cambio sin confirmar, el panel lo apunta (Nym desactivado) y lo cuenta una vez."""
+    r = read_state("revert.json")
+    t = r.get("t") if isinstance(r.get("t"), int) else 0
+    if not t:
+        return None
+    s = settings()
+    if t > s["reverted_seen"]:
+        save_settings(dict(s, enabled=False, reverted_seen=t))
+    return {"t": t, "reason": str(r.get("reason", ""))[:200]}
+
+
+def lan_dns_suggest():
+    """Servidores DNS de la red local que tiene ahora el equipo (para proponerlos)."""
+    try:
+        lines = RESOLV.read_text()[:8192].splitlines()
+    except OSError:
+        return ""
+    out = []
+    for ln in lines:
+        parts = ln.split()
+        if len(parts) >= 2 and parts[0] == "nameserver":
+            try:
+                ip = ipaddress.ip_address(parts[1])
+            except ValueError:
+                continue
+            if ip.is_private and not ip.is_loopback and str(ip) not in out:
+                out.append(str(ip))
+    return " ".join(out[:3])
+
+
+def check_lan_dns(value):
+    ips = str(value or "").replace(",", " ").split()
+    if len(ips) > 3:
+        raise NymError("Como mucho 3 servidores DNS de la red local.")
+    for v in ips:
+        try:
+            ip = ipaddress.ip_address(v)
+        except ValueError:
+            raise NymError(f"«{v[:40]}» no es una dirección IP.") from None
+        if not ip.is_private or ip.is_loopback:
+            raise NymError(f"{v} no es de la red local: el DNS de la red local tiene que ser una IP privada.")
+    return " ".join(ips)
 
 
 def tun_ok():
@@ -395,13 +543,39 @@ def asb_check(now=None, connected=None):
     return ask_asb(want)
 
 
+def net_check(now=None, live_lan=None):
+    """Vigilancia (cada minuto): que el bloqueo y las reglas de la red local sean lo que piden los ajustes (si no, o si
+    hace rato que el ayudante no lo mira, se le vuelve a pedir) y que nym-vpnd siga permitiendo la red local."""
+    now = time.time() if now is None else now
+    if not helper_ready():
+        return False
+    s = settings()
+    if s["enabled"] and s["allow_lan"] and os.path.exists(NYMVPNC):
+        if live_lan is None:
+            code, out = vpnc("lan", "get", timeout=6)
+            live_lan = kv(out).get("local network policy") if not code else None
+        if live_lan == "block":
+            vpnc("lan", "set", "allow", timeout=10)
+    if now - _sync["t"] < 60:
+        return False
+    fw, want = firewall(), desired(s)
+    stale = now - fw.get("t", 0) > 300
+    wrong = (fw.get("lockdown") != want["lockdown"] or (fw.get("lan_rules", 0) >= 4) != want["lan"]
+             or (fw.get("lan_rules", 0) > 0 and not want["lan"]))
+    if not (stale or wrong):
+        return False
+    sync()
+    return True
+
+
 def asb_loop(every=60):
     while True:
         time.sleep(every)
-        try:
-            asb_check()
-        except Exception as exc:  # noqa: BLE001 - la vigilancia no debe morir
-            print(f"Nym (asb fuera de Nym): {exc}", flush=True)
+        for check in (net_check, asb_check):
+            try:
+                check()
+            except Exception as exc:  # noqa: BLE001 - la vigilancia no debe morir
+                print(f"Nym ({check.__name__}): {exc}", flush=True)
 
 
 def asb_state(s):
@@ -413,11 +587,24 @@ def asb_state(s):
 
 # -------------------------------------------------------------------- estado ---
 def state():
+    rev = reverted()
     s = settings()
     d = {"settings": s, "defaults": DEFAULTS, "helper": helper_ready(), "job": helper_job(),
          "tun": tun_ok(), "docker": Path("/.dockerenv").exists(), "version": VERSION,
          "installed": os.path.exists(NYMVPNC), "installed_version": installed_version(),
-         "lockdown": lockdown_applied(), "daemon": False, "auto_setup": auto_setup(), "asb": asb_state(s)}
+         "lockdown": lockdown_applied(), "daemon": False, "auto_setup": auto_setup(), "asb": asb_state(s),
+         "firewall": firewall(), "desired": desired(s), "reverted": rev, "lan_dns_suggest": lan_dns_suggest(),
+         "guard_seconds": GUARD_SECONDS}
+    g = guard()
+    if g:
+        d["guard"] = {"kind": g.get("kind"), "remaining": max(0, int(g.get("deadline", 0) - time.time())),
+                      "confirmed": read_state("confirm").get("token") == g["token"]}
+    # Que lo que se enseña de nftables sea reciente: con la pestaña abierta, como mucho cada 30 s.
+    if d["helper"] and time.time() - d["firewall"].get("t", 0) > 30 and time.time() - _sync["t"] > 30:
+        try:
+            sync()
+        except (OSError, NymError):
+            pass
     if not d["helper"] and not d["docker"]:
         ask_setup()
         report = setup_report()
@@ -434,14 +621,18 @@ def state():
     d["status"] = parse_status(out)
     cfg = {}
     for args in (("lan", "get"), ("tunnel", "get"), ("gateway", "get"), ("auto-connect", "get"),
-                 ("account", "get"), ("device", "get")):
+                 ("account", "get"), ("device", "get"), ("dns", "custom", "get")):
         c, o = vpnc(*args, timeout=6)
         if not c:
             cfg.update(kv(o))
+            if args[0] == "dns":
+                cfg["dns servers"] = " ".join(m.group(0) for m in re.finditer(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", o))
     d["live"] = {"allow_lan": cfg.get("local network policy") == "allow" if "local network policy" in cfg else None,
                  "mode": ("dvpn" if cfg["two-hop"] == "on" else "mixnet") if "two-hop" in cfg else None,
                  "entry": parse_point(cfg.get("entry point", "")), "exit": parse_point(cfg.get("exit point", "")),
-                 "auto_connect": cfg.get("auto-connect") == "on" if "auto-connect" in cfg else None}
+                 "auto_connect": cfg.get("auto-connect") == "on" if "auto-connect" in cfg else None,
+                 "lan_dns": (cfg.get("dns servers", "") if cfg.get("custom dns") == "enabled" else "")
+                 if "custom dns" in cfg else None}
     acc = cfg.get("account identity", "")
     d["account"] = {"id": acc if acc and acc != "unset" else None, "state": cfg.get("account state", ""),
                     "device": cfg.get("device identity")}
@@ -495,6 +686,26 @@ def apply_config(s):
     must("lan", "set", "allow" if s["allow_lan"] else "block")
     must("tunnel", "set", "--two-hop", "on" if s["mode"] == "dvpn" else "off")
     must("gateway", "set", *point_args("entry", s["entry"]), *point_args("exit", s["exit"]))
+    if s["allow_lan"] and s["lan_dns"]:
+        must("dns", "custom", "set", *[a for ip in s["lan_dns"].split() for a in ("--plain", ip)])
+        must("dns", "custom", "enable")
+    else:
+        code, out = vpnc("dns", "custom", "get", timeout=6)
+        if not code and kv(out).get("custom dns") == "enabled":
+            must("dns", "custom", "disable")
+
+
+def verify_lan(s):
+    """Con «Permitir la red local», que nym-vpnd lo tenga de verdad; si no se puede comprobar, no se sigue."""
+    if not s["allow_lan"]:
+        return
+    code, out = vpnc("lan", "get", timeout=6)
+    if code or kv(out).get("local network policy") != "allow":
+        raise NymError("No se pudo comprobar que nym-vpnd permite la red local («nym-vpnc lan get»): no se conecta, "
+                       "para no dejarte sin acceso al panel.")
+
+
+BLOCKING = ("connecting", "error", "offline", "disconnecting")
 
 
 def config(data):
@@ -506,9 +717,17 @@ def config(data):
                exit=check_point(data.get("exit", s["exit"]), "Salida"),
                allow_lan=bool(data.get("allow_lan", s["allow_lan"])),
                killswitch=bool(data.get("killswitch", s["killswitch"])),
-               asb_direct=bool(data.get("asb_direct", s["asb_direct"])))
-    msgs = []
-    if os.path.exists(NYMVPNC) and not vpnc("status", timeout=6)[0]:
+               asb_direct=bool(data.get("asb_direct", s["asb_direct"])),
+               lan_dns=check_lan_dns(data.get("lan_dns", s["lan_dns"])))
+    msgs, st, kind = [], {"state": "disconnected"}, None
+    daemon = os.path.exists(NYMVPNC) and not vpnc("status", timeout=6)[0]
+    keys = ("mode", "entry", "exit", "allow_lan", "killswitch", "lan_dns")
+    if new["enabled"] and helper_ready() and any(new[k] != s[k] for k in keys):
+        kind = "config"
+    if daemon:
+        save_settings(new)  # antes de tocar nada: la vuelta atrás y la vigilancia ya ven lo nuevo
+        if kind:
+            sync(guard_kind=kind, wait=8)
         apply_config(new)
         st = parse_status(must("status"))
         if st["state"] in ("connected", "connecting") and (new["mode"], new["entry"], new["exit"]) != (s["mode"], s["entry"], s["exit"]):
@@ -516,11 +735,16 @@ def config(data):
             msgs.append("Reconectando con los nodos nuevos.")
     else:
         msgs.append("Se aplicará al conectar.")
-    if new["enabled"] and new["killswitch"] != lockdown_applied():
-        ask_helper("lockdown", on=new["killswitch"])
     save_settings(new)
+    if helper_ready() and not (daemon and kind):
+        sync()  # el bloqueo y las reglas, siempre según los ajustes (también con Nym desactivado: quita lo que sobre)
     if asb_want(new) != asb_applied():
         ask_asb(asb_want(new))
+    if kind and daemon:
+        msgs.append(f"Si este navegador deja de llegar al panel, el cambio se deshace solo en {GUARD_SECONDS} s.")
+    if not new["killswitch"] and st["state"] in BLOCKING:
+        msgs.append("Ojo: mientras Nym conecta o está en error, nym-vpnd bloquea internet por su cuenta (también "
+                    "a root): eso no es el kill switch. Para quitarlo, desconecta.")
     return {"ok": True, "message": " ".join(["Configuración guardada."] + msgs)}
 
 
@@ -530,26 +754,51 @@ def connect():
         raise NymError("Primero instala el cliente de Nym.")
     if not tun_ok():
         raise NymError("Falta /dev/net/tun: sin él Nym no puede crear el túnel (mira la nota de esta página).")
+    if not helper_ready():
+        raise NymError("El ayudante de Nym aún no está preparado en este equipo: sin él no se conecta (no habría "
+                       "reglas de la red local ni vuelta atrás automática).")
     apply_config(s)
-    must("auto-connect", "set", "on")
-    if s["killswitch"] and not lockdown_applied():
-        ask_helper("lockdown", on=True)
-    must("connect", timeout=20)
+    verify_lan(s)
     save_settings(dict(s, enabled=True))
+    try:
+        sync(guard_kind="connect", wait=8)  # bloqueo, reglas de la red local y vuelta atrás, antes de conectar
+        must("auto-connect", "set", "on")
+        must("connect", timeout=20)
+    except Exception:
+        vpnc("auto-connect", "set", "off", timeout=10)
+        vpnc("disconnect", timeout=20)
+        save_settings(dict(settings(), enabled=False))
+        try:
+            sync()
+        except (OSError, NymError):
+            pass
+        raise
     ask_asb(s["asb_direct"])
-    return {"ok": True, "message": "Conectando a Nym…"}
+    return {"ok": True, "message": f"Conectando a Nym… Si este navegador deja de llegar al panel, se desconecta solo en "
+                                   f"{GUARD_SECONDS} s."}
 
 
 def disconnect():
     s = settings()
+    problems = []
     if os.path.exists(NYMVPNC) and not vpnc("status", timeout=6)[0]:
-        must("auto-connect", "set", "off")
-        must("disconnect", timeout=20)
-    if lockdown_applied():
-        ask_helper("lockdown", on=False)
+        for args, t in ((("auto-connect", "set", "off"), 10), (("disconnect",), 20)):
+            code, out = vpnc(*args, timeout=t)
+            if code:
+                problems.append(explain(out))
     save_settings(dict(s, enabled=False))
+    g = guard()
+    if g:  # desconectar ya es lo seguro: la vuelta atrás pendiente no tiene nada que deshacer
+        try:
+            (STATE / "confirm").write_text(json.dumps({"token": g["token"], "t": int(time.time())}) + "\n")
+        except OSError:
+            pass
+    if helper_ready():
+        sync()  # quita el bloqueo y las reglas mirando lo que hay de verdad, no lo que se cree que hay
     if asb_applied():
         ask_asb(False)
+    if problems:
+        raise NymError("Bloqueo y reglas quitados, pero nym-vpnd no se ha desconectado: " + problems[0])
     return {"ok": True, "message": "Nym desconectado: el servidor vuelve a salir directamente a internet."}
 
 

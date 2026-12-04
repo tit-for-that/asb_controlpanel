@@ -162,3 +162,52 @@ class NymSetupHookTest(unittest.TestCase):
             (self.tmp / "request").write_text("v1.0.20\n")
             self.assertEqual(panel.updates_data()["job"]["phase"], "queued")
 
+
+
+class RootReleaseCheckTest(unittest.TestCase):
+    """Con el kill switch de Nym el panel (no root) no llega a GitHub: lo consulta el actualizador, que es root."""
+
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (self.tmp / "request").touch()
+        version = self.tmp / "VERSION"
+        version.write_text("v1.0.7")
+        for mod, key, value in [(panel, "RELEASE_VERSION", version), (panel, "UPDATE_STATE", self.tmp),
+                                (panel, "UPDATES_CACHE", self.tmp / "cache"), (worker, "STATE", self.tmp)]:
+            self.enterContext(patch.object(mod, key, value))
+        self.release = dict(tag_name="v1.0.10", draft=False, prerelease=False, body="notas",
+                            assets=[dict(name=worker.ASSET, digest="sha256:" + "a" * 64, url="x")])
+
+    def test_worker_check_writes_release_json(self):
+        (self.tmp / "request").write_text("check\n")
+        with patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(self.release).encode())), \
+                patch.object(worker, "apply") as apply:
+            worker.main()
+        apply.assert_not_called()
+        data = json.loads((self.tmp / "release.json").read_text())
+        self.assertEqual(data["release"]["tag_name"], "v1.0.10")
+        self.assertEqual(data["release"]["assets"], [{"name": worker.ASSET, "digest": "sha256:" + "a" * 64}])
+        self.assertFalse((self.tmp / "status.json").exists())  # no es una actualización
+        with patch("urllib.request.urlopen", side_effect=OSError("sin red")):
+            worker.check_release()
+        self.assertIn("sin red", json.loads((self.tmp / "release.json").read_text())["error"])
+
+    def test_panel_falls_back_to_root_when_blocked(self):
+        def worker_answers(_):
+            # el actualizador (root) contesta mientras el panel espera
+            if (self.tmp / "request").read_text() == "check\n":
+                with patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(self.release).encode())):
+                    worker.check_release()
+        with patch("urllib.request.urlopen", side_effect=OSError("Connection refused")), \
+                patch.object(panel.time, "sleep", side_effect=worker_answers):
+            d = panel.updates_data(force=True)
+        self.assertEqual(d["latest"]["tag"], "v1.0.10")
+        self.assertTrue(d["update_available"] and d["can_update"])
+        self.assertNotIn("error", d)
+
+    def test_no_root_answer_keeps_the_error(self):
+        with patch("urllib.request.urlopen", side_effect=OSError("Connection refused")), \
+                patch.object(panel.time, "sleep"), patch.object(panel.time, "time", side_effect=[1000.0 + i for i in range(200)]):
+            d = panel.updates_data(force=True)
+        self.assertIn("Connection refused", d["error"])
+        self.assertFalse(d["can_update"])

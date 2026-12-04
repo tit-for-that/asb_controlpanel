@@ -6,6 +6,7 @@
 #   - Instala atomic-market-nym.path/.service (ejecutan las peticiones) y atomic-market-nym-lockdown.service
 #     (vuelve a poner el bloqueo sin VPN al arrancar, antes de que haya red).
 #   - Instala atomic-market-nym-asb.path/.service: «asb fuera de Nym» (el panel y asb-start lo piden en asb-request).
+#   - Crea confirm: el panel confirma ahí los cambios de Nym; sin confirmación, el ayudante los deshace solo.
 #   - Con --instalar, además descarga e instala ya nym-vpnd/nym-vpnc (si no, se hace desde el panel).
 # Se puede repetir: deja todo como debe estar.
 set -eu
@@ -27,6 +28,9 @@ install -d -m 750 -o root -g "$group" "$state"
 chown root:"$group" "$state/request"; chmod 660 "$state/request"
 [ -f "$state/asb-request" ] || install -m 660 -o root -g "$group" /dev/null "$state/asb-request"
 chown root:"$group" "$state/asb-request"; chmod 660 "$state/asb-request"
+# confirm: el panel escribe aquí el token de un cambio cuando el navegador le sigue llegando (si no, se deshace solo).
+[ -f "$state/confirm" ] || install -m 660 -o root -g "$group" /dev/null "$state/confirm"
+chown root:"$group" "$state/confirm"; chmod 660 "$state/confirm"
 printf '%s\n' "$user" > "$state/user"; chmod 644 "$state/user"
 cat > /etc/systemd/system/atomic-market-nym.path <<'EOF'
 [Unit]

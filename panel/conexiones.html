@@ -558,6 +558,37 @@ function asbTxt(d) {
   return '<span class="pill ok">activo</span> <span class="sub">Tor del asb directo</span>';
 }
 
+// Lo que hay de verdad en nftables y en las reglas de rutas (lo mira el ayudante root; firewall.json).
+function fwTxt(d) {
+  const f = d.firewall || {}, want = d.desired || {};
+  if (!f.t) return d.lockdown ? '<span class="pill ok">activo</span> <span class="sub">(sin comprobar)</span>' : '<span class="sub">no aplicado (sin comprobar)</span>';
+  if (f.lockdown) return '<span class="pill ok">activo</span>' + (want.lockdown ? "" : ' <span class="lvl-ERROR">no debería: quitándolo…</span>');
+  return '<span class="sub">no aplicado</span>' + (want.lockdown ? ' <span class="sub">(aplicando…)</span>' : "");
+}
+function nymFwTxt(d, st) {
+  const f = d.firewall || {};
+  if (!f.t) return '<span class="sub">sin comprobar</span>';
+  if (!f.nym) return '<span class="sub">no (nym-vpnd no filtra nada)</span>';
+  const lan = f.nym_lan === false ? ' <span class="lvl-ERROR">· red local bloqueada</span>' : ' <span class="sub">· red local permitida</span>';
+  if (st.state === "connected") return '<span class="pill ok">activo</span>' + lan;
+  return '<span class="lvl-ERROR">bloqueando internet (también a root) mientras Nym está «' + esc(st.state) + '»</span>' + lan;
+}
+function lanTxt(d) {
+  const f = d.firewall || {}, want = d.desired || {};
+  if (!want.lan) return '<span class="sub">no (sin «Permitir la red local»)</span>';
+  if (!f.t) return '<span class="sub">sin comprobar</span>';
+  return f.lan_rules >= 4 ? '<span class="pill ok">activas</span> <span class="sub">10.x, 172.16-31.x y todas las 192.168.x van por la red local</span>'
+    : '<span class="sub">aplicando…</span>';
+}
+function guardCard(d) {
+  const g = d.guard;
+  if (g && !g.confirmed) return `<section class="card wide notice"><b>Comprobando que sigues llegando al panel…</b>
+    ${g.kind === "connect" ? "Se confirma en cuanto Nym esté conectado y esta página siga cargando." : "Se confirma en unos segundos si esta página sigue cargando."}
+    Si este navegador deja de llegar al panel, el cambio se deshace solo en <b>${g.remaining} s</b>: Nym se desconecta y se quitan el bloqueo y las reglas. No cierres esta página hasta que se confirme.</section>`;
+  if (d.reverted && Date.now() / 1000 - d.reverted.t < 3600) return `<section class="card wide"><div class="msg err">A las ${new Date(d.reverted.t * 1000).toLocaleTimeString("es-ES")} se deshizo solo el último cambio de Nym (${esc(d.reverted.reason)}): Nym está desconectado y sin bloqueo.</div></section>`;
+  return "";
+}
+
 function nymStatusCard() {
   const d = NS;
   if (!d) return `<section class="card"><h2>Estado</h2><p class="empty">${nymErr ? "No se pudo cargar: " + esc(nymErr) : "Cargando…"}</p></section>`;
@@ -566,7 +597,7 @@ function nymStatusCard() {
   const job = d.job || {}, running = job.phase === "running" || nymBusy === "install";
   const ver = d.installed_version || (d.installed ? "instalado" : "");
   const upd = d.installed && d.installed_version !== d.version;
-  const connected = ["connected", "connecting"].includes(st.state);
+  const connected = ["connected", "connecting", "error", "offline", "disconnecting"].includes(st.state) || (d.firewall || {}).nym;
   const warn = [];
   if (d.docker) warn.push("En Docker, Nym no se puede instalar desde el panel: el contenedor no tiene systemd ni permisos de red.");
   else if (!d.helper && d.preparing) warn.push("Preparando el ayudante de Nym: lo hace el actualizador del panel, sin que tengas que hacer nada. Tarda unos segundos.");
@@ -574,7 +605,9 @@ function nymStatusCard() {
   else if (!d.helper && d.auto_setup) warn.push("El ayudante de Nym se prepara con el actualizador del panel, sin que tengas que hacer nada: en unos segundos esta página lo mostrará listo.");
   else if (!d.helper) warn.push(`Esta instalación no tiene el actualizador del panel (que corre como root), así que el panel no puede preparar el ayudante de Nym por sí solo. Se prepara al actualizar con el instalador de tu sistema: vuelve a ejecutar <code>./install.sh</code> en la carpeta del panel y responde que sí a NymVPN.`);
   if (!d.tun) warn.push(`Falta <code>/dev/net/tun</code>: sin él Nym no puede crear el túnel. En Proxmox, añade al <code>/etc/pve/lxc/ID.conf</code> del contenedor <code>lxc.cgroup2.devices.allow: c 10:200 rwm</code> y <code>lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file</code> (o <code>dev0: /dev/net/tun</code> en Proxmox 8.1+) y reinicia el LXC.`);
-  if (d.lockdown && st.state !== "connected") warn.push("El bloqueo sin VPN está activo y Nym no está conectado: ahora el ASB no tiene internet (la red local sí funciona).");
+  const fw = d.firewall || {};
+  if ((fw.t ? fw.lockdown : d.lockdown) && st.state !== "connected") warn.push("El bloqueo sin VPN está activo y Nym no está conectado: ahora el panel (y el ASB si no está fuera de Nym) no tiene internet (la red local sí funciona). Las actualizaciones del panel sí funcionan: las hace root.");
+  if (fw.nym && st.state !== "connected") warn.push("nym-vpnd bloquea internet por su cuenta mientras conecta, sin conexión o en error (a todo el servidor, también a root y a las actualizaciones). No es el kill switch: para quitarlo, pulsa «Desconectar».");
   if (d.error && d.installed) warn.push(esc(d.error));
   if (st.state === "error" && st.reason) warn.push("Nym: " + esc(st.reason));
   return `<section class="card"><h2>Estado</h2>
@@ -585,7 +618,9 @@ function nymStatusCard() {
       <dt>Salida</dt><dd>${st.exit_id ? nodeTxt(st.exit_id, st.exit_addr) : esc(pointTxt((d.live || {}).exit ?? d.settings.exit))}</dd>
       <dt>IP pública</dt><dd>${NF ? (NF.ipv4 && NF.ipv4.ip ? `<span class="mono">${esc(NF.ipv4.ip)}</span> <span class="sub">${esc(NF.ipv4.isp || "")} ${place(NF.ipv4)}</span>` : '<span class="sub">no disponible</span>') : '<span class="sub">sin comprobar</span>'}
         <div><button class="btn" data-nact="ip"${nymBusy === "ip" ? " disabled" : ""}>${nymBusy === "ip" ? "Comprobando…" : "Comprobar IP"}</button></div></dd>
-      <dt>Bloqueo sin VPN</dt><dd>${d.lockdown ? '<span class="pill ok">activo</span>' : '<span class="sub">no aplicado</span>'}</dd>
+      <dt>Bloqueo sin VPN</dt><dd>${fwTxt(d)}</dd>
+      <dt>Cortafuegos de nym-vpnd</dt><dd>${nymFwTxt(d, st)}</dd>
+      <dt>Rutas de la red local</dt><dd>${lanTxt(d)}</dd>
       <dt>asb fuera de Nym</dt><dd>${asbTxt(d)}</dd>
       <dt>Cliente</dt><dd>${ver ? esc(ver) : '<span class="sub">no instalado</span>'}${upd ? ` <span class="sub">(disponible ${esc(d.version)})</span>` : ""}
         ${job.phase ? `<div class="sub">${job.phase === "error" ? '<span class="lvl-ERROR">' + esc(job.message) + "</span>" : esc(job.message)}</div>` : ""}</dd>
@@ -596,7 +631,7 @@ function nymStatusCard() {
         : `<button class="btn primary" data-nact="connect"${nymBusy || !d.daemon || !d.tun ? " disabled" : ""}>Conectar</button>`}
       ${!d.docker ? `<button class="btn" data-nact="install"${running || !d.helper ? " disabled" : ""}>${running ? "Instalando…" : !d.installed ? "Instalar cliente " + esc(d.version) : upd ? "Actualizar a " + esc(d.version) : "Reinstalar cliente"}</button>` : ""}
     </div>
-    <p class="note">«Desconectar» apaga Nym del todo: quita el bloqueo y el servidor vuelve a salir directamente a internet. Mientras Nym está activado, si el túnel se cae o se reinicia el equipo, el bloqueo impide salir sin VPN hasta que vuelve a conectar.</p></section>`;
+    <p class="note">«Desconectar» apaga Nym del todo: quita el bloqueo y las reglas, y el servidor vuelve a salir directamente a internet. Mientras Nym está activado, si el túnel se cae o se reinicia el equipo, el bloqueo impide salir sin VPN hasta que vuelve a conectar. Al conectar o cambiar la configuración, si el navegador deja de llegar al panel, todo se deshace solo en ${d.guard_seconds || 150} s.</p></section>`;
 }
 
 function nymConfigCard() {
@@ -612,9 +647,11 @@ function nymConfigCard() {
     <div class="field"><span>Salida</span>${pointSelect("nym-exit", "exit", s.exit)}</div>
     ${NG && NG.error ? `<p class="sub">No se pudo leer la lista de nodos: ${esc(NG.error)}</p>` : !NG && d.daemon ? '<p class="sub">Cargando la lista de nodos…</p>' : ""}
     <label class="opt"><input type="checkbox" id="nym-lan"${s.allow_lan ? " checked" : ""}><span><b>Permitir la red local (bypass LAN)</b>
-      <div class="sub">La red local no pasa por Nym: el panel, Proxmox y los nodos de la red local (Electrum, Monero) siguen accesibles.</div></span></label>
+      <div class="sub">La red local no pasa por Nym: el panel, Proxmox y los nodos de la red local (Electrum, Monero) siguen accesibles, también desde otras subredes (todas las 192.168.x, 10.x y 172.16-31.x).</div></span></label>
+    <div class="field"><span>DNS de la red local</span><input id="nym-dns" style="width:100%;max-width:360px" value="${esc(s.lan_dns || "")}" placeholder="${esc(d.lan_dns_suggest ? "p. ej. " + d.lan_dns_suggest : "IP del DNS de tu red, p. ej. 192.168.1.1")}" spellcheck="false" autocomplete="off">
+      <div class="sub">Opcional. Hace falta si usas nombres de tu red (p. ej. un nodo en <code>cryptonode.lan</code>): con Nym, el servidor pregunta los nombres a este DNS en vez de al de Nym. Tu DNS resolverá también los nombres de internet, así que quien lo gestione (o tu operador, si tu DNS no los cifra) los verá. Vacío: el DNS de Nym (los nombres de tu red no se resuelven).${(d.live || {}).lan_dns ? ` Ahora en nym-vpnd: <span class="mono">${esc(d.live.lan_dns)}</span>.` : ""}</div></div>
     <label class="opt"><input type="checkbox" id="nym-ks"${s.killswitch ? " checked" : ""}><span><b>Bloquear sin VPN (kill switch)</b>
-      <div class="sub">Mientras Nym está activado, el panel (y el ASB si no lo sacas de Nym) solo salen a internet por el túnel: si Nym se cae o tarda en conectar, se quedan sin internet en vez de salir por tu IP. La red local queda fuera del bloqueo. Lo de root (el propio Nym, apt) no se bloquea.</div></span></label>
+      <div class="sub">Mientras Nym está activado, el panel (y el ASB si no lo sacas de Nym) solo salen a internet por el túnel: si Nym se cae, se quedan sin internet en vez de salir por tu IP. La red local queda fuera del bloqueo y el panel siempre contesta a quien se conecta a él. Lo de root (el propio Nym, apt, las actualizaciones del panel) no se bloquea. Aparte, nym-vpnd bloquea todo mientras conecta o está en error: eso solo se quita desconectando.</div></span></label>
     <label class="opt"><input type="checkbox" id="nym-asb"${s.asb_direct ? " checked" : ""}${d.asb && !d.asb.ready ? " disabled" : ""}><span><b>asb fuera de Nym (Tor directo)</b>
       <div class="sub">El Tor del asb sale directo por tu conexión; el resto del servidor (panel, compra de XMR, sistema) sigue por Nym. El asb solo usa Tor y la red local, así que las contrapartes siguen sin ver tu IP, y Tor va más rápido y estable que metido dentro de Nym.</div></span></label>
     <div class="bar"><button class="btn primary" data-nact="config"${nymBusy ? " disabled" : ""}>Guardar</button>
@@ -664,7 +701,7 @@ function nymDevicesCard() {
 function renderNym() {
   const msg = nymMsg ? `<section class="card wide"><div class="msg${nymMsg.err ? " err" : ""}">${esc(nymMsg.text)}</div></section>` : "";
   $("#v-nym").innerHTML = `<section class="card wide notice">Nym cifra y enruta por su red <b>todo el tráfico de internet de este servidor</b> (panel, actualizaciones y, si no lo sacas de Nym, el Tor del ASB). Con «Permitir la red local», la red local sigue directa: el panel, Proxmox y tus nodos de la LAN no se ven afectados.</section>`
-    + msg + `<div class="twocol">${nymStatusCard()}${nymConfigCard()}</div><div class="twocol">${nymAccountCard()}</div>` + nymDevicesCard();
+    + msg + (NS ? guardCard(NS) : "") + `<div class="twocol">${nymStatusCard()}${nymConfigCard()}</div><div class="twocol">${nymAccountCard()}</div>` + nymDevicesCard();
   if (view() === "nym") $("#meta").textContent = NS ? `Estado leído ${new Date().toLocaleTimeString("es-ES")}` : "Cargando…";
 }
 
@@ -739,7 +776,7 @@ $("#v-nym").addEventListener("click", async (e) => {
   if (a === "disconnect") { if (!confirm("¿Desconectar Nym? El servidor volverá a salir a internet directamente, con su IP, y se quita el bloqueo sin VPN.")) return; }
   else if (a === "config") {
     const f = nymDraft();
-    body = { action: "config", mode: f.mode, entry: f.entry, exit: f.exit, allow_lan: f.allow_lan, killswitch: f.killswitch, asb_direct: f.asb_direct };
+    body = { action: "config", mode: f.mode, entry: f.entry, exit: f.exit, allow_lan: f.allow_lan, killswitch: f.killswitch, asb_direct: f.asb_direct, lan_dns: f.lan_dns };
     if (!body.allow_lan && !confirm("Sin «Permitir la red local», con Nym conectado no llegarás al panel desde la LAN ni a los nodos de tu red. ¿Seguro?")) return;
   } else if (a === "login") {
     const ph = $("#nym-phrase").value.trim();
@@ -763,7 +800,7 @@ $("#v-nym").addEventListener("click", async (e) => {
   if (a === "delete" || a === "login" || a === "logout") loadNymAccount();
 });
 const nymDraft = () => ({ ...NS.settings, mode: $("#nym-mode-mixnet").checked ? "mixnet" : "dvpn", entry: $("#nym-entry").value,
-  exit: $("#nym-exit").value, allow_lan: $("#nym-lan").checked, killswitch: $("#nym-ks").checked, asb_direct: $("#nym-asb").checked });
+  exit: $("#nym-exit").value, allow_lan: $("#nym-lan").checked, killswitch: $("#nym-ks").checked, asb_direct: $("#nym-asb").checked, lan_dns: $("#nym-dns").value.trim() });
 $("#v-nym").addEventListener("change", (e) => {
   if (!NS || !$("#nym-entry")) return;
   ND = nymDraft();

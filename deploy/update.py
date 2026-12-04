@@ -20,6 +20,8 @@ PANEL_USER = "atomic-market"
 DOCKERENV = Path("/.dockerenv")
 SYSTEMD = Path("/run/systemd/system")
 NYM_REQUEST = "nym"  # el panel lo escribe en la solicitud para que se prepare el ayudante de Nym
+CHECK_REQUEST = "check"  # el panel no llega a GitHub (p. ej. kill switch de Nym): lo consulta root, que sí sale
+RELEASES_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 
 
 def version(tag):
@@ -75,11 +77,30 @@ def prepare_nym():
     return report["ok"]
 
 
+def check_release():
+    """Consulta la última publicación como root (el bloqueo sin VPN de Nym deja salir a root) y la deja en
+    release.json para el panel: solo lo que este necesita para ofrecer la actualización."""
+    try:
+        req = urllib.request.Request(RELEASES_API, headers={"User-Agent": "Atomic-Market"})
+        with urllib.request.urlopen(req, timeout=30) as response:
+            release = json.load(response)
+        data = {"t": int(time.time()), "release": {
+            "tag_name": str(release["tag_name"])[:40], "draft": bool(release["draft"]),
+            "prerelease": bool(release["prerelease"]), "body": str(release.get("body") or "")[:20000],
+            "assets": [{"name": str(a.get("name"))[:200], "digest": str(a.get("digest") or "")[:80]}
+                       for a in release.get("assets", [])[:50]]}}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        data = {"t": int(time.time()), "error": str(exc)[:200]}
+    tmp = STATE / "release.tmp"
+    tmp.write_text(json.dumps(data))
+    tmp.chmod(0o644)
+    tmp.replace(STATE / "release.json")
+
+
 def apply(tag):
     if version(tag) <= version((ROOT / "deploy/VERSION").read_text().strip()):
         raise ValueError("La versión solicitada ya está instalada.")
-    api = f"https://api.github.com/repos/{REPO}/releases/latest"
-    with urllib.request.urlopen(api, timeout=30) as response:
+    with urllib.request.urlopen(RELEASES_API, timeout=30) as response:
         release = json.load(response)
     if release["tag_name"] != tag or release["draft"] or release["prerelease"]:
         raise ValueError("La publicación ha cambiado. Vuelve a comprobar las actualizaciones.")
@@ -135,6 +156,9 @@ def main():
         tag = f.read(64).strip()
     if tag == NYM_REQUEST:
         prepare_nym()
+        return
+    if tag == CHECK_REQUEST:
+        check_release()
         return
     try:
         version(tag)

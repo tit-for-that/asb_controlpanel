@@ -96,6 +96,7 @@ class Base(unittest.TestCase):
         self.state = self.dir / "helper"
         self.state.mkdir()
         (self.state / "request").write_text("")
+        (self.state / "confirm").write_text("")
         self.tun = self.dir / "tun"
         self.tun.write_text("")
         for name, value in (("NYMVPNC", str(self.bin)), ("STATE", self.state), ("TUN", self.tun),
@@ -106,10 +107,21 @@ class Base(unittest.TestCase):
         (self.dir / "proc").mkdir()
         self.enterContext(patch.dict(N._setup, t=0.0))
         self.enterContext(patch.dict(N._asb, t=0.0))
+        self.enterContext(patch.dict(N._sync, t=0.0))
+        self.enterContext(patch.dict(N._confirm, t=0.0))
+        # Ayudante falso: da por hecha al momento la última petición (sync con espera).
+        self.enterContext(patch.object(N, "helper_job", self.helper_done))
         N._gw_cache.clear()
         self.fake({})
 
+    def helper_done(self):
+        try:
+            return {"id": self.request()["id"], "phase": "done"}
+        except (OSError, ValueError, KeyError):
+            return {}
+
     def fake(self, st):
+        st = dict(st, out={"lan get": "Local network policy: allow", **st.get("out", {})})
         (self.dir / "state.json").write_text(json.dumps(st))
 
     def calls(self):
@@ -169,15 +181,79 @@ class PanelTests(Base):
         self.assertTrue(r["ok"])
         self.assertEqual(self.calls(), [["lan", "set", "allow"], ["tunnel", "set", "--two-hop", "on"],
                                         ["gateway", "set", "--entry-random", "--exit-random"],
+                                        ["dns", "custom", "get"], ["lan", "get"],
                                         ["auto-connect", "set", "on"], ["connect"]])
         req = self.request()
-        self.assertEqual((req["action"], req["on"]), ("lockdown", True))
+        self.assertEqual((req["action"], req["lockdown"], req["lan"], req["guard_kind"]), ("sync", True, True, "connect"))
+        self.assertRegex(req["guard"], r"^[0-9a-f]{16}$")
         self.assertTrue(N.settings()["enabled"])
 
     def test_connect_without_kill_switch_does_not_lock(self):
         (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, killswitch=False)))
         N.act({"action": "connect"})
+        self.assertEqual((self.request()["lockdown"], self.request()["lan"]), (False, True))
+
+    def test_connect_refuses_if_lan_not_verified(self):
+        """Si nym-vpnd no dice «allow» tras «lan set allow», no se conecta (ni se pide nada al ayudante)."""
+        self.fake({"out": {"status": "State: Disconnected", "lan get": "Local network policy: block"}})
+        with self.assertRaises(N.NymError) as cm:
+            N.act({"action": "connect"})
+        self.assertIn("red local", str(cm.exception))
+        self.assertNotIn(["connect"], self.calls())
         self.assertEqual((self.state / "request").read_text(), "")
+        self.assertFalse(N.settings()["enabled"])
+
+    def test_connect_refuses_without_helper_answer(self):
+        """Sin respuesta del ayudante (reglas de la red local y vuelta atrás), no se conecta y se deja todo quitado."""
+        self.fake({"out": {"status": "State: Disconnected"}})
+        with patch.object(N, "helper_job", lambda: {}), patch.object(N.time, "sleep", lambda s: None), \
+                patch.object(N.time, "time", side_effect=[1000.0 + i for i in range(400)]):
+            with self.assertRaises(N.NymError) as cm:
+                N.act({"action": "connect"})
+        self.assertIn("no ha contestado", str(cm.exception))
+        self.assertNotIn(["connect"], self.calls())
+        self.assertIn(["auto-connect", "set", "off"], self.calls())
+        self.assertFalse(N.settings()["enabled"])
+        self.assertEqual((self.request()["lockdown"], self.request()["lan"]), (False, True))
+
+    def test_failed_connect_removes_the_lock(self):
+        """El fallo de v1.0.19: «connect» falla después de pedir el bloqueo y el bloqueo se quedaba puesto."""
+        self.fake({"out": {"status": "State: Disconnected"}})
+        real = N.must
+
+        def must(*args, **kw):
+            if args == ("connect",):
+                raise N.NymError("nym-vpnd no ha contestado a tiempo")
+            return real(*args, **kw)
+        with patch.object(N, "must", must):
+            with self.assertRaises(N.NymError):
+                N.act({"action": "connect"})
+        self.assertFalse(N.settings()["enabled"])
+        self.assertEqual((self.request()["lockdown"], self.request()["lan"], self.request()["guard"]), (False, True, ""))
+
+    def test_kill_switch_off_while_disabled_still_removes_lock(self):
+        """Con Nym desactivado, quitar el kill switch también quita un bloqueo que se hubiera quedado puesto."""
+        (self.state / "lockdown").write_text("1\n")
+        self.fake({"out": {"status": "State: Disconnected"}})
+        N.act({"action": "config", "killswitch": False})
+        self.assertEqual((self.request()["action"], self.request()["lockdown"], self.request()["guard"]), ("sync", False, ""))
+
+    def test_lan_dns(self):
+        self.fake({"out": {"status": "State: Disconnected"}})
+        N.act({"action": "config", "lan_dns": "192.168.1.1, 10.0.0.53"})
+        self.assertIn(["dns", "custom", "set", "--plain", "192.168.1.1", "--plain", "10.0.0.53"], self.calls())
+        self.assertIn(["dns", "custom", "enable"], self.calls())
+        self.assertEqual(N.settings()["lan_dns"], "192.168.1.1 10.0.0.53")
+        for bad in ("9.9.9.9", "127.0.0.1", "nombre", "10.0.0.1 10.0.0.2 10.0.0.3 10.0.0.4"):
+            with self.subTest(bad=bad), self.assertRaises(N.NymError):
+                N.act({"action": "config", "lan_dns": bad})
+        self.fake({"out": {"status": "State: Disconnected", "dns custom get": "Custom DNS: enabled\nudp://192.168.1.1:53"}})
+        N.act({"action": "config", "lan_dns": ""})
+        self.assertIn(["dns", "custom", "disable"], self.calls())
+        resolv = self.dir / "resolv.conf"
+        resolv.write_text("search lan\nnameserver 192.168.1.1\nnameserver 9.9.9.9\nnameserver 127.0.0.53\n")
+        with patch.object(N, "RESOLV", resolv):
+            self.assertEqual(N.lan_dns_suggest(), "192.168.1.1")
 
     def test_config_country_node_and_mixnet(self):
         self.fake({"out": {"status": "State: Disconnected"}})
@@ -201,7 +277,9 @@ class PanelTests(Base):
         (self.state / "lockdown").write_text("1\n")
         self.fake({"out": {"status": STATUS_WG}})
         N.act({"action": "config", "killswitch": False})
-        self.assertEqual((self.request()["action"], self.request()["on"]), ("lockdown", False))
+        req = self.request()
+        self.assertEqual((req["action"], req["lockdown"], req["lan"], req["guard_kind"]), ("sync", False, True, "config"))
+        self.assertTrue(req["guard"])
 
     def test_disconnect_turns_everything_off(self):
         (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True)))
@@ -209,7 +287,8 @@ class PanelTests(Base):
         self.fake({"out": {"status": STATUS_WG}})
         N.act({"action": "disconnect"})
         self.assertEqual(self.calls()[1:], [["auto-connect", "set", "off"], ["disconnect"]])
-        self.assertEqual(self.request()["on"], False)
+        # Sin bloqueo; las reglas de la red local se quedan (sin Nym no cambian nada)
+        self.assertEqual((self.request()["lockdown"], self.request()["lan"]), (False, True))
         self.assertFalse(N.settings()["enabled"])
 
     def test_state_reads_daemon(self):
@@ -221,7 +300,8 @@ class PanelTests(Base):
                            "device get": f"Device identity: {DEV1}"}})
         d = N.state()
         self.assertTrue(d["daemon"] and d["tun"] and d["helper"])
-        self.assertEqual(d["live"], {"allow_lan": True, "mode": "dvpn", "entry": "", "exit": "DE", "auto_connect": True})
+        self.assertEqual(d["live"], {"allow_lan": True, "mode": "dvpn", "entry": "", "exit": "DE", "auto_connect": True,
+                                     "lan_dns": None})
         self.assertEqual(d["account"], {"id": "n1abc", "state": "ReadyToConnect", "device": DEV1})
         self.assertEqual(d["status"]["exit_id"], GW2)
 
@@ -422,21 +502,23 @@ class HelperTests(unittest.TestCase):
     def test_lockdown_rules_keep_lan_and_root(self):
         rules = H.LOCKDOWN_RULES
         for want in ("meta skuid 0 accept", 'oifname "tun*" accept', "192.168.0.0/16", "10.0.0.0/8",
-                     "172.16.0.0/12", "fe80::/10", "counter drop", f"delete table inet {H.TABLE}"):
+                     "172.16.0.0/12", "fe80::/10", "counter reject", f"delete table inet {H.TABLE}"):
             self.assertIn(want, rules)
         with patch.object(H, "run", self.fake_run), patch.object(H.shutil, "which", return_value="/usr/sbin/nft"):
             H.lockdown(True)
-            self.assertEqual(self.cmds[-1], ["nft", "-f", "-"])
+            self.assertIn(["nft", "-f", "-"], self.cmds)
             self.assertEqual((self.st / "lockdown").read_text(), "1\n")
+            self.cmds.clear()
             H.lockdown(False)
-            self.assertEqual(self.cmds[-1], ["nft", "delete", "table", "inet", H.TABLE])
+            self.assertEqual(self.cmds[0], ["nft", "delete", "table", "inet", H.TABLE])
             self.cmds.clear()
             H.boot()
             self.assertEqual(self.cmds, [])
 
     def test_request_validates_action(self):
         (self.st / "request").write_text('{"action": "rm -rf", "id": "x"}')
-        H.request()
+        with self.assertRaises(SystemExit):
+            H.request()
         self.assertEqual(json.loads((self.st / "status.json").read_text())["phase"], "error")
         with patch.object(H, "run", self.fake_run), patch.object(H.shutil, "which", return_value="/usr/sbin/nft"):
             (self.st / "request").write_text('{"action": "lockdown", "on": true, "id": "y"}')
@@ -566,7 +648,7 @@ class AsbHelperTests(unittest.TestCase):
         self.assertNotIn("level 2 ", rules)
         self.assertIn("meta mark 0x14d accept", H.LOCKDOWN_RULES)
         ks = H.LOCKDOWN_RULES
-        self.assertLess(ks.index("meta mark 0x14d accept"), ks.index("counter drop"))
+        self.assertLess(ks.index("meta mark 0x14d accept"), ks.index("counter reject"))
 
     def test_on_moves_the_asb_and_loads_the_marks(self):
         fake_proc(self.proc, 4321, ["/usr/local/bin/asb", "--config", "x", "start"], "system.slice/atomic-market.service")

@@ -5,8 +5,20 @@ ejecuta este programa como root. Solo hay dos acciones y ningún argumento libre
 - install: descarga nym-vpn-core (versión y SHA-256 fijados aquí), instala nym-vpnd y nym-vpnc en /usr/local/bin,
   crea el grupo nym-vpn con el usuario del panel dentro (así nym-vpnc habla con el daemon sin root) y arranca
   nym-vpnd.service. Repetirla actualiza los binarios si cambian.
-- lockdown: activa o quita el bloqueo («kill switch») de nftables: con él, el tráfico de los usuarios que no son
-  root (el ASB y el panel) solo sale por el túnel de Nym o a la red local. Se vuelve a aplicar al arrancar.
+- sync: deja el equipo como pide el panel (cada petición trae el estado completo, así que si una pisa a otra no se
+  pierde nada): {"lockdown": bool, "lan": bool, "guard": "token"}.
+  · lockdown: el bloqueo («kill switch») de nftables: con él, el tráfico de los usuarios que no son root (el ASB y el
+    panel) solo sale por el túnel de Nym o a la red local. Quitarlo borra la tabla de verdad.
+  · lan: la red local por fuera del túnel aunque esté en otra subred. nym-vpnd solo deja en la tabla main las rutas
+    directas (`lookup main suppress_prefixlength 0`): la respuesta a un navegador de otra 192.168.x se iba por el
+    túnel. Con esto, reglas `ip rule` propias (antes que las de nym-vpnd) mandan 10/8, 172.16/12, 192.168/16,
+    169.254/16, fc00::/7 y fe80::/10 por la tabla main (salvo las rutas concretas del túnel), y el DNS hacia esas
+    redes lleva la marca 0x14d para que el cortafuegos de nym-vpnd lo deje salir (el DNS de la red local).
+  · guard: vuelta atrás automática. Se programa (systemd-run) un «revert» para dentro de N segundos; si para entonces
+    el panel no ha escrito ese token en /var/lib/atomic-market-nym/confirm (lo hace cuando el navegador le sigue
+    llegando después del cambio), se desconecta Nym y se quitan el bloqueo, las reglas y «asb fuera de Nym».
+  Después deja en firewall.json lo que hay de verdad en nftables y en las reglas de rutas (lo muestra el panel).
+- lockdown: como sync pero solo el bloqueo (peticiones de versiones anteriores del panel).
 
 «asb fuera de Nym» (petición aparte en /var/lib/atomic-market-nym/asb-request, otra unidad .path): el proceso del
 asb pasa a un cgroup hijo «asb-direct» del suyo y una tabla de nftables marca sus paquetes con 0x14d, la marca de
@@ -14,7 +26,7 @@ nym-vpnd para el tráfico que no va por el túnel (TUNNEL_FWMARK). Con esa marca
 la tabla main (`not fwmark 0x14d lookup 0x14d`) y su cortafuegos lo deja salir como túnel dividido (lo pasa a
 ct mark 0xf42, lo acepta y le hace masquerade). Así el Tor del asb sale directo y el resto del servidor sigue en Nym.
 
-Uso: nym-helper.py request | asb | install | boot
+Uso: nym-helper.py request | asb | install | boot | revert TOKEN
 """
 import hashlib
 import json
@@ -45,6 +57,14 @@ ASB_TABLE = "atomic_market_asb"
 NYM_FWMARK = 0x14d  # TUNNEL_FWMARK de nym-vpnd 2026.17 (nym-firewall-config)
 NYM_SPLIT_MARK = "0x00000f42"  # SPLIT_TUNNEL_MARK: ct mark que nym-vpnd pone al tráfico que sale fuera del túnel
 ASB_CG = "asb-direct"
+LAN_TABLE = "atomic_market_lan"
+NYM_ROUTE_TABLE = 0x14d  # TUNNEL_TABLE_ID de nym-vpnd: la tabla de rutas del túnel
+LAN4 = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")
+LAN6 = ("fc00::/7", "fe80::/10")
+RULE_TUNNEL = 32700  # to LAN lookup 333 suppress_prefixlength 0: las rutas concretas del túnel (p. ej. la pasarela)
+RULE_MAIN = 32701    # to LAN lookup main: el resto de la red local, también otras subredes por la puerta de enlace
+GUARD_UNIT = "atomic-market-nym-revert"
+HELPER = os.path.abspath(__file__)
 CGROOT = Path(os.environ.get("NYM_HELPER_CGROUP", "/sys/fs/cgroup"))
 PROC = Path(os.environ.get("NYM_HELPER_PROC", "/proc"))
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
@@ -71,21 +91,35 @@ TUN_HELP = ("Falta el dispositivo /dev/net/tun. En un LXC de Proxmox hay que pas
             "«lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file» "
             "(o, en Proxmox 8.1 o posterior, «dev0: /dev/net/tun») y reinicia el LXC.")
 
-# Bloqueo: lo de root (nym-vpnd, apt) sale siempre; el resto, solo por el túnel (tun*/nym*), a la red local o, si
-# lleva la marca de fuera del túnel (el asb con «asb fuera de Nym»), directo.
+# Bloqueo: lo de root (nym-vpnd, apt, el actualizador) sale siempre; el resto, solo por el túnel (tun*/nym*), a la
+# red local o, si lleva la marca de fuera del túnel (el asb con «asb fuera de Nym»), directo. Las respuestas a quien
+# se conecta al panel (ct direction reply) salen siempre: el panel nunca deja de contestar.
 LOCKDOWN_RULES = f"""table inet {TABLE}
 delete table inet {TABLE}
 table inet {TABLE} {{
   chain output {{
     type filter hook output priority 10; policy accept;
     oifname "lo" accept
+    ct direction reply accept
     meta skuid 0 accept
     oifname "tun*" accept
     oifname "nym*" accept
     meta mark {NYM_FWMARK:#x} accept
     ip daddr {{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255 }} accept
     ip6 daddr {{ fe80::/10, fc00::/7, ff00::/8 }} accept
-    counter drop
+    counter reject
+  }}
+}}
+"""
+
+
+LAN_RULES = f"""table inet {LAN_TABLE}
+delete table inet {LAN_TABLE}
+table inet {LAN_TABLE} {{
+  chain output {{
+    type route hook output priority -160; policy accept;
+    ip daddr {{ {", ".join(LAN4)} }} meta l4proto {{ tcp, udp }} th dport 53 meta mark set {NYM_FWMARK:#x}
+    ip6 daddr {{ {", ".join(LAN6)} }} meta l4proto {{ tcp, udp }} th dport 53 meta mark set {NYM_FWMARK:#x}
   }}
 }}
 """
@@ -222,10 +256,171 @@ def apply_lockdown(on):
 
 def lockdown(on):
     apply_lockdown(on)
-    (STATE / "lockdown").write_text("1\n" if on else "0\n")
-    (STATE / "lockdown").chmod(0o644)
+    set_flag("lockdown", on)
+    report()
     return ("Bloqueo sin VPN activado: el ASB y el panel solo salen a internet por Nym (la red local sigue abierta)."
             if on else "Bloqueo sin VPN desactivado.")
+
+
+# ------------------------------------------------------------- red local ---
+def has_nft():
+    return bool(shutil.which("nft", path=ENV["PATH"]))
+
+
+def remove_lan_rules():
+    for fam in ("-4", "-6"):
+        for pref in (RULE_TUNNEL, RULE_MAIN):
+            for _ in range(16):
+                if run(["ip", fam, "rule", "del", "pref", str(pref)], check=False, timeout=10).returncode:
+                    break
+
+
+def apply_lan(on):
+    """Reglas de rutas y marca del DNS para la red local (ver el principio). Si ya están todas no se tocan (así no
+    hay ni un instante sin ellas); si falta algo se rehacen enteras."""
+    if on and lan_rule_count() == len(LAN4) and has_nft() and not run(
+            ["nft", "list", "table", "inet", LAN_TABLE], check=False, timeout=20).returncode:
+        return
+    remove_lan_rules()
+    if not on:
+        if has_nft():
+            run(["nft", "delete", "table", "inet", LAN_TABLE], check=False)
+        return
+    for fam, nets in (("-4", LAN4), ("-6", LAN6)):
+        for net in nets:
+            r = run(["ip", fam, "rule", "add", "pref", str(RULE_TUNNEL), "to", net, "lookup", str(NYM_ROUTE_TABLE),
+                     "suppress_prefixlength", "0"], check=fam == "-4", timeout=10)
+            if r.returncode:
+                break  # sin IPv6 en el equipo
+            run(["ip", fam, "rule", "add", "pref", str(RULE_MAIN), "to", net, "lookup", "main"], check=fam == "-4",
+                timeout=10)
+    ensure_nft()
+    run(["nft", "-f", "-"], input=LAN_RULES)
+
+
+def lan_rule_count():
+    """Cuántas redes IPv4 van por la tabla main con nuestras reglas (4 si está todo)."""
+    r = run(["ip", "-4", "rule", "list", "pref", str(RULE_MAIN)], check=False, timeout=10)
+    return sum(1 for ln in r.stdout.splitlines() if "lookup main" in ln) if not r.returncode else 0
+
+
+def report():
+    """Lo que hay de verdad (nftables y reglas de rutas) en firewall.json, para que el panel lo enseñe."""
+    tables, nym_lan = set(), None
+    if has_nft():
+        r = run(["nft", "list", "tables"], check=False, timeout=20)
+        tables = {ln.split()[-1] for ln in r.stdout.splitlines() if ln.startswith("table inet ")}
+        if "nym" in tables:
+            c = run(["nft", "list", "chain", "inet", "nym", "input"], check=False, timeout=20)
+            nym_lan = "192.168.0.0/16 accept" in c.stdout
+    data = {"t": int(time.time()), "nft": has_nft(), "lockdown": TABLE in tables, "asb": ASB_TABLE in tables,
+            "lan_dns_mark": LAN_TABLE in tables, "nym": "nym" in tables, "nym_lan": nym_lan,
+            "nym_split": nym_split() if "nym" in tables else None, "lan_rules": lan_rule_count()}
+    tmp = STATE / "firewall.tmp"
+    tmp.write_text(json.dumps(data))
+    tmp.chmod(0o644)
+    tmp.replace(STATE / "firewall.json")
+    return data
+
+
+# ------------------------------------------------------- vuelta atrás automática ---
+def read_json(name):
+    try:
+        d = json.loads((STATE / name).read_text()[:4096])
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_json(name, data):
+    tmp = STATE / (name + ".tmp")
+    tmp.write_text(json.dumps(data))
+    tmp.chmod(0o644)
+    tmp.replace(STATE / name)
+
+
+def confirmed(token):
+    return bool(token) and read_json("confirm").get("token") == token
+
+
+def schedule_guard(token, seconds, kind):
+    """Programa «revert TOKEN» para dentro de `seconds` (una unidad transitoria de systemd: sobrevive a este proceso)."""
+    run(["systemctl", "stop", f"{GUARD_UNIT}.timer", f"{GUARD_UNIT}.service"], check=False, timeout=30)
+    run(["systemctl", "reset-failed", f"{GUARD_UNIT}.timer", f"{GUARD_UNIT}.service"], check=False, timeout=30)
+    now = int(time.time())
+    write_json("guard.json", {"token": token, "t": now, "deadline": now + seconds, "kind": kind})
+    run(["systemd-run", f"--unit={GUARD_UNIT}", f"--on-active={seconds}s", "--timer-property=AccuracySec=1s",
+         "--property=Type=oneshot", "/usr/bin/python3", "-I", HELPER, "revert", token], timeout=30)
+
+
+def vpnc_root(*args, timeout=25):
+    try:
+        return run([str(BIN / "nym-vpnc"), *args], check=False, timeout=timeout).returncode
+    except (OSError, subprocess.SubprocessError):
+        return 1
+
+
+def nym_table():
+    return has_nft() and not run(["nft", "list", "table", "inet", "nym"], check=False, timeout=20).returncode
+
+
+def undo(reason, token="", sleep=time.sleep):
+    """Todo como sin Nym: desconectado y sin conexión automática, sin bloqueo, sin reglas y sin «asb fuera de Nym».
+    Si nym-vpnd no suelta su cortafuegos, se para el servicio y se quitan su tabla y sus reglas de rutas."""
+    vpnc_root("auto-connect", "set", "off")
+    vpnc_root("disconnect")
+    for flagname in ("lockdown", "lan", "asb_direct"):
+        set_flag(flagname, False)
+    apply_lockdown(False)
+    apply_lan(False)
+    if has_nft():
+        run(["nft", "delete", "table", "inet", ASB_TABLE], check=False)
+    for _ in range(15):
+        if not nym_table():
+            break
+        sleep(1)
+    else:
+        run(["systemctl", "stop", "nym-vpnd.service"], check=False, timeout=60)
+        run(["nft", "delete", "table", "inet", "nym"], check=False)
+        for fam in ("-4", "-6"):
+            run(["ip", fam, "rule", "del", "not", "fwmark", f"{NYM_FWMARK:#x}", "table", str(NYM_ROUTE_TABLE)],
+                check=False, timeout=10)
+            run(["ip", fam, "rule", "del", "table", "main", "suppress_prefixlength", "0"], check=False, timeout=10)
+    write_json("revert.json", {"t": int(time.time()), "token": token, "reason": reason})
+    (STATE / "guard.json").unlink(missing_ok=True)
+    report()
+
+
+def revert(token, sleep=time.sleep):
+    guard = read_json("guard.json")
+    if not token or guard.get("token") != token:
+        return "Nada que deshacer."
+    if confirmed(token):
+        (STATE / "guard.json").unlink(missing_ok=True)
+        return "Cambio confirmado por el navegador."
+    undo("El navegador no confirmó el cambio a tiempo.", token, sleep)
+    return "Cambio deshecho: Nym desconectado y sin bloqueo."
+
+
+GUARD_MIN, GUARD_MAX = 60, 600
+
+
+def sync(req):
+    lock, lan = req.get("lockdown") is True, req.get("lan") is True
+    token = req.get("guard") if isinstance(req.get("guard"), str) and re.fullmatch(r"[0-9a-f]{8,32}", req["guard"]) else ""
+    apply_lockdown(lock)
+    set_flag("lockdown", lock)
+    apply_lan(lan)
+    set_flag("lan", lan)
+    msg = "Red de Nym al día."
+    if token and read_json("guard.json").get("token") != token and not confirmed(token):
+        seconds = req.get("guard_seconds")
+        seconds = min(max(seconds, GUARD_MIN), GUARD_MAX) if isinstance(seconds, int) else 150
+        kind = req.get("guard_kind") if req.get("guard_kind") in ("connect", "config") else "config"
+        schedule_guard(token, seconds, kind)
+        msg += f" Vuelta atrás automática en {seconds} s si el navegador no confirma."
+    report()
+    return msg
 
 
 def flag(name):
@@ -385,8 +580,23 @@ def asb_request():
 
 
 def boot():
+    guard = read_json("guard.json")
+    if guard.get("token") and not confirmed(guard["token"]):
+        # Se reinició a mitad de un cambio sin confirmar: no se pone nada y se deshace cuando arranque nym-vpnd.
+        for flagname in ("lockdown", "lan", "asb_direct"):
+            set_flag(flagname, False)
+        try:
+            schedule_guard(guard["token"], GUARD_MIN, guard.get("kind", "config"))
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return
     if flag("lockdown"):
         apply_lockdown(True)
+    if flag("lan"):
+        try:
+            apply_lan(True)
+        except (OSError, subprocess.SubprocessError):
+            pass
     if flag("asb_direct"):
         try:
             asb_sync()  # al arrancar el asb aún no corre: asb-start lo pedirá
@@ -394,28 +604,49 @@ def boot():
             pass
 
 
-def request():
-    with (STATE / "request").open() as f:
-        raw = f.read(4096)
+def read_request():
     try:
-        req = json.loads(raw)
-    except ValueError:
-        return
-    if not isinstance(req, dict):
-        return
+        with (STATE / "request").open() as f:
+            req = json.loads(f.read(4096))
+    except (OSError, ValueError):
+        return None
+    return req if isinstance(req, dict) else None
+
+
+def handle(req):
     req_id = str(req.get("id", ""))[:40]
     action = req.get("action")
-    if action not in ("install", "lockdown"):
+    if action not in ("install", "lockdown", "sync"):
         status(req_id, str(action)[:20], "error", "Acción no válida.")
-        return
-    status(req_id, action, "running", "Instalando NymVPN…" if action == "install" else "Aplicando el bloqueo…")
+        return False
+    status(req_id, action, "running", {"install": "Instalando NymVPN…", "lockdown": "Aplicando el bloqueo…",
+                                       "sync": "Aplicando la red de Nym…"}[action])
     try:
-        message = install() if action == "install" else lockdown(req.get("on") is True)
+        message = (install() if action == "install" else lockdown(req.get("on") is True) if action == "lockdown"
+                   else sync(req))
         status(req_id, action, "done", message)
+        return True
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         detail = getattr(exc, "stderr", "") or ""
         status(req_id, action, "error", (str(exc) + (" " + detail.strip()[-300:] if detail else ""))[:600])
-        raise
+        try:
+            report()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return False
+
+
+def request():
+    """Atiende la petición y, si mientras tanto llegó otra (systemd no siempre vuelve a lanzar la unidad), también."""
+    done, ok = set(), True
+    for _ in range(5):
+        req = read_request()
+        if not req or str(req.get("id", "")) in done:
+            break
+        done.add(str(req.get("id", "")))
+        ok = handle(req) and ok
+    if not ok:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
@@ -430,5 +661,7 @@ if __name__ == "__main__":
         print(install())
     elif cmd == "boot":
         boot()
+    elif cmd == "revert":
+        print(revert(sys.argv[2] if len(sys.argv) > 2 else ""))
     else:
         sys.exit(__doc__)
