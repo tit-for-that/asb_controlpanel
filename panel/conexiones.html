@@ -47,6 +47,15 @@
   #v-onion a.vis { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; cursor: pointer; }
   #v-onion .pager { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
   #v-onion .pager .sub { margin-right: auto; }
+  /* Pestaña «Información»: red local, IP pública, DNS vistos desde fuera y test de conexión */
+  #v-info .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  #v-info .ckpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top: 4px; }
+  #v-info .kpi { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  #v-info .kpi .big { font-size: 24px; } #v-info .kpi .u { font-size: 13px; color: var(--muted); font-weight: 600; margin-left: 3px; }
+  #v-info .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #v-info .verdict { border-left: 3px solid var(--muted); padding: 6px 10px; border-radius: 4px; margin-top: 10px; font-size: 13px; }
+  #v-info .verdict.ok { border-left-color: var(--ok); } #v-info .verdict.warn { border-left-color: var(--warn); }
+  #v-info .verdict.info { color: var(--text); background: color-mix(in srgb, var(--muted) 10%, transparent); }
 </style>
 </head>
 <body>
@@ -56,10 +65,11 @@
   <div class="meta" id="meta">Cargando…</div>
 </header>
 <main>
-  <nav class="tabs"><a href="#conexiones" id="t-cx">Conexiones</a><a href="#logs" id="t-logs">Logs de conexión</a><a href="#onion" id="t-onion">Onion website</a></nav>
+  <nav class="tabs"><a href="#conexiones" id="t-cx">Conexiones</a><a href="#logs" id="t-logs">Logs de conexión</a><a href="#onion" id="t-onion">Onion website</a><a href="#info" id="t-info">Información</a></nav>
   <div class="pane" id="app"></div>
   <div class="pane" id="v-logs" hidden></div>
   <div class="pane" id="v-onion" hidden></div>
+  <div class="pane" id="v-info" hidden></div>
 </main>
 
 <script>
@@ -187,7 +197,7 @@ document.addEventListener("click", e => {
   if (e.target.dataset.act === "pub") { e.target.disabled = true; e.target.textContent = "Consultando…"; load(true); }
 });
 // Pestañas: «Conexiones» (por defecto) y «Logs de conexión» (#logs). Solo se refresca la que está a la vista.
-const view = () => location.hash === "#logs" ? "logs" : location.hash === "#onion" ? "onion" : "cx";
+const view = () => ({ "#logs": "logs", "#onion": "onion", "#info": "info" })[location.hash] || "cx";
 let netTimer = null;
 // ------------------------------------------------------- Logs de conexión ---
 // Cuenta los errores de conexión que deja el ASB en tracing-libp2p*.log y tracing-tor*.log.
@@ -337,12 +347,157 @@ $("#v-onion").addEventListener("change", (e) => {
   if (e.target.id === "wv-per") { OP.per = Number(e.target.value); OP.page = 0; LSset("wv_per", OP.per); loadOnion(); }
 });
 
+// ------------------------------------------------------------- Información ---
+// Red local (al abrir la pestaña, sin salir a internet). IP pública, DNS vistos desde fuera y test de conexión:
+// solo al pulsar los botones; salen por internet (no por Tor) y enseñan la IP del servidor a ipleak.net / Cloudflare.
+let IL = null, IE = null, IT = null, infoErr = "", extBusy = false, itTimer = null;
+const idt = (t) => t ? new Date(t * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "—";
+const nfd = (n, d = 1) => Number(n).toLocaleString("es-ES", { maximumFractionDigits: d });
+const POSTJ = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body || {}) });
+const place = (g) => [g.city, g.region && g.region !== g.city ? g.region : null, g.country].filter(Boolean).map(esc).join(", ") || "—";
+
+function dhcpTxt(d) {
+  if (!d || d.dhcp == null) return '<span class="sub">no detectado</span>';
+  if (!d.dhcp) return `estática <span class="sub">(${esc(d.source || "")})</span>`;
+  const bits = [d.server ? `servidor <span class="mono">${esc(d.server)}</span>` : "", d.expires ? `concesión hasta ${esc(idt(d.expires))}` : ""].filter(Boolean);
+  return `<span class="pill ok">sí</span> ${bits.join(" · ")}<div class="sub">según ${esc(d.source || "?")}</div>`;
+}
+
+function localCard() {
+  if (!IL) return `<section class="card wide"><h2>Red local</h2><p class="empty">${infoErr ? "No se pudo cargar: " + esc(infoErr) : "Cargando…"}</p></section>`;
+  const ifs = IL.interfaces || [], main = ifs.find(i => i.name === IL.main) || ifs[0] || null, dns = IL.dns || {};
+  const v4 = main && main.ipv4[0], gw = (IL.gateways4 || [])[0], gw6 = (IL.gateways6 || [])[0];
+  const rows = ifs.map(i => `<tr><td class="mono">${esc(i.name)}${i.name === IL.main ? ' <span class="sub">(principal)</span>' : ""}</td>
+    <td>${i.state === "UP" ? '<span class="pill ok">activa</span>' : `<span class="pill">${esc((i.state || "?").toLowerCase())}</span>`}</td>
+    <td>${i.ipv4.map(a => `<div class="mono">${esc(a.ip)}/${esc(a.prefix)}</div>`).join("") || "—"}</td>
+    <td>${i.ipv6.map(a => `<div class="mono">${esc(a.ip)}/${esc(a.prefix)}${a.scope === "link" ? ' <span class="sub">(enlace)</span>' : ""}</div>`).join("") || "—"}</td>
+    <td class="mono">${esc(i.mac || "—")}</td></tr>`).join("");
+  const up = (dns.upstream || []).map(l => `<div><span class="mono">${l.servers.map(esc).join(", ")}</span> <span class="sub">(${esc(l.link)})</span></div>`).join("");
+  const dnsTxt = dns.stub ? `${up || '<span class="sub">no se pudo saber a cuáles reenvía</span>'}<div class="sub">resolv.conf apunta a systemd-resolved (${(dns.resolv_conf || []).map(esc).join(", ")}), que reenvía a estos</div>`
+    : (dns.servers || []).map(s => `<div class="mono">${esc(s)}</div>`).join("") || "—";
+  return `<section class="card wide"><h2>Red local</h2>
+    ${IL.available ? "" : '<p class="notice">No se pudo leer la red con <code>ip</code> (iproute2): datos no disponibles.</p>'}
+    <div class="twocol" style="margin-bottom:12px"><dl class="kv">
+      <dt>Equipo</dt><dd class="mono">${esc(IL.hostname)}${IL.fqdn && IL.fqdn !== IL.hostname ? `<div class="sub">${esc(IL.fqdn)}</div>` : ""}</dd>
+      <dt>IP local</dt><dd>${v4 ? `<span class="mono">${esc(v4.ip)}</span> <span class="sub">(${esc(main.name)})</span>` : "—"}</dd>
+      <dt>Máscara</dt><dd>${v4 ? `<span class="mono">${esc(v4.mask || "—")}</span> <span class="sub">/${esc(v4.prefix)}</span>` : "—"}</dd>
+      <dt>Puerta de enlace</dt><dd>${gw ? `<span class="mono">${esc(gw.gateway || "—")}</span> <span class="sub">(${esc(gw.dev)})</span>` : "—"}${gw6 ? `<div><span class="mono">${esc(gw6.gateway || "—")}</span> <span class="sub">(IPv6, ${esc(gw6.dev)})</span></div>` : ""}</dd>
+    </dl><dl class="kv">
+      <dt>DHCP</dt><dd>${main ? dhcpTxt(main.dhcp) : "—"}</dd>
+      <dt>Servidores DNS</dt><dd>${dnsTxt}</dd>
+      ${(dns.search || []).length ? `<dt>Dominio de búsqueda</dt><dd class="mono">${dns.search.map(esc).join(" ")}</dd>` : ""}
+      ${main && main.mac ? `<dt>MAC</dt><dd class="mono">${esc(main.mac)}</dd>` : ""}
+    </dl></div>
+    <div class="scroll"><table><thead><tr><th>Interfaz</th><th>Estado</th><th>IPv4</th><th>IPv6</th><th>MAC</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="5" class="empty">No disponible</td></tr>'}</tbody></table></div>
+    <p class="note">Leído en este equipo (sin salir a internet) con <code>ip</code>, <code>/etc/resolv.conf</code> y, si están, las concesiones DHCP de systemd-networkd, dhclient o NetworkManager.</p></section>`;
+}
+
+function ipRow(label, g) {
+  if (!g || !g.ip) return `<dt>${label}</dt><dd><span class="sub">${label === "IPv6" ? "sin IPv6" : "no disponible"}${g && g.error ? ` (${esc(g.error)})` : ""}</span></dd>`;
+  return `<dt>${label}</dt><dd><span class="mono">${esc(g.ip)}</span>${g.via ? ` <span class="sub">vía ${esc(g.via)}</span>` : ""}
+    <div>${esc(g.isp || "—")}${g.asn ? ` <span class="sub">${esc(g.asn)}</span>` : ""}</div><div class="sub">${place(g)}</div></dd>`;
+}
+
+function extCards() {
+  const btn = `<button class="btn primary" data-iact="ext"${extBusy ? " disabled" : ""}>${extBusy ? "Comprobando…" : IE ? "Volver a comprobar" : "Comprobar IP y DNS"}</button>`;
+  const when = IE ? `<span class="sub">${IE.cached ? "de hace un momento (se guarda 5 min)" : "comprobado"} · ${esc(idt(IE.t))}</span>` : "";
+  const inet = IE ? `<dl class="kv">${ipRow("IPv4", IE.ipv4)}${ipRow("IPv6", IE.ipv6)}</dl>`
+    : `<p class="empty">${extBusy ? "Preguntando a ipleak.net…" : "Sin comprobar. Pulsa el botón."}</p>`;
+  let dnsB = `<p class="empty">${extBusy ? "Resolviendo nombres al azar…" : "Sin comprobar."}</p>`;
+  if (IE) {
+    const d = IE.dns || {}, rs = d.resolvers || [];
+    const rows = rs.map(r => `<tr><td class="mono">${esc(r.ip)}</td><td>${esc(r.isp || "—")}${r.asn ? ` <span class="sub">${esc(r.asn)}</span>` : ""}</td><td>${place(r)}</td>
+      <td class="num">${esc(r.queries)}</td></tr>`).join("");
+    const v = d.verdict || {};
+    dnsB = rs.length ? `<div class="scroll"><table><thead><tr><th>Resolvedor</th><th>Proveedor</th><th>Dónde</th><th class="num">Consultas</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : `<p class="empty">No disponible${d.error ? ": " + esc(d.error) : ""}</p>`;
+    dnsB += `<p class="sub" style="margin:8px 0 0">DNS configurados en el equipo: ${(d.configured || []).map(s => `<span class="mono">${esc(s)}</span>`).join(", ") || "—"}</p>`;
+    if (v.text) dnsB += `<div class="verdict ${esc(v.level)}">${esc(v.text)}</div>`;
+  }
+  return `<section class="card"><h2>Internet</h2>${inet}<div class="bar">${btn} ${when}</div></section>
+    <section class="card"><h2>DNS que se ven desde fuera</h2>${dnsB}
+      <p class="note">Se resuelven 3 nombres al azar de ipleak.net y ipleak.net dice desde qué IPs le llegaron las consultas: esos son los resolvedores que de verdad salen a internet.</p></section>`;
+}
+
+function testCard() {
+  const t = IT || {}, r = t.result || null, run = !!t.running;
+  const phase = { start: "empezando", latency: "midiendo latencia", download: "midiendo bajada", upload: "midiendo subida" }[t.phase] || "en curso";
+  const lat = r && (r.latency || []).filter(x => x.avg != null);
+  const best = lat && lat.length ? Math.min(...lat.map(x => x.min)) : null;
+  const k = (title, val, unit, sub) => `<div class="kpi"><div class="sub">${title}</div><div class="big">${val}${val !== "—" ? `<span class="u">${unit}</span>` : ""}</div><div class="sub">${sub || ""}</div></div>`;
+  const sp = (x) => x && x.mbps != null ? nfd(x.mbps) : "—";
+  const spSub = (x) => x ? (x.error ? esc(x.error) : `${nfd(x.bytes / 1e6)} MB en ${nfd(x.secs)} s`) : "";
+  let body = r ? `<div class="ckpis">${k("Latencia (TCP)", best != null ? nfd(best) : "—", "ms", best != null ? "la mejor de los 3 destinos" : (r.latency || []).map(x => x.error).filter(Boolean).map(esc)[0] || "")}
+      ${k("Bajada", sp(r.download), "Mbps", spSub(r.download))}${k("Subida", sp(r.upload), "Mbps", spSub(r.upload))}</div>
+      ${lat ? `<div class="scroll" style="margin-top:12px"><table><thead><tr><th>Destino</th><th class="num">Mín.</th><th class="num">Media</th><th class="num">Intentos</th></tr></thead><tbody>
+        ${(r.latency || []).map(x => `<tr><td class="mono">${esc(x.host)}:${esc(x.port)}${x.ip && x.ip !== x.host ? ` <span class="sub">${esc(x.ip)}</span>` : ""}</td>
+          <td class="num">${x.min != null ? nfd(x.min) + " ms" : "—"}</td><td class="num">${x.avg != null ? nfd(x.avg) + " ms" : esc(x.error || "—")}</td><td class="num">${esc(x.ok ?? 0)}/${esc(x.tries ?? 3)}</td></tr>`).join("")}</tbody></table></div>` : ""}`
+    : `<p class="empty">${run ? "" : "Todavía no se ha hecho ningún test."}</p>`;
+  if (t.error) body += `<p class="msg-bad">Error: ${esc(t.error)}</p>`;
+  return `<section class="card wide"><h2>Test de conexión</h2>${body}
+    <div class="bar"><button class="btn primary" data-iact="test"${run ? " disabled" : ""}>${run ? "Test en curso…" : r ? "Repetir test" : "Iniciar test"}</button>
+      <span class="sub">${run ? esc(phase) + "… (tarda unos 30 s)" : r && t.finished ? "último test: " + esc(idt(t.finished)) : ""}</span></div>
+    <p class="note">La latencia es el tiempo de abrir una conexión TCP al puerto 443 de 1.1.1.1, 8.8.8.8 y speed.cloudflare.com (3 intentos cada uno; el ping ICMP necesita privilegios). La bajada y la subida se miden contra speed.cloudflare.com durante unos 10 s cada una (hasta ~30 MB de bajada y ~15 MB de subida). El ASB sigue funcionando mientras tanto, pero el test ocupa la conexión.</p></section>`;
+}
+
+function renderInfo() {
+  $("#v-info").innerHTML = `<section class="card wide notice">Las comprobaciones de «Internet», «DNS» y el test de conexión salen por internet (no por Tor) y muestran la IP del servidor a ipleak.net y a Cloudflare (speed.cloudflare.com, 1.1.1.1), y a Google (8.8.8.8) en la latencia. Solo se hacen al pulsar los botones.</section>`
+    + localCard() + `<div class="twocol">${extCards()}</div>` + testCard();
+  if (view() === "info") $("#meta").textContent = IL ? `Red local leída ${new Date(IL.t * 1000).toLocaleTimeString("es-ES")}` : "Cargando…";
+}
+
+async function loadInfo() {
+  try {
+    const [a, b] = await Promise.all([fetch("/api/red/info", { cache: "no-store" }), fetch("/api/red/test", { cache: "no-store" })]);
+    if (!a.ok) throw new Error("HTTP " + a.status);
+    IL = await a.json(); infoErr = "";
+    if (b.ok) IT = await b.json();
+  } catch (e) { infoErr = e.message; }
+  renderInfo();
+  if (IT && IT.running) pollTest();
+}
+
+function pollTest() {
+  clearTimeout(itTimer);
+  itTimer = setTimeout(async () => {
+    try { const r = await fetch("/api/red/test", { cache: "no-store" }); if (r.ok) IT = await r.json(); } catch (e) { /* se reintenta */ }
+    if (view() === "info") renderInfo();
+    if (IT && IT.running) pollTest();
+  }, 1500);
+}
+
+$("#v-info").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-iact]");
+  if (!b || b.disabled) return;
+  if (b.dataset.iact === "ext") {
+    extBusy = true; renderInfo();
+    try {
+      const r = await POSTJ("/api/red/externo", { force: !!IE });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+      IE = d;
+    } catch (err) { alert("No se pudo comprobar: " + err.message); }
+    extBusy = false; renderInfo();
+  } else if (b.dataset.iact === "test") {
+    b.disabled = true;
+    try {
+      const r = await POSTJ("/api/red/test");
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+      IT = Object.assign({}, IT, { running: true, phase: "start", error: null });
+    } catch (err) { alert("No se pudo iniciar el test: " + err.message); }
+    renderInfo(); pollTest();
+  }
+});
+
 function show() {
   const v = view();
-  $("#t-cx").classList.toggle("on", v === "cx"); $("#t-logs").classList.toggle("on", v === "logs"); $("#t-onion").classList.toggle("on", v === "onion");
-  $("#app").hidden = v !== "cx"; $("#v-logs").hidden = v !== "logs"; $("#v-onion").hidden = v !== "onion";
+  $("#t-cx").classList.toggle("on", v === "cx"); $("#t-logs").classList.toggle("on", v === "logs"); $("#t-onion").classList.toggle("on", v === "onion"); $("#t-info").classList.toggle("on", v === "info");
+  $("#app").hidden = v !== "cx"; $("#v-logs").hidden = v !== "logs"; $("#v-onion").hidden = v !== "onion"; $("#v-info").hidden = v !== "info";
   clearInterval(netTimer); clearInterval(cxTimer); clearInterval(onTimer);
   if (v === "logs") { $("#meta").textContent = "Cargando…"; loadCx(); cxTimer = setInterval(loadCx, 30000); }
+  else if (v === "info") { $("#meta").textContent = "Cargando…"; renderInfo(); loadInfo(); }
   else if (v === "onion") { $("#meta").textContent = "Cargando…"; if (OD) renderOnion(); loadOnion(); onTimer = setInterval(loadOnion, 30000); }
   else { if (D) render(); load(); netTimer = setInterval(() => load(false), 30000); }
 }

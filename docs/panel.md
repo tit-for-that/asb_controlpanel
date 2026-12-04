@@ -204,3 +204,13 @@ La página **Red** (en el menú, a la izquierda de Configuración) tiene dos pes
 - **Circuitos lentos** y **descripciones no descargadas** del registro de arti, **pings sin respuesta** y **cambios de estado del .onion**.
 
 Arriba sale un resumen con el porcentaje de entradas completadas y el ping. Debajo, una tabla por franjas de 10 o 30 minutos y los últimos eventos con su motivo. Al pulsar una tarjeta, la lista muestra solo los eventos de ese tipo.
+
+## Red → Información
+
+Pestaña **Información** de la página **Red** (`/red#info`): la conexión del servidor vista desde dentro y desde fuera, como haría ipleak.net en un navegador.
+
+- **Red local** (se lee al abrir la pestaña, sin salir a internet): nombre del equipo, interfaces con sus IPv4/IPv6 y MAC (`ip -j addr`), máscara, puerta de enlace (`ip -j route`), servidores DNS (`/etc/resolv.conf`; si apunta a systemd-resolved en 127.0.0.53, los reales con `resolvectl dns` o `/run/systemd/resolve/resolv.conf`) y DHCP: servidor y fin de la concesión según systemd-networkd, NetworkManager o dhclient; si no se puede leer ninguno, se deduce de la dirección dinámica del kernel.
+- **Internet** y **DNS que se ven desde fuera** (solo al pulsar «Comprobar IP y DNS»): IP pública v4/v6 con proveedor y país (ipleak.net; si no responde, `1.1.1.1/cdn-cgi/trace`) y los resolvedores que de verdad llegan a internet: se resuelven 3 nombres al azar `<40 hex>.ipleak.net` y ipleak.net dice desde qué IPs le llegaron las consultas. Se avisa si no coinciden con los DNS configurados. El resultado se guarda 5 minutos.
+- **Test de conexión** (solo al pulsar «Iniciar test», uno a la vez): latencia TCP al puerto 443 de 1.1.1.1, 8.8.8.8 y speed.cloudflare.com (el ping ICMP necesita privilegios) y velocidad de bajada y subida contra speed.cloudflare.com, unos 10 s cada una.
+
+Estas comprobaciones salen **directamente por internet, nunca por Tor** (se ignora cualquier proxy del entorno) y enseñan la IP del servidor a ipleak.net, Cloudflare y Google. Nada se hace solo.

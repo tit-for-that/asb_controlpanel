@@ -2300,6 +2300,7 @@ import vanity_core as VC  # noqa: E402
 import gpu_remote as GR  # noqa: E402
 import service as SVC  # noqa: E402  (systemd o launchd)
 import conexiones as CX  # noqa: E402
+import red_info as RI  # noqa: E402
 import retiradas as RT  # noqa: E402
 WD = RT.Rules(HERE)
 import ajustes as AJ  # noqa: E402
@@ -4839,6 +4840,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/precios": lambda: precios_data(qs),
             "/api/node": node_data,
             "/api/conexiones": lambda: conexiones_data(qs.get("publica", ["0"])[0] == "1"),
+            "/api/red/info": RI.local_info,
+            "/api/red/test": RI.SPEED.status,
             "/api/mercado": lambda: market_data(qs.get("force", ["0"])[0] == "1"),
             "/api/compra": _compra_state,
             "/api/identity": identity_data,
@@ -4946,6 +4949,11 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 if r:
                     shutil.rmtree(r["work"], ignore_errors=True)
             return self._json(200, {"ok": True})
+        # Red → Información: solo cuando se pulsa el botón; sale por internet (no por Tor) y no cambia nada.
+        if path == "/api/red/externo":
+            return self._json(200, RI.external(bool(data.get("force"))))
+        if path == "/api/red/test":
+            return self._json(200, RI.SPEED.start())
         if path == "/api/wallets/sync":  # solo vuelve a leer saldos: no cambia nada
             XP.sync_now()
             btc_balances([m["address"] for m in mined_btc()], force=True)
