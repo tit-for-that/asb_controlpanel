@@ -10,6 +10,8 @@
 """
 import importlib.util
 import json
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -33,7 +35,9 @@ class FakeSystem:
 
     def __init__(self):
         self.tables = set()
-        self.rules = []  # (familia, pref, red)
+        self.rules = []  # (familia, pref, red, tabla); red None = regla de nym-vpnd (tabla 333: «not fwmark»)
+        self.routes = {}  # familia → `ip -j route show table 333`
+        self.no_ipv6 = False
         self.cmds = []
         self.nym_lan = True
         self.nym_sticks = False  # nym-vpnd no suelta su tabla al desconectar
@@ -55,18 +59,21 @@ class FakeSystem:
                 out = "".join(f"table inet {t}\n" for t in sorted(self.tables))
             elif cmd[1:3] == ["list", "chain"]:
                 out = "ip saddr 192.168.0.0/16 accept\n" if self.nym_lan else "policy drop;\n"
+        elif cmd[:2] == ["ip", "-j"] and cmd[3] == "rule":
+            out = json.dumps([self.rule_json(r) for r in sorted(self.rules, key=lambda r: r[1]) if r[0] == cmd[2]])
+        elif cmd[:2] == ["ip", "-j"] and cmd[3] == "route":
+            out = json.dumps(self.routes.get(cmd[2], []))
         elif cmd[0] == "ip" and cmd[2] == "rule":
             fam, op = cmd[1], cmd[3]
+            rule = (fam, int(cmd[5]), cmd[7], cmd[9]) if cmd[4] == "pref" else None
             if op == "add":
-                self.rules.append((fam, int(cmd[5]), cmd[7]))
+                code = 2 if rule in self.rules or (fam == "-6" and self.no_ipv6) else 0
+                if not code:
+                    self.rules.append(rule)
             elif op == "del" and cmd[4] == "pref":
-                hit = next((r for r in self.rules if r[0] == fam and r[1] == int(cmd[5])), None)
-                code = 0 if hit else 2
-                if hit:
-                    self.rules.remove(hit)
-            elif op == "list":
-                out = "".join(f"{p}:\tfrom all to {n} lookup main\n" for f, p, n in self.rules
-                              if f == fam and p == int(cmd[5]))
+                code = 0 if rule in self.rules else 2
+                if rule in self.rules:
+                    self.rules.remove(rule)
         elif cmd[0].endswith("nym-vpnc"):
             self.vpnc.append(cmd[1:])
             if cmd[1:] == ["disconnect"] and not self.nym_sticks:
@@ -77,8 +84,26 @@ class FakeSystem:
             raise subprocess.CalledProcessError(code, cmd, "", "fallo")
         return type("R", (), {"returncode": code, "stdout": out, "stderr": ""})()
 
+    @staticmethod
+    def rule_json(r):
+        fam, pref, net, table = r
+        if net is None:  # las de nym-vpnd
+            return ({"priority": pref, "not": None, "src": "all", "fwmark": "0x14d", "table": "333"} if table == "333"
+                    else {"priority": pref, "src": "all", "table": "main", "suppress_prefixlen": 0})
+        d = {"priority": pref, "src": "all", "dst": net.split("/")[0], "dstlen": int(net.split("/")[1]), "table": table}
+        if table == "333":
+            d["suppress_prefixlen"] = 0
+        return d
+
+    def nym_connects(self, fam="-4"):
+        """Como el kernel con una regla sin prioridad: la de la primera regla (tras local) menos uno."""
+        self.rules = [r for r in self.rules if not (r[0] == fam and r[2] is None)]
+        for table in ("333", "main"):
+            prefs = [r[1] for r in self.rules if r[0] == fam]
+            self.rules.append((fam, (min(prefs) if prefs else 32766) - 1, None, table))
+
     def lan_rules(self):
-        return sorted((f, p, n) for f, p, n in self.rules)
+        return sorted((f, p, n) for f, p, n, t in self.rules if n is not None)
 
 
 class HelperBase(unittest.TestCase):
@@ -123,7 +148,7 @@ class HelperSyncTests(HelperBase):
 
     def test_missing_rule_is_rebuilt(self):
         H.sync({"lockdown": False, "lan": True})
-        self.sys.rules.remove(("-4", H.RULE_MAIN, "192.168.0.0/16"))
+        self.sys.rules.remove(("-4", H.RULE_MAIN, "192.168.0.0/16", "main"))
         H.sync({"lockdown": False, "lan": True})
         self.assertEqual(self.fw()["lan_rules"], 4)
         self.assertEqual(len(self.sys.rules), 12)
@@ -133,8 +158,11 @@ class HelperSyncTests(HelperBase):
         rules = H.LOCKDOWN_RULES
         self.assertLess(rules.index("ct direction reply accept"), rules.index("counter reject"))
         self.assertIn("type route hook output priority -160", H.LAN_RULES)
-        self.assertIn("ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } meta l4proto "
-                      "{ tcp, udp } th dport 53 meta mark set 0x14d", H.LAN_RULES)
+        # Todo lo que va a la red local lleva la marca (no solo el DNS), salvo lo que va a lo
+        self.assertIn("ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } meta mark set 0x14d",
+                      H.LAN_RULES)
+        self.assertIn("ip6 daddr { fc00::/7, fe80::/10 } meta mark set 0x14d", H.LAN_RULES)
+        self.assertLess(H.LAN_RULES.index('oifname "lo" return'), H.LAN_RULES.index("meta mark set"))
         H.apply_lan(True)
         adds = [c for c in self.sys.cmds if c[:4] == ["ip", "-4", "rule", "add"]]
         self.assertIn(["ip", "-4", "rule", "add", "pref", "32700", "to", "192.168.0.0/16", "lookup", "333",
@@ -309,6 +337,7 @@ class PanelGuardTests(unittest.TestCase):
         self.assertEqual((req["lockdown"], req["lan"], req["guard"]), (False, True, "abcdabcdabcdabcd"))
 
     def test_watch_resyncs_when_reality_differs(self):
+        self.enterContext(patch.object(N, "lan_live", lambda: {"order": True, "tunnel": []}))
         (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True)))
         now = time.time()
         (self.state / "firewall.json").write_text(json.dumps({"t": int(now), "lockdown": True, "lan_rules": 4}))
@@ -330,6 +359,90 @@ class PanelGuardTests(unittest.TestCase):
         N._sync["t"] = 0
         self.assertTrue(N.net_check(now=now + 61))
         self.assertEqual(json.loads((self.state / "request").read_text())["lan"], False)
+
+    def test_watch_resyncs_after_a_nym_reconnect(self):
+        """Tras reconectar, las reglas de nym-vpnd quedan delante o cambian las rutas del túnel: se repasa."""
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True)))
+        now = time.time()
+        fw = {"t": int(now), "lockdown": True, "lan_rules": 4, "lan_order": True, "lan_tunnel": ["10.1.0.1/32"]}
+        (self.state / "firewall.json").write_text(json.dumps(fw))
+        self.assertFalse(N.net_check(now=now + 61, live={"order": True, "tunnel": ["10.1.0.1/32"]}))
+        self.assertTrue(N.net_check(now=now + 61, live={"order": False, "tunnel": ["10.1.0.1/32"]}))
+        N._sync["t"] = 0
+        self.assertTrue(N.net_check(now=now + 61, live={"order": True, "tunnel": ["10.1.13.120/32"]}))
+
+    def test_lan_live_reads_rule_order_and_tunnel_routes(self):
+        rules = [{"priority": 0, "src": "all", "table": "local"},
+                 {"priority": 32698, "src": "all", "table": "main", "suppress_prefixlen": 0},
+                 {"priority": 32699, "not": None, "src": "all", "fwmark": "0x14d", "table": "333"},
+                 {"priority": 32700, "src": "all", "dst": "10.0.0.0", "dstlen": 8, "table": "333",
+                  "suppress_prefixlen": 0},
+                 {"priority": 32701, "src": "all", "dst": "10.0.0.0", "dstlen": 8, "table": "main"},
+                 {"priority": 32766, "src": "all", "table": "main"}]
+        routes = [{"dst": "default", "dev": "tun1"}, {"dst": "10.1.13.120", "dev": "tun1"}]
+        fake = lambda *a: rules if "rule" in a else routes  # noqa: E731
+        self.assertEqual(N.lan_live(fake), {"order": False, "tunnel": ["10.1.13.120/32"]})
+        rules[1]["priority"], rules[2]["priority"] = 32764, 32765
+        self.assertTrue(N.lan_live(fake)["order"])
+        self.assertIsNone(N.lan_live(lambda *a: None))
+
+
+class HelperOrderTests(HelperBase):
+    """nym-vpnd añade sus reglas sin prioridad: al reconectar quedan delante de las nuestras (lo de ismael)."""
+
+    def test_rules_are_moved_ahead_of_nym_after_a_reconnect(self):
+        self.sys.nym_connects()
+        H.sync({"lockdown": False, "lan": True})
+        self.assertTrue(self.fw()["lan_order"])
+        self.sys.nym_connects()  # reconexión (p. ej. al poner el DNS de la red local)
+        nym = [p for f, p, n, t in self.sys.rules if f == "-4" and n is None]
+        self.assertEqual(sorted(nym), [32698, 32699])  # justo delante de las nuestras (32700)
+        H.report()
+        self.assertFalse(self.fw()["lan_order"])
+        self.sys.cmds.clear()
+        H.sync({"lockdown": False, "lan": True})
+        fw = self.fw()
+        self.assertEqual((fw["lan_order"], fw["lan_rules"]), (True, 4))
+        ours = [(p, t) for f, p, n, t in self.sys.rules if f == "-4" and n is not None]
+        self.assertEqual(sorted(set(ours)), [(32696, "333"), (32697, "main")])
+        self.assertEqual(len(ours), 8)
+        # Las nuevas se ponen antes de quitar las viejas: nunca falta ninguna
+        cmds = [c for c in self.sys.cmds if c[:3] == ["ip", "-4", "rule"]]
+        self.assertLess(max(i for i, c in enumerate(cmds) if c[3] == "add"),
+                        min(i for i, c in enumerate(cmds) if c[3] == "del"))
+        # Repetirlo con todo en orden no toca nada
+        self.sys.cmds.clear()
+        H.sync({"lockdown": False, "lan": True})
+        self.assertFalse([c for c in self.sys.cmds if c[:3] == ["ip", "-4", "rule"] and c[3] != "show"])
+        # Quitar la red local quita las nuestras estén donde estén, y deja las de nym-vpnd
+        H.sync({"lockdown": False, "lan": False})
+        self.assertEqual(self.sys.lan_rules(), [])
+        self.assertEqual(len([r for r in self.sys.rules if r[0] == "-4"]), 2)
+
+    def test_tunnel_routes_are_not_marked(self):
+        self.sys.routes["-4"] = [{"dst": "default", "dev": "tun1"}, {"dst": "10.1.13.120", "dev": "tun1"},
+                                 {"dst": "10.1.13.121", "dev": "tun1"}, {"dst": "8.8.8.8", "dev": "tun1"}]
+        self.sys.routes["-6"] = [{"dst": "fd00::1", "dev": "tun1"}]
+        texts = []
+        real = self.sys.__call__
+
+        def spy(cmd, **kw):
+            if cmd[:3] == ["nft", "-f", "-"]:
+                texts.append(kw.get("input"))
+            return real(cmd, **kw)
+        with patch.object(H, "run", spy):
+            H.sync({"lockdown": False, "lan": True})
+        lan = next(t for t in texts if H.LAN_TABLE in t)
+        self.assertIn("ip daddr { 10.1.13.120/31 } return", lan)
+        self.assertIn("ip6 daddr { fd00::1/128 } return", lan)
+        self.assertLess(lan.index("return"), lan.index("meta mark set"))
+        self.assertEqual(self.fw()["lan_tunnel"], ["10.1.13.120/31", "fd00::1/128"])
+
+    def test_without_ipv6_ipv4_still_works(self):
+        self.sys.no_ipv6 = True
+        H.sync({"lockdown": False, "lan": True})
+        self.assertEqual(self.fw()["lan_rules"], 4)
+        self.assertEqual({f for f, p, n in self.sys.lan_rules()}, {"-4"})
 
 
 # ----------------------------------------------------------------- red de verdad ---
@@ -439,6 +552,155 @@ class NetnsTests(unittest.TestCase):
         out = self.run_ns(body, with_ours=True)
         self.assertIn("lock-on", out)
         self.assertIn("lock-gone", out)
+
+
+# Lo que había hasta v1.0.22: solo el DNS hacia la red local llevaba la marca.
+OLD_LAN_RULES = """table inet atomic_market_lan {
+  chain output {
+    type route hook output priority -160; policy accept;
+    ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } meta l4proto { tcp, udp } th dport 53 meta mark set 0x14d
+  }
+}
+"""
+
+# Por dónde sale cada paquete de verdad (tras el NAT de nym-vpnd): interfaz . origen . destino.
+PROBE = """table inet probe {
+  set seen { type ifname . ipv4_addr . ipv4_addr; flags dynamic; }
+  chain post { type filter hook postrouting priority 300; policy accept;
+    meta nfproto ipv4 add @seen { oifname . ip saddr . ip daddr }
+  }
+}
+"""
+
+BASE = r"""set -e
+ip link set lo up
+ip link add eth0 type dummy; ip link set eth0 up; ip addr add 192.168.1.10/24 dev eth0
+ip route add default via 192.168.1.1 dev eth0
+ip link add tun1 type dummy; ip link set tun1 up; ip addr add 10.1.0.2/32 dev tun1
+ip route add default dev tun1 table 333
+ip route add 10.1.0.1/32 dev tun1 table 333
+nft -f "$1/probe.nft"
+"""
+# nym-vpnd conecta: sus reglas SIN prioridad (el kernel les da la de la primera regla menos uno) y su cortafuegos.
+NYM_CONNECT = """ip rule add not fwmark 0x14d lookup 333
+ip rule add lookup main suppress_prefixlength 0
+nft -f "$1/nym.nft"
+"""
+NYM_DISCONNECT = """ip rule del not fwmark 0x14d lookup 333
+ip rule del lookup main suppress_prefixlength 0
+"""
+SEND = r"""python3 - <<'PY'
+import socket
+for dst, port, src in (("192.168.1.50", 9, None), ("192.168.5.7", 9, None), ("192.168.5.7", 9, "192.168.1.10"),
+                       ("10.20.0.9", 9, None), ("172.20.1.1", 9, None), ("10.1.0.1", 9, None),
+                       ("8.8.8.8", 443, None), ("192.168.1.53", 53, None), ("192.168.7.1", 53, None),
+                       ("8.8.8.8", 53, None)):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    if src:
+        s.bind((src, 0))
+    try:
+        s.sendto(b"x", (dst, port)); print("sent", dst, port, src or "")
+    except OSError as e:
+        print("blocked", dst, port, src or "", e.errno)
+PY
+ip rule
+nft list set inet probe seen
+"""
+
+
+@unittest.skipUnless(userns_ok(), "sin espacios de nombres de red sin root (unshare -Urn)")
+class NetnsReconnectTests(unittest.TestCase):
+    """Paquetes de verdad (UDP) con las reglas de nym-vpnd añadidas como lo hace nym-vpnd (sin prioridad), antes y
+    después de las nuestras: la reconexión deja las suyas delante."""
+
+    def run_ns(self, steps, lan_nft):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (d / "nym.nft").write_text(NYM_TABLE)
+        (d / "probe.nft").write_text(PROBE)
+        (d / "lan.nft").write_text(lan_nft)
+        ours = f'nft -f "$1/lan.nft"\n' + "".join(
+            f"ip -4 rule add pref {H.RULE_TUNNEL} to {n} lookup 333 suppress_prefixlength 0\n"
+            f"ip -4 rule add pref {H.RULE_MAIN} to {n} lookup main\n" for n in H.LAN4)
+        script = BASE + "".join({"nym": NYM_CONNECT, "ours": ours, "off": NYM_DISCONNECT}[x] for x in steps) + SEND
+        r = subprocess.run(["unshare", "-Urn", "sh", "-c", script, "sh", str(d)], capture_output=True, text=True,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def out(self, text, dst, src="192.168.1.10"):
+        """Interfaz por la que salió el paquete hacia dst (con ese origen)."""
+        hits = re.findall(rf'"(\w+)" \. ([\d.]+) \. {re.escape(dst)}\b', text)
+        return sorted({f"{i} {s}" for i, s in hits})
+
+    def test_a_reconnect_breaks_the_old_approach(self):
+        first = self.run_ns(["nym", "ours"], OLD_LAN_RULES)
+        self.assertEqual(self.out(first, "192.168.5.7"), ["eth0 192.168.1.10"])  # recién puesto: bien
+        out = self.run_ns(["nym", "ours", "off", "nym"], OLD_LAN_RULES)  # reconexión
+        self.assertRegex(out, r"32698:\s+from all lookup main suppress_prefixlength 0")
+        self.assertRegex(out, r"32699:\s+not from all fwmark 0x14d lookup 333")
+        self.assertIn("eth0 192.168.1.10", self.out(out, "192.168.1.50"))  # su propia subred sigue
+        self.assertNotIn("eth0 192.168.1.10", self.out(out, "192.168.5.7"))  # otra 192.168.x: al túnel (el fallo)
+
+    def assert_lan_and_tunnel(self, out):
+        for dst in ("192.168.1.50", "192.168.5.7", "10.20.0.9", "172.20.1.1", "192.168.1.53", "192.168.7.1"):
+            self.assertEqual(self.out(out, dst), ["eth0 192.168.1.10"], dst)
+        self.assertIn("sent 192.168.5.7 9 192.168.1.10", out)  # como la respuesta del panel a otra subred
+        self.assertEqual(self.out(out, "10.1.0.1"), ["tun1 10.1.0.2"])  # el otro extremo del túnel, en el túnel
+        self.assertEqual(self.out(out, "8.8.8.8"), ["tun1 10.1.0.2"])   # internet, por Nym
+        self.assertIn("blocked 8.8.8.8 53", out)  # el DNS de internet no sale fuera del túnel
+        self.assertIn("sent 192.168.1.53 53", out)  # el DNS de la red local sí, por eth0
+
+    def test_b_new_approach_works_in_any_order(self):
+        for steps in (["nym", "ours"], ["nym", "ours", "off", "nym"], ["ours", "nym"],
+                      ["nym", "ours", "off", "nym", "off", "nym"]):
+            with self.subTest(steps=steps):
+                self.assert_lan_and_tunnel(self.run_ns(steps, H.lan_rules_text(["10.1.0.1/32"])))
+
+    def test_c_tunnel_end_stays_in_the_tunnel_even_without_the_exclusion(self):
+        """Aunque la ruta del túnel aún no esté excluida de la marca (reconexión con direcciones nuevas), nuestra regla
+        «lookup 333 suppress_prefixlength 0» la mantiene en el túnel."""
+        self.assert_lan_and_tunnel(self.run_ns(["nym", "ours", "off", "nym"], H.lan_rules_text()))
+
+    def test_d_without_nym_nothing_changes(self):
+        out = self.run_ns(["ours"], H.lan_rules_text())
+        for dst in ("192.168.5.7", "8.8.8.8", "192.168.1.53"):
+            self.assertEqual(self.out(out, dst), ["eth0 192.168.1.10"], dst)
+
+    def test_helper_with_the_real_ip_and_nft(self):
+        """El ayudante de verdad (ip -j, nft) en el espacio de nombres: pone, ve la reconexión, reordena y quita."""
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (d / "nym.nft").write_text(NYM_TABLE)
+        (d / "probe.nft").write_text(PROBE)
+        code = f"""
+import importlib.util, json, subprocess
+spec = importlib.util.spec_from_file_location("h", {str(ROOT / "scripts" / "nym-helper.py")!r})
+H = importlib.util.module_from_spec(spec); spec.loader.exec_module(H)
+sh = lambda c: subprocess.run(c, shell=True, check=True)
+H.apply_lan(True)
+print("order1", H.lan_order(), H.lan_rule_count())
+sh("ip rule del not fwmark 0x14d lookup 333; ip rule del lookup main suppress_prefixlength 0; "
+   "ip rule add not fwmark 0x14d lookup 333; ip rule add lookup main suppress_prefixlength 0")
+print("order2", H.lan_order())
+H.apply_lan(True)
+print("order3", H.lan_order(), H.lan_rule_count(), json.dumps(H.tunnel_routes()))
+sh("ip -4 rule; nft list table inet atomic_market_lan")
+H.apply_lan(False)
+sh("echo AFTER; ip -4 rule")
+"""
+        script = BASE + NYM_CONNECT + f"python3 -I -u -c {shlex.quote(code)}\n"
+        r = subprocess.run(["unshare", "-Urn", "sh", "-c", script, "sh", str(d)], capture_output=True, text=True,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out, after = r.stdout.split("AFTER")
+        self.assertIn("order1 True 4", out)
+        self.assertIn("order2 False", out)
+        self.assertIn('order3 True 4 [["10.1.0.1/32"], []]', out)
+        self.assertRegex(out, r"32696:\s+from all to 192.168.0.0/16 lookup 333 suppress_prefixlength 0")
+        self.assertRegex(out, r"32697:\s+from all to 192.168.0.0/16 lookup main")
+        self.assertNotIn("32700:", out)
+        self.assertIn("ip daddr 10.1.0.1 return", out)
+        self.assertNotIn(" to ", after)  # quitadas todas las nuestras
+        self.assertIn("not from all fwmark 0x14d lookup 333", after)  # las de nym-vpnd, intactas
 
 
 if __name__ == "__main__":

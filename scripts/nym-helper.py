@@ -11,9 +11,12 @@ ejecuta este programa como root. Solo hay dos acciones y ningún argumento libre
     panel) solo sale por el túnel de Nym o a la red local. Quitarlo borra la tabla de verdad.
   · lan: la red local por fuera del túnel aunque esté en otra subred. nym-vpnd solo deja en la tabla main las rutas
     directas (`lookup main suppress_prefixlength 0`): la respuesta a un navegador de otra 192.168.x se iba por el
-    túnel. Con esto, reglas `ip rule` propias (antes que las de nym-vpnd) mandan 10/8, 172.16/12, 192.168/16,
-    169.254/16, fc00::/7 y fe80::/10 por la tabla main (salvo las rutas concretas del túnel), y el DNS hacia esas
-    redes lleva la marca 0x14d para que el cortafuegos de nym-vpnd lo deje salir (el DNS de la red local).
+    túnel. Con esto, todo lo que sale hacia 10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7 y fe80::/10 lleva la
+    marca 0x14d (salvo las rutas concretas del túnel): así la regla `not fwmark 0x14d lookup 333` de nym-vpnd no se
+    aplica, su cortafuegos lo deja salir (también el DNS de la red local) y reglas `ip rule` propias lo mandan por la
+    tabla main (salvo las rutas concretas del túnel). nym-vpnd añade sus reglas sin prioridad y el kernel les da la
+    de la primera menos uno: tras cada reconexión quedan por delante de las nuestras. Con la marca da igual el orden;
+    aun así, si están por delante, las nuestras se vuelven a poner justo antes (para el filtro de ruta inversa).
   · guard: vuelta atrás automática. Se programa (systemd-run) un «revert» para dentro de N segundos; si para entonces
     el panel no ha escrito ese token en /var/lib/atomic-market-nym/confirm (lo hace cuando el navegador le sigue
     llegando después del cambio), se desconecta Nym y se quitan el bloqueo, las reglas y «asb fuera de Nym».
@@ -29,6 +32,7 @@ ct mark 0xf42, lo acepta y le hace masquerade). Así el Tor del asb sale directo
 Uso: nym-helper.py request | asb | install | boot | revert TOKEN
 """
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -113,16 +117,32 @@ table inet {TABLE} {{
 """
 
 
-LAN_RULES = f"""table inet {LAN_TABLE}
+def lan_rules_text(skip4=(), skip6=()):
+    """Marca 0x14d para todo lo que sale hacia la red local (no solo el DNS). Con la marca, la regla de nym-vpnd
+    `not fwmark 0x14d lookup 333` no se aplica, sea cual sea el orden de las reglas: la consulta sigue por las
+    nuestras (las rutas concretas del túnel en 333, luego main) y nunca cae en la ruta por defecto del túnel. Su
+    cortafuegos lo deja salir como túnel dividido (ct mark 0xf42). Se excluyen lo que va a lo (las direcciones del
+    propio equipo) y las rutas concretas de la tabla del túnel (sus direcciones 10.x: siguen en el túnel)."""
+    lines = ['    oifname "lo" return']
+    if skip4:
+        lines.append(f"    ip daddr {{ {', '.join(skip4)} }} return")
+    if skip6:
+        lines.append(f"    ip6 daddr {{ {', '.join(skip6)} }} return")
+    lines.append(f"    ip daddr {{ {', '.join(LAN4)} }} meta mark set {NYM_FWMARK:#x}")
+    lines.append(f"    ip6 daddr {{ {', '.join(LAN6)} }} meta mark set {NYM_FWMARK:#x}")
+    body = "\n".join(lines)
+    return f"""table inet {LAN_TABLE}
 delete table inet {LAN_TABLE}
 table inet {LAN_TABLE} {{
   chain output {{
     type route hook output priority -160; policy accept;
-    ip daddr {{ {", ".join(LAN4)} }} meta l4proto {{ tcp, udp }} th dport 53 meta mark set {NYM_FWMARK:#x}
-    ip6 daddr {{ {", ".join(LAN6)} }} meta l4proto {{ tcp, udp }} th dport 53 meta mark set {NYM_FWMARK:#x}
+{body}
   }}
 }}
 """
+
+
+LAN_RULES = lan_rules_text()
 
 
 def run(cmd, check=True, timeout=120, **kw):
@@ -267,41 +287,148 @@ def has_nft():
     return bool(shutil.which("nft", path=ENV["PATH"]))
 
 
+FAMILIES = (("-4", LAN4), ("-6", LAN6))
+
+
+def ip_json(*args):
+    """Salida JSON de `ip -j …` ([] si falla, p. ej. una tabla vacía o un equipo sin IPv6)."""
+    r = run(["ip", "-j", *args], check=False, timeout=10)
+    try:
+        data = json.loads(r.stdout or "[]") if not r.returncode else []
+    except ValueError:
+        return []
+    return data if isinstance(data, list) else []
+
+
+SELECTORS = {"not", "fwmark", "iif", "oif", "srclen", "tos", "ipproto", "sport", "dport", "uid_start", "l3mdev",
+             "suppress_ifgroup", "goto", "nat"}  # una regla con cualquiera de estos no es nuestra
+
+
+def ours(rule, nets):
+    """¿Es una de nuestras reglas «to <red local> lookup 333 suppress_prefixlength 0» o «to <red local> lookup main»?"""
+    if not isinstance(rule, dict) or f"{rule.get('dst')}/{rule.get('dstlen')}" not in nets:
+        return False
+    if rule.get("src") != "all" or set(rule) & SELECTORS:
+        return False
+    return ((rule.get("table") == str(NYM_ROUTE_TABLE) and rule.get("suppress_prefixlen") == 0)
+            or (rule.get("table") == "main" and "suppress_prefixlen" not in rule))
+
+
+def nym_rule(rule):
+    """Las reglas de nym-vpnd: `not fwmark 0x14d lookup 333` y `lookup main suppress_prefixlength 0` (sin destino)."""
+    return (isinstance(rule, dict) and "dst" not in rule and isinstance(rule.get("priority"), int)
+            and (rule.get("table") == str(NYM_ROUTE_TABLE)
+                 or (rule.get("table") == "main" and rule.get("suppress_prefixlen") == 0)))
+
+
+def lan_rule_state(fam, nets, rules=None):
+    """{prio, complete, order, nym}: nuestras reglas (red, tabla) → prioridades, si están todas, si van antes que las
+    de nym-vpnd y la prioridad más baja de las de nym-vpnd (None si no hay). nym-vpnd añade las suyas sin prioridad:
+    el kernel les da la de la primera regla menos uno, así que al reconectar quedan por delante de las nuestras."""
+    rules = ip_json(fam, "rule", "show") if rules is None else rules
+    mine = {}
+    for r in rules:
+        if ours(r, nets):
+            key = (f"{r['dst']}/{r['dstlen']}", "main" if r["table"] == "main" else "tunnel")
+            mine.setdefault(key, []).append(r["priority"])
+    nym = [r["priority"] for r in rules if nym_rule(r)]
+    complete = all((n, k) in mine for n in nets for k in ("tunnel", "main"))
+    order = (all(p < min(nym) for ps in mine.values() for p in ps) if nym and mine else True)
+    tunnel_ok = all(max(mine.get((n, "tunnel"), [0])) < min(mine.get((n, "main"), [1 << 32])) for n in nets)
+    return {"prio": mine, "complete": complete, "order": order and tunnel_ok, "nym": min(nym) if nym else None}
+
+
+def lan_prefs(st):
+    """Prioridades para nuestras reglas: las de siempre o, si nym-vpnd ya tiene las suyas antes, justo por delante."""
+    low = st["nym"]
+    if low is None or low > RULE_MAIN:
+        return RULE_TUNNEL, RULE_MAIN
+    if low < 3:
+        return RULE_TUNNEL, RULE_MAIN  # sin hueco: la marca 0x14d basta para las rutas
+    return low - 2, low - 1
+
+
+def rule_args(fam, pref, net, kind):
+    tail = ["lookup", str(NYM_ROUTE_TABLE), "suppress_prefixlength", "0"] if kind == "tunnel" else ["lookup", "main"]
+    return ["ip", fam, "rule", "{op}", "pref", str(pref), "to", net, *tail]
+
+
+def fix_lan_rules(fam, nets):
+    """Pone las reglas que falten (y en orden) antes de quitar las viejas: nunca hay un instante sin ellas."""
+    st = lan_rule_state(fam, nets)
+    if st["complete"] and st["order"]:
+        return True
+    pt, pm = lan_prefs(st)
+    want = {(n, "tunnel"): pt for n in nets} | {(n, "main"): pm for n in nets}
+    for net in nets:
+        for kind in ("tunnel", "main"):
+            if want[(net, kind)] in st["prio"].get((net, kind), []):
+                continue
+            cmd = rule_args(fam, want[(net, kind)], net, kind)
+            cmd[3] = "add"
+            if run(cmd, check=False, timeout=10).returncode:
+                if fam == "-6":
+                    return False  # sin IPv6 en el equipo
+                raise ValueError(f"No se pudo añadir la regla de rutas para {net}.")
+    for (net, kind), prios in st["prio"].items():
+        for p in prios:
+            if p != want[(net, kind)]:
+                cmd = rule_args(fam, p, net, kind)
+                cmd[3] = "del"
+                run(cmd, check=False, timeout=10)
+    return True
+
+
 def remove_lan_rules():
-    for fam in ("-4", "-6"):
-        for pref in (RULE_TUNNEL, RULE_MAIN):
-            for _ in range(16):
-                if run(["ip", fam, "rule", "del", "pref", str(pref)], check=False, timeout=10).returncode:
-                    break
+    for fam, nets in FAMILIES:
+        for (net, kind), prios in lan_rule_state(fam, nets)["prio"].items():
+            for p in prios:
+                cmd = rule_args(fam, p, net, kind)
+                cmd[3] = "del"
+                run(cmd, check=False, timeout=10)
+
+
+def tunnel_routes():
+    """Las rutas concretas de la tabla del túnel que caen en la red local (p. ej. las direcciones 10.1.x de los
+    extremos del túnel de nym-vpnd): esas no se marcan, siguen en el túnel."""
+    out = []
+    for fam, nets in FAMILIES:
+        lan = [ipaddress.ip_network(n) for n in nets]
+        found = []
+        for r in ip_json(fam, "route", "show", "table", str(NYM_ROUTE_TABLE)):
+            try:
+                net = ipaddress.ip_network(r.get("dst", ""), strict=False)
+            except ValueError:
+                continue  # «default» y lo raro
+            if any(net.version == n.version and net.subnet_of(n) for n in lan):
+                found.append(net)
+        out.append([str(n) for n in ipaddress.collapse_addresses(found)])
+    return out
 
 
 def apply_lan(on):
-    """Reglas de rutas y marca del DNS para la red local (ver el principio). Si ya están todas no se tocan (así no
-    hay ni un instante sin ellas); si falta algo se rehacen enteras."""
-    if on and lan_rule_count() == len(LAN4) and has_nft() and not run(
-            ["nft", "list", "table", "inet", LAN_TABLE], check=False, timeout=20).returncode:
-        return
-    remove_lan_rules()
+    """Reglas de rutas y marca 0x14d para la red local (ver el principio). Las reglas que ya están no se tocan (así no
+    hay ni un instante sin ellas); si nym-vpnd ha puesto las suyas por delante, las nuestras se mueven antes."""
     if not on:
         if has_nft():
             run(["nft", "delete", "table", "inet", LAN_TABLE], check=False)
+        remove_lan_rules()
         return
-    for fam, nets in (("-4", LAN4), ("-6", LAN6)):
-        for net in nets:
-            r = run(["ip", fam, "rule", "add", "pref", str(RULE_TUNNEL), "to", net, "lookup", str(NYM_ROUTE_TABLE),
-                     "suppress_prefixlength", "0"], check=fam == "-4", timeout=10)
-            if r.returncode:
-                break  # sin IPv6 en el equipo
-            run(["ip", fam, "rule", "add", "pref", str(RULE_MAIN), "to", net, "lookup", "main"], check=fam == "-4",
-                timeout=10)
+    for fam, nets in FAMILIES:
+        fix_lan_rules(fam, nets)
     ensure_nft()
-    run(["nft", "-f", "-"], input=LAN_RULES)
+    # Atómico (borrar y crear la tabla va en la misma transacción): la marca no falta ni un instante.
+    run(["nft", "-f", "-"], input=lan_rules_text(*tunnel_routes()))
 
 
 def lan_rule_count():
     """Cuántas redes IPv4 van por la tabla main con nuestras reglas (4 si está todo)."""
-    r = run(["ip", "-4", "rule", "list", "pref", str(RULE_MAIN)], check=False, timeout=10)
-    return sum(1 for ln in r.stdout.splitlines() if "lookup main" in ln) if not r.returncode else 0
+    return sum(1 for (_, kind) in lan_rule_state("-4", LAN4)["prio"] if kind == "main")
+
+
+def lan_order():
+    """¿Van nuestras reglas antes que las de nym-vpnd (en todas las familias)?"""
+    return all(lan_rule_state(fam, nets)["order"] for fam, nets in FAMILIES)
 
 
 def report():
@@ -315,7 +442,8 @@ def report():
             nym_lan = "192.168.0.0/16 accept" in c.stdout
     data = {"t": int(time.time()), "nft": has_nft(), "lockdown": TABLE in tables, "asb": ASB_TABLE in tables,
             "lan_dns_mark": LAN_TABLE in tables, "nym": "nym" in tables, "nym_lan": nym_lan,
-            "nym_split": nym_split() if "nym" in tables else None, "lan_rules": lan_rule_count()}
+            "nym_split": nym_split() if "nym" in tables else None, "lan_rules": lan_rule_count(),
+            "lan_order": lan_order(), "lan_tunnel": sum(tunnel_routes(), [])}
     tmp = STATE / "firewall.tmp"
     tmp.write_text(json.dumps(data))
     tmp.chmod(0o644)

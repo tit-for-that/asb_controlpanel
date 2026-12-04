@@ -577,8 +577,9 @@ function lanTxt(d) {
   const f = d.firewall || {}, want = d.desired || {};
   if (!want.lan) return '<span class="sub">no (sin «Permitir la red local»)</span>';
   if (!f.t) return '<span class="sub">sin comprobar</span>';
-  return f.lan_rules >= 4 ? '<span class="pill ok">activas</span> <span class="sub">10.x, 172.16-31.x y todas las 192.168.x van por la red local</span>'
-    : '<span class="sub">aplicando…</span>';
+  if (f.lan_rules < 4) return '<span class="sub">aplicando…</span>';
+  return '<span class="pill ok">activas</span> <span class="sub">10.x, 172.16-31.x y todas las 192.168.x van por la red local</span>'
+    + (f.lan_order === false ? ' <span class="sub">· Nym reconectó: reordenando las reglas (la red local sigue por la marca 0x14d)</span>' : '');
 }
 function guardCard(d) {
   const g = d.guard;

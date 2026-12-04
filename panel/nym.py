@@ -16,9 +16,12 @@ Nunca dejar a nadie fuera (lo que pasó en v1.0.19-v1.0.21):
   ayudante). nym-vpnd, además, bloquea internet por su cuenta (también a root) mientras conecta, sin conexión o en
   error: eso no lo quita el kill switch, solo desconectar; la pestaña lo dice.
 - La red local: nym-vpnd deja en la tabla main solo las rutas directas, así que la respuesta a un navegador de otra
-  192.168.x se iba por el túnel. Con «Permitir la red local», el ayudante pone reglas de rutas propias para todas las
-  redes privadas (y deja pasar el DNS hacia ellas). Antes de conectar se comprueba con `nym-vpnc lan get` que
-  nym-vpnd permite la red local; si no se puede comprobar, no se conecta.
+  192.168.x se iba por el túnel. Con «Permitir la red local», el ayudante marca con 0x14d todo lo que sale hacia las
+  redes privadas (la regla de nym-vpnd que lo mete en el túnel no se aplica a lo marcado, esté donde esté) y pone
+  reglas de rutas propias. nym-vpnd añade las suyas sin prioridad y, al reconectar (también al cambiar el DNS), quedan
+  por delante de las nuestras: la vigilancia lo ve y el ayudante vuelve a poner las nuestras delante. Antes de
+  conectar se comprueba con `nym-vpnc lan get` que nym-vpnd permite la red local; si no se puede comprobar, no se
+  conecta.
 - Vuelta atrás automática: al conectar o cambiar la configuración con Nym activado, el ayudante programa deshacerlo
   todo en GUARD_SECONDS; el panel lo confirma cuando el navegador le sigue llegando después del cambio (cualquier
   petición de la API con sesión, p. ej. la propia pestaña cada 8 s). Si no llega, se desconecta Nym y se quitan el
@@ -543,7 +546,7 @@ def asb_check(now=None, connected=None):
     return ask_asb(want)
 
 
-def net_check(now=None, live_lan=None):
+def net_check(now=None, live_lan=None, live=None):
     """Vigilancia (cada minuto): que el bloqueo y las reglas de la red local sean lo que piden los ajustes (si no, o si
     hace rato que el ayudante no lo mira, se le vuelve a pedir) y que nym-vpnd siga permitiendo la red local."""
     now = time.time() if now is None else now
@@ -562,10 +565,51 @@ def net_check(now=None, live_lan=None):
     stale = now - fw.get("t", 0) > 300
     wrong = (fw.get("lockdown") != want["lockdown"] or (fw.get("lan_rules", 0) >= 4) != want["lan"]
              or (fw.get("lan_rules", 0) > 0 and not want["lan"]))
+    if want["lan"] and not (stale or wrong):
+        # Nym reconectó: sus reglas por delante de las nuestras o rutas del túnel nuevas que no deben llevar la marca.
+        live = lan_live() if live is None else live
+        if live is not None:
+            ipv4_tunnel = [n for n in fw.get("lan_tunnel", []) if ":" not in n]
+            wrong = not live["order"] or sorted(live["tunnel"]) != sorted(ipv4_tunnel) or fw.get("lan_order") is False
     if not (stale or wrong):
         return False
     sync()
     return True
+
+
+def ip_json(*args):
+    try:
+        r = subprocess.run(["ip", "-j", *args], capture_output=True, text=True, timeout=10,
+                           env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"})
+        data = json.loads(r.stdout or "[]") if not r.returncode else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return data if isinstance(data, list) else None
+
+
+def lan_live(ip=ip_json):
+    """Lo que el panel ve sin root (cada minuto, más a menudo que el informe del ayudante): si las reglas de nym-vpnd
+    han quedado por delante de las nuestras (pasa en cada reconexión: el kernel les da la prioridad de la primera regla
+    menos uno) y las rutas concretas de la tabla del túnel en la red local (las que la marca no toca). None si no se
+    puede mirar."""
+    rules, routes = ip("-4", "rule", "show"), ip("-4", "route", "show", "table", "333")
+    if rules is None or routes is None:
+        return None
+    nym = [r.get("priority", 0) for r in rules if isinstance(r, dict) and "dst" not in r
+           and (r.get("table") == "333" or (r.get("table") == "main" and r.get("suppress_prefixlen") == 0))]
+    mine = [r.get("priority", 0) for r in rules if isinstance(r, dict) and "dst" in r
+            and r.get("table") in ("333", "main") and r.get("src") == "all"]
+    lan = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")]
+    tunnel = []
+    for r in routes:
+        try:
+            net = ipaddress.ip_network(r.get("dst", ""), strict=False) if isinstance(r, dict) else None
+        except ValueError:
+            continue
+        if net and any(net.version == n.version and net.subnet_of(n) for n in lan):
+            tunnel.append(net)
+    return {"order": not (nym and mine) or max(mine) < min(nym),
+            "tunnel": [str(n) for n in ipaddress.collapse_addresses(tunnel)]}
 
 
 def asb_loop(every=60):
