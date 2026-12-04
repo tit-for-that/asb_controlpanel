@@ -40,6 +40,24 @@
   .rows span:last-child { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; text-align: right; overflow-wrap: anywhere; min-width: 0; }
   .rows small { color: var(--muted); font-weight: 400; }
   .ctable { display: grid; gap: 4px; margin-top: 8px; }
+  /* Makers: el mismo diseño que Mercado → Makers */
+  .makers { display: grid; gap: 10px; margin-top: 10px; }
+  .mk { display: grid; grid-template-columns: auto 44px 1fr auto; gap: 14px; align-items: start; padding: 14px 16px; cursor: pointer; background: var(--bg); }
+  .mk:hover { border-color: var(--muted); }
+  .mk.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .mk input { margin: 14px 0 0; accent-color: var(--accent); }
+  .mk .id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; color: var(--text); }
+  .mk .ad { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; margin-top: 3px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .chip b { font-weight: 700; }
+  .chip.good { border-color: color-mix(in srgb, var(--ok) 55%, transparent); color: var(--ok); }
+  .chip.warn { border-color: color-mix(in srgb, var(--warn) 55%, transparent); color: var(--warn); }
+  .chip.tor { border-color: color-mix(in srgb, #9b6cc0 60%, transparent); color: #c9a0e0; }
+  @media (prefers-color-scheme: light) { .chip.tor { color: #6b2f8a; } }
+  .rank { font-size: 22px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; min-width: 36px; }
+  svg.ava { width: 44px; height: 44px; border-radius: 8px; background: var(--card); }
+  @media (max-width: 560px) { .mk { grid-template-columns: auto 36px 1fr; gap: 10px; padding: 12px; } .rank { display: none; } svg.ava { width: 36px; height: 36px; } }
   .crow, .crow2 { display: grid; grid-template-columns: auto minmax(0, 1.4fr) auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
   .crow2 { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .crow { cursor: pointer; } .crow.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
@@ -76,6 +94,37 @@ const hhmm = (t) => t ? new Date(typeof t === "number" ? t * 1000 : t).toLocaleT
 const dt = (t) => t ? new Date(typeof t === "number" ? t * 1000 : t).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "—";
 const mins = (s) => s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`;
 const chunks = (a) => { const g = a.match(/.{1,4}/g) || []; return g.map((c, i) => i < 2 || i >= g.length - 2 ? `<b>${esc(c)}</b>` : esc(c)).join(" "); };
+// Icono 5×5 simétrico a partir del Peer ID (el mismo que en Mercado → Makers)
+function ava(peer) {
+  let h = 2166136261;
+  for (const c of String(peer)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  const hue = h % 360, fg = `hsl(${hue} 55% 58%)`, fg2 = `hsl(${(hue + 40) % 360} 45% 42%)`;
+  let cells = "", x = h;
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) {
+    x = Math.imul(x ^ (x >>> 13), 1274126177) >>> 0;
+    if (x % 2) { const col = x % 5 === 0 ? fg2 : fg;
+      cells += `<rect x="${4 + c * 7}" y="${4 + r * 7}" width="7" height="7" fill="${col}"/>`;
+      if (c < 2) cells += `<rect x="${4 + (4 - c) * 7}" y="${4 + r * 7}" width="7" height="7" fill="${col}"/>`; }
+  }
+  return `<svg class="ava" viewBox="0 0 43 43" aria-hidden="true">${cells}</svg>`;
+}
+function makerCard(x, i, market) {
+  const mk = market && x.price ? (x.price / 1e8 / market - 1) * 100 : null;
+  return `<label class="card mk ${x.peer_id === CSEL ? "on" : ""}"><input type="radio" name="cpsel" value="${esc(x.peer_id)}" ${x.peer_id === CSEL ? "checked" : ""} aria-label="Elegir este maker">
+    ${ava(x.peer_id)}
+    <div><div class="id">${esc(x.peer_id)}</div>
+      <div class="ad">${esc(x.multiaddr || "")}</div>
+      <div class="chips">
+        <span class="chip"><b>${s8(x.price)}</b> BTC/XMR</span>
+        ${mk == null ? "" : `<span class="chip ${mk < 0 ? "good" : mk > 3 ? "warn" : ""}">${mk > 0 ? "+" : ""}${mk.toFixed(2)}% sobre mercado</span>`}
+        <span class="chip">${s8(x.min)} – ${s8(x.max)} BTC</span>
+        <span class="chip ${x.via === "tor" ? "tor" : ""}">${x.via === "tor" ? "Tor" : "directa"} · ${esc(x.where || "")}</span>
+        ${x.version ? `<span class="chip">v${esc(x.version)}</span>` : ""}
+        ${x.age_days != null ? `<span class="chip">${x.age_days} días en el registro</span>` : ""}
+        ${x.recommended ? '<span class="chip good">recomendado</span>' : ""}
+      </div></div>
+    <div class="rank">#${i + 1}</div></label>`;
+}
 const copyBtn = (v) => `<button class="btn" data-copy="${esc(v)}">Copiar</button>`;
 const SECTIONS = [["xmr", "Cartera XMR"], ["btc", "Cartera BTC"], ["swaps", "Swaps"], ["tx", "Transacciones"], ["ajustes", "Ajustes"]];
 const secOf = () => SECTIONS.some(([k]) => k === location.hash.slice(1)) ? location.hash.slice(1) : "swaps";
@@ -219,9 +268,8 @@ function secSwaps(c, busy) {
     <div class="row2"><button class="btn" data-cp="makers" ${busy ? "disabled" : ""}>Buscar makers</button>
       <span class="note">${c.sellers_at ? `Lista de las ${hhmm(c.sellers_at)} · ` : ""}la búsqueda va por Tor y tarda unos ${Math.round(((c.settings || {}).sellers_wait || 120) / 60) + 1} min</span></div>
     ${c.sellers_error ? `<div class="notice">${esc(c.sellers_error)}</div>` : ""}
-    ${sellers.length ? `<div class="ctable">${sellers.map(x => `<label class="crow ${x.peer_id === CSEL ? "on" : ""}"><input type="radio" name="cpsel" value="${esc(x.peer_id)}" ${x.peer_id === CSEL ? "checked" : ""}>
-        <span class="mono">${esc(x.peer_id.slice(0, 16))}…</span><span class="mono">${s8(x.price)}</span><span class="note">${s8(x.min)} – ${s8(x.max)} BTC</span><span class="note">${esc(x.version || "")}</span></label>`).join("")}</div>
-      <div class="note">Precio en BTC por 1 XMR (más bajo, mejor). Mínimo y máximo de BTC que acepta cada maker.</div>`
+    ${sellers.length ? `<div class="makers">${sellers.map((x, i) => makerCard(x, i, c.market)).join("")}</div>
+      <div class="note" style="margin-top:8px">Ordenados por precio, en BTC por cada XMR (más bajo, mejor para comprar). Markup frente al precio de mercado que usa tu ASB; mínimo y máximo de BTC que acepta cada maker. Toca uno para elegirlo.</div>`
       : (c.sellers ? '<p class="note">Ningún maker con liquidez en la última búsqueda.</p>' : "")}
   </section>`;
   h += `<section class="card"><h2>2 · Comprar</h2>

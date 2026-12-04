@@ -2476,6 +2476,16 @@ def _compra_state():
     st["transfers"] = [dict(e, dir="sale") if e.get("from") == "compra-xmr" else dict(e, dir="entra") for e in WD.history(300)
                        if e.get("kind") == "btc" and (e.get("from") == "compra-xmr" or (dep and e.get("address") == dep))][:100]
     st["electrum_urls"] = _compra_electrum()
+    # Para pintar los makers como en Mercado → Makers: precio de mercado, por dónde se llega y lo que dice el registro.
+    st["market"] = LOGIDX.market[-1][1] if LOGIDX.market else None
+    reg = {x.get("peerId"): x for x in (_mkt["v"] or []) if isinstance(x, dict)}
+    st["sellers"] = [dict(x) for x in st.get("sellers") or []] if st.get("sellers") is not None else None   # copia: no tocar el estado guardado
+    for x in st["sellers"] or []:
+        x["via"], x["where"] = _maddr_route(x.get("multiaddr"))
+        r = reg.get(x.get("peer_id"))
+        x["in_registry"] = bool(r)
+        x["age_days"] = int(r["age"] / 86400) if r and isinstance(r.get("age"), (int, float)) else None
+        x["recommended"] = bool(r and r.get("recommended"))
     if st.get("deposit") and _cbook["done"] != st["deposit"]:   # depósitos pedidos antes de que se añadieran solos
         try:
             _compra_to_book(st["deposit"])
