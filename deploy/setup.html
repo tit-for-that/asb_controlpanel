@@ -1,65 +1,175 @@
-<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Configurar Atomic Market</title><style>body{font:17px system-ui;background:#10151a;color:#edf1f4;max-width:38rem;margin:5vh auto;padding:1rem}label{display:block;margin:1rem 0}input,button,select,textarea{display:block;box-sizing:border-box;width:100%;padding:.7rem;margin-top:.3rem;font:inherit}button{background:#ff974a;border:0;border-radius:.3rem;cursor:pointer}small{color:#becad3}
-.secret{position:relative}.secret input{padding-right:3.3rem}
-.eye{position:absolute;right:0;top:0;bottom:0;width:3rem;margin:0;background:transparent;color:#222}
-.eye svg{width:1.35rem;height:1.35rem;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8}
-.eye[aria-pressed="false"] .slash{display:none}
-.generate{width:auto;background:#293642;color:#fff;font-size:.9rem}
-.credential{margin-bottom:1rem}.credential label{margin-bottom:.25rem}
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configurar Atomic Market</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1 -1 26 26'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23fff'/%3E%3Cpath fill='%23f26822' stroke='%23000' stroke-width='0.8' stroke-linejoin='round' d='M12 0C5.37 0 0 5.37 0 12c0 1.33.23 2.61.62 3.82h3.58V5.73L12 13.55l7.8-7.82v10.1h3.58c.39-1.21.62-2.49.62-3.82C24 5.37 18.63 0 12 0z'/%3E%3Cpath fill='%231c1c1c' d='M12 17.1l-5.2-5.21v6.35H1.76C3.87 21.69 7.68 24 12 24s8.13-2.31 10.24-5.76H17.2v-6.35z'/%3E%3Ccircle cx='12' cy='12' r='12' fill='none' stroke='%23000' stroke-width='1.2'/%3E%3C/svg%3E">
+<style>
+  /* Mismo diseño que el panel (panel/style.css). Va en línea porque el asistente solo sirve esta página. */
+  :root {
+    --bg: #0f1115; --card: #171a21; --line: #262b35; --text: #e6e8ec; --muted: #8b93a3;
+    --ok: #3fb97c; --warn: #e3a33b; --bad: #e5534b; --accent: #f26822;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f5f6f8; --card: #fff; --line: #e3e6eb; --text: #1c1f24; --muted: #687080; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45; }
+  header, main { max-width: 720px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 12px; padding: 24px 24px 8px; }
+  header img { width: 32px; height: 32px; flex: none; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  h1 span { color: var(--accent); }
+  .sub, small { display: block; color: var(--muted); font-size: 12px; }
+  main { padding: 8px 24px 40px; }
+  form { display: grid; gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 16px; }
+  fieldset:disabled .card { opacity: .5; }
+  legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .f { display: block; margin: 0 0 12px; font-weight: 600; font-size: 13px; }
+  .f:last-child { margin-bottom: 0; }
+  .grid { display: grid; gap: 0 14px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .grid .f { margin-bottom: 12px; display: flex; flex-direction: column; justify-content: space-between; }
+  .field { display: block; width: 100%; margin-top: 4px; font: inherit; font-size: 13px; font-weight: 400; padding: 8px 10px; border-radius: 6px;
+           border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  textarea.field { resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .field:focus { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); border-color: var(--accent); }
+  input[type=file].field { padding: 6px; }
+  .field::file-selector-button { font: inherit; font-weight: 600; margin-right: 10px; padding: 5px 12px; border-radius: 6px;
+           border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  .check { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 0 0 12px; cursor: pointer; }
+  .check input { margin: 0; accent-color: var(--accent); }
+  .btn { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 6px; cursor: pointer;
+         border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  .btn:hover { border-color: var(--muted); }
+  .btn:focus-visible, .eye:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .credential { margin-bottom: 14px; }
+  .pw { display: flex; gap: 8px; margin-top: 4px; }
+  .secret { position: relative; flex: 1; min-width: 0; }
+  .secret .field { margin-top: 0; padding-right: 40px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .eye { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 36px; padding: 0; border: 0; border-radius: 0 6px 6px 0;
+         background: transparent; color: var(--muted); cursor: pointer; }
+  .eye:hover { color: var(--text); }
+  .eye svg { width: 18px; height: 18px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.8; }
+  .eye[aria-pressed="false"] .slash { display: none; }
+  .generate { flex: none; white-space: nowrap; }
+  .notice { border-left: 3px solid var(--warn); padding: 8px 12px; background: color-mix(in srgb, var(--warn) 8%, transparent); border-radius: 4px; font-size: 13px; }
+  details { margin-top: 4px; border-top: 1px solid var(--line); padding-top: 12px; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  details[open] summary { margin-bottom: 12px; }
+  .actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .actions .btn { padding: 10px 20px; font-size: 14px; }
+  #msg { margin: 0; font-size: 13px; }
+  .msg-ok { color: var(--ok); } .msg-bad { color: var(--bad); }
+  @media (max-width: 560px) {
+    header { padding: 16px 16px 8px; } main { padding: 8px 16px 32px; }
+    .pw { flex-wrap: wrap; } .generate { width: 100%; }
+  }
 </style>
-<h1>Configurar Atomic Market</h1><p>Configura el maker de Mainnet y crea las claves de acceso al panel.</p>
+</head>
+<body>
+<header>
+  <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1 -1 26 26'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23fff'/%3E%3Cpath fill='%23f26822' stroke='%23000' stroke-width='0.8' stroke-linejoin='round' d='M12 0C5.37 0 0 5.37 0 12c0 1.33.23 2.61.62 3.82h3.58V5.73L12 13.55l7.8-7.82v10.1h3.58c.39-1.21.62-2.49.62-3.82C24 5.37 18.63 0 12 0z'/%3E%3Cpath fill='%231c1c1c' d='M12 17.1l-5.2-5.21v6.35H1.76C3.87 21.69 7.68 24 12 24s8.13-2.31 10.24-5.76H17.2v-6.35z'/%3E%3Ccircle cx='12' cy='12' r='12' fill='none' stroke='%23000' stroke-width='1.2'/%3E%3C/svg%3E" alt="">
+  <div>
+    <h1>Configurar Atomic <span>Market</span></h1>
+    <div class="sub">Configura el maker de Mainnet y crea las claves de acceso al panel.</div>
+  </div>
+</header>
+<main>
 <form id="setup">
-<div class="credential">
-<label for="password">Contraseña del panel</label>
-<div class="secret">
-<input id="password" type="password" name="password" required minlength="12" maxlength="256" autocomplete="new-password" spellcheck="false">
-<button type="button" class="eye" aria-controls="password" aria-label="Mostrar contraseña del panel" aria-pressed="false" title="Mostrar u ocultar contraseña"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
-</div>
-<button type="button" class="generate" aria-controls="password">Generar contraseña del panel</button>
-</div>
-<div class="credential">
-<label for="rpc">Contraseña para autorizar operaciones del ASB</label>
-<div class="secret">
-<input id="rpc" type="password" name="rpc" required minlength="16" maxlength="256" autocomplete="new-password" spellcheck="false">
-<button type="button" class="eye" aria-controls="rpc" aria-label="Mostrar contraseña del ASB" aria-pressed="false" title="Mostrar u ocultar contraseña"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
-</div>
-<button type="button" class="generate" aria-controls="rpc">Generar contraseña del ASB</button>
-</div>
-<small>Guarda ambas contraseñas. Deben ser distintas. La de operaciones necesita 16 caracteres ASCII con mayúsculas, minúsculas, números y signos, sin espacios.</small>
-<label>Usar una configuración existente (.toml)<input type="file" id="file" accept=".toml"></label>
-<small>Se conservan los ajustes del archivo y se adapta la carpeta de datos. Una configuración TOML no incluye carteras.</small>
+
+<section class="card">
+  <h2>Contraseñas</h2>
+  <div class="credential">
+    <label class="f" for="password">Contraseña del panel</label>
+    <div class="pw">
+      <div class="secret">
+        <input class="field" id="password" type="password" name="password" required minlength="12" maxlength="256" autocomplete="new-password" spellcheck="false">
+        <button type="button" class="eye" aria-controls="password" aria-label="Mostrar contraseña del panel" aria-pressed="false" title="Mostrar u ocultar contraseña"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
+      </div>
+      <button type="button" class="btn generate" aria-controls="password">Generar</button>
+    </div>
+    <small>Para entrar en el panel. Al menos 12 caracteres.</small>
+  </div>
+  <div class="credential">
+    <label class="f" for="rpc">Contraseña para autorizar operaciones del ASB</label>
+    <div class="pw">
+      <div class="secret">
+        <input class="field" id="rpc" type="password" name="rpc" required minlength="16" maxlength="256" autocomplete="new-password" spellcheck="false">
+        <button type="button" class="eye" aria-controls="rpc" aria-label="Mostrar contraseña del ASB" aria-pressed="false" title="Mostrar u ocultar contraseña"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
+      </div>
+      <button type="button" class="btn generate" aria-controls="rpc">Generar</button>
+    </div>
+    <small>16 caracteres ASCII como mínimo, con mayúsculas, minúsculas, números y signos, sin espacios.</small>
+  </div>
+  <div class="notice">Guarda las dos contraseñas en un lugar seguro. Tienen que ser distintas.</div>
+</section>
+
+<section class="card">
+  <h2>Configuración existente</h2>
+  <label class="f">Usar un config.toml de Mainnet (opcional)<input class="field" type="file" id="file" accept=".toml"></label>
+  <small>Se conservan los ajustes del archivo y se adapta la carpeta de datos. Un TOML no incluye carteras. Si eliges un archivo, se desactivan la configuración de ASB y la oferta inicial.</small>
+</section>
+
 <fieldset id="limits"><legend>Configuración de ASB</legend>
-<label>Nodo Monero (URL del daemon)<input name="daemon" placeholder="http://mi-nodo:18089"></label>
-<small>Déjalo vacío para usar la selección automática de nodos de ASB.</small>
-<label><input style="width:auto;display:inline" type="checkbox" name="trusted"> Confío en este daemon Monero</label>
-<label>Servidores Electrum BTC (uno por línea)<textarea rows="3" name="electrum" placeholder="tcp://mi-nodo:50001"></textarea></label>
-<small>Vacío utiliza la lista Electrum incluida. Admite tcp:// o ssl:// con puerto.</small>
-<details><summary>Confirmaciones, comisiones y red P2P</summary>
-<label>Objetivo de comisión BTC (bloques)<input type="number" min="1" max="1008" name="target" value="1"></label>
-<label>Confirmaciones BTC<input type="number" min="1" max="100" name="btc_conf" placeholder="Predeterminado de ASB"></label>
-<label>Confirmaciones XMR<input type="number" min="1" max="1000" name="xmr_conf" placeholder="Predeterminado de ASB"></label>
-<label>Estimar comisiones con mempool.space<select name="use_mempool_space_fee_estimation"><option value="true">Sí</option><option value="false">No</option></select></label>
-<label>Publicar servicio onion<select name="register_hidden_service"><option value="true">Sí</option><option value="false">No</option></select></label>
-<label>Direcciones de escucha P2P (una por línea)<textarea name="listen" rows="2">/ip4/0.0.0.0/tcp/9939</textarea></label>
-<label>Servidores rendezvous (una multiaddr por línea)<textarea name="rendezvous_point" rows="3" placeholder="Vacío utiliza los servidores incluidos"></textarea></label>
-<label>Puntos de introducción onion<input name="intro" type="number" min="1" max="20" value="5"></label>
-<label>Solicitudes rendezvous simultáneas<input name="rend" type="number" min="1" max="10000" placeholder="Predeterminado de ASB"></label>
-<label>Wormholes<select name="wormhole_enabled"><option value="true">Activados</option><option value="false">Desactivados</option></select></label>
-<label>Puntos de introducción por wormhole<input name="worm_intro" type="number" min="1" max="20"></label>
-<label>Solicitudes simultáneas por wormhole<input name="worm_rend" type="number" min="1" max="10000"></label>
-<label>Antigüedad máxima del swap para wormhole (horas)<input name="freshness" type="number" min="1" max="87600"></label>
-<label>Dirección BTC externa para cobros (opcional)<input name="redeem" autocomplete="off"></label>
-<label>URL de precio alternativa (opcional)<input type="url" name="get_price_url" placeholder="Vacío utiliza el archivo local de CoinGecko"></label>
-<label>Propina a desarrolladores (%)<input name="tip" type="number" min="0" max="100" step="any" value="0"></label>
-</details>
-<h2>Oferta inicial</h2>
-<label>Mínimo en BTC<input name="minimum" type="number" step="any" value="0.001" required></label>
-<label>Máximo en BTC<input name="maximum" type="number" step="any" value="0.01" required></label>
-<label>Margen (%)<input name="spread" type="number" step="any" value="1" required></label></fieldset>
-<button type="submit">Guardar y abrir el panel</button><p id="msg" role="status"></p></form>
+<section class="card">
+  <h2>Configuración de ASB</h2>
+  <label class="f">Nodo Monero (URL del daemon)<input class="field" name="daemon" placeholder="http://mi-nodo:18089"></label>
+  <small style="margin:-8px 0 12px">Déjalo vacío para usar la selección automática de nodos de ASB.</small>
+  <label class="check"><input type="checkbox" name="trusted"> Confío en este daemon Monero</label>
+  <label class="f">Servidores Electrum BTC (uno por línea)<textarea class="field" rows="3" name="electrum" placeholder="tcp://mi-nodo:50001"></textarea></label>
+  <small>Vacío utiliza la lista Electrum incluida. Admite tcp:// o ssl:// con puerto.</small>
+  <details><summary>Confirmaciones, comisiones y red P2P</summary>
+    <div class="grid">
+      <label class="f">Objetivo de comisión BTC (bloques)<input class="field" type="number" min="1" max="1008" name="target" value="1"></label>
+      <label class="f">Confirmaciones BTC<input class="field" type="number" min="1" max="100" name="btc_conf" placeholder="Predeterminado de ASB"></label>
+      <label class="f">Confirmaciones XMR<input class="field" type="number" min="1" max="1000" name="xmr_conf" placeholder="Predeterminado de ASB"></label>
+      <label class="f">Estimar comisiones con mempool.space<select class="field" name="use_mempool_space_fee_estimation"><option value="true">Sí</option><option value="false">No</option></select></label>
+      <label class="f">Publicar servicio onion<select class="field" name="register_hidden_service"><option value="true">Sí</option><option value="false">No</option></select></label>
+      <label class="f">Wormholes<select class="field" name="wormhole_enabled"><option value="true">Activados</option><option value="false">Desactivados</option></select></label>
+    </div>
+    <label class="f">Direcciones de escucha P2P (una por línea)<textarea class="field" name="listen" rows="2">/ip4/0.0.0.0/tcp/9939</textarea></label>
+    <label class="f">Servidores rendezvous (una multiaddr por línea)<textarea class="field" name="rendezvous_point" rows="3" placeholder="Vacío utiliza los servidores incluidos"></textarea></label>
+    <div class="grid">
+      <label class="f">Puntos de introducción onion<input class="field" name="intro" type="number" min="1" max="20" value="5"></label>
+      <label class="f">Solicitudes rendezvous simultáneas<input class="field" name="rend" type="number" min="1" max="10000" placeholder="Predeterminado de ASB"></label>
+      <label class="f">Puntos de introducción por wormhole<input class="field" name="worm_intro" type="number" min="1" max="20"></label>
+      <label class="f">Solicitudes simultáneas por wormhole<input class="field" name="worm_rend" type="number" min="1" max="10000"></label>
+      <label class="f">Antigüedad máxima del swap para wormhole (horas)<input class="field" name="freshness" type="number" min="1" max="87600"></label>
+      <label class="f">Propina a desarrolladores (%)<input class="field" name="tip" type="number" min="0" max="100" step="any" value="0"></label>
+    </div>
+    <label class="f">Dirección BTC externa para cobros (opcional)<input class="field" name="redeem" autocomplete="off" spellcheck="false"></label>
+    <label class="f">URL de precio alternativa (opcional)<input class="field" type="url" name="get_price_url" placeholder="Vacío utiliza el archivo local de CoinGecko"></label>
+  </details>
+</section>
+
+<section class="card">
+  <h2>Oferta inicial</h2>
+  <div class="grid">
+    <label class="f">Mínimo en BTC<input class="field" name="minimum" type="number" step="any" value="0.001" required></label>
+    <label class="f">Máximo en BTC<input class="field" name="maximum" type="number" step="any" value="0.01" required></label>
+    <label class="f">Margen (%)<input class="field" name="spread" type="number" step="any" value="1" required></label>
+  </div>
+  <small>Se puede cambiar después desde el panel.</small>
+</section>
+</fieldset>
+
+<div class="actions">
+  <button type="submit" class="btn primary">Guardar y abrir el panel</button>
+  <p id="msg" role="status"></p>
+</div>
+</form>
+</main>
 <script>
 const token=location.hash.slice(1); history.replaceState(null,'','/');
 const form=document.querySelector('form'), file=document.querySelector('#file'), msg=document.querySelector('#msg');
+const say=(text,cls='')=>{msg.textContent=text;msg.className=cls;};
 // 64 símbolos: cada índice usa seis bits aleatorios sin sesgo.
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!-';
 function generatePassword() {
@@ -76,7 +186,7 @@ for (const button of form.querySelectorAll('.generate, .eye')) {
     if (button.classList.contains('generate')) {
       const other = form.elements[input.name === 'rpc' ? 'password' : 'rpc'];
       do { input.value = generatePassword(); } while (input.value === other.value);
-      msg.textContent = input.name === 'rpc' ? 'Contraseña del ASB generada.' : 'Contraseña del panel generada.';
+      say(input.name === 'rpc' ? 'Contraseña del ASB generada.' : 'Contraseña del panel generada.', 'msg-ok');
     } else {
       const show = input.type === 'password';
       input.type = show ? 'text' : 'password';
@@ -90,9 +200,11 @@ try{if(!token)throw Error('Abre el enlace completo que muestra el instalador.');
 const data=Object.fromEntries(new FormData(form));
 if(file.files.length){if(file.files[0].size>100000)throw Error('El TOML supera los 100 KB.');data.config=await file.files[0].text();}
 const r=await fetch('/setup',{method:'POST',headers:{'X-Setup':token,'Content-Type':'application/json'},body:JSON.stringify(data)});
-if(!r.ok)throw Error(await r.text());msg.textContent='Guardado. Abriendo el panel…';form.querySelectorAll('input').forEach(input=>input.value='');
+if(!r.ok)throw Error(await r.text());say('Guardado. Abriendo el panel…','msg-ok');form.querySelectorAll('input').forEach(input=>input.value='');
 for(let i=0;i<60;i++){await new Promise(resolve=>setTimeout(resolve,1000));
 try{if((await fetch('/login',{cache:'no-store'})).ok){location.replace('/');return;}}catch{}}
-msg.textContent='Configuración guardada. Recarga la página para entrar.';
-}catch(err){msg.textContent=err.message;button.disabled=false;}};
-</script></html>
+say('Configuración guardada. Recarga la página para entrar.','msg-ok');
+}catch(err){say(err.message,'msg-bad');button.disabled=false;}};
+</script>
+</body>
+</html>
