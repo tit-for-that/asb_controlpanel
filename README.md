@@ -12,7 +12,9 @@ En un LXC dedicado **Debian 13 amd64**, con systemd, una IPv4 privada y acceso a
 curl -fsSL https://raw.githubusercontent.com/tit-for-that/asb_controlpanel/main/deploy/install.sh | sh
 ```
 
-El instalador imprime un enlace HTTPS con la IP del LXC, el puerto 8443 y una clave de alta de un solo uso. Ábrelo completo desde la subred del LXC o desde cualquier dirección 192.168.x.x que tenga ruta hasta él. Este permiso también se aplica al panel tras el alta. El asistente permite definir las dos contraseñas y los límites y margen del maker, o importar un `config.toml` de Mainnet. El enlace de alta deja de funcionar al terminar. El certificado lo emite la autoridad local del panel. La semilla y las carteras se crean durante el arranque de ASB.
+Si la plantilla indica `curl: command not found`, instala el cliente con `apt-get update && apt-get install -y curl ca-certificates` y repite el comando. Al terminar aparece **Abre en tu red local** con un enlace del tipo `https://IP-DEL-LXC:8443/#TOKEN`. Abre el enlace completo en el navegador. El token autoriza el primer guardado y caduca al completar el alta. El certificado lo emite la autoridad local del panel.
+
+El asistente escucha en la IPv4 privada detectada. Admite la subred del LXC y todo `192.168.0.0/16`, también después del alta. Por ejemplo, un cliente en `192.168.60.x` puede entrar a un LXC en `192.168.1.x` si hay ruta y el cortafuegos permite TCP 8443 entre ambas redes.
 
 ### Docker en Linux amd64
 
@@ -22,17 +24,18 @@ docker run --pull=always -d --name atomic-market --restart unless-stopped --netw
 
 La consola muestra el enlace del asistente. Se puede salir de los logs con Ctrl+C. `docker pull ghcr.io/tit-for-that/atomic-market:latest` solo descarga la imagen. La red de host permite identificar la subred real del cliente. El panel y el asistente se vinculan a la IPv4 privada detectada y filtran la dirección de origen. Reserva los puertos 8443 y 8090 para el panel y evita publicar el panel mediante un proxy o un reenvío de puertos. El RPC de ASB escucha en loopback. Conserva el volumen al sustituir el contenedor.
 
-## Documentación
+## Primera configuración
 
-- [Guía del panel e instalación manual](docs/guia-panel.md)
-- [Configuración y copias de seguridad](docs/panel.md)
-- [Retiradas](docs/retiradas.md)
-- [Preparar una versión](docs/distribucion.md)
+1. Genera dos contraseñas distintas en el asistente, una para entrar al panel y otra para autorizar operaciones de ASB. El generador del navegador crea claves de 32 caracteres. El icono del ojo permite revisarlas antes de guardarlas en tu gestor.
+2. Introduce los servidores Electrum de Bitcoin (uno por línea, con `tcp://` o `ssl://` y puerto) y la URL HTTP(S) del daemon Monero. Marca el daemon como de confianza solo si confías en ese nodo. Si dejas las direcciones vacías, se usan la lista Electrum incluida y la selección automática de nodos Monero.
+3. Define mínimo, máximo y margen del maker. Las opciones avanzadas incluyen confirmaciones BTC/XMR, estimación de comisiones, escucha P2P, rendezvous, servicio onion con Arti, wormholes, dirección BTC de cobro, propina y URL de precio alternativa.
+4. Si ya tienes un `config.toml` de Mainnet, puedes subirlo en el mismo formulario. El asistente adapta `data.dir` al LXC y comprueba el archivo con el binario de ASB antes de guardar. El TOML contiene ajustes; las carteras se guardan aparte.
 
-Proyecto independiente de eigenwallet. [Licencia del panel](LICENSE).
+Tras el alta, cambia los parámetros en **Configuración → Editar configuración** o usa **Editar config.toml** para modificar el archivo completo. **Configuración → Backup → Subir un config.toml** muestra las diferencias y conserva una copia del anterior. En esta importación posterior al alta, el archivo debe mantener la carpeta de datos y las redes de la instalación. Los cambios de ASB se aplican al reiniciar el servicio desde el panel.
 
+En el LXC, la configuración está en `/var/lib/atomic-market/asb/config.toml` y los datos del maker en `/var/lib/atomic-market/asb/data/`. La página **Logs** muestra el registro de ASB. Si falla el arranque del propio panel, Supervisor escribe su salida en `/var/lib/atomic-market/panel.log`.
 
-### Precio de ASB
+## Precio de ASB
 
 El panel consulta CoinGecko cada 20 minutos y escribe `coingecko-price.json` junto a `config.toml`. Tanto el archivo como una URL de precios usan este formato:
 
@@ -44,4 +47,33 @@ El primer entero expresa satoshis por un XMR. El segundo es la hora Unix en segu
 
 Para usar un servidor propio, establece `get_price_url = "https://tu-servidor/precio.json"` dentro de `[maker]` y reinicia ASB. ASB consulta esa URL cada 30 segundos. Quita la opción para volver al archivo del panel.
 
-En un LXC instalado con systemd, la página **Updates** compara la versión de Atomic Market con la publicación estable de GitHub. Cuando el paquete está disponible, **Actualizar ahora** lo descarga, comprueba su SHA-256 y reinicia el servicio. En Docker, actualiza la imagen desde el host y conserva el volumen.
+El panel reemplaza el archivo de precio de forma atómica y lo crea con permisos `0600`. ASB conserva el instante de la observación original al evaluar su caducidad. Las claves antiguas de Kraken, Bitfinex, HTX, Hyperliquid y Exolix se ignoran al leer un TOML existente.
+
+## Actualizar Atomic Market
+
+En instalaciones LXC anteriores a **v1.0.7**, ejecuta una vez el comando de instalación del principio para incorporar el actualizador. Conserva la configuración y las carteras. Después abre **Configuración → Updates**.
+
+La página compara la versión del paquete Atomic Market con la última publicación estable. El binario incluido sigue identificándose como `asb 5.1.0`. **Comprobar ahora** consulta GitHub en ese momento. Cuando hay un paquete más reciente disponible, aparece **Actualizar ahora**. [Publicaciones oficiales](https://github.com/tit-for-that/asb_controlpanel/releases)
+
+Al autorizar la operación con la contraseña de asb-controller, el panel comprueba que ASB puede confirmar que no hay swaps activos. El actualizador verifica el SHA-256 del paquete, comprueba de nuevo los swaps y reinicia el servicio. Si la comprobación de arranque falla, restaura el paquete anterior. En Docker, la página muestra la versión disponible y la actualización se hace desde el host, recreando el contenedor con el mismo volumen.
+
+## Historial de la distribución
+
+| Versión | Cambio |
+|---|---|
+| v1.0.0–v1.0.1 | Instalador web para Proxmox, imagen Docker y publicación desde GitHub Actions, también con lanzamiento manual. |
+| v1.0.2 | Corrección del error `ENXIO` que impedía a Supervisor arrancar el panel bajo systemd. |
+| v1.0.3 | Generación y visualización de contraseñas y mensajes de validación más precisos. |
+| v1.0.4 | Acceso desde las distintas subredes `192.168.x.x` al asistente y al panel. |
+| v1.0.5 | Configuración de nodos BTC/XMR y red desde el alta. Corrección del indicador de estado con Supervisor. |
+| v1.0.6 | Binario ASB con CoinGecko por archivo local y `maker.get_price_url` opcional. |
+| v1.0.7 | Página Updates conectada al repositorio de Atomic Market y actualización desde el navegador en LXC. |
+
+## Documentación
+
+- [Guía del panel e instalación manual](docs/guia-panel.md)
+- [Configuración y copias de seguridad](docs/panel.md)
+- [Retiradas](docs/retiradas.md)
+- [Preparar una versión](docs/distribucion.md)
+
+Proyecto independiente de eigenwallet. [Licencia del panel](LICENSE).
