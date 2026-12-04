@@ -8,7 +8,12 @@ que acepta solo la oferta de ese maker y con un precio máximo. Se compila sin l
 Cómo se usa desde el panel:
 1. La herramienta tiene su propio monedero BTC (carpeta panel/compra-xmr, va en las copias de seguridad).
    El panel envía allí BTC desde la wallet del ASB (con las reglas de siempre de las retiradas).
-2. Se buscan makers (`list-sellers`, por Tor; tarda unos 3 min y usa ~1 GB de RAM).
+   Las direcciones de depósito las crea la herramienta (`new-address`, una nueva cada vez): la primera se crea sola al
+   abrir la página, «Nueva dirección» crea otra y la lista permite elegir a cuál enviar; `list-addresses` da el saldo
+   de cada una.
+2. Se buscan makers con un proceso que sigue escuchando (`list-sellers --watch`, por Tor, ~1 GB de RAM), como la app de
+   escritorio: cuanto más tiempo lleva, más makers encuentra. Corre mientras se mira la página y hasta WATCH_IDLE después;
+   la lista se va juntando (cada maker con la primera y la última vez que se vio, hasta SELLERS_KEEP).
 3. `buy-xmr` con el maker elegido, un precio máximo y como destino SIEMPRE la dirección XMR del ASB (no se
    puede poner otra desde la página). Gasta todo el saldo del monedero de la herramienta (hasta el máximo del maker).
 4. Un vigilante (supervise, cada minuto) reanuda solo (`resume`) cualquier swap de la herramienta (de la red actual)
@@ -18,7 +23,8 @@ Cómo se usa desde el panel:
    mismo precio máximo, hasta ORDER_MAX_FAILS fallos seguidos. «Detener» marca el swap (o la orden) para que no siga
    solo; «Reanudar» quita esa marca. «Reembolsar» (`cancel-and-refund`) cuando venza el plazo.
 
-Solo una orden a la vez: la herramienta abre su base de datos y sus monederos en exclusiva.
+Solo un proceso de la herramienta a la vez: abre su base de datos, sus monederos y Tor en exclusiva. Cualquier orden
+para antes la búsqueda de makers, que vuelve a arrancar sola al terminar si la página se sigue mirando.
 """
 import json
 import os
@@ -33,23 +39,29 @@ from pathlib import Path
 
 BIN_ENV = "ASB_PANEL_SWAP_BIN"
 BIN_NAME = "swap-compra"
-SELLERS_WAIT = 120          # segundos que list-sellers espera respuestas
+WATCH_IDLE = 1800           # la búsqueda de makers sigue 30 min después de la última vez que se miró la página
+WATCH_RETRY = 120           # si la búsqueda se corta sola, no se vuelve a lanzar antes de 2 min
+SELLERS_STALE = 300         # un maker que no sale en la búsqueda desde hace 5 min se pinta como «visto hace…»
+SELLERS_KEEP = 86400        # y se olvida a las 24 h
+AUTO_ADDR_RETRY = 600       # si crear la primera dirección falla, no se reintenta solo antes de 10 min
+FREE_ACTIONS = ("buscar", "parar", "nueva_direccion", "elegir_direccion", "saldos", "saldo")   # no mueven fondos: sin contraseña
 LOG_TAIL = 40               # líneas del registro que se enseñan
 PEER_RE = re.compile(r"^12D3Koo[1-9A-HJ-NP-Za-km-z]{40,52}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 LONG = ("compra", "reanudar")          # órdenes que llevan un swap en marcha
 # Tiempo máximo de las órdenes cortas. deposit-address imprime la dirección y luego se queda colgado al cerrar
 # la cartera Monero de vigilancia (5.1.0): se corta en cuanto la ha dado.
-TIMEOUTS = {"direccion": 120, "saldo": 180, "makers": SELLERS_WAIT + 300, "retirar": 600}
+TIMEOUTS = {"direccion": 120, "saldo": 180, "saldos": 300, "retirar": 600}
 RESUME_BACKOFF = (60, 300, 900, 1800)   # esperas entre reanudaciones automáticas fallidas del mismo swap
 BALANCE_FRESH = 120                      # «retirar todo» exige un saldo leído hace menos de 2 min
-SETTINGS = {"auto_resume": True, "margin_pct": 0.5, "sellers_wait": SELLERS_WAIT}   # Ajustes de la pestaña
+SETTINGS = {"auto_resume": True, "margin_pct": 0.5}   # Ajustes de la pestaña
 ORDER_MAX_FAILS = 8                      # una compra que no llega a empezar se deja tras 8 fallos seguidos (~3 h)
 BALANCE_RE = re.compile(r"total:\s*([0-9]+)\s*SAT.*?spendable:\s*([0-9]+)\s*SAT", re.I | re.S)
 
 KINDS = {   # orden → (texto para la página, ¿cambia fondos?)
-    "direccion": "Pedir dirección de depósito",
+    "direccion": "Nueva dirección de depósito",
     "saldo": "Leer saldo",
+    "saldos": "Saldo de cada dirección",
     "makers": "Buscar makers",
     "compra": "Comprar XMR",
     "reanudar": "Reanudar swap",
@@ -209,11 +221,27 @@ class Compra:
                    "balance_at": None, "sellers": None, "sellers_at": None, "sellers_error": None,
                    "stopped": [], "retries": {},   # swaps detenidos a propósito; {swap_id: [intentos, último]}
                    "order": None, "net": None,     # compra pendiente de volver a lanzar; red de deposit/saldo/makers
-                   "history": [], "settings": {}}  # órdenes terminadas (las últimas 100); ajustes
+                   "history": [], "settings": {},  # órdenes terminadas (las últimas 100); ajustes
+                   "addresses": [], "addr_at": None,   # direcciones de depósito [{index, address, created_at, used, balance_sat}]
+                   "watch": None}                  # búsqueda de makers: {pid, since, updated, out_file, log_file, error}
         try:
             self.st.update(json.loads((self.dir / "estado.json").read_text()))
         except (OSError, ValueError):
             pass
+        if self.st["deposit"] and not self.st["addresses"]:      # antes había una sola dirección
+            self.st["addresses"] = [{"index": None, "address": self.st["deposit"], "created_at": self.st.get("deposit_at")}]
+        for x in self.st["sellers"] or []:                        # las de una búsqueda suelta: vistas entonces
+            x.setdefault("last_seen", self.st.get("sellers_at") or int(time.time()))
+            x.setdefault("first_seen", x["last_seen"])
+        self.wproc = None            # proceso de la búsqueda de makers
+        self.wanted_until = 0        # hasta cuándo debe seguir buscando (última vez que se miró la página + WATCH_IDLE)
+        self.w_started = 0
+        self.auto_addr_at = 0
+        w = self.st.get("watch")
+        if w and w.get("pid") and _pid_alive(w["pid"]):          # de antes de reiniciar el panel: nadie lo lee ya
+            self._kill(w["pid"])
+        if w:
+            w["pid"] = None
 
     # ------------------------------------------------------------ estado ---
     def _save(self):
@@ -281,11 +309,18 @@ class Compra:
         if self.st.get("net") != net:
             if self.st.get("net") is not None:
                 self.st.update(deposit=None, deposit_at=None, balance_sat=None, balance_total=None, balance_at=None,
-                               sellers=None, sellers_at=None, sellers_error=None, order=None)
+                               sellers=None, sellers_at=None, sellers_error=None, order=None, addresses=[], addr_at=None)
+                if self.wproc is not None and self.wproc.poll() is None:   # buscaba en la otra red
+                    (self.st.get("watch") or {})["stopping"] = True
+                    self._kill(self.wproc.pid)
+                self.wproc, self.st["watch"] = None, None
             self.st["net"] = net
             self._save()
 
-    def state(self):
+    def state(self, view=False):
+        """view=True: lo pide la página. Mantiene viva la búsqueda de makers y crea la primera dirección si no hay."""
+        if view:
+            self.view()
         with self.lock:
             self._reap()
             if not self.st["job"]:
@@ -301,7 +336,9 @@ class Compra:
             return {"available": bool(b), "bin": b, "network": "testnet" if self.testnet() else "mainnet",
                     "deposit": self.st["deposit"], "balance": self.st["balance_sat"], "balance_total": self.st.get("balance_total"),
                     "balance_at": self.st["balance_at"],
-                    "sellers": self.st["sellers"], "sellers_at": self.st["sellers_at"], "sellers_error": self.st["sellers_error"],
+                    "sellers": self._sellers_view(), "sellers_at": self.st["sellers_at"], "sellers_error": self.st["sellers_error"],
+                    "addresses": [dict(a) for a in self.st["addresses"]], "addr_at": self.st["addr_at"],
+                    "watch": self._watch_view(),
                     "job": job, "last": last, "xmr_address": self.xmr_address(), "electrum": bool(self.electrum_urls()),
                     "withdraw": bool(self.withdraw_enabled()), "order": self.st["order"],
                     "history": self.st["history"][-100:][::-1], "settings": self.settings(),
@@ -314,8 +351,13 @@ class Compra:
         b = self.bin()
         if not b:
             raise CompraError("Falta la herramienta swap-compra en este nodo (ver Swaps → BTC → XMR)")
-        if kind in ("saldo", "compra", "reanudar", "reembolso", "retirar", "makers", "direccion") and not self.electrum_urls():
+        if not self.electrum_urls():
             raise CompraError("El ASB no tiene servidor Electrum (sin .onion) en config.toml")
+        with self.lock:
+            self._reap()
+            if self.st["job"]:
+                raise CompraError(f"Ya hay una orden en marcha: {KINDS.get(self.st['job']['kind'], self.st['job']['kind'])}")
+        self._watch_kill()          # un solo proceso de la herramienta: la búsqueda para y sigue luego
         with self.lock:
             self._reap()
             if self.st["job"]:
@@ -341,7 +383,7 @@ class Compra:
             return {"ok": True, "job": kind}
 
     def _wait(self, proc, kind, out_f):
-        limit = self.settings()["sellers_wait"] + 300 if kind == "makers" else TIMEOUTS.get(kind)
+        limit = TIMEOUTS.get(kind)
         t0 = time.time()
         log_f = Path(out_f).with_suffix(".log")
         tick = 0
@@ -349,8 +391,8 @@ class Compra:
             if kind in LONG and tick % 10 == 0:     # cada 2 s hasta dar con él
                 self._capture_swap_id(log_f)
             tick += 1
-            if kind == "direccion" and self._address(out_f):
-                time.sleep(1)           # ya la ha dado: no hace falta esperar a que cierre (se cuelga)
+            if (kind == "direccion" and self._address(out_f)) or (kind == "saldos" and self._json_list(out_f) is not None):
+                time.sleep(1)           # ya lo ha dado: no hace falta esperar a que cierre (se cuelga)
                 self._kill(proc.pid)
             elif limit and time.time() - t0 > limit:
                 self._kill(proc.pid)
@@ -358,6 +400,7 @@ class Compra:
         with self.lock:
             if self.proc is proc:
                 self._finish(proc.returncode)
+        self.watch_tick()           # la búsqueda de makers, si se paró por esta orden
 
     def _capture_swap_id(self, log_f):
         """El swap_id de una compra en cuanto sale en el registro («Starting buy_xmr»), leyendo desde el principio."""
@@ -378,13 +421,32 @@ class Compra:
                     self._save()
 
     @staticmethod
-    def _address(out_f):
+    def _address_info(out_f):
+        """La línea {"index": n, "address": "..."} de new-address (o {"address"} de deposit-address)."""
         try:
             for line in Path(out_f).read_text(errors="replace").splitlines():
-                a = json.loads(line).get("address") if line.strip().startswith("{") else None
-                if a:
-                    return str(a)
-        except (OSError, ValueError, AttributeError):
+                o = json.loads(line) if line.strip().startswith("{") else None
+                if isinstance(o, dict) and o.get("address"):
+                    i = o.get("index")
+                    return {"address": str(o["address"]), "index": i if isinstance(i, int) and not isinstance(i, bool) else None}
+        except (OSError, ValueError):
+            pass
+        return None
+
+    @classmethod
+    def _address(cls, out_f):
+        a = cls._address_info(out_f)
+        return a["address"] if a else None
+
+    @staticmethod
+    def _json_list(out_f):
+        try:
+            for line in Path(out_f).read_text(errors="replace").splitlines():
+                if line.strip().startswith("["):
+                    v = json.loads(line)
+                    if isinstance(v, list):
+                        return v
+        except (OSError, ValueError):
             pass
         return None
 
@@ -420,11 +482,6 @@ class Compra:
         if not j:
             return
         self.proc = None
-        out = ""
-        try:
-            out = Path(j["out_file"]).read_text(errors="replace")
-        except OSError:
-            pass
         log = self._tail(j["log_file"], 400)
         swap_id = j.get("swap_id") or next((e["fields"].get("swap_id") for e in log if e["fields"].get("swap_id")), None)
         err = next((e["msg"] for e in reversed(log) if e["level"] == "ERROR"), None)
@@ -433,16 +490,21 @@ class Compra:
                "stopped": bool(j.get("stopping"))}
         k = j["kind"]
         if k == "direccion":
-            a = self._address(j["out_file"])
+            a = self._address_info(j["out_file"])
             if a:   # se corta a propósito tras darla: cuenta como bien
-                self.st["deposit"], self.st["deposit_at"] = a, int(time.time())
-                try:
-                    self.on_deposit(a)   # a la libreta del panel, para poder enviarle BTC desde las carteras
-                except Exception:  # noqa: BLE001
-                    pass
+                self._add_address(a["address"], a["index"], select=True)
                 res["ok"], res["error"], res["code"] = True, None, 0
             else:
                 res["ok"], res["error"] = False, err or "La herramienta no devolvió la dirección"
+                if j.get("auto"):
+                    self.auto_addr_at = time.time()
+        if k == "saldos":
+            lst = self._json_list(j["out_file"])
+            if lst is None:
+                res["ok"], res["error"] = False, err or "La herramienta no dio las direcciones"
+            else:
+                self._merge_addresses(lst)
+                res["ok"], res["error"], res["code"] = True, None, 0
         if code == 0 and k == "saldo":
             # «Checked Bitcoin balance», balance = "BalanceSplit { total: N SAT, spendable: N SAT, reserved: N SAT }"
             bal = tot = None
@@ -460,15 +522,6 @@ class Compra:
                 res["ok"], res["error"] = False, "La herramienta no dio el saldo"
             else:
                 self.st["balance_sat"], self.st["balance_total"], self.st["balance_at"] = bal, tot, int(time.time())
-        if k == "makers":
-            try:
-                lst = json.loads(out.strip() or "null")
-                if not isinstance(lst, list):
-                    raise ValueError
-                self.st["sellers"] = [self._seller(x) for x in lst if isinstance(x, dict)]
-                self.st["sellers_at"], self.st["sellers_error"] = int(time.time()), None
-            except ValueError:
-                self.st["sellers_error"] = err or "La búsqueda no devolvió la lista de makers"
         if swap_id:
             res["swap_id"] = swap_id
         if k == "retirar":
@@ -500,6 +553,10 @@ class Compra:
                 else:
                     relaunch = o["fails"]
         self.st["stopped"] = self.st["stopped"][-200:]
+        if k in ("direccion", "saldos") and j.get("auto"):
+            self.st["last"], self.st["job"] = res, None     # las automáticas no llenan el historial
+            self._save()
+            return
         self.st["history"] = (self.st["history"] + [{**{k2: res.get(k2) for k2 in ("kind", "title", "started", "ended", "ok", "stopped", "swap_id", "error")},
                                                     **{k2: j.get(k2) for k2 in ("address", "sats", "peer_id", "max_price", "auto") if j.get(k2) is not None}}])[-100:]
         self.st["last"], self.st["job"] = res, None
@@ -532,6 +589,224 @@ class Compra:
         return {"peer_id": str(x.get("peer_id") or ""), "multiaddr": str(x.get("multiaddr") or ""),
                 "version": str(x.get("version") or "") or None,
                 "price": sats("price"), "min": sats("min_quantity"), "max": sats("max_quantity")}
+
+    # -------------------------------------------------------- direcciones ---
+    def _add_address(self, addr, index=None, select=False):
+        """Una dirección de la herramienta entra en la lista (y en la libreta del panel); select: pasa a ser la de depósito."""
+        lst = self.st["addresses"]
+        a = next((x for x in lst if x["address"] == addr), None)
+        if a is None:
+            a = {"index": index, "address": addr, "created_at": int(time.time())}
+            lst.append(a)
+        elif index is not None:
+            a["index"] = index
+        if select:
+            self.st["deposit"], self.st["deposit_at"] = addr, int(time.time())
+            try:
+                self.on_deposit(addr)   # a la libreta del panel, para poder enviarle BTC desde las carteras
+            except Exception:  # noqa: BLE001
+                pass
+        return a
+
+    def _merge_addresses(self, lst):
+        """list-addresses: [{index, address, used, balance_sat}] → saldo y uso de cada una (y las que creó la herramienta sola)."""
+        for x in lst:
+            if not isinstance(x, dict) or not x.get("address"):
+                continue
+            i = x.get("index")
+            a = self._add_address(str(x["address"]), i if isinstance(i, int) and not isinstance(i, bool) else None)
+            a["used"] = bool(x.get("used"))
+            b = x.get("balance_sat")
+            a["balance_sat"] = b if isinstance(b, int) and not isinstance(b, bool) else None
+        self.st["addresses"].sort(key=lambda a: (a.get("index") is None, a.get("index") or 0, a.get("created_at") or 0))
+        self.st["addr_at"] = int(time.time())
+
+    def choose_address(self, addr):
+        addr = str(addr or "").strip()
+        with self.lock:
+            if not any(a["address"] == addr for a in self.st["addresses"]):
+                raise CompraError("Esa dirección no es de la herramienta de compra")
+            self._add_address(addr, select=True)
+            self._save()
+        return {"ok": True, "deposit": addr}
+
+    def view(self):
+        """La página está abierta: la búsqueda de makers sigue (o empieza) y, si no hay dirección, se crea una."""
+        with self.lock:
+            self.wanted_until = time.time() + WATCH_IDLE
+            self._reap()
+            need_addr = (not self.st["job"] and not self.st["addresses"] and self.bin() and self.electrum_urls()
+                         and time.time() - self.auto_addr_at > AUTO_ADDR_RETRY)
+        if need_addr:
+            self.auto_addr_at = time.time()
+            try:
+                self._start("direccion", ["new-address"] + self._btc_opts(), {"auto": True})
+            except CompraError:
+                pass
+            return
+        self.watch_tick()
+
+    # ------------------------------------------------ búsqueda de makers ---
+    def merge_sellers(self, snapshot, now=None):
+        """Una foto de list-sellers --watch se junta con la lista guardada (por peer_id, con primera y última vez vista)."""
+        now = int(now or time.time())
+        old = {x["peer_id"]: x for x in self.st["sellers"] or [] if isinstance(x, dict) and x.get("peer_id")}
+        for raw in snapshot:
+            if not isinstance(raw, dict):
+                continue
+            x = self._seller(raw)
+            if not PEER_RE.match(x["peer_id"]):
+                continue
+            prev = old.get(x["peer_id"]) or {}
+            old[x["peer_id"]] = {**x, "first_seen": prev.get("first_seen") or now, "last_seen": now}
+        self.st["sellers"] = sorted((x for x in old.values() if now - (x.get("last_seen") or 0) <= SELLERS_KEEP),
+                                    key=lambda x: (x.get("price") or 0))
+        self.st["sellers_at"] = now
+
+    def _sellers_view(self):
+        if self.st["sellers"] is None:
+            return None
+        now = time.time()
+        return [dict(x, stale=now - (x.get("last_seen") or 0) > SELLERS_STALE) for x in self.st["sellers"]
+                if now - (x.get("last_seen") or 0) <= SELLERS_KEEP]
+
+    def _watch_view(self):
+        w = self.st.get("watch") or {}
+        running = self.wproc is not None and self.wproc.poll() is None
+        fresh = [x for x in self.st["sellers"] or [] if time.time() - (x.get("last_seen") or 0) <= SELLERS_STALE]
+        return {"running": running, "since": w.get("since") if running else None, "updated": w.get("updated"),
+                "count": len(fresh), "error": w.get("error"), "ended": w.get("ended"),
+                "wanted": time.time() < self.wanted_until, "paused": not running and bool(self.st["job"]) and time.time() < self.wanted_until,
+                "log": self._tail(w["log_file"], 8) if w.get("log_file") and (running or w.get("error")) else []}
+
+    def watch_wanted(self):
+        return time.time() < self.wanted_until
+
+    def watch_tick(self):
+        """Arranca la búsqueda si hace falta (página mirada hace poco, nada más en marcha) o la para si ya no se mira."""
+        with self.lock:
+            self._reap()
+            if self.wproc is not None and self.wproc.poll() is None:
+                if self.watch_wanted():
+                    return None
+            else:
+                if self.st["job"] or not self.watch_wanted() or time.time() - self.w_started < WATCH_RETRY:
+                    return None
+                return self._watch_start()
+        self._watch_kill()
+        return None
+
+    def _watch_start(self):
+        b = self.bin()
+        if not b or not self.electrum_urls():
+            return None
+        self._check_net()
+        jobs = self.dir / "registros"
+        jobs.mkdir(mode=0o700, parents=True, exist_ok=True)
+        jid = time.strftime("%Y%m%d-%H%M%S") + "-makers"
+        out_f, log_f = jobs / f"{jid}.out", jobs / f"{jid}.log"
+        cmd = self._base(b) + ["list-sellers", "--watch", "--enable-tor"] + self._btc_opts()
+        with open(out_f, "wb") as o, open(log_f, "wb") as e:
+            os.chmod(out_f, 0o600)
+            os.chmod(log_f, 0o600)
+            proc = subprocess.Popen(cmd, stdout=o, stderr=e, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(self.dir))
+        self.wproc, self.w_started = proc, time.time()
+        prev = self.st.get("watch") or {}
+        self.st["watch"] = {"pid": proc.pid, "since": int(time.time()), "updated": prev.get("updated"),
+                            "out_file": str(out_f), "log_file": str(log_f), "error": None}
+        self.st["sellers_error"] = None
+        self._save()
+        threading.Thread(target=self._watch_read, args=(proc, out_f, log_f), daemon=True).start()
+        return {"ok": True}
+
+    def _watch_read(self, proc, out_f, log_f):
+        """Lee las líneas {"t", "sellers"} según salen y las junta; al acabar, guarda por qué."""
+        pos, buf = 0, ""
+        while True:
+            alive = proc.poll() is None
+            try:
+                with open(out_f, "r", errors="replace") as f:
+                    f.seek(pos)
+                    chunk = f.read()
+                    pos = f.tell()
+            except OSError:
+                chunk = ""
+            buf += chunk
+            *lines, buf = buf.split("\n")
+            snaps = []
+            for line in lines:
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(o, dict) and isinstance(o.get("sellers"), list):
+                    snaps.append(o["sellers"])
+            if snaps:
+                with self.lock:
+                    if self.wproc is proc:
+                        for sn in snaps:
+                            self.merge_sellers(sn)
+                        self.st["watch"]["updated"] = int(time.time())
+                        self._save()
+            if not alive:
+                break
+            time.sleep(1)
+        with self.lock:
+            if self.wproc is not proc:
+                return
+            self.wproc = None
+            w = self.st.get("watch") or {}
+            w["pid"], w["ended"] = None, int(time.time())
+            if not w.pop("stopping", False):
+                err = next((e["msg"] for e in reversed(self._tail(str(log_f), 200)) if e["level"] == "ERROR"), None)
+                w["error"] = err or f"La búsqueda de makers se cortó (código {proc.returncode})"
+            self.st["watch"] = w
+            self._save()
+
+    def _watch_kill(self):
+        """Para la búsqueda de makers (y espera a que la herramienta suelte sus ficheros)."""
+        with self.lock:
+            proc = self.wproc
+            if proc is None or proc.poll() is not None:
+                return False
+            if self.st.get("watch"):
+                self.st["watch"]["stopping"] = True
+            self.w_started = 0       # parada a propósito: puede volver a arrancar en cuanto haga falta
+        self._kill(proc.pid)
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            pass
+        for _ in range(50):          # el lector la da por terminada
+            with self.lock:
+                if self.wproc is not proc:
+                    break
+            time.sleep(0.1)
+        return True
+
+    def watch_stop(self):
+        with self.lock:
+            self.wanted_until = 0
+        self._watch_kill()
+        return {"ok": True}
+
+    def watch_restart(self):
+        with self.lock:
+            self._reap()
+            if self.st["job"]:
+                raise CompraError(f"Ya hay una orden en marcha: {KINDS.get(self.st['job']['kind'], self.st['job']['kind'])}. "
+                                  "La búsqueda sigue sola cuando termine.")
+            if not self.bin():
+                raise CompraError("Falta la herramienta swap-compra en este nodo (ver Swaps → BTC → XMR)")
+            if not self.electrum_urls():
+                raise CompraError("El ASB no tiene servidor Electrum (sin .onion) en config.toml")
+            self.wanted_until = time.time() + WATCH_IDLE
+        self._watch_kill()
+        with self.lock:
+            self.w_started = 0
+            if self.st["job"]:
+                return {"ok": True}
+            return self._watch_start() or {"ok": True}
 
     def resume_pending(self, now=None):
         """Un paso del vigilante: si no hay orden en marcha, reanuda el swap sin terminar más antiguo que nadie haya
@@ -570,16 +845,26 @@ class Compra:
                 self.resume_pending()
             except Exception:  # noqa: BLE001  (el vigilante no se para nunca)
                 pass
+            try:
+                self.watch_tick()
+            except Exception:  # noqa: BLE001
+                pass
             time.sleep(every)
 
     def act(self, data):
         a = str(data.get("action") or "")
-        if a == "direccion":
-            return self._start("direccion", ["deposit-address"] + self._btc_opts())
+        if a in ("nueva_direccion", "direccion"):
+            return self._start("direccion", ["new-address"] + self._btc_opts())
+        if a == "elegir_direccion":
+            return self.choose_address(data.get("address"))
+        if a == "saldos":
+            return self._start("saldos", ["list-addresses"] + self._btc_opts())
         if a == "saldo":
             return self._start("saldo", ["balance"] + self._btc_opts())
-        if a == "makers":
-            return self._start("makers", ["list-sellers", "--enable-tor", "--wait-secs", str(self.settings()["sellers_wait"])] + self._btc_opts())
+        if a in ("buscar", "makers"):
+            return self.watch_restart()
+        if a == "parar":
+            return self.watch_stop()
         if a == "ajustes":
             return self.set_settings(data)
         if a == "compra":
@@ -657,7 +942,8 @@ class Compra:
         return r
 
     def settings(self):
-        return {**SETTINGS, **(self.st.get("settings") or {})}
+        saved = self.st.get("settings") or {}
+        return {k: saved.get(k, v) for k, v in SETTINGS.items()}
 
     def set_settings(self, data):
         s = self.settings()
@@ -669,13 +955,8 @@ class Compra:
                 if not 0 <= v <= 20:
                     raise ValueError
                 s["margin_pct"] = round(v, 2)
-            if "sellers_wait" in data:
-                v = int(data["sellers_wait"])
-                if not 30 <= v <= 600:
-                    raise ValueError
-                s["sellers_wait"] = v
         except (TypeError, ValueError):
-            raise CompraError("Ajuste no válido (margen de 0 a 20 %, búsqueda de 30 a 600 s)") from None
+            raise CompraError("Ajuste no válido (margen de 0 a 20 %)") from None
         with self.lock:
             self.st["settings"] = s
             self._save()

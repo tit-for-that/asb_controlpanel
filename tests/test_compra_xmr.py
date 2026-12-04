@@ -21,11 +21,35 @@ import json, os, sys, time
 args = sys.argv[1:]
 with open(os.environ["FAKE_ARGS"], "a") as f:
     f.write(json.dumps(args) + "\n")
-cmd = next(a for a in args if a in ("deposit-address", "balance", "list-sellers", "buy-xmr", "resume", "cancel-and-refund", "withdraw-btc"))
+cmd = next(a for a in args if a in ("deposit-address", "new-address", "list-addresses", "balance", "list-sellers", "buy-xmr", "resume",
+                                    "cancel-and-refund", "withdraw-btc"))
+d = args[args.index("-d") + 1]
+os.makedirs(d, exist_ok=True)
+n_file = os.path.join(d, "fake-addresses")
 log = lambda msg, **kw: print(json.dumps({"timestamp": "2026-12-03T20:00:00Z", "level": kw.pop("level", "INFO"), "fields": {"message": msg, **kw}}), file=sys.stderr, flush=True)
 if cmd == "deposit-address":
     print(json.dumps({"address": "tb1qj04dgrugxrpxsx6346mdxvv3t444am72cpu00j"}), flush=True)
     time.sleep(600)   # como la 5.1.0: se cuelga al cerrar la cartera Monero
+elif cmd == "new-address":
+    n = len(open(n_file).read().split()) if os.path.exists(n_file) else 0
+    with open(n_file, "a") as f:
+        f.write("tb1qfake{:03d}\n".format(n))
+    print(json.dumps({"index": n, "address": "tb1qfake{:03d}".format(n)}), flush=True)
+    time.sleep(600)
+elif cmd == "list-addresses":
+    addrs = open(n_file).read().split() if os.path.exists(n_file) else []
+    print(json.dumps([{"index": i, "address": a, "used": i == 0, "balance_sat": 5000 if i == 0 else 0} for i, a in enumerate(addrs)]
+                     + [{"index": 99, "address": "tb1qtoolmade", "used": True, "balance_sat": 0}]), flush=True)
+    time.sleep(600)
+elif cmd == "list-sellers" and "--watch" in args:
+    if os.environ.get("FAKE_WATCH_FAIL"):
+        log("Failed to create Tor client", level="ERROR")
+        sys.exit(1)
+    snaps = json.loads(os.environ.get("FAKE_SNAPS", "[]"))
+    for sn in snaps:
+        print(json.dumps({"t": int(time.time()), "sellers": sn}), flush=True)
+        time.sleep(0.2)
+    time.sleep(600)
 elif cmd == "balance":
     log("Checked Bitcoin balance", balance="BalanceSplit { total: 1300000 SAT, spendable: 1234567 SAT, reserved: 0 SAT }")
 elif cmd == "list-sellers":
@@ -53,11 +77,12 @@ class CompraTest(unittest.TestCase):
         b.chmod(0o755)
         self.args = self.tmp / "args.jsonl"
         self.env = {CX.BIN_ENV: str(b), "FAKE_ARGS": str(self.args)}
-        self.old = {k: os.environ.get(k) for k in list(self.env) + ["FAKE_SLEEP", "FAKE_FAIL"]}
+        self.old = {k: os.environ.get(k) for k in list(self.env) + ["FAKE_SLEEP", "FAKE_FAIL", "FAKE_SNAPS", "FAKE_WATCH_FAIL"]}
         os.environ.update(self.env)
         self.addCleanup(self._restore)
-        self.checked, self.recorded, self.enabled, self.net, self.reserved = [], [], True, "testnet", {}
+        self.checked, self.recorded, self.enabled, self.net, self.reserved, self.book = [], [], True, "testnet", {}, []
         self.c = self.new()
+        self.addCleanup(lambda: [c._watch_kill() for c in self.made])
 
     def _restore(self):
         for k, v in self.old.items():
@@ -66,12 +91,17 @@ class CompraTest(unittest.TestCase):
             else:
                 os.environ[k] = v
 
+    made = []
+
     def new(self, xmr=XMR):
-        return CX.Compra(self.tmp / "compra", self.tmp / "panel", network=lambda: self.net,
+        c = CX.Compra(self.tmp / "compra", self.tmp / "panel", network=lambda: self.net,
                          electrum_urls=lambda: ["ssl://electrum.example:50002"], monero_node=lambda: None,
                          xmr_address=lambda: xmr, check_withdraw=lambda a, s: self.checked.append((a, s)),
                          withdraw_enabled=lambda: self.enabled, record=self.recorded.append,
-                         reserve=self.reserved.__setitem__, release=lambda k: self.reserved.pop(k, None))
+                         reserve=self.reserved.__setitem__, release=lambda k: self.reserved.pop(k, None),
+                         on_deposit=self.book.append)
+        self.made = self.made + [c]
+        return c
 
     def wait(self, c=None):
         c = c or self.c
@@ -87,7 +117,7 @@ class CompraTest(unittest.TestCase):
     def test_deposit_address_and_balance(self):
         self.c.act({"action": "direccion"})
         st = self.wait()
-        self.assertEqual(st["deposit"], "tb1qj04dgrugxrpxsx6346mdxvv3t444am72cpu00j")
+        self.assertEqual(st["deposit"], "tb1qfake000")
         a = self.last_args()
         self.assertEqual(a[:4], ["--testnet", "-d", str(self.tmp / "compra" / "datos"), "--json"])
         self.c.act({"action": "saldo"})
@@ -96,13 +126,136 @@ class CompraTest(unittest.TestCase):
         # el estado se guarda: otro arranque del panel lo ve
         self.assertEqual(self.new().state()["deposit"], st["deposit"])
 
-    def test_sellers_in_sats(self):
-        self.c.act({"action": "makers"})
+    def until(self, cond, c=None, n=300):
+        for _ in range(n):
+            if cond():
+                return
+            time.sleep(0.05)
+        self.fail("no pasó")
+
+    def test_first_address_created_when_the_page_is_opened(self):
+        st = self.c.state(view=True)
+        self.assertEqual(st["job"]["kind"], "direccion")
         st = self.wait()
-        self.assertEqual(len(st["sellers"]), 2)
-        s = st["sellers"][0]
-        self.assertEqual((s["peer_id"], s["price"], s["min"], s["max"]), (PEER, 690000, 100000, 2000000))
-        self.assertIn("--enable-tor", self.last_args())
+        self.assertEqual((st["deposit"], [a["address"] for a in st["addresses"]]), ("tb1qfake000", ["tb1qfake000"]))
+        self.assertEqual(st["addresses"][0]["index"], 0)
+        self.assertEqual(self.book, ["tb1qfake000"])                      # a la libreta
+        self.assertIn("new-address", self.args.read_text())
+        self.assertEqual(st["history"], [])                                # la automática no llena el historial
+        self.c.watch_stop()
+        self.c.state(view=True)                                            # ya hay dirección: no se crea otra
+        self.c.watch_stop()
+        self.assertEqual(len(self.wait()["addresses"]), 1)
+
+    def test_new_and_choose_address(self):
+        self.c.act({"action": "nueva_direccion"})
+        self.wait()
+        self.c.act({"action": "nueva_direccion"})
+        st = self.wait()
+        self.assertEqual(st["deposit"], "tb1qfake001")                    # la nueva pasa a ser la de depósito
+        self.assertEqual([a["address"] for a in st["addresses"]], ["tb1qfake000", "tb1qfake001"])
+        self.c.act({"action": "elegir_direccion", "address": "tb1qfake000"})
+        self.assertEqual(self.c.state()["deposit"], "tb1qfake000")
+        self.assertEqual(self.book[-1], "tb1qfake000")
+        with self.assertRaises(CX.CompraError):                           # solo las de la herramienta
+            self.c.act({"action": "elegir_direccion", "address": "tb1qotra"})
+        self.assertEqual(self.new().state()["deposit"], "tb1qfake000")      # se guarda
+
+    def test_address_balances(self):
+        for _ in range(2):
+            self.c.act({"action": "nueva_direccion"})
+            self.wait()
+        self.c.act({"action": "saldos"})
+        st = self.wait()
+        self.assertTrue(st["last"]["ok"])
+        self.assertIn("list-addresses", self.last_args())
+        a = {x["address"]: x for x in st["addresses"]}
+        self.assertEqual((a["tb1qfake000"]["balance_sat"], a["tb1qfake000"]["used"]), (5000, True))
+        self.assertEqual((a["tb1qfake001"]["balance_sat"], a["tb1qfake001"]["used"]), (0, False))
+        self.assertIn("tb1qtoolmade", a)                                    # las que creó la herramienta también salen
+        self.assertEqual(st["deposit"], "tb1qfake001")                     # leer saldos no cambia la elegida
+        self.assertTrue(st["addr_at"])
+
+    def test_old_single_address_is_migrated(self):
+        d = self.tmp / "compra"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "estado.json").write_text(json.dumps({"deposit": "tb1qvieja", "deposit_at": 100, "net": "testnet",
+                                                   "settings": {"sellers_wait": 120, "margin_pct": 1}}))
+        st = self.new().state()
+        self.assertEqual((st["deposit"], st["addresses"]), ("tb1qvieja", [{"index": None, "address": "tb1qvieja", "created_at": 100}]))
+        self.assertEqual(st["settings"], {"auto_resume": True, "margin_pct": 1})   # el ajuste de la búsqueda suelta ya no existe
+
+    def seller(self, peer, price, mx=2000000):
+        return {"peer_id": peer, "multiaddr": f"/onion3/abc:9939/p2p/{peer}", "version": "5.1.0", "price_sat": price,
+                "min_quantity_sat": 100000, "max_quantity_sat": mx}
+
+    def test_watcher_merges_snapshots(self):
+        P2 = "12D3KooWB1PfzyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        os.environ["FAKE_SNAPS"] = json.dumps([[self.seller(PEER, 690000)], [self.seller(PEER, 691000), self.seller(P2, 680000, 0)]])
+        self.c.st["addresses"] = [{"index": 0, "address": "tb1qfake000", "created_at": 1}]   # ya hay dirección
+        self.c.state(view=True)
+        st = self.c.state()
+        self.assertTrue(st["watch"]["running"])
+        self.until(self.args.exists)
+        a = self.last_args()
+        self.assertEqual(a[4:7], ["list-sellers", "--watch", "--enable-tor"])
+        self.until(lambda: len(self.c.state()["sellers"] or []) == 2)
+        st = self.c.state()
+        s = {x["peer_id"]: x for x in st["sellers"]}
+        self.assertEqual((s[PEER]["price"], s[PEER]["min"], s[PEER]["max"]), (691000, 100000, 2000000))   # la última foto manda
+        self.assertFalse(s[PEER]["stale"])
+        self.assertEqual(st["watch"]["count"], 2)
+        self.c.watch_stop()
+        self.assertFalse(self.c.state()["watch"]["running"])
+        self.assertIsNone(self.c.state()["watch"]["error"])                 # parada a propósito: no es un error
+
+    def test_merge_stale_and_expiry(self):
+        P2 = "12D3KooWB1PfzyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        now = time.time()
+        self.c.merge_sellers([self.seller(PEER, 690000), self.seller(P2, 680000)], now - CX.SELLERS_KEEP + 60)
+        self.c.merge_sellers([self.seller(PEER, 690000)], now - 600)
+        self.c.merge_sellers([{"peer_id": "malo"}], now)
+        st = self.c.state()
+        s = {x["peer_id"]: x for x in st["sellers"]}
+        self.assertEqual(set(s), {PEER, P2})
+        self.assertTrue(s[PEER]["stale"] and s[P2]["stale"])               # sin contestar desde hace más de 5 min
+        self.assertEqual(s[PEER]["first_seen"], int(now - CX.SELLERS_KEEP + 60))
+        self.c.merge_sellers([self.seller(PEER, 700000)], now + 120)        # P2 pasa de las 24 h: se olvida
+        s = {x["peer_id"]: x for x in self.c.state()["sellers"]}
+        self.assertEqual(set(s), {PEER})
+        self.assertFalse(s[PEER]["stale"])
+
+    def test_watcher_paused_during_an_order_and_restarted(self):
+        os.environ["FAKE_SNAPS"] = json.dumps([[self.seller(PEER, 690000)]])
+        self.c.st["addresses"] = [{"index": 0, "address": "tb1qfake000", "created_at": 1}]
+        self.c.state(view=True)
+        self.until(lambda: self.c.state()["sellers"])
+        first = self.c.wproc.pid
+        os.environ["FAKE_SLEEP"] = "1"
+        self.c.act({"action": "compra", "peer_id": PEER, "max_price": "0.0069"})
+        self.assertFalse(CX._pid_alive(first))                             # un solo proceso de la herramienta
+        st = self.c.state()
+        self.assertTrue(st["watch"]["paused"] and not st["watch"]["running"])
+        with self.assertRaises(CX.CompraError):                           # buscar de nuevo, no mientras hay orden
+            self.c.act({"action": "buscar"})
+        self.wait()
+        self.until(lambda: self.c.state()["watch"]["running"])               # vuelve sola al terminar la orden
+        self.assertNotEqual(self.c.wproc.pid, first)
+        self.assertEqual(self.c.state()["history"][0]["kind"], "compra")
+
+    def test_watcher_stops_when_nobody_looks_and_reports_errors(self):
+        self.c.st["addresses"] = [{"index": 0, "address": "tb1qfake000", "created_at": 1}]
+        self.c.state(view=True)
+        self.assertTrue(self.c.state()["watch"]["running"])
+        self.c.wanted_until = time.time() - 1                              # 30 min sin mirar la página
+        self.c.watch_tick()
+        self.assertFalse(self.c.state()["watch"]["running"])
+        os.environ["FAKE_WATCH_FAIL"] = "1"
+        self.c.act({"action": "buscar"})
+        self.until(lambda: not self.c.state()["watch"]["running"] and self.c.state()["watch"]["error"])
+        self.assertIn("Tor", self.c.state()["watch"]["error"])
+        self.c.watch_tick()                                                 # no se relanza enseguida
+        self.assertFalse(self.c.state()["watch"]["running"])
 
     def test_buy_always_to_the_asb_address(self):
         self.c.act({"action": "compra", "peer_id": PEER, "multiaddr": f"/onion3/abc:9939/p2p/{PEER}", "max_price": "0.0069",
@@ -280,23 +433,34 @@ class CompraTest(unittest.TestCase):
 
     def test_settings_and_history(self):
         self.assertEqual(self.c.state()["settings"], CX.SETTINGS)
-        for bad in ({"margin_pct": "50"}, {"margin_pct": "x"}, {"sellers_wait": "5"}):
+        for bad in ({"margin_pct": "50"}, {"margin_pct": "x"}):
             with self.subTest(bad=bad), self.assertRaises(CX.CompraError):
                 self.c.act({"action": "ajustes", **bad})
-        self.c.act({"action": "ajustes", "auto_resume": False, "margin_pct": "1,5", "sellers_wait": "60"})
-        self.assertEqual(self.new().state()["settings"], {"auto_resume": False, "margin_pct": 1.5, "sellers_wait": 60})
-        self.c.act({"action": "makers"})
+        self.c.act({"action": "ajustes", "auto_resume": False, "margin_pct": "1,5"})
+        self.assertEqual(self.new().state()["settings"], {"auto_resume": False, "margin_pct": 1.5})
+        self.c.act({"action": "saldo"})
         self.wait()
-        a = self.last_args()
-        self.assertEqual(a[a.index("--wait-secs") + 1], "60")
         os.environ["FAKE_FAIL"] = "1"
         self._db({"Bob": {"BtcLocked": {}}})
         self.c.act({"action": "compra", "peer_id": PEER, "max_price": "0.0069"})
         self.wait()
         self.assertIsNone(self.c.resume_pending(time.time() + 99999))     # reanudar solo: desactivado
         h = self.c.state()["history"]
-        self.assertEqual([x["kind"] for x in h], ["compra", "makers"])     # lo más reciente primero
+        self.assertEqual([x["kind"] for x in h], ["compra", "saldo"])      # lo más reciente primero
         self.assertEqual((h[0]["ok"], h[0]["peer_id"], h[0]["max_price"]), (False, PEER, 690000))
+
+
+class PasswordTest(unittest.TestCase):
+    def test_free_actions_never_ask_for_the_password(self):
+        from unittest.mock import patch
+        import panel as app
+        for on in (True, False):
+            with self.subTest(asb_password=on), patch.object(app.PS, "get", return_value={"asb_password": on}):
+                for a in ("buscar", "parar", "nueva_direccion", "elegir_direccion", "saldos", "saldo"):
+                    self.assertFalse(app.needs_asb_password("/api/compra", {"action": a}), a)
+                for a in ("compra", "retirar", "reanudar", "reembolso", "detener", "ajustes", None):
+                    self.assertTrue(app.needs_asb_password("/api/compra", {"action": a}), a)
+                self.assertTrue(app.needs_asb_password("/api/withdraw", {"action": "send"}))
 
 
 class BinTest(unittest.TestCase):

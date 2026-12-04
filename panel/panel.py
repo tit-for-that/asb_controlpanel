@@ -2506,7 +2506,7 @@ _cbook = {"done": None}
 
 
 def _compra_state():
-    st = COMPRA.state()
+    st = COMPRA.state(view=True)
     m = ((status().get("rpc") or {}).get("methods") or {})
     res = lambda k: (m.get(k) or {}).get("result")  # noqa: E731
     xb = res("monero_balance")
@@ -2516,9 +2516,9 @@ def _compra_state():
     st["mine"] = (res("peer_id") or {}).get("peer_id")
     st["xmr"] = {"address": st.get("xmr_address"), "balance": xb.get("balance") if isinstance(xb, dict) else xb,
                  "unlocked": ((XP.snapshot().get("wallets") or {}).get("asb") or {}).get("unlocked")}
-    dep = st.get("deposit")
+    deps = {a["address"] for a in st.get("addresses") or []} | ({st["deposit"]} if st.get("deposit") else set())
     st["transfers"] = [dict(e, dir="sale") if e.get("from") == "compra-xmr" else dict(e, dir="entra") for e in WD.history(300)
-                       if e.get("kind") == "btc" and (e.get("from") == "compra-xmr" or (dep and e.get("address") == dep))][:100]
+                       if e.get("kind") == "btc" and (e.get("from") == "compra-xmr" or e.get("address") in deps)][:100]
     st["electrum_urls"] = _compra_electrum()
     # Para pintar los makers como en Mercado → Makers: precio de mercado, por dónde se llega y lo que dice el registro.
     st["market"] = LOGIDX.market[-1][1] if LOGIDX.market else None
@@ -3898,7 +3898,10 @@ _rot_lock = threading.Lock()
 
 def needs_asb_password(path, data):
     """Acciones que piden SIEMPRE la contraseña de asb-controller, aunque esté desactivada para el resto:
-    mover fondos, cambiar a dónde van, cambiar de wallet, ver claves y los ajustes del panel."""
+    mover fondos, cambiar a dónde van, cambiar de wallet, ver claves y los ajustes del panel.
+    Buscar makers y crear, elegir o ver el saldo de las direcciones de compra no la piden nunca: no mueven nada."""
+    if path == "/api/compra" and data.get("action") in CPX.FREE_ACTIONS:
+        return False
     if not PS.get()["asb_password"]:
         if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes", "/api/backup", "/api/backup/restore", "/api/config/raw",
                     "/api/compra", "/api/updates/apply"):
@@ -4871,6 +4874,11 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             if not addr:
                 return self._send(404, b"", "text/plain")
             return self._send(200, qr_svg("monero:" + addr), "image/svg+xml")
+        if path == "/api/qr/compra":    # la dirección de depósito elegida en Swaps → BTC → XMR
+            addr = COMPRA.st.get("deposit")
+            if not addr:
+                return self._send(404, b"", "text/plain")
+            return self._send(200, qr_svg("bitcoin:" + addr), "image/svg+xml")
         return self._send(404, b"not found", "text/plain")
 
     def _upload_backup(self):

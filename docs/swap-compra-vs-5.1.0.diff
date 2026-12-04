@@ -1,3 +1,129 @@
+diff --git a/bitcoin-wallet/src/wallet.rs b/bitcoin-wallet/src/wallet.rs
+index a0dacb4..a268880 100644
+--- a/bitcoin-wallet/src/wallet.rs
++++ b/bitcoin-wallet/src/wallet.rs
+@@ -159,6 +159,15 @@ pub struct ApolloOutputShape {
+     pub change_script_size: usize,
+ }
+ 
++/// A receive address of the wallet, see [`Wallet::revealed_addresses`].
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct RevealedAddress {
++    pub index: u32,
++    pub address: Address,
++    pub used: bool,
++    pub balance_sat: u64,
++}
++
+ /// This is our wrapper around a bdk wallet and a corresponding
+ /// bdk electrum client.
+ /// It unifies all the functionality we need when interacting
+@@ -1704,6 +1713,49 @@ where
+         Ok(address)
+     }
+ 
++    /// Always reveals a fresh receive address (even if earlier ones are still unused)
++    /// and persists it, so it is never handed out twice. Returns its index and the address.
++    pub async fn reveal_next_address(&self) -> Result<(u32, Address)> {
++        let mut wallet = self.wallet.lock().await;
++        let info = wallet.reveal_next_address(KeychainKind::External);
++
++        let mut persister = self.persister.lock().await;
++        wallet.persist(&mut persister)?;
++
++        Ok((info.index, info.address))
++    }
++
++    /// All receive (external) addresses revealed so far, with whether they were ever
++    /// used and the value of their unspent outputs (confirmed and unconfirmed).
++    /// Sync the wallet first for up-to-date values.
++    pub async fn revealed_addresses(&self) -> Result<Vec<RevealedAddress>> {
++        let wallet = self.wallet.lock().await;
++        let Some(last) = wallet.derivation_index(KeychainKind::External) else {
++            return Ok(Vec::new());
++        };
++
++        let mut by_script: HashMap<ScriptBuf, u64> = HashMap::new();
++        for utxo in wallet.list_unspent() {
++            if utxo.keychain == KeychainKind::External {
++                *by_script.entry(utxo.txout.script_pubkey.clone()).or_default() +=
++                    utxo.txout.value.to_sat();
++            }
++        }
++
++        Ok((0..=last)
++            .map(|index| {
++                let address = wallet.peek_address(KeychainKind::External, index).address;
++                let script = address.script_pubkey();
++                RevealedAddress {
++                    index,
++                    used: wallet.spk_index().is_used(KeychainKind::External, index),
++                    balance_sat: by_script.get(&script).copied().unwrap_or(0),
++                    address,
++                }
++            })
++            .collect())
++    }
++
+     /// Builds a partially signed transaction that sends
+     /// the given amount to the given address.
+     /// The fee is calculated based on the weight of the transaction
+diff --git a/swap/src/cli/api.rs b/swap/src/cli/api.rs
+index 46c860b..0a69597 100644
+--- a/swap/src/cli/api.rs
++++ b/swap/src/cli/api.rs
+@@ -633,12 +633,11 @@ mod builder {
+                 let tauri_handle = self.tauri_handle.clone();
+                 async move {
+                     let unbootstrapped_tor_client = if self.tor {
+-                        match create_tor_client(&base_data_dir).await.inspect_err(|err| {
+-                            tracing::warn!(%err, "Failed to create Tor client. We will continue without Tor");
+-                        }) {
+-                            Ok(client) => Some(client),
+-                            Err(_) => None,
+-                        }
++                        Some(
++                            create_tor_client(&base_data_dir)
++                                .await
++                                .context("Failed to create Tor client")?,
++                        )
+                     } else {
+                         tracing::warn!("Internal Tor client not enabled, skipping initialization");
+                         None
+@@ -671,11 +670,9 @@ mod builder {
+                             if let Some(tor_client) = unbootstrapped_tor_client {
+                                 bootstrap_tor_client(tor_client.clone(), tauri_handle.clone())
+                                     .await
+-                                    .inspect_err(|err| {
+-                                        tracing::warn!(%err, "Failed to bootstrap Tor client. It will remain unbootstrapped");
+-                                    })
+-                                    .ok();
++                                    .context("Failed to bootstrap Tor client")?;
+                             }
++                            anyhow::Ok(())
+                         }
+                     }));
+ 
+@@ -919,6 +916,9 @@ mod builder {
+                 }
+             }
+ 
++            // Wait for Tor before starting the libp2p event loop.
++            bootstrap_tor_client_task.await??;
++
+             // Initialize persistent EventLoop
+             if let Some(wallet) = bitcoin_wallet.clone() {
+                 let namespace = XmrBtcNamespace::from_is_testnet(self.is_testnet);
+@@ -989,9 +989,6 @@ mod builder {
+                     Some(EventLoopState::new(event_loop_handle, event_loop_task));
+             }
+ 
+-            // Wait for Tor client to fully bootstrap
+-            bootstrap_tor_client_task.await?;
+-
+             Ok(())
+         }
+     }
 diff --git a/swap/src/cli/api/request.rs b/swap/src/cli/api/request.rs
 index 072f77d..0a8ab24 100644
 --- a/swap/src/cli/api/request.rs
@@ -100,7 +226,7 @@ index 072f77d..0a8ab24 100644
                  Box::new(async move {
                      let details = SelectMakerDetails {
 diff --git a/swap/src/cli/command.rs b/swap/src/cli/command.rs
-index 37b338a..7dd9969 100644
+index 37b338a..ebeb4b9 100644
 --- a/swap/src/cli/command.rs
 +++ b/swap/src/cli/command.rs
 @@ -1,12 +1,17 @@
@@ -123,7 +249,7 @@ index 37b338a..7dd9969 100644
  use std::ffi::OsString;
  use std::path::PathBuf;
  use std::sync::Arc;
-@@ -23,6 +28,46 @@ const DEFAULT_ELECTRUM_RPC_URL: &str = "ssl://blockstream.info:700";
+@@ -23,8 +28,97 @@ const DEFAULT_ELECTRUM_RPC_URL: &str = "ssl://blockstream.info:700";
  pub const DEFAULT_ELECTRUM_RPC_URL_TESTNET: &str = "tcp://electrum.blockstream.info:60001";
  
  const DEFAULT_BITCOIN_CONFIRMATION_TARGET: u16 = 1;
@@ -169,8 +295,59 @@ index 37b338a..7dd9969 100644
 +}
  pub const DEFAULT_BITCOIN_CONFIRMATION_TARGET_TESTNET: u16 = 1;
  
++/// The quotes as the JSON objects `list-sellers` prints.
++fn sellers_json(quotes: &[crate::cli::QuoteWithAddress]) -> Vec<serde_json::Value> {
++    quotes
++        .iter()
++        .map(|q| {
++            json!({
++                "peer_id": q.peer_id.to_string(),
++                "multiaddr": q.multiaddr.to_string(),
++                "price": q.quote.price.to_btc(),
++                "min_quantity": q.quote.min_quantity.to_btc(),
++                "max_quantity": q.quote.max_quantity.to_btc(),
++                "price_sat": q.quote.price.to_sat(),
++                "min_quantity_sat": q.quote.min_quantity.to_sat(),
++                "max_quantity_sat": q.quote.max_quantity.to_sat(),
++                "version": q.version.as_ref().map(|v| v.to_string()),
++            })
++        })
++        .collect()
++}
++
++/// Stores the address of every maker that sent a quote, so later runs dial it right away.
++async fn remember_sellers(
++    db: &Arc<dyn crate::protocol::Database + Send + Sync>,
++    quotes: &[crate::cli::QuoteWithAddress],
++    stored: &mut std::collections::HashSet<(PeerId, Multiaddr)>,
++) {
++    for q in quotes {
++        let key = (q.peer_id, q.multiaddr.clone());
++        if stored.contains(&key) {
++            continue;
++        }
++        match db.insert_address(q.peer_id, q.multiaddr.clone()).await {
++            Ok(()) => {
++                stored.insert(key);
++            }
++            Err(error) => tracing::warn!(%error, peer_id = %q.peer_id, "Failed to store the maker address"),
++        }
++    }
++}
++
++/// Prints one line of JSON and flushes it at once (stdout may be a file).
++fn print_line(value: &serde_json::Value) {
++    use std::io::Write as _;
++    let mut out = std::io::stdout().lock();
++    let _ = writeln!(out, "{value}");
++    let _ = out.flush();
++}
++
++
  /// Represents the result of parsing the command-line parameters.
-@@ -200,6 +245,154 @@ async fn apply_defaults(
+ 
+ #[derive(Debug)]
+@@ -200,6 +294,202 @@ async fn apply_defaults(
  
              MoneroRecoveryArgs { swap_id }.request(context).await?;
          }
@@ -188,6 +365,7 @@ index 37b338a..7dd9969 100644
 +        CliCommand::ListSellers {
 +            rendezvous_point,
 +            wait_secs,
++            watch,
 +            tor,
 +            bitcoin,
 +        } => {
@@ -204,31 +382,78 @@ index 37b338a..7dd9969 100644
 +                .await?;
 +
 +            let event_loop_handle = context.try_get_event_loop_handle().await?;
-+            let quotes_rx = event_loop_handle.cached_quotes();
++            let mut quotes_rx = event_loop_handle.cached_quotes();
++            let db = context.try_get_db().await?;
++            let mut stored = std::collections::HashSet::new();
 +
-+            tracing::info!(wait_secs, "Waiting for makers to be discovered and to send quotes");
-+            tokio::time::sleep(std::time::Duration::from_secs(wait_secs)).await;
++            if !watch {
++                tracing::info!(wait_secs, "Waiting for makers to be discovered and to send quotes");
++                tokio::time::sleep(std::time::Duration::from_secs(wait_secs)).await;
 +
-+            let quotes = quotes_rx.borrow().clone();
-+            let sellers: Vec<serde_json::Value> = quotes
-+                .iter()
-+                .map(|q| {
++                let quotes = quotes_rx.borrow().clone();
++                remember_sellers(&db, &quotes, &mut stored).await;
++                let sellers = sellers_json(&quotes);
++                tracing::info!(count = sellers.len(), "Makers with a quote");
++                println!("{}", serde_json::Value::Array(sellers));
++                return Ok(());
++            }
++
++            tracing::info!("Watching for makers until stopped");
++            loop {
++                let quotes = quotes_rx.borrow_and_update().clone();
++                remember_sellers(&db, &quotes, &mut stored).await;
++                let sellers = sellers_json(&quotes);
++                tracing::debug!(count = sellers.len(), "Makers with a quote");
++                print_line(&json!({
++                    "t": std::time::SystemTime::now()
++                        .duration_since(std::time::UNIX_EPOCH)
++                        .map(|d| d.as_secs())
++                        .unwrap_or_default(),
++                    "sellers": sellers,
++                }));
++
++                match tokio::time::timeout(std::time::Duration::from_secs(30), quotes_rx.changed()).await {
++                    Ok(Ok(())) | Err(_) => {}
++                    Ok(Err(_)) => bail!("The event loop stopped"),
++                }
++            }
++        }
++        CliCommand::NewAddress { bitcoin } => {
++            ContextBuilder::new(is_testnet)
++                .with_bitcoin(bitcoin)
++                .with_data_dir(data)
++                .with_json(json)
++                .build(context.clone())
++                .await?;
++
++            let wallet = context.try_get_bitcoin_wallet().await?;
++            let (index, address) = wallet.reveal_next_address().await?;
++            print_line(&json!({ "index": index, "address": address.to_string() }));
++        }
++        CliCommand::ListAddresses { bitcoin } => {
++            ContextBuilder::new(is_testnet)
++                .with_bitcoin(bitcoin)
++                .with_data_dir(data)
++                .with_json(json)
++                .build(context.clone())
++                .await?;
++
++            let wallet = context.try_get_bitcoin_wallet().await?;
++            wallet.sync().await.context("Failed to sync the internal Bitcoin wallet")?;
++            let addresses: Vec<serde_json::Value> = wallet
++                .revealed_addresses()
++                .await?
++                .into_iter()
++                .map(|a| {
 +                    json!({
-+                        "peer_id": q.peer_id.to_string(),
-+                        "multiaddr": q.multiaddr.to_string(),
-+                        "price": q.quote.price.to_btc(),
-+                        "min_quantity": q.quote.min_quantity.to_btc(),
-+                        "max_quantity": q.quote.max_quantity.to_btc(),
-+                        "price_sat": q.quote.price.to_sat(),
-+                        "min_quantity_sat": q.quote.min_quantity.to_sat(),
-+                        "max_quantity_sat": q.quote.max_quantity.to_sat(),
-+                        "version": q.version.as_ref().map(|v| v.to_string()),
++                        "index": a.index,
++                        "address": a.address.to_string(),
++                        "used": a.used,
++                        "balance_sat": a.balance_sat,
 +                    })
 +                })
 +                .collect();
-+
-+            tracing::info!(count = sellers.len(), "Makers with a quote");
-+            println!("{}", serde_json::Value::Array(sellers));
++            print_line(&serde_json::Value::Array(addresses));
 +        }
 +        CliCommand::BuyXmr {
 +            seller_peer_id,
@@ -325,12 +550,22 @@ index 37b338a..7dd9969 100644
      }
      Ok(())
  }
-@@ -320,6 +513,86 @@ enum CliCommand {
+@@ -320,6 +610,102 @@ enum CliCommand {
          #[structopt(flatten)]
          swap_id: SwapId,
      },
 +    /// Prints a new address of the internal Bitcoin wallet as JSON: {"address": "..."}
 +    DepositAddress {
++        #[structopt(flatten)]
++        bitcoin: Bitcoin,
++    },
++    /// Reveals a new address of the internal Bitcoin wallet: {"index": n, "address": "..."}
++    NewAddress {
++        #[structopt(flatten)]
++        bitcoin: Bitcoin,
++    },
++    /// Syncs the internal Bitcoin wallet and lists its receive addresses as JSON
++    ListAddresses {
 +        #[structopt(flatten)]
 +        bitcoin: Bitcoin,
 +    },
@@ -348,6 +583,12 @@ index 37b338a..7dd9969 100644
 +            help = "How long to collect quotes before printing them"
 +        )]
 +        wait_secs: u64,
++
++        #[structopt(
++            long = "watch",
++            help = "Keep running and print one JSON line {\"t\", \"sellers\"} whenever the quotes change (at least every 30 s)"
++        )]
++        watch: bool,
 +
 +        #[structopt(flatten)]
 +        tor: Tor,
@@ -412,3 +653,18 @@ index 37b338a..7dd9969 100644
  }
  
  #[derive(structopt::StructOpt, Debug, PartialEq, Default)]
+diff --git a/swap/src/cli/transport.rs b/swap/src/cli/transport.rs
+index d73cd9d..226f09e 100644
+--- a/swap/src/cli/transport.rs
++++ b/swap/src/cli/transport.rs
+@@ -65,9 +65,7 @@ fn new_dns_transport(
+ /// - Establish TCP connections
+ /// - Resolve DNS entries
+ /// - Dial websocket addresses (ws), including over Tor
+-/// - Dial onion-addresses through a running Tor daemon by connecting to the
+-///   socks5 port. If the port is not given, we will fall back to the regular
+-///   TCP transport.
++/// - Dial onion addresses through the embedded Arti client where enabled.
+ pub fn new(
+     identity: &identity::Keypair,
+     maybe_tor_client: Option<Arc<TorClient<TokioRustlsRuntime>>>,
