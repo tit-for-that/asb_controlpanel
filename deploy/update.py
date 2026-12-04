@@ -1,0 +1,110 @@
+"""Instala una publicación estable oficial. systemd serializa las solicitudes."""
+import ctypes
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import time
+import urllib.request
+
+ROOT = Path("/opt/atomic-market")
+STATE = Path("/var/lib/atomic-market-updater")
+REPO = "tit-for-that/asb_controlpanel"
+ASSET = "atomic-market-amd64.tar.gz"
+
+
+def version(tag):
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        raise ValueError("La versión solicitada no es estable.")
+    return tuple(map(int, tag[1:].split(".")))
+
+
+def status(tag, phase, message):
+    tmp = STATE / "status.tmp"
+    tmp.write_text(json.dumps(dict(tag=tag, phase=phase, message=message)))
+    tmp.replace(STATE / "status.json")
+
+
+def exchange(a, b):
+    # Intercambio atómico de dos directorios del mismo sistema de archivos Linux.
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(-100, os.fsencode(a), -100, os.fsencode(b), 2):
+        raise OSError(ctypes.get_errno(), "No se pudo intercambiar la instalación")
+
+
+def check_swaps():
+    result = subprocess.run(["runuser", "-u", "atomic-market", "--", "env",
+                    "HOME=/var/lib/atomic-market", "ASB_SERVICE_MANAGER=supervisor",
+                    "/usr/bin/python3", "-I", "-c",
+                    "import sys; sys.path.insert(0,'/var/lib/atomic-market/panel'); "
+                    "import panel; panel.restart_check_only()"], capture_output=True, timeout=40)
+    if result.returncode:
+        raise ValueError("Hay swaps en curso o ASB no ha podido confirmar su estado.")
+
+
+def apply(tag):
+    if version(tag) <= version((ROOT / "deploy/VERSION").read_text().strip()):
+        raise ValueError("La versión solicitada ya está instalada.")
+    api = f"https://api.github.com/repos/{REPO}/releases/latest"
+    with urllib.request.urlopen(api, timeout=30) as response:
+        release = json.load(response)
+    if release["tag_name"] != tag or release["draft"] or release["prerelease"]:
+        raise ValueError("La publicación ha cambiado. Vuelve a comprobar las actualizaciones.")
+    asset = next((a for a in release["assets"] if a["name"] == ASSET), {})
+    digest = asset.get("digest") or ""
+    if not re.fullmatch("sha256:[0-9a-f]{64}", digest):
+        raise ValueError("GitHub todavía no ha publicado el paquete con su SHA-256.")
+    with tempfile.TemporaryDirectory(dir=ROOT.parent) as directory:
+        stage = Path(directory)
+        archive = stage / ASSET
+        url = f"https://github.com/{REPO}/releases/download/{tag}/{ASSET}"
+        with urllib.request.urlopen(url, timeout=90) as response, archive.open("wb") as out:
+            shutil.copyfileobj(response, out)
+        with archive.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != digest[7:]:
+                raise ValueError("El paquete descargado no coincide con la suma de GitHub.")
+        with tarfile.open(archive) as tar:
+            if any(not (m.isfile() or m.isdir()) for m in tar):
+                raise ValueError("El paquete contiene entradas inesperadas.")
+            tar.extractall(stage, filter="data")
+        package = stage / "package"
+        if (package / "deploy/VERSION").read_text().strip() != tag:
+            raise ValueError("La versión del paquete no coincide.")
+        conf = package / "deploy/supervisord.conf"
+        conf.write_text(conf.read_text().replace("stdout_logfile=/dev/stdout", "stdout_logfile=/var/lib/atomic-market/panel.log")
+                        .replace("stdout_logfile_maxbytes=0", "stdout_logfile_maxbytes=2MB"))
+        check_swaps()
+        status(tag, "applying", "Aplicando la actualización y reiniciando el servicio…")
+        exchange(ROOT, package)
+        try:
+            subprocess.run(["systemctl", "restart", "atomic-market.service"], check=True, timeout=150)
+            for _ in range(60):
+                time.sleep(1)
+                probe = subprocess.run(["runuser", "-u", "atomic-market", "--", "supervisorctl",
+                                        "-c", str(ROOT / "deploy/supervisord.conf"), "status", "panel", "asb"],
+                                       capture_output=True, text=True, timeout=10)
+                if probe.returncode == 0 and probe.stdout.count("RUNNING") == 2:
+                    return
+            raise RuntimeError("El servicio no ha completado el arranque.")
+        except Exception:
+            exchange(ROOT, package)
+            subprocess.run(["systemctl", "restart", "atomic-market.service"], check=True)
+            raise RuntimeError("Falló el arranque. Se ha restaurado la versión anterior.") from None
+
+
+if __name__ == "__main__":
+    with (STATE / "request").open() as f:
+        tag = f.read(64).strip()
+    try:
+        version(tag)
+        status(tag, "downloading", "Descargando y verificando el paquete…")
+        apply(tag)
+        status(tag, "done", "Actualización instalada.")
+    except Exception as exc:
+        status(tag, "error", str(exc))
+        raise

@@ -1,0 +1,8 @@
+[Unit]
+Description=Solicitud de actualización desde Atomic Market
+
+[Path]
+PathChanged=/var/lib/atomic-market-updater/request
+
+[Install]
+WantedBy=multi-user.target

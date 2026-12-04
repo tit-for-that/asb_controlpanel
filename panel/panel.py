@@ -3630,97 +3630,81 @@ def _plan_or_error(word):
 KIND_NAMES = {"peer": "Peer ID", "onion": ".onion", "btc": "Bitcoin", "xmr": "Monero"}
 
 # ---------------------------------------------------------------- updates ---
-UPDATES_CACHE = HERE / "updates-cache.json"
-RELEASES_URL = "https://api.github.com/repos/eigenwallet/core/releases?per_page=15"
-RELEASES_PAGE = "https://github.com/eigenwallet/core/releases"
+UPDATES_CACHE = HERE / "atomic-market-releases.json"
+RELEASES_PAGE = "https://github.com/tit-for-that/asb_controlpanel/releases"
+RELEASES_URL = "https://api.github.com/repos/tit-for-that/asb_controlpanel/releases/latest"
+RELEASE_VERSION = Path("/opt/atomic-market/deploy/VERSION")
+UPDATE_STATE = Path("/var/lib/atomic-market-updater")
+_release_lock = threading.Lock()
+_update_lock = threading.Lock()
 
 
-def ver_tuple(v):
-    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)", str(v or ""))
-    return tuple(int(x) for x in m.groups()) if m else None
-
-
-def installed_versions():
-    out = {}
-    for name, cmd in (("asb", [ASB_BIN, "--version"]), ("orchestrator", [os.environ.get("ORCHESTRATOR_BIN", str(ASB_HOME / "orchestrator")), "--version"])):
-        try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
-            m = re.search(r"(\d+\.\d+\.\d+)", r.stdout + r.stderr)
-            out[name] = m.group(1) if m else None
-        except Exception:  # noqa: BLE001
-            out[name] = None
-    return out
-
-
-# Claves que una versión nueva ya no acepta (el ASB no arranca si siguen en config.toml).
-REMOVED_KEYS = {
-    (5, 0, 6): ["maker.price_ticker_rest_url_kucoin", "maker.price_ticker_source_kucoin_enabled"],
-}
-
-
-def config_blockers(target):
-    """Claves del config actual que impedirían arrancar la versión `target`."""
-    import tomllib
-    try:
-        cfg = tomllib.loads(CONFIG_FILE.read_text())
-    except Exception:  # noqa: BLE001
-        return []
-    found = []
-    for ver, keys in REMOVED_KEYS.items():
-        if target and ver <= target:
-            for k in keys:
-                o = cfg
-                for part in k.split("."):
-                    o = o.get(part) if isinstance(o, dict) else None
-                if o is not None:
-                    found.append({"key": k, "since": ".".join(map(str, ver))})
-    return found
+def ver_tuple(tag):
+    match = re.fullmatch(r"v([0-9]+)\.([0-9]+)\.([0-9]+)", str(tag))
+    return tuple(map(int, match.groups())) if match else None
 
 
 def updates_data(force=False):
-    cache = {}
+    with _release_lock:
+        try:
+            cache = json.loads(UPDATES_CACHE.read_text())
+        except (OSError, ValueError):
+            cache = {}
+        ttl = 60 if cache.get("error") else 3600
+        if force or time.time() - cache.get("checked", 0) > ttl:
+            try:
+                req = urllib.request.Request(RELEASES_URL, headers={"User-Agent": "Atomic-Market"})
+                with urllib.request.urlopen(req, timeout=15) as response:
+                    release = json.load(response)
+                tag = release["tag_name"]
+                if not ver_tuple(tag) or release["prerelease"] or release["draft"]:
+                    raise ValueError("GitHub no indica una versión estable.")
+                ready = any(a["name"] == "atomic-market-amd64.tar.gz" and
+                            re.fullmatch(r"sha256:[a-f0-9]{64}", a.get("digest") or "")
+                            for a in release.get("assets", []))
+                cache = {"latest": {"tag": tag, "ready": ready, "notes": (release.get("body") or "")[:20000]}}
+            except (OSError, ValueError, KeyError) as exc:
+                cache["error"] = str(exc)[:200]
+            cache["checked"] = int(time.time())
+            tmp = UPDATES_CACHE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(cache))
+            tmp.replace(UPDATES_CACHE)
     try:
-        cache = json.loads(UPDATES_CACHE.read_text())
+        installed = RELEASE_VERSION.read_text().strip()
+    except OSError:
+        installed = None
+    latest = cache.get("latest") or {}
+    current = ver_tuple(installed)
+    newer = bool(current and ver_tuple(latest.get("tag")) and ver_tuple(latest["tag"]) > current)
+    request = UPDATE_STATE / "request"
+    job = {}
+    try:
+        status_file = UPDATE_STATE / "status.json"
+        job = json.loads(status_file.read_text())
+        if job.get("phase") in ("downloading", "applying") and time.time() - status_file.stat().st_mtime > 960:
+            job = {"phase": "error", "message": "La actualización se interrumpió. Vuelve a comprobar la versión."}
     except (OSError, ValueError):
         pass
-    if force or time.time() - cache.get("checked", 0) > 3600:
-        try:
-            req = urllib.request.Request(RELEASES_URL, headers={"Accept": "application/vnd.github+json", "User-Agent": "asb-panel"})
-            with urllib.request.urlopen(req, timeout=20) as r:
-                rel = json.loads(r.read().decode())
-            keep = []
-            for x in rel:
-                if x.get("draft"):
-                    continue
-                tag = x.get("tag_name", "")
-                assets = {a["name"]: a["browser_download_url"] for a in x.get("assets", [])}
-                keep.append({
-                    "tag": tag, "name": x.get("name") or tag, "published": x.get("published_at"),
-                    "prerelease": bool(x.get("prerelease")), "url": x.get("html_url"),
-                    "notes": (x.get("body") or "")[:20000],
-                    "asb_tar": assets.get(f"asb_{tag}_Linux_x86_64.tar"),
-                    "asb_asc": assets.get(f"asb_{tag}_Linux_x86_64.tar.asc"),
-                    "ctl_tar": assets.get(f"asb-controller_{tag}_Linux_x86_64.tar"),
-                    "orch_tar": assets.get(f"orchestrator_{tag}_Linux_x86_64.tar"),
-                })
-            cache = {"checked": int(time.time()), "releases": keep, "error": None}
-        except Exception as e:  # noqa: BLE001
-            cache["error"] = str(e)[:200]
-            cache.setdefault("checked", 0)
-        tmp = UPDATES_CACHE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(cache))
-        os.replace(tmp, UPDATES_CACHE)
-    inst = installed_versions()
-    cur = ver_tuple(inst.get("asb"))
-    stable = [r for r in cache.get("releases", []) if not r["prerelease"] and ver_tuple(r["tag"])]
-    latest = max(stable, key=lambda r: ver_tuple(r["tag"]), default=None)
-    newer = [r for r in stable if cur and ver_tuple(r["tag"]) > cur]
-    newer.sort(key=lambda r: ver_tuple(r["tag"]), reverse=True)
-    blockers = config_blockers(ver_tuple(newer[0]["tag"])) if newer else []
-    return {"installed": inst, "config_file": str(CONFIG_FILE), "asb_bin": ASB_BIN, "latest": latest, "newer": newer, "update_available": bool(newer), "config_blockers": blockers,
-            "platform": SVC.platform(), "commands": SVC.commands(SERVICE),
-            "checked": cache.get("checked"), "error": cache.get("error"), "releases_page": RELEASES_PAGE,
-            "preview": next((r for r in cache.get("releases", []) if r["prerelease"]), None)}
+    if request.exists():
+        last = request.stat().st_mtime
+        status_file = UPDATE_STATE / "status.json"
+        if time.time() - last < 60 and (not status_file.exists() or last > status_file.stat().st_mtime) and request.stat().st_size:
+            job = {"phase": "queued", "message": "Actualización solicitada…"}
+    native = os.access(request, os.W_OK)
+    return {**cache, "installed": installed, "update_available": newer, "native": native,
+            "docker": Path("/.dockerenv").exists(), "job": job, "releases_page": RELEASES_PAGE,
+            "can_update": bool(native and newer and latest.get("ready") and not cache.get("error")
+                               and job.get("phase") not in ("queued", "downloading", "applying"))}
+
+
+def request_update(tag):
+    with _update_lock:
+        state = updates_data(force=True)
+        if not state["can_update"] or tag != state["latest"]["tag"]:
+            raise EditError("La actualización no está disponible. Vuelve a comprobar la versión.")
+        restart_check_only()
+        (UPDATE_STATE / "request").write_text(tag + "\n")
+    return {"message": "Actualización solicitada."}
 
 
 # ---------------------------------------------------------------- avisos ---
@@ -3849,7 +3833,7 @@ def needs_asb_password(path, data):
     mover fondos, cambiar a dónde van, cambiar de wallet, ver claves y los ajustes del panel."""
     if not PS.get()["asb_password"]:
         if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes", "/api/backup", "/api/backup/restore", "/api/config/raw",
-                    "/api/compra"):
+                    "/api/compra", "/api/updates/apply"):
             return True
         if path == "/api/identity" and data.get("action") in ("use_wallet", "use_internal_btc", "reveal", "trash", "fix_height"):
             return True
@@ -4821,6 +4805,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return None
             if path == "/api/redeem-address":
                 return self._json(200, set_redeem_address(str(data.get("address") or "").strip()))
+            if path == "/api/updates/apply":
+                return self._json(202, request_update(data.get("tag")))
             if path == "/api/restart":
                 return self._json(200, restart_asb(bool(data.get("force"))))
             if path == "/api/grant-mercy":

@@ -39,13 +39,13 @@
     });
     nav.addEventListener("focusout", e => { if (!nav.contains(e.relatedTarget)) close(); });
   }
-  // Marca "Updates ●" (y el grupo Configuración) si hay versión nueva del ASB (la comprobación está en caché en el servidor).
+  // Marca "Updates ●" (y el grupo Configuración) si hay versión nueva de Atomic Market (la comprobación está en caché en el servidor).
   if (nav && location.pathname !== "/login") {
     fetch("/api/updates", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(d => {
       const a = nav.querySelector('a[href="/updates"]'), m = nav.querySelector('a[href="/config"]');
       if (d && d.update_available && a) {
         const dot = ' <span style="color:var(--warn)" aria-label="versión nueva">●</span>';
-        a.innerHTML = "Updates" + dot; a.title = "Versión nueva: " + d.newer[0].tag;
+        a.innerHTML = "Updates" + dot; a.title = "Versión nueva: " + d.latest.tag;
         if (m) { m.innerHTML = "Configuración" + dot; m.title = a.title; }
       }
     }).catch(() => {});

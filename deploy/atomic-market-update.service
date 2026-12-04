@@ -1,0 +1,8 @@
+[Unit]
+Description=Actualizar Atomic Market desde su distribución oficial
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/atomic-market/deploy/update.py
+TimeoutStartSec=15min
+UMask=0022

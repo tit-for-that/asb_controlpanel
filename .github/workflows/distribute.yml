@@ -11,7 +11,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sh deploy/package.sh
+      - run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$(cat deploy/VERSION)" = "$GITHUB_REF_NAME"; fi
+          sh deploy/package.sh
       - name: Crear y probar imagen
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/atomic-market"

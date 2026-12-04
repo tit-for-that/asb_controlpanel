@@ -43,3 +43,5 @@ El panel consulta CoinGecko cada 20 minutos y escribe `coingecko-price.json` jun
 El primer entero expresa satoshis por un XMR. El segundo es la hora Unix en segundos de la observación original. ASB aplica el margen del maker y admite muestras de hasta una hora por defecto, configurable con `maker.price_ticker_validity_duration_secs`. Si falta un precio válido, deja de emitir cotizaciones nuevas hasta recibirlo.
 
 Para usar un servidor propio, establece `get_price_url = "https://tu-servidor/precio.json"` dentro de `[maker]` y reinicia ASB. ASB consulta esa URL cada 30 segundos. Quita la opción para volver al archivo del panel.
+
+En un LXC instalado con systemd, la página **Updates** compara la versión de Atomic Market con la publicación estable de GitHub. Cuando el paquete está disponible, **Actualizar ahora** lo descarga, comprueba su SHA-256 y reinicia el servicio. En Docker, actualiza la imagen desde el host y conserva el volumen.
