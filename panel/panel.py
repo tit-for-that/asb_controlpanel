@@ -2542,8 +2542,10 @@ def _compra_state():
 
 
 def _compra_monero_node():
+    """(url sin credenciales, «usuario:contraseña» o None): el mismo nodo que el asb (o el de reserva del panel).
+    La contraseña llega a la herramienta por su entorno (compra_xmr.LOGIN_ENV), nunca en la orden."""
     base, cred = xmr_daemon()
-    return base if base and not cred else None   # con usuario y contraseña, la herramienta usa sus nodos
+    return (base, cred) if base else None
 
 
 def _compra_nodes_info(st):
@@ -2551,11 +2553,11 @@ def _compra_nodes_info(st):
     urls = flatten(effective_config() or {}).get("bitcoin.electrum_rpc_urls") or []
     urls = [urls] if isinstance(urls, str) else urls
     ns = node_settings()
-    base, cred = xmr_daemon()
+    base = xmr_daemon()[0]
     src = "asb" if active_daemon_url() else "panel" if (ns.get("backup_url") or ns.get("primary_url")) else None
     why = None
     if not st.get("monero_node"):
-        why = "credenciales" if cred else "formato" if base else "sin_nodo"
+        why = "formato" if base else "sin_nodo"
     return {"electrum_from": "asb", "electrum_onion_skipped": len(urls) - len(st.get("electrum_urls") or []),
             "monero_from": src, "monero_why_not": why}
 

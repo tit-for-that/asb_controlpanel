@@ -458,3 +458,20 @@ class Fixes(unittest.TestCase):
                 release.set()
                 t.join()
 
+
+
+class CompraMoneroNode(unittest.TestCase):
+    """BTC → XMR usa el nodo Monero del asb, también con usuario y contraseña (que van aparte de la url)."""
+
+    def test_asb_node_with_login(self):
+        with patch.object(app, "active_daemon_url", return_value="http://alice:s%40cr%3Aet@node.example:18089"):
+            self.assertEqual(app._compra_monero_node(), ("http://node.example:18089", "alice:s@cr:et"))
+            info = app._compra_nodes_info({"monero_node": "http://node.example:18089", "electrum_urls": []})
+            self.assertEqual((info["monero_from"], info["monero_why_not"]), ("asb", None))
+
+    def test_asb_node_without_login_and_no_node(self):
+        with patch.object(app, "active_daemon_url", return_value="http://127.0.0.1:18081"):
+            self.assertEqual(app._compra_monero_node(), ("http://127.0.0.1:18081", None))
+        with patch.object(app, "active_daemon_url", return_value=None), patch.object(app, "node_settings", return_value={}):
+            self.assertIsNone(app._compra_monero_node())
+            self.assertEqual(app._compra_nodes_info({"electrum_urls": []})["monero_why_not"], "sin_nodo")

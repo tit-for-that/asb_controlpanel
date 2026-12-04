@@ -84,7 +84,7 @@ a3cf055b867b50b741770b6a17519bce3c97c7aa1c48f320c11431162043a478  panel/style.cs
       refresh_setup=1
     fi
   done
-  asb_hash='9f4f04f34c1cb0e416b4fce0a0bcd007c4b41253a1b8c959b68c440042135e2e  asb'
+  asb_hash='fc321ef8e2d552e4e9a73bbb76eda63083cac9dfe0208189627a16e35a128b8f  asb'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
     curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.17/bin/asb-amd64.xz" -o "$tmp/asb.xz"
     xz -dc "$tmp/asb.xz" > "$tmp/asb"

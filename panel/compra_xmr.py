@@ -41,6 +41,7 @@ from pathlib import Path
 
 BIN_ENV = "ASB_PANEL_SWAP_BIN"
 BIN_NAME = "swap-compra"
+LOGIN_ENV = "MONERO_DAEMON_LOGIN"   # usuario:contraseña del nodo Monero, que la herramienta lee del entorno
 WATCH_IDLE = 1800           # la búsqueda de makers sigue 30 min después de la última vez que se miró la página
 WATCH_RETRY = 120           # si la búsqueda se corta sola, no se vuelve a lanzar antes de 2 min
 SELLERS_STALE = 300         # un maker que no sale en la búsqueda desde hace 5 min se pinta como «visto hace…»
@@ -330,9 +331,27 @@ class Compra:
             out += ["--rendezvous-point", a]
         return out
 
-    def _xmr_opts(self):
+    def _node(self):
+        """(url sin credenciales, «usuario:contraseña» o None) del nodo Monero, o (None, None).
+        monero_node() devuelve None, la url o (url, login)."""
         node = self.monero_node()
-        return ["--monero-node-address", node] if node and re.match(r"^https?://[^\s@/]+(:\d+)?/?$", node) else []
+        url, login = node if isinstance(node, (tuple, list)) else (node, None)
+        if not url or not re.match(r"^https?://[^\s@/]+(:\d+)?/?$", url):
+            return None, None
+        return url, (login or None)
+
+    def _xmr_opts(self):
+        url = self._node()[0]
+        return ["--monero-node-address", url] if url else []
+
+    def _env(self):
+        """Entorno de la herramienta. El usuario y la contraseña del nodo van en MONERO_DAEMON_LOGIN y no en
+        la orden: la línea de órdenes la ve cualquier usuario con ps; el entorno, solo el dueño del proceso y root."""
+        env = {k: v for k, v in os.environ.items() if k != LOGIN_ENV}
+        login = self._node()[1]
+        if login:
+            env[LOGIN_ENV] = login
+        return env
 
     def swaps(self, limit=10):
         """Swaps de la base de datos de la herramienta (solo lectura): [{swap_id, started, state, done}]."""
@@ -405,7 +424,7 @@ class Compra:
                     "job": job, "last": last, "xmr_address": self.xmr_address(), "electrum": bool(self.electrum_urls()),
                     "withdraw": bool(self.withdraw_enabled()), "order": self.st["order"],
                     "history": self.st["history"][-100:][::-1], "settings": self.settings(),
-                    "data_dir": str(self.dir / "datos"), "monero_node": (self._xmr_opts() or [None, None])[1],
+                    "data_dir": str(self.dir / "datos"), "monero_node": self._node()[0], "monero_login": bool(self._node()[1]),
                     "swaps": [dict(x, paused=x["swap_id"] in self.st["stopped"],
                                    retries=self.st["retries"].get(x["swap_id"], [0])[0]) for x in self.swaps()]}
 
@@ -435,7 +454,7 @@ class Compra:
                 os.chmod(out_f, 0o600)
                 os.chmod(log_f, 0o600)
                 self.proc = subprocess.Popen(cmd, stdout=o, stderr=e, stdin=subprocess.DEVNULL, start_new_session=True,
-                                             cwd=str(self.dir))
+                                             cwd=str(self.dir), env=self._env())
             self.st["job"] = {"kind": kind, "title": KINDS.get(kind, kind), "pid": self.proc.pid, "started": int(time.time()),
                               "out_file": str(out_f), "log_file": str(log_f), **(extra or {})}
             if kind == "retirar":       # cuenta ya para el límite de 24 h, mientras dura
@@ -773,7 +792,8 @@ class Compra:
         with open(out_f, "wb") as o, open(log_f, "wb") as e:
             os.chmod(out_f, 0o600)
             os.chmod(log_f, 0o600)
-            proc = subprocess.Popen(cmd, stdout=o, stderr=e, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(self.dir))
+            proc = subprocess.Popen(cmd, stdout=o, stderr=e, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(self.dir),
+                                    env=self._env())
         self.wproc, self.w_started = proc, time.time()
         prev = self.st.get("watch") or {}
         self.st["watch"] = {"pid": proc.pid, "since": int(time.time()), "updated": prev.get("updated"),

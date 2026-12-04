@@ -21,6 +21,8 @@ import json, os, sys, time
 args = sys.argv[1:]
 with open(os.environ["FAKE_ARGS"], "a") as f:
     f.write(json.dumps(args) + "\n")
+with open(os.environ["FAKE_ARGS"] + ".login", "a") as f:     # la contraseña del nodo, solo por el entorno
+    f.write(json.dumps(os.environ.get("MONERO_DAEMON_LOGIN")) + "\n")
 cmd = next(a for a in args if a in ("deposit-address", "new-address", "list-addresses", "balance", "list-sellers", "buy-xmr", "resume",
                                     "cancel-and-refund", "withdraw-btc"))
 d = args[args.index("-d") + 1]
@@ -94,9 +96,11 @@ class CompraTest(unittest.TestCase):
 
     made = []
 
+    node = None
+
     def new(self, xmr=XMR):
         c = CX.Compra(self.tmp / "compra", self.tmp / "panel", network=lambda: self.net,
-                         electrum_urls=lambda: ["ssl://electrum.example:50002"], monero_node=lambda: None,
+                         electrum_urls=lambda: ["ssl://electrum.example:50002"], monero_node=lambda: self.node,
                          xmr_address=lambda: xmr, check_withdraw=lambda a, s: self.checked.append((a, s)),
                          withdraw_enabled=lambda: self.enabled, record=self.recorded.append,
                          reserve=self.reserved.__setitem__, release=lambda k: self.reserved.pop(k, None),
@@ -270,6 +274,41 @@ class CompraTest(unittest.TestCase):
         self.assertEqual(a[a.index("--seller") + 1], f"/onion3/abc:9939/p2p/{PEER}")
         self.assertEqual(st["last"]["swap_id"], SID)
         self.assertTrue(st["last"]["ok"])
+
+    def logins(self):
+        return [json.loads(x) for x in Path(str(self.args) + ".login").read_text().splitlines()]
+
+    def test_asb_node_with_login_goes_through_the_environment(self):
+        """El nodo del asb con usuario y contraseña: la url sin credenciales en la orden y el login en
+        MONERO_DAEMON_LOGIN (no se ve en ps); el estado nunca lleva la contraseña."""
+        self.node = ("http://node.example:18089", "alice:s3cr:et")
+        os.environ[CX.LOGIN_ENV] = "heredado:no"
+        self.addCleanup(os.environ.pop, CX.LOGIN_ENV, None)
+        self.c.act({"action": "compra", "peer_id": PEER, "multiaddr": f"/onion3/abc:9939/p2p/{PEER}", "max_price": "0.0069"})
+        self.wait()
+        a = self.last_args()
+        self.assertEqual(a[a.index("--monero-node-address") + 1], "http://node.example:18089")
+        self.assertFalse(any("s3cr" in x for x in a))
+        self.assertEqual(self.logins()[-1], "alice:s3cr:et")
+        st = self.c.state()
+        self.assertEqual((st["monero_node"], st["monero_login"]), ("http://node.example:18089", True))
+        self.assertNotIn("s3cr", json.dumps(st))
+
+    def test_node_without_login_and_no_node(self):
+        os.environ[CX.LOGIN_ENV] = "heredado:no"            # nunca se pasa un login que no sea del nodo elegido
+        self.addCleanup(os.environ.pop, CX.LOGIN_ENV, None)
+        for node, want in [("http://127.0.0.1:18081", ["--monero-node-address", "http://127.0.0.1:18081"]),
+                           (("https://node.example:443/", None), ["--monero-node-address", "https://node.example:443/"]),
+                           (None, []), (("http://user:pw@node.example:18089", "user:pw"), []),
+                           ("node.example:18089", [])]:
+            self.node = node
+            self.assertEqual(self.c._xmr_opts(), want, node)
+            self.assertNotIn(CX.LOGIN_ENV, self.c._env())
+            self.assertEqual(self.c.state()["monero_login"], False)
+        self.node = "http://127.0.0.1:18081"
+        self.c.act({"action": "compra", "peer_id": PEER, "max_price": "0.0069"})
+        self.wait()
+        self.assertIsNone(self.logins()[-1])
 
     def test_buy_validation(self):
         bad = [{"peer_id": "nope", "max_price": "0.0069"},

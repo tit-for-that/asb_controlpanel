@@ -393,11 +393,12 @@ function rvTable(rows) {
         <td class="n">${r.makers == null ? "—" : r.makers}</td></tr>`; }).join("")}</tbody></table>`;
 }
 
+function hostPort(u) { return String(u).replace(/^https?:\/\//, "").replace(/\/$/, ""); }
 function secAjustes(c) {
   const s = SDRAFT || c.settings || {};
   const n = c.nodes || {};
   const rv = Array.isArray(s.rendezvous) ? s.rendezvous.join("\n") : (s.rendezvous ?? "");
-  const xmrWhy = { credenciales: "el nodo tiene usuario y contraseña, que la herramienta no admite", formato: "la dirección del nodo no es http(s)://máquina:puerto",
+  const xmrWhy = { formato: "la dirección del nodo no es http(s)://máquina:puerto",
     sin_nodo: "no hay nodo configurado" }[n.monero_why_not] || "";
   const xmrFrom = n.monero_from === "asb" ? "el del asb (Configuración → monero.daemon_url)" : n.monero_from === "panel" ? "el de respaldo del panel (Nodo)" : "";
   return `<section class="card"><h2>Ajustes</h2><div class="set">
@@ -413,7 +414,7 @@ function secAjustes(c) {
       <div><span>Red</span><span>${esc(c.network)}</span></div>
       <div><span>Electrum</span><span>${(c.electrum_urls || []).map(u => `<span class="mono">${esc(u)}</span>`).join("<br>") || "ninguno sin .onion"}
         <div class="note">los del asb (Configuración → bitcoin.electrum_rpc_urls)${n.electrum_onion_skipped ? `; ${n.electrum_onion_skipped} .onion no se usa${n.electrum_onion_skipped > 1 ? "n" : ""}` : ""}; conexión directa, no por Tor</div></span></div>
-      <div><span>Nodo Monero</span><span>${c.monero_node ? `<span class="mono">${esc(c.monero_node)}</span><div class="note">${esc(xmrFrom)}; conexión directa</div>`
+      <div><span>Nodo Monero</span><span>${c.monero_node ? `<span class="mono">${esc(hostPort(c.monero_node))}</span><div class="note">${esc(xmrFrom)}; ${c.monero_login ? "con usuario y contraseña; " : ""}conexión directa</div>`
         : `los nodos públicos de la herramienta<div class="note">${esc(xmrWhy)}${xmrFrom ? ` (${esc(xmrFrom)})` : ""}; solo hacen falta al comprar y reanudar, no para buscar makers</div>`}</span></div>
       <div><span>Tor</span><span>búsqueda de makers, puntos de encuentro y swaps por el Tor propio de la herramienta (Arti), también las direcciones /dns4/…/wss</span></div>
       <div><span>Herramienta</span><span>${esc(c.bin || "—")}</span></div>

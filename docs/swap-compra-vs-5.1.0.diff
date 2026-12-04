@@ -68,6 +68,332 @@ index a0dacb4..a268880 100644
      /// Builds a partially signed transaction that sends
      /// the given amount to the given address.
      /// The fee is calculated based on the weight of the transaction
+diff --git a/monero-harness/src/lib.rs b/monero-harness/src/lib.rs
+index 6f8cb85..321fa62 100644
+--- a/monero-harness/src/lib.rs
++++ b/monero-harness/src/lib.rs
+@@ -93,6 +93,7 @@ impl<'c> Monero {
+                 hostname: "127.0.0.1".to_string(),
+                 port: monerod_port,
+                 ssl: false,
++                login: None,
+             }
+         };
+ 
+diff --git a/monero-sys/Cargo.toml b/monero-sys/Cargo.toml
+index dbfbcf6..1dd1ede 100644
+--- a/monero-sys/Cargo.toml
++++ b/monero-sys/Cargo.toml
+@@ -8,6 +8,7 @@ anyhow = { workspace = true }
+ backoff = { workspace = true }
+ chrono = { version = "0.4", features = ["serde"] }
+ cxx = "1.0.137"
++percent-encoding = "2"
+ serde = { workspace = true }
+ sqlx = { version = "0.8", features = ["sqlite", "runtime-tokio-rustls", "macros", "chrono"] }
+ thiserror = "2.0.17"
+diff --git a/monero-sys/src/bridge.h b/monero-sys/src/bridge.h
+index 0d3ed5d..5674379 100644
+--- a/monero-sys/src/bridge.h
++++ b/monero-sys/src/bridge.h
+@@ -232,10 +232,12 @@ namespace Monero
+             subtract_fee_indices); // Subtract fee from all outputs
+     }
+ 
+-    inline bool setWalletDaemon(Wallet &wallet, const std::string &daemon_address, bool try_ssl)
++    inline bool setWalletDaemon(Wallet &wallet, const std::string &daemon_address, const std::string &daemon_username, const std::string &daemon_password, bool try_ssl)
+     {
+         std::string ssl = try_ssl ? "autodetect" : "disabled";
+-        return wallet.setDaemon(daemon_address, ssl);
++        // The second and third parameters of setDaemon are the daemon login (an empty
++        // username means no login); the SSL mode comes after trusted_daemon.
++        return wallet.setDaemon(daemon_address, daemon_username, daemon_password, false, ssl);
+     }
+ 
+     /**
+diff --git a/monero-sys/src/bridge.rs b/monero-sys/src/bridge.rs
+index d11aaa8..376baea 100644
+--- a/monero-sys/src/bridge.rs
++++ b/monero-sys/src/bridge.rs
+@@ -201,6 +201,8 @@ pub mod ffi {
+         fn setWalletDaemon(
+             wallet: Pin<&mut Wallet>,
+             daemon_address: &CxxString,
++            daemon_username: &CxxString,
++            daemon_password: &CxxString,
+             try_ssl: bool,
+         ) -> Result<bool>;
+ 
+diff --git a/monero-sys/src/lib.rs b/monero-sys/src/lib.rs
+index 2b2710d..2a19318 100644
+--- a/monero-sys/src/lib.rs
++++ b/monero-sys/src/lib.rs
+@@ -326,6 +326,26 @@ pub struct Daemon {
+     pub hostname: String,
+     pub port: u16,
+     pub ssl: bool,
++    /// RPC login of the node (`monerod --rpc-login`), if it requires one.
++    pub login: Option<DaemonLogin>,
++}
++
++/// Username and password of a node started with `monerod --rpc-login`.
++///
++/// `Debug` never prints the password.
++#[derive(Clone, PartialEq, Eq)]
++pub struct DaemonLogin {
++    pub username: String,
++    pub password: String,
++}
++
++impl std::fmt::Debug for DaemonLogin {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("DaemonLogin")
++            .field("username", &self.username)
++            .field("password", &"<redacted>")
++            .finish()
++    }
+ }
+ 
+ #[derive(Debug, Clone, Serialize, Deserialize)]
+@@ -1261,6 +1281,7 @@ impl WalletHandle {
+                         hostname: "localhost".to_string(),
+                         port: 18081,
+                         ssl: false,
++                        login: None,
+                     },
+                     &wallet_name,
+                 )?;
+@@ -1901,12 +1922,16 @@ impl FfiWallet {
+         let ssl = daemon.ssl;
+         let address = format!("{}:{}", daemon.hostname, daemon.port);
+ 
+-        tracing::debug!(%address, %ssl, "Setting daemon address");
++        tracing::debug!(%address, %ssl, login = daemon.login.is_some(), "Setting daemon address");
+ 
++        let (username, password) = daemon.login_parts();
+         let_cxx_string!(address = address);
++        let_cxx_string!(username = username);
++        let_cxx_string!(password = password);
+         let raw_wallet = &mut self.inner;
+ 
+-        let success = ffi::setWalletDaemon(raw_wallet.pinned(), &address, ssl)
++        let success =
++            ffi::setWalletDaemon(raw_wallet.pinned(), &address, &username, &password, ssl)
+             .context("Failed to set daemon address: FFI call failed with exception")?;
+ 
+         if !success {
+@@ -2079,9 +2104,10 @@ impl FfiWallet {
+         let daemon_address = format!("{}:{}", daemon.hostname, daemon.port);
+         tracing::debug!(%daemon_address, ssl=%daemon.ssl, "Initializing wallet");
+ 
++        let (username, password) = daemon.login_parts();
+         let_cxx_string!(daemon_address = daemon_address);
+-        let_cxx_string!(daemon_username = "");
+-        let_cxx_string!(daemon_password = "");
++        let_cxx_string!(daemon_username = username);
++        let_cxx_string!(daemon_password = password);
+         let_cxx_string!(proxy_address = "");
+ 
+         let raw_wallet = &mut self.inner;
+@@ -3392,14 +3418,32 @@ impl TryFrom<String> for Daemon {
+ 
+         let ssl = url.scheme() == "https";
+ 
++        // Credentials embedded in the URL (`http://user:pass@host:port`) are the node's RPC
++        // login. They are percent-decoded, so reserved characters can be written as `%XX`.
++        let login = match url.username() {
++            "" => None,
++            username => Some(DaemonLogin {
++                username: percent_decode(username)?,
++                password: percent_decode(url.password().unwrap_or_default())?,
++            }),
++        };
++
+         Ok(Daemon {
+             hostname,
+             port,
+             ssl,
++            login,
+         })
+     }
+ }
+ 
++fn percent_decode(text: &str) -> Result<String> {
++    Ok(percent_encoding::percent_decode_str(text)
++        .decode_utf8()
++        .context("Daemon login in URL is not valid UTF-8")?
++        .into_owned())
++}
++
+ impl<'a> TryFrom<&'a str> for Daemon {
+     type Error = anyhow::Error;
+ 
+@@ -3410,11 +3454,90 @@ impl<'a> TryFrom<&'a str> for Daemon {
+ 
+ impl Daemon {
+     /// Try to convert the daemon configuration to a URL
++    ///
++    /// Never contains the login, so it is safe to log.
+     pub fn to_url_string(&self) -> String {
+         let scheme = if self.ssl { "https" } else { "http" };
+ 
+         format!("{}://{}:{}", scheme, self.hostname, self.port)
+     }
++
++    /// The URL with the login embedded (`scheme://user:pass@host:port`), as expected by
++    /// `monero_simple_request_rpc::SimpleRequestTransport`, which then authenticates
++    /// with HTTP digest auth. That transport splits the login at the first `@` and `:`, so a
++    /// username with `:` or `@`, or a password with `@`, does not work there.
++    /// Contains the password: never log it.
++    pub fn to_url_string_with_login(&self) -> String {
++        let Some(login) = &self.login else {
++            return self.to_url_string();
++        };
++        let scheme = if self.ssl { "https" } else { "http" };
++
++        format!(
++            "{}://{}:{}@{}:{}",
++            scheme, login.username, login.password, self.hostname, self.port
++        )
++    }
++
++    /// The login as (username, password); empty strings mean no login to wallet2.
++    fn login_parts(&self) -> (&str, &str) {
++        match &self.login {
++            Some(login) => (login.username.as_str(), login.password.as_str()),
++            None => ("", ""),
++        }
++    }
++}
++
++#[cfg(test)]
++mod daemon_tests {
++    use super::*;
++
++    #[test]
++    fn parses_url_without_login() {
++        let daemon = Daemon::try_from("http://node.example:18081").unwrap();
++
++        assert_eq!(daemon.hostname, "node.example");
++        assert_eq!(daemon.port, 18081);
++        assert!(!daemon.ssl);
++        assert_eq!(daemon.login, None);
++        assert_eq!(daemon.login_parts(), ("", ""));
++        assert_eq!(daemon.to_url_string_with_login(), "http://node.example:18081");
++    }
++
++    #[test]
++    fn parses_url_with_login() {
++        let daemon = Daemon::try_from("https://alice:s%40cr%3At@node.example:18089/").unwrap();
++
++        assert_eq!(daemon.hostname, "node.example");
++        assert_eq!(daemon.port, 18089);
++        assert!(daemon.ssl);
++        assert_eq!(
++            daemon.login,
++            Some(DaemonLogin {
++                username: "alice".to_string(),
++                password: "s@cr:t".to_string(),
++            })
++        );
++        assert_eq!(daemon.login_parts(), ("alice", "s@cr:t"));
++        assert_eq!(daemon.to_url_string(), "https://node.example:18089");
++    }
++
++    #[test]
++    fn username_without_password_is_a_login() {
++        let daemon = Daemon::try_from("http://bob@node.example:18081").unwrap();
++
++        assert_eq!(daemon.login_parts(), ("bob", ""));
++    }
++
++    #[test]
++    fn debug_never_prints_the_password() {
++        let daemon = Daemon::try_from("http://alice:hunter2@node.example:18081").unwrap();
++        let debug = format!("{daemon:?}");
++
++        assert!(!debug.contains("hunter2"), "{debug}");
++        assert!(debug.contains("alice"), "{debug}");
++        assert!(!daemon.to_url_string().contains("hunter2"));
++    }
+ }
+ 
+ impl TransactionInfoHandle {
+diff --git a/monero-wallet/src/wallets.rs b/monero-wallet/src/wallets.rs
+index 5453015..7b49180 100644
+--- a/monero-wallet/src/wallets.rs
++++ b/monero-wallet/src/wallets.rs
+@@ -301,7 +301,7 @@ impl Wallets {
+             return Ok(rpc_client.clone());
+         }
+ 
+-        let rpc_client = SimpleRequestTransport::new(guard.0.to_url_string())
++        let rpc_client = SimpleRequestTransport::new(guard.0.to_url_string_with_login())
+             .await
+             .context("Failed to connect to Monero daemon")?;
+         guard.1 = Some(rpc_client.clone());
+diff --git a/swap-asb/src/main.rs b/swap-asb/src/main.rs
+index 96756a8..9b09d3e 100644
+--- a/swap-asb/src/main.rs
++++ b/swap-asb/src/main.rs
+@@ -75,23 +75,9 @@ trait IntoDaemon {
+ }
+ 
+ impl IntoDaemon for url::Url {
++    /// Credentials in the URL (`http://user:pass@host:port`) become the node's RPC login.
+     fn into_daemon(self) -> Result<Daemon> {
+-        let hostname = self
+-            .host_str()
+-            .ok_or_else(|| anyhow::anyhow!("No hostname found in URL"))?
+-            .to_string();
+-
+-        let port = self
+-            .port()
+-            .ok_or_else(|| anyhow::anyhow!("No port found in URL"))?;
+-
+-        let ssl = self.scheme() == "https";
+-
+-        Ok(Daemon {
+-            hostname,
+-            port,
+-            ssl,
+-        })
++        Daemon::try_from(self.as_str())
+     }
+ }
+ 
+@@ -101,6 +87,7 @@ impl IntoDaemon for monero_rpc_pool::ServerInfo {
+             hostname: self.host,
+             port: self.port,
+             ssl: false,
++            login: None,
+         })
+     }
+ }
+@@ -751,11 +738,19 @@ async fn init_monero_wallet(
+     let daemon = match &config.monero.daemon_url {
+         // If a daemon URL is provided, use it
+         Some(url) => {
+-            tracing::info!("Using direct Monero daemon connection: {url}");
+-
+-            url.clone()
++            let daemon = url
++                .clone()
+                 .into_daemon()
+-                .context("Failed to convert daemon URL to Daemon")?
++                .context("Failed to convert daemon URL to Daemon")?;
++
++            // Never log `url` itself: it may contain the node's password.
++            tracing::info!(
++                login = daemon.login.is_some(),
++                "Using direct Monero daemon connection: {}",
++                daemon.to_url_string()
++            );
++
++            daemon
+         }
+         // If no daemon URL is provided, start the monero-rpc-pool and use it
+         None => {
 diff --git a/swap-p2p/src/protocols/rendezvous/discovery.rs b/swap-p2p/src/protocols/rendezvous/discovery.rs
 index b5ccf1c..be8207f 100644
 --- a/swap-p2p/src/protocols/rendezvous/discovery.rs
@@ -219,10 +545,27 @@ index b5ccf1c..be8207f 100644
          self.inner.on_swarm_event(event);
      }
 diff --git a/swap/src/cli/api.rs b/swap/src/cli/api.rs
-index 46c860b..0a69597 100644
+index 46c860b..ef12ca0 100644
 --- a/swap/src/cli/api.rs
 +++ b/swap/src/cli/api.rs
-@@ -633,12 +633,11 @@ mod builder {
+@@ -440,9 +440,14 @@ mod context {
+                     monero_sys::Daemon::try_from(pool_url)?
+                 }
+                 MoneroNodeConfig::SingleNode { url } => {
+-                    tracing::info!("Switching to single Monero node: {}", url);
++                    let daemon = single_node_daemon(&url)?;
++                    tracing::info!(
++                        login = daemon.login.is_some(),
++                        "Switching to single Monero node: {}",
++                        daemon.to_url_string()
++                    );
+ 
+-                    monero_sys::Daemon::try_from(url.clone())?
++                    daemon
+                 }
+             };
+ 
+@@ -633,12 +638,11 @@ mod builder {
                  let tauri_handle = self.tauri_handle.clone();
                  async move {
                      let unbootstrapped_tor_client = if self.tor {
@@ -240,7 +583,7 @@ index 46c860b..0a69597 100644
                      } else {
                          tracing::warn!("Internal Tor client not enabled, skipping initialization");
                          None
-@@ -671,11 +670,9 @@ mod builder {
+@@ -671,11 +675,9 @@ mod builder {
                              if let Some(tor_client) = unbootstrapped_tor_client {
                                  bootstrap_tor_client(tor_client.clone(), tauri_handle.clone())
                                      .await
@@ -254,7 +597,38 @@ index 46c860b..0a69597 100644
                          }
                      }));
  
-@@ -919,6 +916,9 @@ mod builder {
+@@ -714,22 +716,19 @@ mod builder {
+             });
+ 
+             // Determine Monero daemon to use
+-            let (monero_node_address, monero_rpc_pool_handle) = match &self.monero_config {
+-                Some(MoneroNodeConfig::Pool) => {
+-                    let rpc_url = server_info.into();
+-                    (rpc_url, Some(Arc::new(pool_handle)))
+-                }
+-                Some(MoneroNodeConfig::SingleNode { url }) => (url.clone(), None),
+-                None => {
+-                    let rpc_url = server_info.into();
+-                    (rpc_url, Some(Arc::new(pool_handle)))
++            let (daemon, monero_rpc_pool_handle) = match &self.monero_config {
++                Some(MoneroNodeConfig::SingleNode { url }) => (single_node_daemon(url)?, None),
++                Some(MoneroNodeConfig::Pool) | None => {
++                    let rpc_url: String = server_info.into();
++                    (
++                        monero_sys::Daemon::try_from(rpc_url)?,
++                        Some(Arc::new(pool_handle)),
++                    )
+                 }
+             };
+ 
+             *context.monero_rpc_pool_handle.write().await = monero_rpc_pool_handle.clone();
+ 
+-            let daemon = monero_sys::Daemon::try_from(monero_node_address)?;
+-
+             // Open or create Monero wallet
+             let (wallet, seed) = wallet_setup::open_monero_wallet(
+                 self.tauri_handle.clone(),
+@@ -919,6 +918,9 @@ mod builder {
                  }
              }
  
@@ -264,7 +638,7 @@ index 46c860b..0a69597 100644
              // Initialize persistent EventLoop
              if let Some(wallet) = bitcoin_wallet.clone() {
                  let namespace = XmrBtcNamespace::from_is_testnet(self.is_testnet);
-@@ -989,9 +989,6 @@ mod builder {
+@@ -989,9 +991,6 @@ mod builder {
                      Some(EventLoopState::new(event_loop_handle, event_loop_task));
              }
  
@@ -274,6 +648,73 @@ index 46c860b..0a69597 100644
              Ok(())
          }
      }
+@@ -1064,6 +1063,66 @@ pub mod eigenwallet_data {
+     }
+ }
+ 
++/// Environment variable with the RPC login (`user:password`, like monero-wallet-rpc's
++/// `--daemon-login`) of the node given with `--monero-node-address`. It keeps the password
++/// out of the command line, which any local user can read in `ps`.
++pub const MONERO_DAEMON_LOGIN_ENV: &str = "MONERO_DAEMON_LOGIN";
++
++/// The daemon of a single node URL. A login in the URL (`http://user:pass@host:port`) wins
++/// over [`MONERO_DAEMON_LOGIN_ENV`].
++fn single_node_daemon(url: &str) -> Result<monero_sys::Daemon> {
++    let mut daemon = monero_sys::Daemon::try_from(url)?;
++    if daemon.login.is_none() {
++        daemon.login = daemon_login_from_env(std::env::var(MONERO_DAEMON_LOGIN_ENV).ok())?;
++    }
++    Ok(daemon)
++}
++
++fn daemon_login_from_env(value: Option<String>) -> Result<Option<monero_sys::DaemonLogin>> {
++    let Some(value) = value.filter(|v| !v.is_empty()) else {
++        return Ok(None);
++    };
++    let Some((username, password)) = value.split_once(':') else {
++        bail!("{MONERO_DAEMON_LOGIN_ENV} must be `user:password`");
++    };
++    if username.is_empty() {
++        bail!("{MONERO_DAEMON_LOGIN_ENV} has an empty user");
++    }
++    Ok(Some(monero_sys::DaemonLogin {
++        username: username.to_string(),
++        password: password.to_string(),
++    }))
++}
++
++#[cfg(test)]
++mod daemon_login_tests {
++    use super::*;
++
++    #[test]
++    fn env_login_is_parsed() {
++        let login = daemon_login_from_env(Some("alice:p:a@ss".to_string()))
++            .unwrap()
++            .unwrap();
++        assert_eq!(login.username, "alice");
++        assert_eq!(login.password, "p:a@ss");
++        assert!(!format!("{login:?}").contains("p:a@ss"));
++    }
++
++    #[test]
++    fn missing_or_empty_env_means_no_login() {
++        assert!(daemon_login_from_env(None).unwrap().is_none());
++        assert!(daemon_login_from_env(Some(String::new())).unwrap().is_none());
++    }
++
++    #[test]
++    fn malformed_env_login_is_an_error() {
++        assert!(daemon_login_from_env(Some("alice".to_string())).is_err());
++        assert!(daemon_login_from_env(Some(":secret".to_string())).is_err());
++        let error = daemon_login_from_env(Some("secretonly".to_string())).unwrap_err();
++        assert!(!error.to_string().contains("secretonly"));
++    }
++}
++
+ impl From<Monero> for MoneroNodeConfig {
+     fn from(monero: Monero) -> Self {
+         match monero.monero_node_address {
 diff --git a/swap/src/cli/api/request.rs b/swap/src/cli/api/request.rs
 index 072f77d..0a8ab24 100644
 --- a/swap/src/cli/api/request.rs
@@ -376,7 +817,7 @@ index 072f77d..0a8ab24 100644
                  Box::new(async move {
                      let details = SelectMakerDetails {
 diff --git a/swap/src/cli/command.rs b/swap/src/cli/command.rs
-index 37b338a..95339ea 100644
+index 37b338a..1dcfc08 100644
 --- a/swap/src/cli/command.rs
 +++ b/swap/src/cli/command.rs
 @@ -1,12 +1,17 @@
@@ -723,7 +1164,7 @@ index 37b338a..95339ea 100644
      }
      Ok(())
  }
-@@ -320,6 +633,102 @@ enum CliCommand {
+@@ -320,13 +633,109 @@ enum CliCommand {
          #[structopt(flatten)]
          swap_id: SwapId,
      },
@@ -826,6 +1267,14 @@ index 37b338a..95339ea 100644
  }
  
  #[derive(structopt::StructOpt, Debug, PartialEq, Default)]
+ pub struct Monero {
+     #[structopt(
+         long = "monero-node-address",
+-        help = "Specify to connect to a monero node of your choice: <host>:<port>"
++        help = "Specify to connect to a monero node of your choice: http(s)://<host>:<port>. A node with RPC login takes it from the MONERO_DAEMON_LOGIN environment variable (user:password) or from the URL (http://user:password@host:port)"
+     )]
+     pub monero_node_address: Option<Url>,
+ }
 diff --git a/swap/src/cli/transport.rs b/swap/src/cli/transport.rs
 index d73cd9d..226f09e 100644
 --- a/swap/src/cli/transport.rs
@@ -841,3 +1290,15 @@ index d73cd9d..226f09e 100644
  pub fn new(
      identity: &identity::Keypair,
      maybe_tor_client: Option<Arc<TorClient<TokioRustlsRuntime>>>,
+diff --git a/swap/tests/harness/mod.rs b/swap/tests/harness/mod.rs
+index 7858f0e..8bacda1 100644
+--- a/swap/tests/harness/mod.rs
++++ b/swap/tests/harness/mod.rs
+@@ -566,6 +566,7 @@ async fn init_test_wallets(
+         hostname: "127.0.0.1".to_string(),
+         port: monerod_port,
+         ssl: false,
++        login: None,
+     };
+ 
+     let wallets = Wallets::new(
