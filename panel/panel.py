@@ -4465,7 +4465,7 @@ VISIT_PERIODS = (86400, 7 * 86400, 30 * 86400, 0)
 def web_visits_data(qs):
     """Red → Onion website: estadísticas y registro de la web pública (web-visitas.sqlite)."""
     enabled = WP_SETTINGS.get()["enabled"]
-    if qs.get("solo", [""])[0] == "estado":   # solo para saber si se enseña la pestaña
+    if qs.get("solo", [""])[0] == "estado":   # solo el estado (la pestaña ya no depende de esto)
         return {"enabled": enabled}
     def num(k, default):
         try:
@@ -4523,8 +4523,9 @@ class PublicHandler(BaseHTTPRequestHandler):
         return super().parse_request()
 
     def _out(self, code, body, ctype="text/html; charset=utf-8", extra=None):
-        # Con la web activada, cada petición se apunta (Red → Onion website). El visitante va por una cookie al azar.
-        track = self.loopback and WP_SETTINGS.get()["enabled"]
+        # Cada petición se apunta (Red → Onion website), también con la web desactivada (nota web_off).
+        # El visitante va por una cookie al azar.
+        track = self.loopback
         if track:
             vid, new = WP.visitor(self.headers.get("Cookie"))
             if new:
@@ -4545,7 +4546,7 @@ class PublicHandler(BaseHTTPRequestHandler):
     def send_error(self, code, message=None, explain=None):
         # Lo que responde la propia librería (método no admitido, petición mal formada, URL larguísima…) también se apunta.
         try:
-            if self.loopback and WP_SETTINGS.get()["enabled"]:
+            if self.loopback:
                 h = getattr(self, "headers", None)
                 vid, new = WP.visitor(h.get("Cookie") if h else None)
                 self._record(vid, new, code, 0)
@@ -4573,7 +4574,10 @@ class PublicHandler(BaseHTTPRequestHandler):
 
     def _page(self, notice=None, form=None):
         st = WP_SETTINGS.get()
-        if not self.loopback or not st["enabled"]:
+        if not self.loopback:
+            return self._out(404, WP.NOT_FOUND)
+        if not st["enabled"]:
+            self._note = "web_off"
             return self._out(404, WP.NOT_FOUND)
         q = parse_qs(urlsplit(self.path).query)
         lang = WP.pick_lang(q.get("lang", [""])[0], self.headers.get("Accept-Language"))
@@ -4593,6 +4597,8 @@ class PublicHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.close_connection = True
         st = WP_SETTINGS.get()
+        if self.loopback and not st["enabled"]:
+            self._note = "web_off"
         if not self.loopback or not st["enabled"] or not st["contact"] or urlsplit(self.path).path != "/contact":
             return self._out(404, WP.NOT_FOUND)
         try:

@@ -367,7 +367,8 @@ VISIT_FIELDS = ("at", "visitor", "new", "method", "path", "status", "bytes", "ms
                 "accept_language", "note")
 VISIT_LIMITS = {"ua": 300, "path": 200, "accept_language": 100}   # el resto lo pone el panel y es corto
 VISITS_MAX = 200_000     # tope de filas (unos 100 MB como mucho): si se pasa, se borran las más antiguas
-VISIT_VIEW = "method = 'GET' and status = 200"   # una visita = la página servida (sin errores, envíos ni HEAD)
+# una visita = la página servida (sin errores, envíos ni HEAD), o pedida con la web desactivada (web_off)
+VISIT_VIEW = "method = 'GET' and (status = 200 or note = 'web_off')"
 
 
 class Visits:
@@ -425,7 +426,7 @@ class Visits:
             q = lambda sql, *a: c.execute(sql, (since, *a))  # noqa: E731
             t = q("select count(*), sum(" + VISIT_VIEW + "), count(distinct case when " + VISIT_VIEW + " then visitor end), "
                   "count(distinct case when " + VISIT_VIEW + " and new = 1 then visitor end), "
-                  "sum(note = 'contact_sent'), sum(status >= 400), sum(" + VISIT_VIEW + " and browser like 'Bot%') "
+                  "sum(note = 'contact_sent'), sum(status >= 400 and coalesce(note, '') != 'web_off'), sum(" + VISIT_VIEW + " and browser like 'Bot%') "
                   "from web_visits where at >= ?").fetchone()
             daily = q("select date(at, 'unixepoch', 'localtime') as d, count(*), count(distinct visitor) from web_visits "
                       "where at >= ? and " + VISIT_VIEW + " group by d order by d").fetchall()

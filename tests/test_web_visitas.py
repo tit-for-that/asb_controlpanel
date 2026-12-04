@@ -97,10 +97,33 @@ class ServerTest(unittest.TestCase):
         c.close()
         return out
 
-    def test_disabled_records_nothing(self):
-        code, h, _ = self.req("GET", "/")
-        self.assertEqual(code, 404)
-        self.assertNotIn("Set-Cookie", h)
+    def test_disabled_still_records(self):
+        # Con la web desactivada se responde «Not found», pero la visita se apunta (nota web_off) y cuenta.
+        code, h, body = self.req("GET", "/?lang=es", headers={"User-Agent": TOR})
+        self.assertEqual((code, body), (404, WP.NOT_FOUND))
+        vid = re.match(r"v=([0-9a-f]{32});", h["Set-Cookie"]).group(1)
+        code, h2, _ = self.req("GET", "/", headers={"Cookie": f"v={vid}"})
+        self.assertNotIn("Set-Cookie", h2)
+        self.assertEqual(self.req("POST", "/contact", b"message=hola+que+tal", {"Cookie": f"v={vid}"})[0], 404)
+        self.req("GET", "/nada", headers={"Cookie": f"v={vid}"})
+        rows, total = self.db.rows()
+        self.assertEqual(total, 4)
+        nf, post, again, first = rows
+        self.assertEqual((first["status"], first["note"], first["visitor"], first["new"]), (404, "web_off", vid, 1))
+        self.assertEqual((again["note"], again["new"]), ("web_off", 0))
+        self.assertEqual((post["method"], post["note"]), ("POST", "web_off"))
+        self.assertEqual(nf["note"], "not_found")
+        st = self.db.stats(0)
+        self.assertEqual((st["views"], st["uniques"], st["new"], st["errors"]), (2, 1, 1, 1))
+        self.assertFalse(app.web_visits_data({})["enabled"])
+
+    def test_not_loopback_records_nothing(self):
+        with patch.object(app.PublicHandler, "setup", lambda h: (app.BaseHTTPRequestHandler.setup(h), setattr(h, "loopback", False))):
+            for on in (False, True):
+                self.settings.set({"enabled": on})
+                code, h, _ = self.req("GET", "/")
+                self.assertEqual(code, 404)
+                self.assertNotIn("Set-Cookie", h)
         self.assertEqual(self.db.rows()[1], 0)
 
     def test_records_visits(self):
