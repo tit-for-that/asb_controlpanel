@@ -68,6 +68,156 @@ index a0dacb4..a268880 100644
      /// Builds a partially signed transaction that sends
      /// the given amount to the given address.
      /// The fee is calculated based on the weight of the transaction
+diff --git a/swap-p2p/src/protocols/rendezvous/discovery.rs b/swap-p2p/src/protocols/rendezvous/discovery.rs
+index b5ccf1c..be8207f 100644
+--- a/swap-p2p/src/protocols/rendezvous/discovery.rs
++++ b/swap-p2p/src/protocols/rendezvous/discovery.rs
+@@ -5,8 +5,10 @@ use libp2p::{
+     swarm::{NetworkBehaviour, THandlerInEvent, ToSwarm},
+ };
+ use std::{
+-    collections::{HashSet, VecDeque},
++    collections::{HashMap, HashSet, VecDeque},
++    sync::{Mutex, OnceLock},
+     task::Poll,
++    time::{SystemTime, UNIX_EPOCH},
+ };
+ 
+ use crate::{
+@@ -15,6 +17,50 @@ use crate::{
+     protocols::redial,
+ };
+ 
++/// What the discovery behaviour knows about one rendezvous node, for status output
++/// (`list-sellers --watch`).
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct RendezvousStatus {
++    /// "connecting" (no connection yet), "connected", "disconnected", "failed" (the last dial
++    /// failed) or "discover_failed" (connected, but the last discover request failed)
++    pub state: &'static str,
++    /// Makers (distinct peer ids) returned by the last successful discover request
++    pub makers: Option<usize>,
++    /// Unix time of the last successful discover request
++    pub last_discover: Option<u64>,
++    /// The last dial or discover error
++    pub error: Option<String>,
++}
++
++fn status_map() -> &'static Mutex<HashMap<PeerId, RendezvousStatus>> {
++    static STATUS: OnceLock<Mutex<HashMap<PeerId, RendezvousStatus>>> = OnceLock::new();
++    STATUS.get_or_init(|| Mutex::new(HashMap::new()))
++}
++
++fn update_status(peer: &PeerId, f: impl FnOnce(&mut RendezvousStatus)) {
++    if let Ok(mut map) = status_map().lock() {
++        if let Some(status) = map.get_mut(peer) {
++            f(status);
++        }
++    }
++}
++
++fn unix_now() -> u64 {
++    SystemTime::now()
++        .duration_since(UNIX_EPOCH)
++        .map(|d| d.as_secs())
++        .unwrap_or_default()
++}
++
++fn short_error(error: String) -> String {
++    error.chars().take(300).collect()
++}
++
++/// The status of every rendezvous node of the discovery behaviour in this process.
++pub fn rendezvous_status() -> HashMap<PeerId, RendezvousStatus> {
++    status_map().lock().map(|map| map.clone()).unwrap_or_default()
++}
++
+ pub struct Behaviour {
+     inner: InnerBehaviour,
+     namespace: rendezvous::Namespace,
+@@ -79,6 +125,17 @@ impl Behaviour {
+         );
+         let mut to_discover = FuturesHashSet::new();
+ 
++        if let Ok(mut map) = status_map().lock() {
++            for node in &rendezvous_nodes {
++                map.entry(*node).or_insert(RendezvousStatus {
++                    state: "connecting",
++                    makers: None,
++                    last_discover: None,
++                    error: None,
++                });
++            }
++        }
++
+         // Initialize backoff for each rendezvous node
+         for node in &rendezvous_nodes {
+             // We initially schedule a discovery request for each rendezvous node
+@@ -179,6 +236,18 @@ impl NetworkBehaviour for Behaviour {
+                         "Discovered peers at rendezvous node"
+                     );
+ 
++                    let makers = registrations
++                        .iter()
++                        .map(|r| r.record.peer_id())
++                        .collect::<HashSet<_>>()
++                        .len();
++                    update_status(&rendezvous_node, |st| {
++                        st.state = "connected";
++                        st.makers = Some(makers);
++                        st.last_discover = Some(unix_now());
++                        st.error = None;
++                    });
++
+                     for registration in registrations {
+                         for address in registration.record.addresses() {
+                             let peer_id = registration.record.peer_id();
+@@ -218,6 +287,10 @@ impl NetworkBehaviour for Behaviour {
+                     },
+                 )) => {
+                     let backoff = self.backoff.increment(&rendezvous_node);
++                    update_status(&rendezvous_node, |st| {
++                        st.state = "discover_failed";
++                        st.error = Some(short_error(format!("{error:?}")));
++                    });
+ 
+                     self.pending_to_discover
+                         .insert(rendezvous_node, tokio::time::sleep(backoff).boxed());
+@@ -250,6 +323,34 @@ impl NetworkBehaviour for Behaviour {
+     }
+ 
+     fn on_swarm_event(&mut self, event: libp2p::swarm::FromSwarm) {
++        match &event {
++            libp2p::swarm::FromSwarm::ConnectionEstablished(e)
++                if self.rendezvous_nodes.contains(&e.peer_id) =>
++            {
++                update_status(&e.peer_id, |st| {
++                    if st.state != "discover_failed" {
++                        st.state = "connected";
++                    }
++                });
++            }
++            libp2p::swarm::FromSwarm::ConnectionClosed(e)
++                if e.remaining_established == 0 && self.rendezvous_nodes.contains(&e.peer_id) =>
++            {
++                update_status(&e.peer_id, |st| st.state = "disconnected");
++            }
++            libp2p::swarm::FromSwarm::DialFailure(e) => {
++                if let Some(peer) = e.peer_id.filter(|p| self.rendezvous_nodes.contains(p)) {
++                    if !self.connection_tracker.is_connected(&peer) {
++                        let error = short_error(e.error.to_string());
++                        update_status(&peer, |st| {
++                            st.state = "failed";
++                            st.error = Some(error);
++                        });
++                    }
++                }
++            }
++            _ => {}
++        }
+         self.connection_tracker.handle_swarm_event(event);
+         self.inner.on_swarm_event(event);
+     }
 diff --git a/swap/src/cli/api.rs b/swap/src/cli/api.rs
 index 46c860b..0a69597 100644
 --- a/swap/src/cli/api.rs
@@ -226,7 +376,7 @@ index 072f77d..0a8ab24 100644
                  Box::new(async move {
                      let details = SelectMakerDetails {
 diff --git a/swap/src/cli/command.rs b/swap/src/cli/command.rs
-index 37b338a..ebeb4b9 100644
+index 37b338a..95339ea 100644
 --- a/swap/src/cli/command.rs
 +++ b/swap/src/cli/command.rs
 @@ -1,12 +1,17 @@
@@ -249,7 +399,7 @@ index 37b338a..ebeb4b9 100644
  use std::ffi::OsString;
  use std::path::PathBuf;
  use std::sync::Arc;
-@@ -23,8 +28,97 @@ const DEFAULT_ELECTRUM_RPC_URL: &str = "ssl://blockstream.info:700";
+@@ -23,8 +28,118 @@ const DEFAULT_ELECTRUM_RPC_URL: &str = "ssl://blockstream.info:700";
  pub const DEFAULT_ELECTRUM_RPC_URL_TESTNET: &str = "tcp://electrum.blockstream.info:60001";
  
  const DEFAULT_BITCOIN_CONFIRMATION_TARGET: u16 = 1;
@@ -295,6 +445,27 @@ index 37b338a..ebeb4b9 100644
 +}
  pub const DEFAULT_BITCOIN_CONFIRMATION_TARGET_TESTNET: u16 = 1;
  
++/// The state of each rendezvous point as `list-sellers --watch` prints it: its addresses, whether
++/// we are connected and how many makers its last discover returned.
++fn rendezvous_json(points: &[(PeerId, Vec<Multiaddr>)]) -> Vec<serde_json::Value> {
++    let status = swap_p2p::protocols::rendezvous::discovery::rendezvous_status();
++    points
++        .iter()
++        .map(|(peer_id, addrs)| {
++            let st = status.get(peer_id);
++            json!({
++                "peer_id": peer_id.to_string(),
++                "addr": addrs.first().map(|a| a.to_string()),
++                "addrs": addrs.iter().map(|a| a.to_string()).collect::<Vec<_>>(),
++                "state": st.map(|s| s.state).unwrap_or("connecting"),
++                "makers": st.and_then(|s| s.makers),
++                "last_discover": st.and_then(|s| s.last_discover),
++                "error": st.and_then(|s| s.error.clone()),
++            })
++        })
++        .collect()
++}
++
 +/// The quotes as the JSON objects `list-sellers` prints.
 +fn sellers_json(quotes: &[crate::cli::QuoteWithAddress]) -> Vec<serde_json::Value> {
 +    quotes
@@ -347,7 +518,7 @@ index 37b338a..ebeb4b9 100644
  /// Represents the result of parsing the command-line parameters.
  
  #[derive(Debug)]
-@@ -200,6 +294,202 @@ async fn apply_defaults(
+@@ -200,6 +315,204 @@ async fn apply_defaults(
  
              MoneroRecoveryArgs { swap_id }.request(context).await?;
          }
@@ -370,6 +541,7 @@ index 37b338a..ebeb4b9 100644
 +            bitcoin,
 +        } => {
 +            let rendezvous_points = rendezvous_points_or_default(rendezvous_point)?;
++            let rendezvous_for_status = rendezvous_points.clone();
 +
 +            // The event loop (rendezvous discovery and quotes) only exists with a Bitcoin wallet.
 +            ContextBuilder::new(is_testnet)
@@ -410,6 +582,7 @@ index 37b338a..ebeb4b9 100644
 +                        .map(|d| d.as_secs())
 +                        .unwrap_or_default(),
 +                    "sellers": sellers,
++                    "rendezvous": rendezvous_json(&rendezvous_for_status),
 +                }));
 +
 +                match tokio::time::timeout(std::time::Duration::from_secs(30), quotes_rx.changed()).await {
@@ -550,7 +723,7 @@ index 37b338a..ebeb4b9 100644
      }
      Ok(())
  }
-@@ -320,6 +610,102 @@ enum CliCommand {
+@@ -320,6 +633,102 @@ enum CliCommand {
          #[structopt(flatten)]
          swap_id: SwapId,
      },
@@ -586,7 +759,7 @@ index 37b338a..ebeb4b9 100644
 +
 +        #[structopt(
 +            long = "watch",
-+            help = "Keep running and print one JSON line {\"t\", \"sellers\"} whenever the quotes change (at least every 30 s)"
++            help = "Keep running and print one JSON line {\"t\", \"sellers\", \"rendezvous\"} whenever the quotes change (at least every 30 s)"
 +        )]
 +        watch: bool,
 +

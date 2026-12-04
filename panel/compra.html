@@ -79,6 +79,11 @@
   .depo .chunks { margin-top: 4px; }
   .mk.stale { opacity: .55; }
   .watchbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .rvt { width: 100%; margin-top: 8px; font-size: 12px; border-collapse: collapse; }
+  .rvt td, .rvt th { padding: 3px 6px; text-align: left; border-bottom: 1px solid var(--line); }
+  .rvt td.n, .rvt th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .rvt .mono { overflow-wrap: anywhere; }
+  .set textarea.field { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; min-height: 180px; resize: vertical; white-space: pre; overflow-x: auto; }
   .watchbar .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: pulse 1.4s infinite; flex: none; }
 </style>
 </head>
@@ -315,6 +320,7 @@ function secSwaps(c, busy) {
       <span style="flex:1"></span>
       <button class="btn" data-cp="buscar" ${busy ? "disabled" : ""}>${w.running ? "Buscar de nuevo" : "Buscar"}</button>${w.running ? '<button class="btn" data-cp="parar">Parar</button>' : ""}</div>
     <div class="note" style="margin-top:6px">La búsqueda va por Tor y sigue mientras tienes abierta esta página (y 30 min más): cuanto más tiempo lleva, más makers encuentra, como la app de escritorio. Los que dejan de contestar se ven en gris.</div>
+    ${w.running && (w.rendezvous || []).length ? rvTable(w.rendezvous) : ""}
     ${w.error && !w.running ? `<div class="notice">La búsqueda se cortó: ${esc(w.error)}</div>${compraLog(w.log)}` : ""}
     ${w.running && !sellers.length ? compraLog(w.log) : ""}
     ${sellers.length ? `<div class="mbar"><div class="seg" role="group" aria-label="Ordenar">${MSORTS.map(([k, t]) => `<button data-msort="${k}" class="${MSORT === k ? "on" : ""}">${t}</button>`).join("")}</div>
@@ -369,27 +375,57 @@ function secTx(c) {
   </section>`;
 }
 
+// Estado de cada punto de encuentro según la búsqueda en marcha (list-sellers --watch).
+const RVST = { connected: ["conectado", "msg-ok"], connecting: ["conectando…", ""], disconnected: ["desconectado", ""],
+  failed: ["sin conexión", "msg-bad"], discover_failed: ["conectado, la consulta falló", "msg-bad"] };
+function rvShort(a) {
+  const m = String(a || "").match(/^\/(?:dns4|dns6|dns|ip4|ip6)\/([^/]+)\/tcp\/(\d+)/) || String(a || "").match(/^\/onion3\/([a-z2-7]{8})[a-z2-7]*:(\d+)/);
+  return m ? (a.startsWith("/onion3/") ? `${m[1]}….onion:${m[2]}` : `${m[1]}:${m[2]}`) : String(a || "").slice(0, 40);
+}
+function rvTable(rows) {
+  const ok = rows.filter(r => r.state === "connected").length;
+  return `<table class="rvt"><caption class="note" style="text-align:left">Puntos de encuentro: ${ok} de ${rows.length} conectados</caption>
+    <thead><tr><th>Punto de encuentro</th><th>Estado</th><th class="n">Makers anunciados</th></tr></thead><tbody>
+    ${rows.map(r => { const [t, cls] = RVST[r.state] || [r.state, ""];
+      const alt = (r.addrs || []).slice(1).map(rvShort).join(", ");
+      return `<tr><td class="mono" title="${esc((r.addrs || [r.addr]).join("\n"))}">${esc(rvShort(r.addr))}${alt ? `<div class="note">también ${esc(alt)}</div>` : ""}</td>
+        <td><span class="${cls}" ${r.error ? `title="${esc(r.error)}"` : ""}>${esc(t)}</span>${r.last_discover ? `<div class="note">consultado hace ${esc(ago(r.last_discover))}</div>` : ""}</td>
+        <td class="n">${r.makers == null ? "—" : r.makers}</td></tr>`; }).join("")}</tbody></table>`;
+}
+
 function secAjustes(c) {
   const s = SDRAFT || c.settings || {};
+  const n = c.nodes || {};
+  const rv = Array.isArray(s.rendezvous) ? s.rendezvous.join("\n") : (s.rendezvous ?? "");
+  const xmrWhy = { credenciales: "el nodo tiene usuario y contraseña, que la herramienta no admite", formato: "la dirección del nodo no es http(s)://máquina:puerto",
+    sin_nodo: "no hay nodo configurado" }[n.monero_why_not] || "";
+  const xmrFrom = n.monero_from === "asb" ? "el del asb (Configuración → monero.daemon_url)" : n.monero_from === "panel" ? "el de respaldo del panel (Nodo)" : "";
   return `<section class="card"><h2>Ajustes</h2><div class="set">
       <label class="chk"><input type="checkbox" id="sauto" ${s.auto_resume !== false ? "checked" : ""}> Reanudar solos los swaps cortados y volver a lanzar una compra que no llegó a empezar</label>
       <label>Margen del precio máximo sobre el precio del maker (%)<input class="field" id="smargin" inputmode="decimal" value="${esc(s.margin_pct ?? 0.5)}" style="max-width:120px"></label>
-      <div><button class="btn primary" data-cp="ajustes">Guardar</button></div>
+      <label>Puntos de encuentro (rendezvous) donde buscar makers, uno por línea
+        <textarea class="field" id="srv" spellcheck="false" autocomplete="off" aria-describedby="srvnote">${esc(rv)}</textarea></label>
+      <div class="note" id="srvnote">Direcciones libp2p acabadas en <code>/p2p/&lt;peer id&gt;</code> (<code>/dns4/…/wss/…</code>, <code>/onion3/…</code>, <code>/ip4/…</code>), hasta 30. Se usan al buscar makers y al comprar.
+        ${(c.settings || {}).rendezvous_default ? "Ahora: los de la app oficial de eigenwallet." : "Ahora: una lista propia."} Al guardar una lista distinta, la búsqueda en marcha vuelve a empezar con ella.</div>
+      <div class="row2"><button class="btn primary" data-cp="ajustes">Guardar</button><button class="btn" data-cp="rv_restore">Restaurar los de la app oficial</button></div>
     </div></section>
     <section class="card"><h2>Conexión y datos</h2><div class="rows">
       <div><span>Red</span><span>${esc(c.network)}</span></div>
-      <div><span>Electrum</span><span>${(c.electrum_urls || []).map(esc).join("<br>") || "ninguno sin .onion en config.toml"}</span></div>
-      <div><span>Nodo Monero</span><span>${esc(c.monero_node || "los de la herramienta")}</span></div>
+      <div><span>Electrum</span><span>${(c.electrum_urls || []).map(u => `<span class="mono">${esc(u)}</span>`).join("<br>") || "ninguno sin .onion"}
+        <div class="note">los del asb (Configuración → bitcoin.electrum_rpc_urls)${n.electrum_onion_skipped ? `; ${n.electrum_onion_skipped} .onion no se usa${n.electrum_onion_skipped > 1 ? "n" : ""}` : ""}; conexión directa, no por Tor</div></span></div>
+      <div><span>Nodo Monero</span><span>${c.monero_node ? `<span class="mono">${esc(c.monero_node)}</span><div class="note">${esc(xmrFrom)}; conexión directa</div>`
+        : `los nodos públicos de la herramienta<div class="note">${esc(xmrWhy)}${xmrFrom ? ` (${esc(xmrFrom)})` : ""}; solo hacen falta al comprar y reanudar, no para buscar makers</div>`}</span></div>
+      <div><span>Tor</span><span>búsqueda de makers, puntos de encuentro y swaps por el Tor propio de la herramienta (Arti), también las direcciones /dns4/…/wss</span></div>
       <div><span>Herramienta</span><span>${esc(c.bin || "—")}</span></div>
       <div><span>Datos</span><span>${esc(c.data_dir || "—")}</span></div>
-    </div><div class="note" style="margin-top:8px">Electrum y nodo se toman de la configuración del ASB. La herramienta es la línea de comandos de eigenwallet 5.1.0 con un parche para comprar sin la app; viene con el panel.</div></section>
+    </div><div class="note" style="margin-top:8px">Electrum y nodo Monero se toman de la configuración del ASB y se cambian allí. La herramienta es la línea de comandos de eigenwallet 5.1.0 con un parche para comprar sin la app; viene con el panel.</div></section>
     <section class="card"><h2>Otra forma</h2><div class="note">También puedes comprar con la app de escritorio de eigenwallet y enviar el BTC desde la wallet del ASB: lo tienes en <a href="/mercado">Mercado → Makers</a>.</div></section>`;
 }
 
 function render(force) {
   if (!C) return;
   const ae = document.activeElement, el = $("#cp");
-  const typing = el.contains(ae) && ((ae.tagName === "INPUT" && ae.type !== "radio" && ae.type !== "checkbox") || ae.tagName === "SELECT");
+  const typing = el.contains(ae) && ((ae.tagName === "INPUT" && ae.type !== "radio" && ae.type !== "checkbox") || ae.tagName === "SELECT" || ae.tagName === "TEXTAREA");
   const c = C, busy = !!c.job;
   $("#side").innerHTML = SECTIONS.map(([k, t]) => {
     const extra = k === "btc" && c.balance != null ? `<small>${s8(c.balance)}</small>` : k === "swaps" && busy ? '<span class="dot" title="Orden en marcha"></span>'
@@ -425,9 +461,9 @@ document.addEventListener("input", e => {
   if (id === "cra") CRA = e.target.value;
   if (id === "crm") CRM = e.target.value;
   if (id === "tamt") TAMT = e.target.value;
-  if (id === "smargin") draft();
+  if (id === "smargin" || id === "srv") draft();
 });
-function draft() { SDRAFT = { auto_resume: $("#sauto").checked, margin_pct: $("#smargin").value }; }
+function draft() { SDRAFT = { auto_resume: $("#sauto").checked, margin_pct: $("#smargin").value, rendezvous: $("#srv").value }; }
 document.addEventListener("change", e => {
   if (e.target.name === "cpsel") { CSEL = e.target.value; CMAX = ""; render(true); }
   if (e.target.id === "tsrc") { TSRC = e.target.value; TP = null; render(true); }
@@ -481,8 +517,11 @@ document.addEventListener("click", async e => {
     if (!confirm(`¿Sacar ${CRM.trim() ? CRM.trim() + " BTC" : "TODO el saldo"} del monedero de compra a\n${dst}?\n\nNo se puede deshacer.`)) return;
     return void compraPost({ action: "retirar", address: dst, amount: CRM.trim() }, "Para sacar BTC del monedero de compra.");
   }
-  if (a === "ajustes") {
-    const r = await compraPost({ action: "ajustes", auto_resume: $("#sauto").checked, margin_pct: $("#smargin").value.trim() }, "Para guardar los ajustes de la compra de XMR.");
+  if (a === "ajustes" || a === "rv_restore") {
+    if (a === "rv_restore" && !confirm("¿Volver a los puntos de encuentro de la app oficial de eigenwallet? Se guarda ya (con los demás ajustes de esta página).")) return;
+    const body = { action: "ajustes", auto_resume: $("#sauto").checked, margin_pct: $("#smargin").value.trim() };
+    if (a === "rv_restore") body.rendezvous_restore = true; else body.rendezvous = $("#srv").value;
+    const r = await compraPost(body, "Para guardar los ajustes de la compra de XMR.");
     if (r) { SDRAFT = null; CMAX = ""; render(true); $("#cmsg").innerHTML = '<span class="msg-ok">Ajustes guardados ✓</span>'; }
     return;
   }

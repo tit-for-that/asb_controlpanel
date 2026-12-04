@@ -2520,6 +2520,7 @@ def _compra_state():
     st["transfers"] = [dict(e, dir="sale") if e.get("from") == "compra-xmr" else dict(e, dir="entra") for e in WD.history(300)
                        if e.get("kind") == "btc" and (e.get("from") == "compra-xmr" or e.get("address") in deps)][:100]
     st["electrum_urls"] = _compra_electrum()
+    st["nodes"] = _compra_nodes_info(st)
     # Para pintar los makers como en Mercado → Makers: precio de mercado, por dónde se llega y lo que dice el registro.
     st["market"] = LOGIDX.market[-1][1] if LOGIDX.market else None
     reg = {x.get("peerId"): x for x in (_mkt["v"] or []) if isinstance(x, dict)}
@@ -2543,6 +2544,20 @@ def _compra_state():
 def _compra_monero_node():
     base, cred = xmr_daemon()
     return base if base and not cred else None   # con usuario y contraseña, la herramienta usa sus nodos
+
+
+def _compra_nodes_info(st):
+    """De dónde salen el Electrum y el nodo Monero que usa la herramienta (Ajustes, solo lectura)."""
+    urls = flatten(effective_config() or {}).get("bitcoin.electrum_rpc_urls") or []
+    urls = [urls] if isinstance(urls, str) else urls
+    ns = node_settings()
+    base, cred = xmr_daemon()
+    src = "asb" if active_daemon_url() else "panel" if (ns.get("backup_url") or ns.get("primary_url")) else None
+    why = None
+    if not st.get("monero_node"):
+        why = "credenciales" if cred else "formato" if base else "sin_nodo"
+    return {"electrum_from": "asb", "electrum_onion_skipped": len(urls) - len(st.get("electrum_urls") or []),
+            "monero_from": src, "monero_why_not": why}
 
 
 COMPRA = CPX.Compra(HERE / "compra-xmr", HERE, network=btc_network, electrum_urls=_compra_electrum,

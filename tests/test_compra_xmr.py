@@ -46,8 +46,9 @@ elif cmd == "list-sellers" and "--watch" in args:
         log("Failed to create Tor client", level="ERROR")
         sys.exit(1)
     snaps = json.loads(os.environ.get("FAKE_SNAPS", "[]"))
+    rv = json.loads(os.environ["FAKE_RV"]) if os.environ.get("FAKE_RV") else None
     for sn in snaps:
-        print(json.dumps({"t": int(time.time()), "sellers": sn}), flush=True)
+        print(json.dumps({"t": int(time.time()), "sellers": sn, **({"rendezvous": rv} if rv is not None else {})}), flush=True)
         time.sleep(0.2)
     time.sleep(600)
 elif cmd == "balance":
@@ -77,7 +78,7 @@ class CompraTest(unittest.TestCase):
         b.chmod(0o755)
         self.args = self.tmp / "args.jsonl"
         self.env = {CX.BIN_ENV: str(b), "FAKE_ARGS": str(self.args)}
-        self.old = {k: os.environ.get(k) for k in list(self.env) + ["FAKE_SLEEP", "FAKE_FAIL", "FAKE_SNAPS", "FAKE_WATCH_FAIL"]}
+        self.old = {k: os.environ.get(k) for k in list(self.env) + ["FAKE_SLEEP", "FAKE_FAIL", "FAKE_SNAPS", "FAKE_WATCH_FAIL", "FAKE_RV"]}
         os.environ.update(self.env)
         self.addCleanup(self._restore)
         self.checked, self.recorded, self.enabled, self.net, self.reserved, self.book = [], [], True, "testnet", {}, []
@@ -183,7 +184,8 @@ class CompraTest(unittest.TestCase):
                                                    "settings": {"sellers_wait": 120, "margin_pct": 1}}))
         st = self.new().state()
         self.assertEqual((st["deposit"], st["addresses"]), ("tb1qvieja", [{"index": None, "address": "tb1qvieja", "created_at": 100}]))
-        self.assertEqual(st["settings"], {"auto_resume": True, "margin_pct": 1})   # el ajuste de la búsqueda suelta ya no existe
+        self.assertEqual({k: st["settings"][k] for k in ("auto_resume", "margin_pct")}, {"auto_resume": True, "margin_pct": 1})
+        self.assertEqual(set(st["settings"]), {"auto_resume", "margin_pct", "rendezvous", "rendezvous_default"})   # el ajuste de la búsqueda suelta ya no existe
 
     def seller(self, peer, price, mx=2000000):
         return {"peer_id": peer, "multiaddr": f"/onion3/abc:9939/p2p/{peer}", "version": "5.1.0", "price_sat": price,
@@ -432,12 +434,13 @@ class CompraTest(unittest.TestCase):
 
 
     def test_settings_and_history(self):
-        self.assertEqual(self.c.state()["settings"], CX.SETTINGS)
+        self.assertEqual(self.c.state()["settings"], {**CX.SETTINGS, "rendezvous_default": True})
         for bad in ({"margin_pct": "50"}, {"margin_pct": "x"}):
             with self.subTest(bad=bad), self.assertRaises(CX.CompraError):
                 self.c.act({"action": "ajustes", **bad})
         self.c.act({"action": "ajustes", "auto_resume": False, "margin_pct": "1,5"})
-        self.assertEqual(self.new().state()["settings"], {"auto_resume": False, "margin_pct": 1.5})
+        self.assertEqual(self.new().state()["settings"], {"auto_resume": False, "margin_pct": 1.5,
+                                                          "rendezvous": list(CX.DEFAULT_RENDEZVOUS), "rendezvous_default": True})
         self.c.act({"action": "saldo"})
         self.wait()
         os.environ["FAKE_FAIL"] = "1"
@@ -448,6 +451,101 @@ class CompraTest(unittest.TestCase):
         h = self.c.state()["history"]
         self.assertEqual([x["kind"] for x in h], ["compra", "saldo"])      # lo más reciente primero
         self.assertEqual((h[0]["ok"], h[0]["peer_id"], h[0]["max_price"]), (False, PEER, 690000))
+
+
+    # ------------------------------------------------------- rendezvous ---
+    RV1 = "/dns4/rv.example.org/tcp/443/wss/p2p/12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw"
+    RV2 = "/onion3/3xl2zfur4tpebogsrgn3l7l2illzkhwi3755jplmycmn4q77nxsrl6qd:8888/p2p/12D3KooWA6cnqJpVnreBVnoro8midDL9Lpzmg8oJPoAGi7YYaamE"
+
+    def rv_args(self, a):
+        return [a[i + 1] for i, x in enumerate(a) if x == "--rendezvous-point"]
+
+    def test_rendezvous_default_validation_and_restore(self):
+        s = self.c.settings()
+        self.assertEqual(s["rendezvous"], list(CX.DEFAULT_RENDEZVOUS))
+        self.assertEqual(len(CX.DEFAULT_RENDEZVOUS), 9)
+        self.assertTrue(s["rendezvous_default"])
+        for bad in ("", "   \n\n", "http://rv.example.org", "/dns4/rv.example.org/tcp/443/wss",            # vacía / sin /p2p/
+                    "/dns4/rv example/tcp/443/p2p/12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw",   # espacios
+                    "/tcp/443/p2p/12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw",                   # sin máquina
+                    self.RV1 + "/../x", "\n".join(f"/ip4/10.0.0.{i}/tcp/1/p2p/12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw" for i in range(31))):
+            with self.subTest(bad=bad[:40]), self.assertRaises(CX.CompraError):
+                self.c.act({"action": "ajustes", "rendezvous": bad})
+        self.assertEqual(self.c.settings()["rendezvous"], list(CX.DEFAULT_RENDEZVOUS))   # nada se guardó
+        r = self.c.act({"action": "ajustes", "rendezvous": f"  {self.RV1}\n\n# comentario\n{self.RV2}\n{self.RV1}\n"})
+        self.assertEqual(r["settings"]["rendezvous"], [self.RV1, self.RV2])   # sin vacías, comentarios ni repetidas
+        self.assertFalse(r["settings"]["rendezvous_default"])
+        self.assertEqual(self.new().settings()["rendezvous"], [self.RV1, self.RV2])   # queda guardado
+        self.c.act({"action": "ajustes", "auto_resume": False})              # otros ajustes: la lista no cambia
+        self.assertEqual(self.c.settings()["rendezvous"], [self.RV1, self.RV2])
+        r = self.c.act({"action": "ajustes", "rendezvous_restore": True, "rendezvous": "basura"})
+        self.assertEqual(r["settings"]["rendezvous"], list(CX.DEFAULT_RENDEZVOUS))
+        self.assertTrue(r["settings"]["rendezvous_default"])
+        self.c.st["settings"]["rendezvous"] = ["roto"]                        # estado.json tocado a mano
+        self.assertEqual(self.c.settings()["rendezvous"], list(CX.DEFAULT_RENDEZVOUS))
+
+    def test_rendezvous_passed_to_watch_and_buy(self):
+        self.c.act({"action": "ajustes", "rendezvous": f"{self.RV1}\n{self.RV2}"})
+        self.c.st["addresses"] = [{"index": 0, "address": "tb1qfake000", "created_at": 1}]
+        self.c.state(view=True)
+        self.until(self.args.exists)
+        a = self.last_args()
+        self.assertEqual(a[4:7], ["list-sellers", "--watch", "--enable-tor"])
+        self.assertEqual(self.rv_args(a), [self.RV1, self.RV2])
+        self.c.act({"action": "compra", "peer_id": PEER, "max_price": "0.0069"})
+        self.wait()
+        a = next(json.loads(x) for x in reversed(self.args.read_text().splitlines()) if "buy-xmr" in x)
+        self.assertEqual(self.rv_args(a), [self.RV1, self.RV2])
+
+    def test_watcher_restarted_when_rendezvous_change(self):
+        self.c.st["addresses"] = [{"index": 0, "address": "tb1qfake000", "created_at": 1}]
+        self.c.state(view=True)
+        self.until(lambda: self.c.state()["watch"]["running"] and self.args.exists())
+        first = self.c.wproc.pid
+        self.c.act({"action": "ajustes", "margin_pct": "1"})                 # sin cambiar la lista: sigue la misma
+        self.assertEqual(self.c.wproc.pid, first)
+        self.c.act({"action": "ajustes", "rendezvous": self.RV1})
+        self.assertFalse(CX._pid_alive(first))
+        self.until(lambda: self.c.state()["watch"]["running"])
+        self.assertNotEqual(self.c.wproc.pid, first)
+        self.assertIsNone(self.c.state()["watch"]["error"])                  # parada a propósito
+        ls = lambda: [json.loads(x) for x in self.args.read_text().splitlines() if "list-sellers" in x] if self.args.exists() else []  # noqa: E731
+        self.until(lambda: len(ls()) == 2)
+        lines = ls()
+        self.assertEqual(self.rv_args(lines[-1]), [self.RV1])
+        self.c.watch_stop()                                                   # sin búsqueda en marcha: no arranca sola
+        self.c.wanted_until = 0
+        self.c.act({"action": "ajustes", "rendezvous_restore": True})
+        self.assertFalse(self.c.state()["watch"]["running"])
+
+    def test_rendezvous_status_from_the_watch(self):
+        P_RV = "12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw"
+        os.environ["FAKE_SNAPS"] = json.dumps([[self.seller(PEER, 690000)]])
+        os.environ["FAKE_RV"] = json.dumps([
+            {"peer_id": P_RV, "addr": self.RV1, "addrs": [self.RV1, self.RV2], "state": "connected", "makers": 7, "last_discover": 1764800000,
+             "error": None},
+            {"peer_id": "12D3KooWA6cnqJpVnreBVnoro8midDL9Lpzmg8oJPoAGi7YYaamE", "addr": self.RV2, "state": "failed", "makers": None,
+             "error": "Dial error: timeout"},
+            {"peer_id": "12D3KooWQQeUXdMkwJo8zESkKo7xek7NtVgqh1Q4RPnJCTmESX1Z", "state": "raro", "makers": "x", "last_discover": True},
+            {"peer_id": "malo", "state": "connected"}, "nada"])
+        self.c.st["addresses"] = [{"index": 0, "address": "tb1qfake000", "created_at": 1}]
+        self.c.state(view=True)
+        self.until(lambda: self.c.state()["watch"]["rendezvous"])
+        rv = self.c.state()["watch"]["rendezvous"]
+        self.assertEqual(len(rv), 3)                                         # «malo» y «nada» fuera
+        self.assertEqual((rv[0]["state"], rv[0]["makers"], rv[0]["last_discover"], rv[0]["addrs"]), ("connected", 7, 1764800000, [self.RV1, self.RV2]))
+        self.assertEqual((rv[1]["state"], rv[1]["makers"], rv[1]["error"], rv[1]["addr"]), ("failed", None, "Dial error: timeout", self.RV2))
+        self.assertEqual((rv[2]["state"], rv[2]["makers"], rv[2]["last_discover"]), ("connecting", None, None))
+        self.c.watch_stop()
+        self.assertIsNone(self.c.state()["watch"]["rendezvous"])             # solo con la búsqueda en marcha
+
+    def test_rendezvous_matches_the_tool_defaults(self):
+        src = Path(__file__).resolve().parents[2] / "swap-compra" / "src" / "swap" / "src" / "cli" / "command.rs"
+        if not src.exists():
+            self.skipTest("sin el código de la herramienta")
+        import re
+        body = src.read_text().split("DEFAULT_RENDEZVOUS_POINTS: &[&str] = &[", 1)[1].split("];", 1)[0]
+        self.assertEqual(re.findall(r'"([^"]+)"', body), list(CX.DEFAULT_RENDEZVOUS))
 
 
 class PasswordTest(unittest.TestCase):

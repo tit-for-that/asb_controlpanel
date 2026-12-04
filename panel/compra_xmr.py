@@ -13,7 +13,9 @@ Cómo se usa desde el panel:
    de cada una.
 2. Se buscan makers con un proceso que sigue escuchando (`list-sellers --watch`, por Tor, ~1 GB de RAM), como la app de
    escritorio: cuanto más tiempo lleva, más makers encuentra. Corre mientras se mira la página y hasta WATCH_IDLE después;
-   la lista se va juntando (cada maker con la primera y la última vez que se vio, hasta SELLERS_KEEP).
+   la lista se va juntando (cada maker con la primera y la última vez que se vio, hasta SELLERS_KEEP). Pregunta a los
+   puntos de encuentro de Ajustes (por defecto los de la app oficial, DEFAULT_RENDEZVOUS) y cada línea de la búsqueda
+   trae también el estado de cada uno y cuántos makers anunció en su última consulta.
 3. `buy-xmr` con el maker elegido, un precio máximo y como destino SIEMPRE la dirección XMR del ASB (no se
    puede poner otra desde la página). Gasta todo el saldo del monedero de la herramienta (hasta el máximo del maker).
 4. Un vigilante (supervise, cada minuto) reanuda solo (`resume`) cualquier swap de la herramienta (de la red actual)
@@ -54,7 +56,23 @@ LONG = ("compra", "reanudar")          # órdenes que llevan un swap en marcha
 TIMEOUTS = {"direccion": 120, "saldo": 180, "saldos": 300, "retirar": 600}
 RESUME_BACKOFF = (60, 300, 900, 1800)   # esperas entre reanudaciones automáticas fallidas del mismo swap
 BALANCE_FRESH = 120                      # «retirar todo» exige un saldo leído hace menos de 2 min
-SETTINGS = {"auto_resume": True, "margin_pct": 0.5}   # Ajustes de la pestaña
+# Puntos de encuentro (rendezvous) donde se anuncian los makers: por defecto, los de la app oficial (src-gui
+# defaults.ts de eigenwallet 5.1.0, los mismos que DEFAULT_RENDEZVOUS_POINTS de la herramienta).
+DEFAULT_RENDEZVOUS = (
+    "/dns4/discovery.eigenwallet.org/tcp/443/wss/p2p/12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw",
+    "/onion3/3xl2zfur4tpebogsrgn3l7l2illzkhwi3755jplmycmn4q77nxsrl6qd:8888/p2p/12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw",
+    "/dns4/rendezvous.atomicworld.fun/tcp/443/wss/p2p/12D3KooWMc39w7bZz4RLmJKuUiK9YkbKoEHACZWcL71XNns5dPuD",
+    "/onion3/m2iuwp3fvdlqtlqqaz3egrzjl5uehmdhjgmzhznvjoudljl2xzjaomyd:8890/p2p/12D3KooWMc39w7bZz4RLmJKuUiK9YkbKoEHACZWcL71XNns5dPuD",
+    "/dns4/dht.stealthswap.ninja/tcp/443/wss/p2p/12D3KooWGjcxdpsEWspGGwkQJ9BRJQjtBQFsLk36zJxrXSBPQWov",
+    "/onion3/m6rboz5lv4wxldgybgox4pr4s6xci3h2exi5nogxaox762xji2gokuad:8891/p2p/12D3KooWGjcxdpsEWspGGwkQJ9BRJQjtBQFsLk36zJxrXSBPQWov",
+    "/dns4/discovery2.eigenwallet.org/tcp/443/wss/p2p/12D3KooWA6cnqJpVnreBVnoro8midDL9Lpzmg8oJPoAGi7YYaamE",
+    "/onion3/av2jauifny7dgpvzhsnhra3cwivf6ofaefxvwhhuh5y7hsolabehhaad:8888/p2p/12D3KooWA6cnqJpVnreBVnoro8midDL9Lpzmg8oJPoAGi7YYaamE",
+    "/dns4/p2p.myexchange.cash/tcp/443/wss/p2p/12D3KooWQQeUXdMkwJo8zESkKo7xek7NtVgqh1Q4RPnJCTmESX1Z",
+)
+RENDEZVOUS_MAX = 30
+RENDEZVOUS_RE = re.compile(r"^/(dns4|dns6|dns|ip4|ip6|onion3)/[^\s/]+(/[^\s/]+)*/p2p/12D3Koo[1-9A-HJ-NP-Za-km-z]{40,52}$")
+RV_STATES = ("connecting", "connected", "disconnected", "failed", "discover_failed")
+SETTINGS = {"auto_resume": True, "margin_pct": 0.5, "rendezvous": list(DEFAULT_RENDEZVOUS)}   # Ajustes de la pestaña
 ORDER_MAX_FAILS = 8                      # una compra que no llega a empezar se deja tras 8 fallos seguidos (~3 h)
 BALANCE_RE = re.compile(r"total:\s*([0-9]+)\s*SAT.*?spendable:\s*([0-9]+)\s*SAT", re.I | re.S)
 
@@ -140,6 +158,45 @@ def _amount_from_text(v):
     if (m.group(2) or "").lower() == "sat":
         return int(Decimal(m.group(1)))
     return _btc_to_sats(m.group(1))
+
+
+def parse_rendezvous(v):
+    """Texto (una dirección por línea) o lista → lista de multiaddrs sin repetir; lanza CompraError si alguna no vale."""
+    lines = v.splitlines() if isinstance(v, str) else list(v or []) if isinstance(v, (list, tuple)) else None
+    if lines is None:
+        raise CompraError("Puntos de encuentro no válidos")
+    out = []
+    for i, x in enumerate(lines, 1):
+        x = str(x).strip()
+        if not x or x.startswith("#"):
+            continue
+        if len(x) > 300 or not RENDEZVOUS_RE.match(x):
+            raise CompraError(f"El punto de encuentro de la línea {i} no parece una dirección libp2p "
+                              "(/dns4/…, /ip4/…, /onion3/… acabada en /p2p/<peer id>): " + x[:80])
+        if x not in out:
+            out.append(x)
+    if not out:
+        raise CompraError("Pon al menos un punto de encuentro (o restaura los de la app oficial)")
+    if len(out) > RENDEZVOUS_MAX:
+        raise CompraError(f"Como mucho {RENDEZVOUS_MAX} puntos de encuentro")
+    return out
+
+
+def _rendezvous_row(x):
+    """Una entrada de "rendezvous" de list-sellers --watch → {peer_id, addr, addrs, state, makers, last_discover, error}."""
+    if not isinstance(x, dict):
+        return None
+    pid = str(x.get("peer_id") or "")
+    if not PEER_RE.match(pid):
+        return None
+    addrs = [str(a)[:300] for a in x.get("addrs") or [] if isinstance(a, str)][:10]
+    n, ld = x.get("makers"), x.get("last_discover")
+    st = str(x.get("state") or "")
+    return {"peer_id": pid, "addr": str(x.get("addr") or (addrs[0] if addrs else ""))[:300], "addrs": addrs,
+            "state": st if st in RV_STATES else "connecting",
+            "makers": n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None,
+            "last_discover": ld if isinstance(ld, int) and not isinstance(ld, bool) else None,
+            "error": str(x["error"])[:300] if x.get("error") else None}
 
 
 def _log_entry(line):
@@ -265,6 +322,12 @@ class Compra:
         out = []
         for u in self.electrum_urls() or []:
             out += ["--electrum-rpc", u]
+        return out
+
+    def _rv_opts(self):
+        out = []
+        for a in self.settings()["rendezvous"]:
+            out += ["--rendezvous-point", a]
         return out
 
     def _xmr_opts(self):
@@ -676,6 +739,7 @@ class Compra:
         fresh = [x for x in self.st["sellers"] or [] if time.time() - (x.get("last_seen") or 0) <= SELLERS_STALE]
         return {"running": running, "since": w.get("since") if running else None, "updated": w.get("updated"),
                 "count": len(fresh), "error": w.get("error"), "ended": w.get("ended"),
+                "rendezvous": w.get("rendezvous") if running else None,
                 "wanted": time.time() < self.wanted_until, "paused": not running and bool(self.st["job"]) and time.time() < self.wanted_until,
                 "log": self._tail(w["log_file"], 8) if w.get("log_file") and (running or w.get("error")) else []}
 
@@ -705,7 +769,7 @@ class Compra:
         jobs.mkdir(mode=0o700, parents=True, exist_ok=True)
         jid = time.strftime("%Y%m%d-%H%M%S") + "-makers"
         out_f, log_f = jobs / f"{jid}.out", jobs / f"{jid}.log"
-        cmd = self._base(b) + ["list-sellers", "--watch", "--enable-tor"] + self._btc_opts()
+        cmd = self._base(b) + ["list-sellers", "--watch", "--enable-tor"] + self._rv_opts() + self._btc_opts()
         with open(out_f, "wb") as o, open(log_f, "wb") as e:
             os.chmod(out_f, 0o600)
             os.chmod(log_f, 0o600)
@@ -713,7 +777,7 @@ class Compra:
         self.wproc, self.w_started = proc, time.time()
         prev = self.st.get("watch") or {}
         self.st["watch"] = {"pid": proc.pid, "since": int(time.time()), "updated": prev.get("updated"),
-                            "out_file": str(out_f), "log_file": str(log_f), "error": None}
+                            "out_file": str(out_f), "log_file": str(log_f), "error": None, "rendezvous": None}
         self.st["sellers_error"] = None
         self._save()
         threading.Thread(target=self._watch_read, args=(proc, out_f, log_f), daemon=True).start()
@@ -733,7 +797,7 @@ class Compra:
                 chunk = ""
             buf += chunk
             *lines, buf = buf.split("\n")
-            snaps = []
+            snaps, rv = [], None
             for line in lines:
                 try:
                     o = json.loads(line)
@@ -741,11 +805,15 @@ class Compra:
                     continue
                 if isinstance(o, dict) and isinstance(o.get("sellers"), list):
                     snaps.append(o["sellers"])
-            if snaps:
+                if isinstance(o, dict) and isinstance(o.get("rendezvous"), list):
+                    rv = [r for r in (_rendezvous_row(x) for x in o["rendezvous"][:RENDEZVOUS_MAX]) if r]
+            if snaps or rv is not None:
                 with self.lock:
                     if self.wproc is proc:
                         for sn in snaps:
                             self.merge_sellers(sn)
+                        if rv is not None:
+                            self.st["watch"]["rendezvous"] = rv
                         self.st["watch"]["updated"] = int(time.time())
                         self._save()
             if not alive:
@@ -930,7 +998,7 @@ class Compra:
                 "--max-offer-difference", "2", "--no-apollo", "--enable-tor"]
         if maddr:
             args += ["--seller", maddr]
-        args += self._btc_opts() + self._xmr_opts()
+        args += self._rv_opts() + self._btc_opts() + self._xmr_opts()
         r = self._start("compra", args, {"peer_id": peer, "max_price": ps, "xmr_address": xmr, "auto": auto})
         with self.lock:   # se recuerda para volver a lanzarla si se corta antes de que exista el swap
             prev = self.st.get("order") if auto else None
@@ -943,10 +1011,22 @@ class Compra:
 
     def settings(self):
         saved = self.st.get("settings") or {}
-        return {k: saved.get(k, v) for k, v in SETTINGS.items()}
+        out = {k: saved.get(k, v) for k, v in SETTINGS.items()}
+        try:
+            out["rendezvous"] = parse_rendezvous(out["rendezvous"])
+        except CompraError:          # guardado a mano y roto: los de la app oficial
+            out["rendezvous"] = list(DEFAULT_RENDEZVOUS)
+        out["rendezvous_default"] = out["rendezvous"] == list(DEFAULT_RENDEZVOUS)
+        return out
 
     def set_settings(self, data):
         s = self.settings()
+        s.pop("rendezvous_default", None)
+        old_rv = list(s["rendezvous"])
+        if data.get("rendezvous_restore"):
+            s["rendezvous"] = list(DEFAULT_RENDEZVOUS)
+        elif "rendezvous" in data:
+            s["rendezvous"] = parse_rendezvous(data["rendezvous"])
         if "auto_resume" in data:
             s["auto_resume"] = bool(data["auto_resume"])
         try:
@@ -961,7 +1041,9 @@ class Compra:
             self.st["settings"] = s
             self._save()
         self.log_change({"compra_xmr_ajustes": s})
-        return {"ok": True, "settings": s}
+        if s["rendezvous"] != old_rv and self._watch_kill():    # la búsqueda en marcha usaba los de antes
+            self.watch_tick()
+        return {"ok": True, "settings": self.settings()}
 
     def stop(self):
         with self.lock:
