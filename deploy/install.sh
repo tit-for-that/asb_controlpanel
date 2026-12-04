@@ -10,7 +10,7 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   apt-get install -y --no-install-recommends curl ca-certificates openssl iproute2 python3 python3-tomlkit python3-cryptography supervisor xz-utils procps </dev/null
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  base="https://github.com/$repo/releases/download/v1.0.22"
+  base="https://github.com/$repo/releases/download/v1.0.23"
   if [ "$#" -eq 1 ]; then
     cp "$1" "$tmp/atomic-market-amd64.tar.gz"
     cp "$1.sha256" "$tmp/atomic-market-amd64.tar.gz.sha256"
@@ -41,10 +41,10 @@ f7103ae5ae1a07c5b85efd5471f0ef5a1698bd7bfd3351b73008d93002385479  panel/precios.
 03958f83657c1e8f07875f43890f7abc1dbc84a7a21ca236c5e65bc35b50adc1  scripts/instalar-asb.sh
 e669bd321d0fce85b51c6266f73ccfaedd2f3cf89aa5f653afed727a65e49853  panel/updates.html
 ae1b030cf53b2f309951c3f1a3ccb63d95e75c681aee34a051dc9e2c6fbc09cb  panel/nav.js
-7adda3d24aa1e2e237c187cebd352b64526541dc24135f46f8fef1a6597606a1  panel/conexiones.html
+8c48b28ff4744e3b853ce053d40b1714f9d626e954ab2dde923354b19b4a4434  panel/conexiones.html
 3822ab446a5f7534ebb00303dd43c50bb469a6aa6540a1196cdccb5ab0abcb36  panel/logs.html
 02c6bbfb6d395bcf0495a53c19afe1988deff4ccd74ee08663fbf5a808e50d12  panel/index.html
-48b5cf86333e4e7a14df125aa22e0f9ff4b3323b385c96d1405b93ea1cfb63a2  deploy/VERSION
+8963bc8de254a0ae2dff18da903dfe523cd8c71585b29e2b00f9a3a397b37372  deploy/VERSION
 0d19473365edc503a918f956c46b5d7a087a9096ae2855abeda2891415f9a01d  deploy/update.py
 1b184f475e3b9fef812bee899571cc9197bf693c30105d8000462abddc7c5b34  deploy/atomic-market-update.path
 5fbc06fde9ea85020508b76a1a384924bee7bb97401da6001f76448cd3254cf0  deploy/atomic-market-update.service
@@ -59,8 +59,8 @@ c0451957c2b005a7f820248bfac7867613bf24f3522892d9fd2d7add277f645c  panel/panel.ht
 b5f8920ea8329d6ce1200793fb63c9847b44bbd66dbbcaad981a9f35b7f48866  bin/swap-compra-5.1.0.xz
 8673b6c053cded38a324f380477b92bc48d72db5b76c8ddbf0a9f5a0d5c720cb  bin/swap-compra-5.1.0.sha256
 a3cf055b867b50b741770b6a17519bce3c97c7aa1c48f320c11431162043a478  panel/style.css
-15b3cbf850e9b929f29c8a4269d13f1e205c82a1bf79501fe860438b22a65e5d  panel/nym.py
-4528c101f6f82f8a2acff7b3f96c031d80d11d0911d05adac0a1f3cdf2a0af5a  scripts/nym-helper.py
+0bca64bc3659de3132463d1d309ca4f855f800cfad29ca55397a4a382c59f4a2  panel/nym.py
+58ab8c486f175b14af322ea36f2d097d9472fa420dae743df0d47774a5e74a30  scripts/nym-helper.py
 8d2a1c3b7a67a6b7ccf485760edb4bfcf84ca04909acc11293038dccdc95f768  scripts/instalar-nym.sh'
   files="deploy/setup.html deploy/firstboot.py panel/service.py panel/config.html panel/conexiones.py panel/panel.py panel/precios.py panel/mercado.html scripts/instalar-asb.sh panel/updates.html panel/nav.js panel/conexiones.html panel/logs.html panel/index.html deploy/VERSION deploy/update.py deploy/atomic-market-update.path deploy/atomic-market-update.service panel/datos.py panel/web_publica.py panel/red_info.py deploy/default.toml deploy/asb-start panel/panel.html panel/compra_xmr.py panel/compra.html bin/swap-compra-5.1.0.xz bin/swap-compra-5.1.0.sha256 panel/style.css panel/nym.py scripts/nym-helper.py scripts/instalar-nym.sh"
   tmp=$(mktemp -d)
@@ -68,7 +68,7 @@ a3cf055b867b50b741770b6a17519bce3c97c7aa1c48f320c11431162043a478  panel/style.cs
   if ! (cd "$target" && printf '%s\n' "$setup_hashes" | sha256sum --check --status); then
     mkdir "$tmp/deploy" "$tmp/panel" "$tmp/scripts" "$tmp/bin"
     for file in $files; do
-      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.22/$file" -o "$tmp/$file"
+      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.23/$file" -o "$tmp/$file"
     done
     (cd "$tmp" && printf '%s\n' "$setup_hashes" | sha256sum --check --status)
     for file in $files; do
@@ -89,7 +89,7 @@ a3cf055b867b50b741770b6a17519bce3c97c7aa1c48f320c11431162043a478  panel/style.cs
   done
   asb_hash='de5d98c4f3e0702831c4e765af0b6d2af2441dd900df24027eef8b324ee4845b  asb'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
-    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.22/bin/asb-amd64.xz" -o "$tmp/asb.xz"
+    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.23/bin/asb-amd64.xz" -o "$tmp/asb.xz"
     xz -dc "$tmp/asb.xz" > "$tmp/asb"
     (cd "$tmp" && printf '%s\n' "$asb_hash" | sha256sum --check --status)
     install -m 755 "$tmp/asb" "$target/bin/asb.new"
