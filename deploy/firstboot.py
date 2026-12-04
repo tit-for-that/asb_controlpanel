@@ -70,7 +70,7 @@ def configure_network(doc, fields):
     for key in ("listen", "rendezvous_point"):
         if fields.get(key, "").strip():
             doc["network"][key] = fields[key].split()
-    for section, key in (("bitcoin", "use_mempool_space_fee_estimation"), ("tor", "register_hidden_service"), ("tor", "wormhole_enabled")):
+    for section, key in (("tor", "register_hidden_service"), ("tor", "wormhole_enabled")):
         if key in fields:
             if fields[key] not in ("true", "false"):
                 raise SetupError(f"Valor inválido para {key}.")
@@ -104,6 +104,8 @@ def configure(fields):
         for key in list(doc["maker"]):
             if key.startswith(("price_ticker_source_", "price_ticker_rest_url_", "price_ticker_ws_url_", "price_ticker_rest_poll_interval_")):
                 del doc["maker"][key]
+        if "bitcoin" in doc:
+            doc["bitcoin"].pop("use_mempool_space_fee_estimation", None)
     if not uploaded:
         configure_network(doc, fields)
         import math

@@ -1,4 +1,4 @@
-"""Configuración → Maker: sin los proveedores de precio retirados y con maker.time_interval_price."""
+"""Configuración: sin los proveedores de precio retirados ni mempool.space, y con maker.time_interval_price."""
 import json
 import os
 import sys
@@ -11,6 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 import panel as app  # noqa: E402
 
 OLD = """# mi config
+[bitcoin]
+target_block = 1
+use_mempool_space_fee_estimation = true
+
 [maker]
 min_buy_btc = 0.01
 max_buy_btc = 0.2
@@ -27,7 +31,7 @@ price_ticker_source_kucoin_enabled = false
 [maker.refund_policy]
 anti_spam_deposit_ratio = 0.0001
 """
-NEW_EFF = {"maker": {"min_buy_btc": 0.01, "max_buy_btc": 0.2, "ask_spread": "0.01", "get_price_url": None,
+NEW_EFF = {"bitcoin": {"target_block": 1}, "maker": {"min_buy_btc": 0.01, "max_buy_btc": 0.2, "ask_spread": "0.01", "get_price_url": None,
                      "time_interval_price": 900, "price_ticker_validity_duration_secs": 1800, "developer_tip": "0.001"}}
 
 
@@ -37,11 +41,17 @@ class SpecsTest(unittest.TestCase):
                   "maker.price_ticker_source_exolix_api_key", "maker.price_ticker_rest_poll_interval_exolix_secs", "maker.price_ticker_whatever"):
             self.assertTrue(app.OBSOLETE_KEY.match(k), k)
         self.assertFalse(app.OBSOLETE_KEY.match("maker.price_ticker_validity_duration_secs"))
+        self.assertTrue(app.OBSOLETE_KEY.match("bitcoin.use_mempool_space_fee_estimation"))
+        self.assertFalse(app.OBSOLETE_KEY.match("bitcoin.use_mempool_space_fee_estimation_x"))
         import tomllib
         specs = app.edit_specs(NEW_EFF, tomllib.loads(OLD))
         self.assertEqual(sorted(k for k in specs if "price" in k),
                          ["maker.get_price_url", "maker.price_ticker_validity_duration_secs", "maker.time_interval_price"])
         self.assertEqual(specs["maker.time_interval_price"], ("int", 10, 86400))
+        self.assertNotIn("bitcoin.use_mempool_space_fee_estimation", specs)
+        self.assertNotIn("bitcoin.use_mempool_space_fee_estimation",
+                         app.edit_specs({**NEW_EFF, "bitcoin": {"target_block": 1, "use_mempool_space_fee_estimation": True}},
+                                        tomllib.loads(OLD)))
 
 
 class CleanTest(unittest.TestCase):
@@ -58,9 +68,11 @@ class CleanTest(unittest.TestCase):
 
     def test_removes_with_new_asb(self):
         with patch.object(app, "effective_config", lambda: NEW_EFF):
-            gone = app.clean_retired_price_keys()
-        self.assertEqual(len(gone), 6)
+            gone = app.clean_retired_keys()
+        self.assertEqual(len(gone), 7)
+        self.assertIn("bitcoin.use_mempool_space_fee_estimation", gone)
         text = self.cfg.read_text()
+        self.assertNotIn("mempool", text)
         self.assertNotIn("kraken", text)
         self.assertNotIn("exolix", text)
         self.assertNotIn("kucoin", text)
@@ -74,15 +86,17 @@ class CleanTest(unittest.TestCase):
         self.assertEqual([b.read_text() for b in backups], [OLD])
         log = json.loads((app.HERE / "backups" / "cambios.log").read_text())
         self.assertIn("maker.price_ticker_ws_url_kraken", log["cambios"])
+        self.assertEqual(log["cambios"]["bitcoin.use_mempool_space_fee_estimation"], {"antes": "(opción retirada)", "ahora": "(quitada)"})
         with patch.object(app, "effective_config", lambda: NEW_EFF):
-            self.assertEqual(app.clean_retired_price_keys(), [])   # ya no queda nada
+            self.assertEqual(app.clean_retired_keys(), [])   # ya no queda nada
 
     def test_keeps_them_for_an_old_asb(self):
         import tomllib
         old_eff = tomllib.loads(OLD)
-        for eff in (old_eff, None):
+        mempool_only = {**NEW_EFF, "bitcoin": {"target_block": 1, "use_mempool_space_fee_estimation": True}}
+        for eff in (old_eff, mempool_only, None):
             with patch.object(app, "effective_config", lambda: eff):
-                self.assertIsNone(app.clean_retired_price_keys())
+                self.assertIsNone(app.clean_retired_keys())
         self.assertEqual(self.cfg.read_text(), OLD)
         self.assertEqual(self.validated, [])
 
@@ -90,7 +104,7 @@ class CleanTest(unittest.TestCase):
         def no(_text):
             raise app.EditError("no")
         with patch.object(app, "effective_config", lambda: NEW_EFF), patch.object(app, "asb_validate", no):
-            self.assertIsNone(app.clean_retired_price_keys())
+            self.assertIsNone(app.clean_retired_keys())
         self.assertEqual(self.cfg.read_text(), OLD)
 
 
@@ -98,7 +112,7 @@ class CleanTest(unittest.TestCase):
         def edit(_text):
             self.cfg.write_text(OLD.replace("min_buy_btc = 0.01", "min_buy_btc = 0.05"))
         with patch.object(app, "effective_config", lambda: NEW_EFF), patch.object(app, "asb_validate", edit):
-            self.assertIsNone(app.clean_retired_price_keys())
+            self.assertIsNone(app.clean_retired_keys())
         self.assertIn("min_buy_btc = 0.05", self.cfg.read_text())
         self.assertFalse((app.HERE / "backups" / "cambios.log").exists())
 

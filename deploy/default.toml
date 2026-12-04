@@ -10,7 +10,6 @@ external_addresses = []
 electrum_rpc_urls = ["tcp://electrum.eigenwallet.org:22293", "ssl://electrum.blockstream.info:50002", "ssl://bitcoin.stackwallet.com:50002", "tcp://bitcoin.lu.ke:50001", "ssl://btc-electrum.cakewallet.com:50002", "tcp://bitcoin.aranguren.org:50001", "ssl://bitcoin.mullvad.net:5010", "tcp://electrs.cakewallet.com:50001", "ssl://blockstream.info:700", "ssl://electrum.diynodes.com:50022", "ssl://electrum.acinq.co:50002"]
 target_block = 1
 network = "Mainnet"
-use_mempool_space_fee_estimation = true
 
 [monero]
 network = "Mainnet"

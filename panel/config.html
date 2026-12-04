@@ -91,7 +91,6 @@ const DESC = {
   "bitcoin.electrum_rpc_urls": "Servidores Electrum usados para la wallet BTC y estimar comisiones.",
   "bitcoin.target_block": "En cuántos bloques se quiere confirmación al estimar comisión (1 = siguiente bloque, la más cara).",
   "bitcoin.network": "Red de Bitcoin.",
-  "bitcoin.use_mempool_space_fee_estimation": "Consultar también mempool.space para estimar comisiones.",
   "bitcoin.finality_confirmations": "Confirmaciones que se esperan para dar una transacción BTC por definitiva.",
   "monero.daemon_url": "Nodo Monero (las credenciales se ocultan).",
   "monero.network": "Red de Monero.",
@@ -164,8 +163,9 @@ function editor(full, v) {
 }
 
 function kvTable(prefix, obj) {
-  // Proveedores de precio retirados (Kraken, Bitfinex, HTX…): todo maker.price_ticker_* menos la antigüedad máxima.
-  const OBSOLETE = /^maker\.price_ticker_(?!validity_duration_secs$)/;
+  // Opciones retiradas: proveedores de precio (Kraken, Bitfinex, HTX…: todo maker.price_ticker_* menos la
+  // antigüedad máxima) y la estimación de comisiones con mempool.space.
+  const OBSOLETE = /^(?:maker\.price_ticker_(?!validity_duration_secs$)|bitcoin\.use_mempool_space_fee_estimation$)/;
   const rows = Object.entries(obj).filter(([k, v]) => !(v && typeof v === "object" && !Array.isArray(v)) && !OBSOLETE.test(prefix + "." + k));
   if (!rows.length) return "";
   return `<div class="scroll"><table class="kv"><tbody>${rows.map(([k, v]) => {

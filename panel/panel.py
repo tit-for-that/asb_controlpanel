@@ -793,7 +793,7 @@ def config_data():
     fe, flat_eff = out["coingecko_feed"], flatten(eff)
     validity = flat_eff.get("maker.price_ticker_validity_duration_secs") or 3600
     if (eff and not fe["web"] and fe["ask"] and fe["age"] is not None and fe["age"] <= validity
-            and not any(OBSOLETE_KEY.match(k) for k in flat_eff)):
+            and not any(k.startswith("maker.") and OBSOLETE_KEY.match(k) for k in flat_eff)):
         # ASB nuevo leyendo el archivo local: su precio de mercado es el de CoinGecko (ya no lo apunta en el log).
         out["market"]["average_ask"] = fe["ask"] + " BTC"
     out["can_edit"] = PASSWORD_FILE.exists()
@@ -1102,9 +1102,10 @@ def withdraw_action(data):
 # usan el valor por defecto del ASB). Solo quedan fuera la carpeta de datos y las redes: cambiarlas
 # deja al ASB sin sus wallets. Todo cambio pasa antes por `asb config` y se guarda copia.
 READONLY = {"data.dir", "bitcoin.network", "monero.network"}
-# Claves de los proveedores de precio retirados (Kraken, Bitfinex, HTX, Hyperliquid, Exolix, KuCoin…):
-# todas las maker.price_ticker_* menos la antigüedad máxima del precio. No se enseñan ni se editan.
-OBSOLETE_KEY = re.compile(r"^maker\.price_ticker_(?!validity_duration_secs$)")
+# Opciones retiradas del ASB, que no se enseñan ni se editan: los proveedores de precio (Kraken, Bitfinex,
+# HTX, Hyperliquid, Exolix, KuCoin…; todas las maker.price_ticker_* menos la antigüedad máxima del precio)
+# y la estimación de comisiones con mempool.space (el ASB usa solo Electrum).
+OBSOLETE_KEY = re.compile(r"^(?:maker\.price_ticker_(?!validity_duration_secs$)|bitcoin\.use_mempool_space_fee_estimation$)")
 
 def config_pending_restart():
     """True si config.toml cambió después del último arranque del ASB (los cambios aún no se usan)."""
@@ -1123,7 +1124,6 @@ SCHEMA = {
     "bitcoin.electrum_rpc_urls": ("urls", None, None),
     "bitcoin.target_block": ("int", 1, 1008),
     "bitcoin.finality_confirmations": ("int", 1, 100),
-    "bitcoin.use_mempool_space_fee_estimation": ("bool", None, None),
     "monero.daemon_url": ("nodeurl", None, None),
     "monero.finality_confirmations": ("int", 1, 1000),
     "monero.trusted_daemon": ("bool", None, None),
@@ -1476,8 +1476,8 @@ def save_config(changes):
     return {"ok": True, "backup": f"backups/config-{stamp}.toml", "changed": changed}
 
 
-def clean_retired_price_keys():
-    """Quita de config.toml las claves de los proveedores de precio retirados (OBSOLETE_KEY), pero solo si el
+def clean_retired_keys():
+    """Quita de config.toml las claves de las opciones retiradas (OBSOLETE_KEY), pero solo si el
     ASB instalado ya no las conoce (el ASB nuevo las ignora; uno antiguo todavía las usaría). Copia del archivo
     en backups/ y nota en cambios.log. Conserva la fecha del archivo: para el ASB no cambia nada, así que no
     hace falta reiniciarlo. Devuelve las claves quitadas ([] si no había ninguna, None si no se tocó)."""
@@ -1501,7 +1501,7 @@ def clean_retired_price_keys():
                 return None
             asb_validate(new)
         except Exception as e:  # noqa: BLE001
-            print("config.toml: no se quitan las claves de precio retiradas:", e, flush=True)
+            print("config.toml: no se quitan las claves retiradas:", e, flush=True)
             return None
         try:   # si alguien lo cambió a mano mientras se validaba, no se pisa: se vuelve a mirar en 10 min
             now = CONFIG_FILE.stat()
@@ -1523,9 +1523,9 @@ def clean_retired_price_keys():
         os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
         os.replace(tmp, CONFIG_FILE)
         with open(backups / "cambios.log", "a") as f:
-            f.write(json.dumps({"fecha": stamp, "cambios": {k: {"antes": "(proveedor de precio retirado)", "ahora": "(quitada)"}
+            f.write(json.dumps({"fecha": stamp, "cambios": {k: {"antes": "(opción retirada)", "ahora": "(quitada)"}
                                                              for k in gone}}, ensure_ascii=False) + "\n")
-    print("config.toml: quitadas las claves de precio retiradas:", ", ".join(gone), flush=True)
+    print("config.toml: quitadas las claves retiradas:", ", ".join(gone), flush=True)
     return gone
 
 
@@ -1533,7 +1533,7 @@ def retired_keys_loop():
     """Mira cada 10 min (y al arrancar) si quedan claves retiradas: el ASB nuevo puede instalarse con el panel en marcha."""
     while True:
         try:
-            clean_retired_price_keys()
+            clean_retired_keys()
         except Exception as e:  # noqa: BLE001
             print("config.toml, claves retiradas:", e, flush=True)
         time.sleep(600)

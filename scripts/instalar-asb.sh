@@ -178,7 +178,7 @@ lines = [
     "[network]", f"listen = {q(['/ip4/0.0.0.0/tcp/%d' % port])}",
     f"rendezvous_point = {q(RENDEZVOUS if e['RDV'] == 'true' else [])}", "external_addresses = []", "",
     "[bitcoin]", f"electrum_rpc_urls = {q(electrum)}", "target_block = 1",
-    f"network = {q('Mainnet' if main else 'Testnet')}", "use_mempool_space_fee_estimation = true", "",
+    f"network = {q('Mainnet' if main else 'Testnet')}", "",
     "[monero]", *( [f"daemon_url = {q(xmr)}"] if xmr else [] ),
     f"network = {q('Mainnet' if main else 'Stagenet')}", f"trusted_daemon = {e['XMR_TRUSTED'] if xmr else 'false'}", "",
     "[tor]", f"register_hidden_service = {e['ONION']}", "hidden_service_num_intro_points = 5", "",

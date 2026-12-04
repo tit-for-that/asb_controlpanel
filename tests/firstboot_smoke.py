@@ -12,10 +12,11 @@ assert b'Configurar Atomic Market' in opener.open(url).read()
 data={'password':'LocalPanel-Test2026','rpc':'Operation-Rpc-2026!','minimum':'.001','maximum':'.02','spread':'1','config':''}
 if os.environ.get('TEST_IMPORT'):
     data['config']=pathlib.Path('/opt/atomic-market/deploy/default.toml').read_text()
+    data['config'] = data['config'].replace('[bitcoin]\n', '[bitcoin]\nuse_mempool_space_fee_estimation = true\n')
     data['config'] += '\nprice_ticker_source_htx_enabled = true\nprice_ticker_rest_url_htx = "https://retired.invalid/"\n'
 else:
     data.update(daemon="http://node.test:18089", electrum="tcp://node.test:50001\nssl://node.test:50002",
-                trusted="on", target="2", btc_conf="1", xmr_conf="10", use_mempool_space_fee_estimation="false")
+                trusted="on", target="2", btc_conf="1", xmr_conf="10")
 def post(tok):
     req=urllib.request.Request(url+'setup',json.dumps(data).encode(),headers={'X-Setup':tok})
     return opener.open(req)
@@ -30,7 +31,7 @@ if not os.environ.get('TEST_IMPORT'):
     assert cfg['monero']['daemon_url']==data['daemon'] and cfg['monero']['trusted_daemon']
     assert cfg['bitcoin']['electrum_rpc_urls']==data['electrum'].split()
     assert cfg['bitcoin']['target_block']==2 and cfg['monero']['finality_confirmations']==10
-    assert cfg['bitcoin']['use_mempool_space_fee_estimation'] is False
+assert 'use_mempool_space_fee_estimation' not in cfg['bitcoin']
 for _ in range(60):
     try:
         if 'login' in opener.open(url).geturl(): break
