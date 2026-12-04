@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import sys
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -70,3 +71,94 @@ class ReleaseUpdateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "suma"):
             worker.apply("v1.0.10")
         self.assertEqual((self.root / "deploy/VERSION").read_text(), "v1.0.7")
+
+
+    def test_successful_update_prepares_nym_and_rollback_does_not(self):
+        with patch.object(worker, "check_swaps"), patch("time.sleep"), patch("subprocess.run") as run, \
+                patch.object(worker, "prepare_nym") as prep:
+            run.return_value = Mock(returncode=0, stdout="panel RUNNING\nasb RUNNING")
+            worker.apply("v1.0.10")
+            prep.assert_called_once()
+            (self.root / "deploy/VERSION").write_text("v1.0.7")
+            run.return_value = Mock(returncode=1, stdout="")
+            with self.assertRaises(RuntimeError):
+                worker.apply("v1.0.10")
+            prep.assert_called_once()
+
+    def test_failed_nym_setup_does_not_undo_the_update(self):
+        with patch.object(worker, "check_swaps"), patch("time.sleep"), patch("subprocess.run") as run, \
+                patch.object(worker, "prepare_nym", side_effect=OSError("x")):
+            run.return_value = Mock(returncode=0, stdout="panel RUNNING\nasb RUNNING")
+            worker.apply("v1.0.10")
+        self.assertEqual((self.root / "deploy/VERSION").read_text(), "v1.0.10")
+
+class NymSetupHookTest(unittest.TestCase):
+    """El actualizador (root) prepara el ayudante de Nym con scripts/instalar-nym.sh, sin comandos a mano."""
+
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = self.tmp / "installed"
+        (self.root / "scripts").mkdir(parents=True)
+        (self.root / "deploy").mkdir()
+        (self.root / "deploy/VERSION").write_text("v1.0.19")
+        self.script = self.root / "scripts/instalar-nym.sh"
+        self.script.write_text("#!/bin/sh\n")
+        self.systemd = self.tmp / "systemd"
+        self.systemd.mkdir()
+        for key, value in [("ROOT", self.root), ("STATE", self.tmp), ("DOCKERENV", self.tmp / "no-docker"),
+                           ("SYSTEMD", self.systemd)]:
+            self.enterContext(patch.object(worker, key, value))
+        self.run = self.enterContext(patch("subprocess.run", return_value=Mock(returncode=0, stdout="ok", stderr="")))
+        self.euid = self.enterContext(patch("os.geteuid", return_value=0))
+
+    def report(self):
+        return json.loads((self.tmp / "nym-setup.json").read_text())
+
+    def test_runs_install_script_for_panel_user_and_is_repeatable(self):
+        for _ in range(2):
+            self.assertTrue(worker.prepare_nym())
+            self.assertTrue(self.report()["ok"])
+        self.assertEqual(self.run.call_count, 2)
+        for call in self.run.call_args_list:
+            self.assertEqual(call.args[0], ["/bin/sh", str(self.script), "atomic-market"])
+            self.assertNotIn("--instalar", call.args[0])  # nym-vpnd solo al pulsar «Instalar cliente»
+
+    def test_only_as_root(self):
+        self.euid.return_value = 1000
+        self.assertFalse(worker.prepare_nym())
+        self.run.assert_not_called()
+        self.assertFalse((self.tmp / "nym-setup.json").exists())
+
+    def test_skipped_in_docker_and_without_systemd(self):
+        (self.tmp / "no-docker").touch()
+        self.assertFalse(worker.prepare_nym())
+        (self.tmp / "no-docker").unlink()
+        self.systemd.rmdir()
+        self.assertFalse(worker.prepare_nym())
+        self.run.assert_not_called()
+
+    def test_failure_is_reported_for_the_tab(self):
+        self.run.return_value = Mock(returncode=1, stdout="", stderr="Hace falta systemd.\n")
+        self.assertFalse(worker.prepare_nym())
+        self.assertEqual(self.report(), {"ok": False, "t": self.report()["t"], "message": "Hace falta systemd."})
+        self.run.side_effect = subprocess.TimeoutExpired("sh", 120)
+        self.assertFalse(worker.prepare_nym())
+        self.assertFalse(self.report()["ok"])
+
+    def test_nym_request_prepares_without_touching_update_status(self):
+        (self.tmp / "request").write_text("nym\n")
+        with patch.object(worker, "apply") as apply:
+            worker.main()
+        apply.assert_not_called()
+        self.assertTrue(self.report()["ok"])
+        self.assertFalse((self.tmp / "status.json").exists())
+
+    def test_nym_request_is_not_shown_as_an_update(self):
+        (self.tmp / "request").write_text("nym\n")
+        with patch.object(panel, "UPDATE_STATE", self.tmp), patch.object(panel, "RELEASE_VERSION", self.root / "deploy/VERSION"), \
+                patch.object(panel, "UPDATES_CACHE", self.tmp / "cache"):
+            (self.tmp / "cache").write_text(json.dumps({"checked": 2**40, "latest": {"tag": "v1.0.19", "ready": True}}))
+            self.assertEqual(panel.updates_data()["job"], {})
+            (self.tmp / "request").write_text("v1.0.20\n")
+            self.assertEqual(panel.updates_data()["job"]["phase"], "queued")
+

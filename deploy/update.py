@@ -16,6 +16,10 @@ ROOT = Path("/opt/atomic-market")
 STATE = Path("/var/lib/atomic-market-updater")
 REPO = "tit-for-that/asb_controlpanel"
 ASSET = "atomic-market-amd64.tar.gz"
+PANEL_USER = "atomic-market"
+DOCKERENV = Path("/.dockerenv")
+SYSTEMD = Path("/run/systemd/system")
+NYM_REQUEST = "nym"  # el panel lo escribe en la solicitud para que se prepare el ayudante de Nym
 
 
 def version(tag):
@@ -45,6 +49,30 @@ def check_swaps():
                     "import panel; panel.restart_check_only()"], capture_output=True, timeout=40)
     if result.returncode:
         raise ValueError("Hay swaps en curso o ASB no ha podido confirmar su estado.")
+
+
+def prepare_nym():
+    """Red → Nym: deja listo el ayudante root con scripts/instalar-nym.sh de la versión instalada.
+
+    Se puede repetir (el script deja todo como debe estar) y no instala ni arranca nym-vpnd: eso solo pasa al
+    pulsar «Instalar cliente» en la pestaña. Solo como root con systemd, nunca en Docker. Deja el resultado en
+    nym-setup.json para que la pestaña lo muestre si falla.
+    """
+    if os.geteuid() != 0 or DOCKERENV.exists() or not SYSTEMD.is_dir():
+        return False
+    script = ROOT / "scripts/instalar-nym.sh"
+    if not script.is_file():
+        return False
+    try:
+        result = subprocess.run(["/bin/sh", str(script), PANEL_USER], capture_output=True, text=True, timeout=120)
+        report = dict(ok=result.returncode == 0, t=int(time.time()),
+                      message=(result.stderr or result.stdout).strip()[-300:] if result.returncode else "")
+    except (OSError, subprocess.SubprocessError) as exc:
+        report = dict(ok=False, t=int(time.time()), message=str(exc)[:300])
+    tmp = STATE / "nym-setup.tmp"
+    tmp.write_text(json.dumps(report))
+    tmp.replace(STATE / "nym-setup.json")
+    return report["ok"]
 
 
 def apply(tag):
@@ -89,17 +117,25 @@ def apply(tag):
                                         "-c", str(ROOT / "deploy/supervisord.conf"), "status", "panel", "asb"],
                                        capture_output=True, text=True, timeout=10)
                 if probe.returncode == 0 and probe.stdout.count("RUNNING") == 2:
-                    return
-            raise RuntimeError("El servicio no ha completado el arranque.")
+                    break
+            else:
+                raise RuntimeError("El servicio no ha completado el arranque.")
         except Exception:
             exchange(ROOT, package)
             subprocess.run(["systemctl", "restart", "atomic-market.service"], check=True)
             raise RuntimeError("Falló el arranque. Se ha restaurado la versión anterior.") from None
+    try:
+        prepare_nym()  # con el instalar-nym.sh de la versión nueva; si falla, la pestaña Nym lo dice
+    except Exception:
+        pass
 
 
-if __name__ == "__main__":
+def main():
     with (STATE / "request").open() as f:
         tag = f.read(64).strip()
+    if tag == NYM_REQUEST:
+        prepare_nym()
+        return
     try:
         version(tag)
         status(tag, "downloading", "Descargando y verificando el paquete…")
@@ -108,3 +144,7 @@ if __name__ == "__main__":
     except Exception as exc:
         status(tag, "error", str(exc))
         raise
+
+
+if __name__ == "__main__":
+    main()

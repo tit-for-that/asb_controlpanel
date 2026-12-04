@@ -7,6 +7,7 @@ import os
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 import urllib.error
 from pathlib import Path
@@ -98,8 +99,10 @@ class Base(unittest.TestCase):
         self.tun = self.dir / "tun"
         self.tun.write_text("")
         for name, value in (("NYMVPNC", str(self.bin)), ("STATE", self.state), ("TUN", self.tun),
-                            ("SETTINGS", self.dir / "nym.json")):
+                            ("SETTINGS", self.dir / "nym.json"), ("UPDATER", self.dir / "updater")):
             self.enterContext(patch.object(N, name, value))
+        (self.dir / "updater").mkdir()
+        self.enterContext(patch.dict(N._setup, t=0.0))
         N._gw_cache.clear()
         self.fake({})
 
@@ -442,6 +445,68 @@ class HelperTests(unittest.TestCase):
         (self.st / "user").write_text("root; rm -rf /\n")
         with self.assertRaises(ValueError):
             H.panel_user()
+
+
+class AutoSetupTests(Base):
+    """En el LXC, el panel pide al actualizador (root) que prepare el ayudante: nadie ejecuta comandos."""
+
+    def setUp(self):
+        super().setUp()
+        (self.state / "request").unlink()  # ayudante sin preparar
+        self.upd = self.dir / "updater" / "request"
+        self.upd.write_text("")
+
+    def test_missing_helper_asks_the_updater_once_a_minute(self):
+        d = N.state()
+        self.assertEqual(self.upd.read_text(), "nym\n")
+        self.assertTrue(d["auto_setup"] and d["preparing"] and not d["helper"])
+        self.upd.write_text("")
+        N.state()
+        self.assertEqual(self.upd.read_text(), "")
+        self.assertTrue(N.ask_setup(now=time.time() + 61))
+
+    def test_ready_helper_or_docker_or_no_updater_never_asks(self):
+        (self.state / "request").write_text("")
+        self.assertFalse(N.ask_setup())
+        (self.state / "request").unlink()
+        with patch.object(N, "auto_setup", return_value=False):
+            d = N.state()
+        self.assertFalse(d["auto_setup"] or d["preparing"])
+        self.assertEqual(self.upd.read_text(), "")
+        self.upd.unlink()
+        self.assertFalse(N.auto_setup())
+
+    def test_does_not_overwrite_an_update_in_progress(self):
+        st = self.dir / "updater" / "status.json"
+        self.upd.write_text("v1.0.20\n")
+        self.assertFalse(N.ask_setup())  # pedida, sin estado aún
+        st.write_text(json.dumps({"phase": "downloading"}))
+        self.assertFalse(N.ask_setup())
+        st.write_text(json.dumps({"phase": "done"}))
+        os.utime(self.upd, (time.time() - 5, time.time() - 5))
+        self.assertTrue(N.ask_setup())
+        self.assertEqual(self.upd.read_text(), "nym\n")
+
+    def test_updater_failure_is_shown(self):
+        report = self.dir / "updater" / "nym-setup.json"
+        N._setup["t"] = time.time() - 30
+        report.write_text(json.dumps({"ok": False, "t": int(N._setup["t"]) - 100, "message": "viejo"}))
+        self.assertTrue(N.state()["preparing"])  # el actualizador aún no ha contestado a esta petición
+        report.write_text(json.dumps({"ok": False, "t": int(time.time()), "message": "Hace falta systemd."}))
+        d = N.state()
+        self.assertFalse(d["preparing"])
+        self.assertEqual(d["setup_error"], "Hace falta systemd.")
+
+    def test_setup_loop_stops_once_ready(self):
+        calls = []
+        def ready_after_first(_w):
+            calls.append(_w)
+            if len(calls) == 2:
+                (self.state / "request").write_text("")
+        with patch("time.sleep", side_effect=ready_after_first):
+            N.setup_loop((1, 2, 3))
+        self.assertEqual(calls, [1, 2])
+        self.assertEqual(self.upd.read_text(), "nym\n")
 
 
 class PolicyTests(unittest.TestCase):

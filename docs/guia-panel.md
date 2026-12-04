@@ -164,8 +164,8 @@ Valores por defecto: dVPN, entrada y salida al azar, **red local permitida** y *
 
 El panel no es root. Un ayudante root (`scripts/nym-helper.py`) atiende sus peticiones mediante `atomic-market-nym.path` y solo sabe hacer dos cosas: instalar o actualizar el cliente y poner o quitar el bloqueo. Para instalar, descarga de GitHub el `nym-vpn-core-v2026.17.0_linux_x86_64.tar.gz` fijado, comprueba su SHA-256 (`2312c08b…9238`), copia `nym-vpnd` y `nym-vpnc` a `/usr/local/bin`, crea el grupo `nym-vpn` con el usuario del panel (así `nym-vpnc` habla con el daemon sin root) y arranca `nym-vpnd.service`. Los binarios no se incluyen en el repositorio: pesan más de 90 MB y Nym los publica con su propia suma.
 
-- **LXC de Atomic Market**: el comando de instalación prepara el ayudante. En un LXC instalado antes de v1.0.19, ejecútalo una vez más.
-- **Instalación con install.sh**: el instalador ofrece prepararlo. También se puede hacer a mano con `sudo scripts/instalar-nym.sh $USER`.
+- **LXC de Atomic Market**: se prepara solo. El comando de instalación lo hace en un LXC nuevo y, al actualizar desde **Actualizaciones**, el actualizador del panel (que corre como root) lo hace con `scripts/instalar-nym.sh` de la versión instalada. Si al abrir la pestaña aún falta, el panel se lo pide al actualizador y la pestaña muestra el resultado. No se instala ni arranca `nym-vpnd` hasta que pulsas **Instalar cliente**.
+- **Instalación con install.sh**: no tiene actualizador con permisos de root, así que lo prepara el instalador: al volver a ejecutar `./install.sh`, responde que sí a NymVPN (o a mano: `sudo scripts/instalar-nym.sh $USER`). La pestaña avisa si falta.
 - **Docker**: no está disponible.
 
 Nym necesita el dispositivo `/dev/net/tun`. En un LXC sin privilegios de Proxmox hay que pasárselo. En el host, añade a `/etc/pve/lxc/ID.conf`:

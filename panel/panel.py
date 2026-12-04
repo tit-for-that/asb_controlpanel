@@ -3774,7 +3774,11 @@ def updates_data(force=False):
     if request.exists():
         last = request.stat().st_mtime
         status_file = UPDATE_STATE / "status.json"
-        if time.time() - last < 60 and (not status_file.exists() or last > status_file.stat().st_mtime) and request.stat().st_size:
+        try:
+            asked = ver_tuple(request.read_text()[:64].strip())  # «nym» es otra cosa: preparar el ayudante de Nym
+        except OSError:
+            asked = None
+        if time.time() - last < 60 and (not status_file.exists() or last > status_file.stat().st_mtime) and asked:
             job = {"phase": "queued", "message": "Actualización solicitada…"}
     native = os.access(request, os.W_OK)
     return {**cache, "installed": installed, "update_available": newer, "native": native,
@@ -5116,6 +5120,7 @@ if __name__ == "__main__":
     # Vigilante de la compra de XMR: reanuda los swaps sin terminar (tras un reinicio o un corte), con margen al arrancar.
     threading.Thread(target=lambda: (CPX.ensure_bin(HERE), time.sleep(45), COMPRA.supervise()), daemon=True).start()
     threading.Thread(target=btc_loop, daemon=True).start()
+    threading.Thread(target=NYM.setup_loop, daemon=True).start()  # Red → Nym: ayudante root vía el actualizador
     if PUBLIC_PORT:
         threading.Thread(target=public_server, daemon=True).start()
     httpd = ThreadingHTTPServer((BIND, TLS_PORT), Handler)

@@ -557,7 +557,10 @@ function nymStatusCard() {
   const connected = ["connected", "connecting"].includes(st.state);
   const warn = [];
   if (d.docker) warn.push("En Docker, Nym no se puede instalar desde el panel: el contenedor no tiene systemd ni permisos de red.");
-  else if (!d.helper) warn.push(`Falta preparar el ayudante de Nym (una vez, como root). En el LXC, repite el comando de instalación de Atomic Market; en una instalación con install.sh, ejecuta <code>sudo scripts/instalar-nym.sh $USUARIO</code> en la carpeta del panel.`);
+  else if (!d.helper && d.preparing) warn.push("Preparando el ayudante de Nym: lo hace el actualizador del panel, sin que tengas que hacer nada. Tarda unos segundos.");
+  else if (!d.helper && d.setup_error) warn.push(`El actualizador del panel no pudo preparar el ayudante de Nym: ${esc(d.setup_error)}. Se vuelve a intentar cada minuto mientras tengas esta página abierta.`);
+  else if (!d.helper && d.auto_setup) warn.push("El ayudante de Nym se prepara con el actualizador del panel, sin que tengas que hacer nada: en unos segundos esta página lo mostrará listo.");
+  else if (!d.helper) warn.push(`Esta instalación no tiene el actualizador del panel (que corre como root), así que el panel no puede preparar el ayudante de Nym por sí solo. Se prepara al actualizar con el instalador de tu sistema: vuelve a ejecutar <code>./install.sh</code> en la carpeta del panel y responde que sí a NymVPN.`);
   if (!d.tun) warn.push(`Falta <code>/dev/net/tun</code>: sin él Nym no puede crear el túnel. En Proxmox, añade al <code>/etc/pve/lxc/ID.conf</code> del contenedor <code>lxc.cgroup2.devices.allow: c 10:200 rwm</code> y <code>lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file</code> (o <code>dev0: /dev/net/tun</code> en Proxmox 8.1+) y reinicia el LXC.`);
   if (d.lockdown && st.state !== "connected") warn.push("El bloqueo sin VPN está activo y Nym no está conectado: ahora el ASB no tiene internet (la red local sí funciona).");
   if (d.error && d.installed) warn.push(esc(d.error));

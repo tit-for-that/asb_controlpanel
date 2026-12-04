@@ -30,6 +30,7 @@ import urllib.request
 HERE = Path(__file__).resolve().parent
 NYMVPNC = os.environ.get("NYM_VPNC", "/usr/local/bin/nym-vpnc")
 STATE = Path(os.environ.get("NYM_STATE", "/var/lib/atomic-market-nym"))
+UPDATER = Path(os.environ.get("NYM_UPDATER", "/var/lib/atomic-market-updater"))
 TUN = Path(os.environ.get("NYM_TUN", "/dev/net/tun"))
 SETTINGS = HERE / "nym.json"
 API = "https://nymvpn.com/api/public/v1"
@@ -41,6 +42,7 @@ NODE = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,64}")
 WORDS = (12, 15, 18, 21, 24)
 _lock = threading.Lock()
 _gw_cache = {}
+_setup = {"t": 0.0}
 
 
 class NymError(Exception):
@@ -222,10 +224,59 @@ def helper_job():
     return job
 
 
+def auto_setup():
+    """En el paquete del LXC el actualizador del panel corre como root y prepara el ayudante cuando se le pide."""
+    return not Path("/.dockerenv").exists() and os.access(UPDATER / "request", os.W_OK)
+
+
+def setup_report():
+    """Último intento del actualizador de preparar el ayudante: {ok, t, message} o {}."""
+    try:
+        r = json.loads((UPDATER / "nym-setup.json").read_text())
+        return r if isinstance(r, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def update_busy(now):
+    """¿Hay una actualización pedida o en curso? Entonces no se pisa su solicitud."""
+    req, st = UPDATER / "request", UPDATER / "status.json"
+    try:
+        if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", req.read_text()[:64].strip()):
+            return False
+        if now - req.stat().st_mtime > 960:
+            return False
+        job = json.loads(st.read_text())
+        return job.get("phase") in ("downloading", "applying") or req.stat().st_mtime > st.stat().st_mtime
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def ask_setup(now=None):
+    """Si falta el ayudante, pide al actualizador (root) que lo prepare. Como mucho una vez por minuto."""
+    now = time.time() if now is None else now
+    if helper_ready() or not auto_setup() or now - _setup["t"] < 60 or update_busy(now):
+        return False
+    try:
+        (UPDATER / "request").write_text("nym\n")
+    except OSError:
+        return False
+    _setup["t"] = now
+    return True
+
+
+def setup_loop(waits=(20, 100, 480, 1800)):
+    """Al arrancar (p. ej. justo después de actualizar), deja preparado el ayudante sin que nadie toque nada."""
+    for w in waits:
+        time.sleep(w)
+        if helper_ready() or not auto_setup():
+            return
+        ask_setup()
+
+
 def ask_helper(action, **extra):
     if not helper_ready():
-        raise NymError("Falta preparar el ayudante de Nym en este equipo (lo hace el instalador como root, "
-                       "ver la nota de esta página).")
+        raise NymError("El ayudante de Nym aún no está preparado en este equipo (mira el aviso de esta página).")
     req_id = secrets.token_hex(8)
     (STATE / "request").write_text(json.dumps({"action": action, "id": req_id, **extra}) + "\n")
     return req_id
@@ -255,7 +306,13 @@ def state():
     d = {"settings": s, "defaults": DEFAULTS, "helper": helper_ready(), "job": helper_job(),
          "tun": tun_ok(), "docker": Path("/.dockerenv").exists(), "version": VERSION,
          "installed": os.path.exists(NYMVPNC), "installed_version": installed_version(),
-         "lockdown": lockdown_applied(), "daemon": False}
+         "lockdown": lockdown_applied(), "daemon": False, "auto_setup": auto_setup()}
+    if not d["helper"] and not d["docker"]:
+        ask_setup()
+        report = setup_report()
+        d["preparing"] = bool(_setup["t"]) and time.time() - _setup["t"] < 120 and report.get("t", 0) < _setup["t"]
+        if report.get("ok") is False and not d["preparing"]:
+            d["setup_error"] = str(report.get("message") or "error desconocido")[:300]
     if not d["installed"]:
         return d
     code, out = vpnc("status", timeout=6)

@@ -59,7 +59,7 @@ Al autorizar la operación con la contraseña de asb-controller, el panel compru
 
 ## NymVPN para todo el servidor
 
-**Red → Nym** instala el cliente oficial de NymVPN y conecta todo el servidor en modo dVPN o Mixnet. Por defecto permite la red local y bloquea la salida a internet sin VPN. En un LXC de Proxmox hay que pasar `/dev/net/tun` al contenedor. En un LXC instalado antes de v1.0.19, ejecuta una vez el comando de instalación. Detalles en la [guía del panel](docs/guia-panel.md#nymvpn-red--nym).
+**Red → Nym** instala el cliente oficial de NymVPN y conecta todo el servidor en modo dVPN o Mixnet. Por defecto permite la red local y bloquea la salida a internet sin VPN. En un LXC de Proxmox hay que pasar `/dev/net/tun` al contenedor. En el LXC, el ayudante root de Nym se prepara solo al actualizar desde el panel. Detalles en la [guía del panel](docs/guia-panel.md#nymvpn-red--nym).
 
 ## Historial de la distribución
 
