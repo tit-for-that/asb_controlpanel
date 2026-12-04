@@ -108,6 +108,7 @@ const DESC = {
   "monero.lock_rebuild_confirmations": "Confirmaciones antes de reconstruir la transacción de bloqueo XMR si hace falta.",
   "monero.lock_construction_cooldown_secs": "Segundos de espera entre intentos de construir el bloqueo XMR.",
   "maker.get_price_url": "URL HTTP(S) opcional. Vacía para leer el archivo local de CoinGecko. El JSON contiene sats_per_xmr y observed_at (Unix en segundos).",
+  "maker.time_interval_price": "Segundos entre dos consultas a maker.get_price_url (por defecto 900 = 15 min). Conviene que sea bastante menor que price_ticker_validity_duration_secs. Sin URL no se usa: el archivo local se lee en cada cotización.",
   "maker.external_bitcoin_redeem_address": "Dirección BTC externa donde cobrar los swaps (sin valor = wallet interna).",
   "maker.wallet_snapshot_cache_ttl_secs": "Segundos que se reutiliza el estado de las wallets.",
   "maker.hermes_enabled": "Activar Hermes.",
@@ -116,7 +117,7 @@ const DESC = {
   "maker.min_buy_btc": "Cantidad mínima de BTC por swap.",
   "maker.max_buy_btc": "Cantidad máxima de BTC por swap.",
   "maker.ask_spread": "Margen sobre el precio de mercado (0.02 = 2 %).",
-  "maker.price_ticker_validity_duration_secs": "Segundos que un precio se da por válido antes de considerarlo caducado.",
+  "maker.price_ticker_validity_duration_secs": "Antigüedad máxima del precio, en segundos (por defecto 3600 = 1 h). Si la última muestra es más vieja, el ASB deja de cotizar hasta tener otra.",
   "maker.btc_swap_fee_rate_multiplier": "Multiplicador sobre la comisión estimada en las transacciones BTC del swap.",
   "maker.btc_redeem_base_fee_multiplier": "Multiplicador de la comisión al cobrar (redeem) el BTC.",
   "maker.developer_tip": "Propina a los desarrolladores (fracción, 0.01 = 1 %).",
@@ -163,8 +164,8 @@ function editor(full, v) {
 }
 
 function kvTable(prefix, obj) {
-  // Oculta también las claves obsoletas presentes en archivos antiguos.
-  const OBSOLETE = /^maker\.price_ticker_(source_|ws_url_|rest_url_|rest_poll_interval_)/;
+  // Proveedores de precio retirados (Kraken, Bitfinex, HTX…): todo maker.price_ticker_* menos la antigüedad máxima.
+  const OBSOLETE = /^maker\.price_ticker_(?!validity_duration_secs$)/;
   const rows = Object.entries(obj).filter(([k, v]) => !(v && typeof v === "object" && !Array.isArray(v)) && !OBSOLETE.test(prefix + "." + k));
   if (!rows.length) return "";
   return `<div class="scroll"><table class="kv"><tbody>${rows.map(([k, v]) => {
@@ -560,7 +561,8 @@ async function rawAction(id, btn) {
 window.addEventListener("beforeunload", (e) => { if (rawDirty()) { e.preventDefault(); e.returnValue = ""; } });
 
 function cgFeedCard(cg) {
-  const text = cg.web ? "ASB consulta la URL configurada en maker.get_price_url." :
+  const every = Number(((DATA.effective || {}).maker || {}).time_interval_price);   // solo si el ASB instalado conoce la opción
+  const text = cg.web ? `ASB consulta la URL configurada en maker.get_price_url${every ? ` cada ${every % 60 ? every + " s" : every / 60 + " min"}` : ""}.` :
     (cg.ask ? `CoinGecko publicó 1 XMR = ${esc(cg.ask)} BTC hace ${Math.round(cg.age / 60)} min. ASB lee el archivo local.` :
     "A la espera de una muestra completa de BTC y XMR de CoinGecko.");
   return `<section class="card wide"><h2>Precio del ASB</h2><p>${text}</p></section>`;

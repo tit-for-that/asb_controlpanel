@@ -516,9 +516,7 @@ def conexiones_data(public=False):
             continue
         seen.add(k)
         ips = dns.get(e["host"], [])
-        src = re.match(r"Precio · (\w+)", e["label"])
-        off = bool(src) and flat.get(f"maker.price_ticker_source_{src.group(1).lower()}_enabled") is False
-        servers.append({"label": e["label"], "host": e["host"], "port": e["port"], "onion": e["onion"], "off": off,
+        servers.append({"label": e["label"], "host": e["host"], "port": e["port"], "onion": e["onion"], "off": False,
                         "ips": ips[:4], "dns_blocked": bool(ips) and all(CX.is_blackhole(i) for i in ips),
                         "lan": bool(ips) and all(CX.is_private(i) for i in ips),
                         "connected": any(r["remote"] in ips and r["port"] == e["port"] for r in rows)})
@@ -792,6 +790,12 @@ def config_data():
     out["readonly"] = sorted(READONLY)
     out["pending_restart"] = config_pending_restart()
     out["coingecko_feed"] = {**PRECIOS.feed_status(), "web": bool(cur.get("maker", {}).get("get_price_url"))}
+    fe, flat_eff = out["coingecko_feed"], flatten(eff)
+    validity = flat_eff.get("maker.price_ticker_validity_duration_secs") or 3600
+    if (eff and not fe["web"] and fe["ask"] and fe["age"] is not None and fe["age"] <= validity
+            and not any(OBSOLETE_KEY.match(k) for k in flat_eff)):
+        # ASB nuevo leyendo el archivo local: su precio de mercado es el de CoinGecko (ya no lo apunta en el log).
+        out["market"]["average_ask"] = fe["ask"] + " BTC"
     out["can_edit"] = PASSWORD_FILE.exists()
     out["config_backups"] = config_backup_list()
     if PASSWORD_FILE.exists():
@@ -1098,8 +1102,9 @@ def withdraw_action(data):
 # usan el valor por defecto del ASB). Solo quedan fuera la carpeta de datos y las redes: cambiarlas
 # deja al ASB sin sus wallets. Todo cambio pasa antes por `asb config` y se guarda copia.
 READONLY = {"data.dir", "bitcoin.network", "monero.network"}
-# Oculta también las claves de proveedores retirados en archivos antiguos.
-OBSOLETE_KEY = re.compile(r"^maker\.price_ticker_(?:source_|ws_url_|rest_url_|rest_poll_interval_)")
+# Claves de los proveedores de precio retirados (Kraken, Bitfinex, HTX, Hyperliquid, Exolix, KuCoin…):
+# todas las maker.price_ticker_* menos la antigüedad máxima del precio. No se enseñan ni se editan.
+OBSOLETE_KEY = re.compile(r"^maker\.price_ticker_(?!validity_duration_secs$)")
 
 def config_pending_restart():
     """True si config.toml cambió después del último arranque del ASB (los cambios aún no se usan)."""
@@ -1137,6 +1142,7 @@ SCHEMA = {
     "maker.btc_redeem_base_fee_multiplier": ("decstr", 1, 10),
     "maker.price_ticker_validity_duration_secs": ("int", 10, 86400),
     "maker.get_price_url": ("url", None, None),
+    "maker.time_interval_price": ("int", 10, 86400),
     "maker.external_bitcoin_redeem_address": ("btcaddr", None, None),
     "maker.wallet_snapshot_cache_ttl_secs": ("int", 0, 3600),
     "maker.hermes_funding_amount_piconero": ("int", 0, 10**13),
@@ -1468,6 +1474,69 @@ def save_config(changes):
         with open(backups / "cambios.log", "a") as f:
             f.write(json.dumps({"fecha": stamp, "cambios": changed}, ensure_ascii=False, default=str) + "\n")
     return {"ok": True, "backup": f"backups/config-{stamp}.toml", "changed": changed}
+
+
+def clean_retired_price_keys():
+    """Quita de config.toml las claves de los proveedores de precio retirados (OBSOLETE_KEY), pero solo si el
+    ASB instalado ya no las conoce (el ASB nuevo las ignora; uno antiguo todavía las usaría). Copia del archivo
+    en backups/ y nota en cambios.log. Conserva la fecha del archivo: para el ASB no cambia nada, así que no
+    hace falta reiniciarlo. Devuelve las claves quitadas ([] si no había ninguna, None si no se tocó)."""
+    import tomllib
+    with _edit_lock:
+        try:
+            st = CONFIG_FILE.stat()
+            old = CONFIG_FILE.read_text()
+            gone = [k for k in flatten(tomllib.loads(old)) if OBSOLETE_KEY.match(k)]
+        except Exception:  # noqa: BLE001
+            return None
+        if not gone:
+            return []
+        eff = effective_config()
+        if not eff or any(OBSOLETE_KEY.match(k) for k in flatten(eff)):
+            return None
+        new = apply_changes(old, {k: None for k in gone})
+        try:
+            got = flatten(tomllib.loads(new))
+            if any(k in got for k in gone) or {k: v for k, v in flatten(tomllib.loads(old)).items() if k not in gone} != got:
+                return None
+            asb_validate(new)
+        except Exception as e:  # noqa: BLE001
+            print("config.toml: no se quitan las claves de precio retiradas:", e, flush=True)
+            return None
+        try:   # si alguien lo cambió a mano mientras se validaba, no se pisa: se vuelve a mirar en 10 min
+            now = CONFIG_FILE.stat()
+            if (now.st_mtime_ns, now.st_size) != (st.st_mtime_ns, st.st_size) or CONFIG_FILE.read_text() != old:
+                return None
+        except OSError:
+            return None
+        backups = HERE / "backups"
+        backups.mkdir(mode=0o700, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        bak = backups / f"config-{stamp}.toml"
+        if bak.exists():  # otra copia en el mismo segundo: no se pisa
+            bak = backups / f"config-{stamp}-{os.getpid()}-{threading.get_ident()}.toml"
+        bak.write_text(old)
+        os.chmod(bak, 0o600)
+        tmp = CONFIG_FILE.with_suffix(".toml.panel-tmp")
+        tmp.write_text(new)
+        os.chmod(tmp, st.st_mode & 0o777)
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.replace(tmp, CONFIG_FILE)
+        with open(backups / "cambios.log", "a") as f:
+            f.write(json.dumps({"fecha": stamp, "cambios": {k: {"antes": "(proveedor de precio retirado)", "ahora": "(quitada)"}
+                                                             for k in gone}}, ensure_ascii=False) + "\n")
+    print("config.toml: quitadas las claves de precio retiradas:", ", ".join(gone), flush=True)
+    return gone
+
+
+def retired_keys_loop():
+    """Mira cada 10 min (y al arrancar) si quedan claves retiradas: el ASB nuevo puede instalarse con el panel en marcha."""
+    while True:
+        try:
+            clean_retired_price_keys()
+        except Exception as e:  # noqa: BLE001
+            print("config.toml, claves retiradas:", e, flush=True)
+        time.sleep(600)
 
 
 # ------------------------------------------- config.toml como texto ---
@@ -1849,7 +1918,6 @@ class LogIndex:
 
 LOGIDX = LogIndex(LOG_FILE)
 PRICE_HISTORY = HERE / "price-history.jsonl"
-KRAKEN_URL = "https://api.kraken.com/0/public/Ticker?pair=XMRXBT"
 
 
 def price_loop():
@@ -1868,11 +1936,10 @@ def price_loop():
     n = 0
     while True:
         row = {"t": int(time.time())}
-        try:
-            req = urllib.request.Request(KRAKEN_URL, headers={"User-Agent": "asb-panel"})
-            with urllib.request.urlopen(req, timeout=15) as r:
-                res = json.loads(r.read().decode())["result"]
-            row["market"] = float(next(iter(res.values()))["a"][0])
+        try:   # precio de mercado: el último de CoinGecko (el mismo que lee el ASB), si no tiene más de 2 h
+            ask, age = PRECIOS.feed_ask()
+            if age <= 7200:
+                row["market"] = float(ask)
         except Exception:  # noqa: BLE001
             pass
         if PASSWORD_FILE.exists():
@@ -4945,6 +5012,7 @@ if __name__ == "__main__":
     threading.Thread(target=node_loop, daemon=True).start()
     LOGIDX.update()
     threading.Thread(target=price_loop, daemon=True).start()
+    threading.Thread(target=retired_keys_loop, daemon=True).start()
     threading.Timer(3, resume_job).start()
     threading.Thread(target=group_loop, daemon=True).start()
     shutil.rmtree(HERE / "xmr-retiro", ignore_errors=True)  # copia de la versión anterior (ahora xmr-sync/)
