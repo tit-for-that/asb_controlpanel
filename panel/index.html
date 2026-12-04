@@ -278,9 +278,9 @@ function health(d) {
              value: live.err ? "Sin precio" : !lq ? "Sin datos" : zero ? "Sin XMR libre" : "Cotizando",
              detail: live.err ? live.err : lq ? `1 XMR = ${fmtBtc(btcOf(lq.price), 6)}` : "" });
     const tor = torInfo(val(m.onion_service_status));
-    t.push({ k: "tor", icon: "onion", label: "Tor (.onion)", href: "/conexiones", level: tor.level, value: tor.label, detail: tor.short });
+    t.push({ k: "tor", icon: "onion", label: "Tor (.onion)", href: "/red", level: tor.level, value: tor.label, detail: tor.short });
     const rv = rendezvousRows(m.registration_status);
-    t.push({ k: "rv", icon: "nodes", label: "Rendezvous", href: "/conexiones", level: rv.err ? "bad" : !rv.rows.length ? "warn" : rv.ok === rv.rows.length ? "ok" : rv.ok ? "warn" : "bad",
+    t.push({ k: "rv", icon: "nodes", label: "Rendezvous", href: "/red", level: rv.err ? "bad" : !rv.rows.length ? "warn" : rv.ok === rv.rows.length ? "ok" : rv.ok ? "warn" : "bad",
              value: rv.err ? "Error" : rv.rows.length ? `${rv.ok} de ${rv.rows.length}` : "Ninguno", detail: rv.err || (rv.rows.length ? "nodos con registro" : "sin puntos de encuentro") });
   }
   const p = NODE && NODE.primary, l0 = p && p.last;
@@ -297,7 +297,7 @@ function health(d) {
     if (r) t.push({ k: "electrum", icon: "bolt", label: "Electrum (BTC)", href: "/wallets", level: r.confirmed == null ? (r.error ? "bad" : "none") : r.error ? "warn" : "ok",
                     value: r.confirmed == null ? (r.error ? "Sin respuesta" : "Consultando…") : r.error ? "Dato antiguo" : "Conectado", detail: r.error || "saldo de la dirección de cobro" });
     const ac = val(m.active_connections), n = ac.err ? null : Number(typeof ac.v === "object" && ac.v ? ac.v.connections ?? Object.values(ac.v)[0] : ac.v);
-    t.push({ k: "conn", icon: "plug", label: "Conexiones", href: "/conexiones", level: "info", value: n == null || !isFinite(n) ? "—" : String(n), detail: "pares conectados ahora" });
+    t.push({ k: "conn", icon: "plug", label: "Conexiones", href: "/red", level: "info", value: n == null || !isFinite(n) ? "—" : String(n), detail: "pares conectados ahora" });
     const sw = swapList(m.get_swaps);
     if (sw) {
       // get_swaps trae «completed»; el texto del estado solo si falta (y solo el estado: «completed» lo contiene la clave).
@@ -461,7 +461,7 @@ function render(d) {
       <section class="card"><h2>${ico("onion")}Servicio Tor</h2><span class="pill ${tor.level}">${esc(tor.label)}</span>
         ${tor.text ? `<p class="sub" style="margin:8px 0 0">${esc(tor.text)}</p>` : ""}
         ${tor.problem ? `<details data-k="tor"><summary>Detalle técnico</summary><div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(tor.problem)}</div></details>` : ""}
-        <div class="foot"><a href="/conexiones">Conexiones →</a></div></section>
+        <div class="foot"><a href="/red">Red →</a></div></section>
       <section class="card"><h2>${ico("nodes")}Rendezvous${rv.rows.length ? `<span class="sub cnt">registrado en ${rv.ok} de ${rv.rows.length}</span>` : ""}</h2>
         ${rv.err ? `<span class="pill bad">error</span><div class="detail">${esc(rv.err)}</div>` : !rv.rows.length ? '<p class="empty">Sin nodos rendezvous.</p>'
           : `<div class="scroll"><table><thead><tr><th>Nodo</th><th class="vias">Vías</th><th>Estado</th></tr></thead><tbody>

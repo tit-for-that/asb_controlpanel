@@ -190,9 +190,9 @@ Cuenta las conexiones de clientes que entraron por el .onion en la última hora 
 
 Hasta esta versión, las carteras Monero minadas se guardaban con la altura buena en `keys.json`, pero sus archivos de wallet quedaban con **altura 0**. monero-wallet-cli sin conexión pregunta «Still apply restore height?» cuando la altura es reciente, y al no recibir respuesta la ponía a 0. Esas carteras revisan la cadena entera desde 2014: horas de CPU que frenan el Tor del ASB. En **Identidad** salen con la etiqueta «revisar altura» y el botón **Corregir altura**, que rehace sus archivos con la altura guardada y corta la sincronización que estaba en curso. Las carteras nuevas ya se crean bien.
 
-## Logs → Logs de conexión
+## Red → Logs de conexión
 
-La página **Logs** tiene dos pestañas. **Log del ASB** es el log de siempre. **Logs de conexión** cuenta los eventos de conexión que el ASB deja en `tracing-libp2p*.log` y `tracing-tor*.log`, de la última hora, las 3 o las 6 últimas (el ASB guarda unas 6 h):
+La página **Red** (en el menú, a la izquierda de Configuración) tiene dos pestañas: **Conexiones** y **Logs de conexión**. **Logs de conexión** estaba antes en Configuración → Logs, que ahora solo tiene el log del ASB. Cuenta los eventos de conexión que el ASB deja en `tracing-libp2p*.log` y `tracing-tor*.log`, de la última hora, las 3 o las 6 últimas (el ASB guarda unas 6 h):
 
 - **Entrantes completadas y cortadas** y **rendezvous fallidos**: clientes que llegan a tu .onion, si terminan bien o se caen, y en qué fase (negociando el protocolo, en el saludo cifrado, abriendo el circuito).
 - **Salientes a .onion fallidas**: el propio ASB no consigue llegar a otro .onion. Es el mismo error que da la app de eigenwallet (`DescriptorDownload`, `RendezvousCompletionTimeout`).

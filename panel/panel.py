@@ -4239,7 +4239,9 @@ PUBLIC = {"/login", "/style.css", "/favicon.ico", "/favicon.svg", "/ca.crt"}
 PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html", "/panel": "panel.html", "/wallets": "wallets.html",
          "/swaps": "swaps.html", "/nodo": "node.html", "/logs": "logs.html", "/login": "login.html",
          "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html",
-         "/conexiones": "conexiones.html", "/mercado": "mercado.html", "/swaps/comprar": "compra.html"}
+         "/red": "conexiones.html", "/mercado": "mercado.html", "/swaps/comprar": "compra.html"}
+# Direcciones antiguas: Estado → Conexiones es ahora Red (/red).
+MOVED = {"/conexiones": "/red"}
 
 
 # --------------------------------------------------- web pública (.onion) ---
@@ -4627,6 +4629,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                     _sessions.pop(v, None)
             return self._send(302, b"", "text/plain", {"Location": "/login",
                               "Set-Cookie": "asb_session=; Path=/; Max-Age=0; " + COOKIE_FLAGS})
+        if path in MOVED:
+            return self._send(302, b"", "text/plain", {"Location": MOVED[path]})
         if path in PAGES:
             return self._send(200, (HERE / PAGES[path]).read_bytes(), "text/html; charset=utf-8")
         if path in ("/style.css", "/nav.js", "/charts.js"):

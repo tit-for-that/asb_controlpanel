@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Conexiones · Panel ASB</title>
+<title>Red · Panel ASB</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -20,6 +20,20 @@
   .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
   dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
   dl.kv dt { color: var(--muted); font-size: 13px; } dl.kv dd { margin: 0; }
+  /* Pestaña «Logs de conexión» (antes en Configuración → Logs) */
+  #v-logs .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  #v-logs .log td { vertical-align: top; }
+  #v-logs .log td.t { white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+  #v-logs .ckpis { grid-column: 1 / -1; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  #v-logs .kpi { cursor: pointer; } #v-logs .kpi.sel { outline: 2px solid var(--accent); }
+  #v-logs .kpi .big { font-size: 26px; } #v-logs .kpi.g-bad .big { color: var(--bad); } #v-logs .kpi.g-warn .big { color: var(--warn); } #v-logs .kpi.g-ok .big { color: var(--ok); }
+  #v-logs .kpi.zero .big { color: var(--muted); }
+  #v-logs .kpi .why { margin: 6px 0 0; padding: 0; list-style: none; font-size: 11px; color: var(--muted); }
+  #v-logs .grid td, #v-logs .grid th { text-align: right; font-variant-numeric: tabular-nums; padding: 4px 8px; white-space: nowrap; }
+  #v-logs .grid td:first-child, #v-logs .grid th:first-child { text-align: left; }
+  #v-logs .grid td.hb { color: var(--bad); font-weight: 650; } #v-logs .grid td.hw { color: var(--warn); font-weight: 600; } #v-logs .grid td.z { color: var(--muted); opacity: .5; }
+  #v-logs .grid th { font-size: 11px; color: var(--muted); font-weight: 600; max-width: 90px; white-space: normal; vertical-align: bottom; }
+  #v-logs .verdict { font-size: 14px; } #v-logs .verdict p { margin: 4px 0; }
 </style>
 </head>
 <body>
@@ -28,7 +42,11 @@
   <nav id="nav"></nav><script src="/nav.js"></script>
   <div class="meta" id="meta">Cargando…</div>
 </header>
-<main id="app"></main>
+<main>
+  <nav class="tabs"><a href="#conexiones" id="t-cx">Conexiones</a><a href="#logs" id="t-logs">Logs de conexión</a></nav>
+  <div class="pane" id="app"></div>
+  <div class="pane" id="v-logs" hidden></div>
+</main>
 
 <script>
 const $ = (s) => document.querySelector(s);
@@ -139,7 +157,7 @@ function sockCard(d) {
 function render() {
   const d = D;
   $("#app").innerHTML = kpis(d) + `<div class="twocol">${netCard(d)}${asbCard(d)}</div>` + nodeCard(d) + p2pCard(d) + sockCard(d);
-  $("#meta").textContent = `Actualizado ${new Date(d.generated_at * 1000).toLocaleTimeString("es-ES")} · se refresca cada 30 s`;
+  if (view() === "cx") $("#meta").textContent = `Actualizado ${new Date(d.generated_at * 1000).toLocaleTimeString("es-ES")} · se refresca cada 30 s`;
 }
 
 async function load(pub) {
@@ -149,12 +167,90 @@ async function load(pub) {
     D = await r.json();
     if (D.public) PUB = D.public;
     render();
-  } catch (e) { $("#meta").textContent = "Error al cargar: " + e.message; }
+  } catch (e) { if (view() === "cx") $("#meta").textContent = "Error al cargar: " + e.message; }
 }
 document.addEventListener("click", e => {
   if (e.target.dataset.act === "pub") { e.target.disabled = true; e.target.textContent = "Consultando…"; load(true); }
 });
-load(); setInterval(() => load(false), 30000);
+// Pestañas: «Conexiones» (por defecto) y «Logs de conexión» (#logs). Solo se refresca la que está a la vista.
+const view = () => location.hash === "#logs" ? "logs" : "cx";
+let netTimer = null;
+// ------------------------------------------------------- Logs de conexión ---
+// Cuenta los errores de conexión que deja el ASB en tracing-libp2p*.log y tracing-tor*.log.
+let cxHours = 3, cxCat = "", cxTimer = null, cxData = null;
+const hhmm = (t) => new Date(t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+const nf = (n) => Number(n).toLocaleString("es-ES");
+
+function verdict(d) {
+  const c = Object.fromEntries(d.cats.map(x => [x.key, x.total]));
+  const inTotal = c.in_ok + c.in_fail + c.rend_fail;
+  const rate = inTotal ? Math.round(100 * c.in_ok / inTotal) : null;
+  const last = d.buckets.filter(b => b.rtt != null).slice(-1)[0];
+  const lines = [];
+  if (!d.has_logs) return '<p>El ASB no escribe <code>tracing-libp2p*.log</code>: no hay datos de conexión.</p>';
+  if (inTotal === 0) lines.push('<p><span class="pill bad">Sin entradas</span> Ningún cliente ha llegado a tu .onion en este periodo.</p>');
+  else lines.push(`<p><span class="pill ${rate >= 60 ? "ok" : rate >= 35 ? "warn" : "bad"}">${rate} % de entradas completadas</span> `
+    + `${nf(c.in_ok)} de ${nf(inTotal)} intentos de clientes a tu .onion terminaron bien. Lo normal con Tor es que se pierda una parte (clientes que se rinden o circuitos que se caen).</p>`);
+  if (last) lines.push(`<p><span class="pill ${last.rtt < 1 ? "ok" : last.rtt < 3 ? "warn" : "bad"}">ping ${last.rtt.toLocaleString("es-ES")} s</span> Mediana del ping con los clientes en la última franja (lo normal: menos de 1 s; la app corta a los 10 s).</p>`);
+  if (c.hs_dial_fail) lines.push(`<p><span class="pill warn">${nf(c.hs_dial_fail)} salientes a .onion fallidas</span> El propio ASB tampoco consigue llegar a algunos .onion: el mismo error que ves en la app. Si son muchas, el Tor de esta red va justo.</p>`);
+  if (d.cpu && d.cpu.busy) lines.push(`<p><span class="pill bad">CPU saturada</span> Carga ${d.cpu.load1.toLocaleString("es-ES")} con ${d.cpu.cpus} núcleos: frena el Tor del ASB.</p>`);
+  return lines.join("");
+}
+
+function renderCx() {
+  const d = cxData; if (!d) return;
+  const cats = d.cats.filter(x => !["closed", "out_ok"].includes(x.key));
+  const kp = cats.map(x => `<section class="card kpi g-${x.group}${x.total ? "" : " zero"}${cxCat === x.key ? " sel" : ""}" data-cat="${x.key}" title="${esc(x.help)}">
+      <h2>${esc(x.label)}</h2><div class="big">${nf(x.total)}</div>
+      <div class="sub">${esc(x.help)}</div>
+      ${x.reasons.length ? `<ul class="why">${x.reasons.slice(0, 4).map(([w, n]) => `<li>${nf(n)} · ${esc(w)}</li>`).join("")}</ul>` : ""}</section>`).join("");
+  const cols = ["in_ok", "in_fail", "rend_fail", "upgrade_fail", "ping_fail", "hs_dial_fail", "dial_fail", "circ_slow", "hsdir_fail", "onion_status"];
+  const lab = Object.fromEntries(d.cats.map(x => [x.key, x.label]));
+  const grp = Object.fromEntries(d.cats.map(x => [x.key, x.group]));
+  const rows = d.buckets.slice().reverse().map(b => `<tr><td>${hhmm(b.t)}</td>${cols.map(k => {
+      const v = b.c[k]; const cls = !v ? "z" : grp[k] === "bad" && v >= 5 ? "hb" : (grp[k] === "bad" || grp[k] === "warn") && v ? "hw" : "";
+      return `<td class="${cls}">${v}</td>`; }).join("")}<td class="${b.rtt == null ? "z" : b.rtt >= 3 ? "hb" : b.rtt >= 1 ? "hw" : ""}">${b.rtt == null ? "—" : b.rtt.toLocaleString("es-ES") + " s"}</td></tr>`).join("");
+  const evs = d.events.filter(e => !cxCat || e.cat === cxCat).slice(0, 150).map(e =>
+    `<tr><td class="t">${esc(new Date(e.t * 1000).toLocaleTimeString("es-ES"))}</td><td><span class="pill ${grp[e.cat] === "ok" ? "ok" : grp[e.cat] === "bad" ? "bad" : grp[e.cat] === "warn" ? "warn" : ""}">${esc(lab[e.cat] || e.cat)}</span></td>
+      <td>${esc(e.why || "")}</td><td class="t">${esc(e.who || "")}</td></tr>`).join("");
+  $("#v-logs").innerHTML = `
+    <section class="card wide"><div class="bar">
+      <span class="sub">Periodo:</span>
+      ${[1, 3, 6].map(h => `<button class="btn${h === cxHours ? " primary" : ""}" data-h="${h}">${h} h</button>`).join("")}
+      <span class="sub" style="margin-left:auto">Del log del ASB (guarda unas 6 h${d.log_since ? `, desde las ${hhmm(d.log_since)}` : ""}). Pulsa una tarjeta para ver solo esos eventos.</span>
+    </div></section>
+    <section class="card wide verdict"><h2>Resumen</h2>${verdict(d)}</section>
+    <div class="ckpis">${kp}</div>
+    <section class="card wide"><h2>Por franja de ${d.step / 60} min</h2>
+      <div class="scroll"><table class="grid"><thead><tr><th>Hora</th>${cols.map(k => `<th>${esc(lab[k])}</th>`).join("")}<th>Ping (mediana)</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+    <section class="card wide"><h2>Últimos eventos${cxCat ? " · " + esc(lab[cxCat]) + ' <a href="#logs" id="cx-all" class="sub">(ver todos)</a>' : ""}</h2>
+      ${evs ? `<div class="scroll"><table class="log"><thead><tr><th>Hora</th><th>Tipo</th><th>Motivo</th><th>Quién</th></tr></thead><tbody>${evs}</tbody></table></div>` : '<p class="empty">Ningún evento de ese tipo en el periodo.</p>'}</section>`;
+  if (view() === "logs") $("#meta").textContent = `Logs de conexión · últimas ${d.hours} h · actualizado ${new Date().toLocaleTimeString("es-ES")} (cada 30 s)`;
+}
+
+async function loadCx() {
+  try {
+    cxData = await (await fetch(`/api/logs/conexiones?hours=${cxHours}`, { cache: "no-store" })).json();
+    renderCx();
+  } catch (e) { if (view() === "logs") $("#meta").textContent = "No se pudo cargar: " + e.message; }
+}
+
+$("#v-logs").addEventListener("click", (e) => {
+  const h = e.target.closest("[data-h]"); if (h) { cxHours = +h.dataset.h; loadCx(); return; }
+  if (e.target.id === "cx-all") { e.preventDefault(); cxCat = ""; renderCx(); return; }
+  const k = e.target.closest("[data-cat]"); if (k) { cxCat = cxCat === k.dataset.cat ? "" : k.dataset.cat; renderCx(); }
+});
+
+function show() {
+  const v = view();
+  $("#t-cx").classList.toggle("on", v === "cx"); $("#t-logs").classList.toggle("on", v === "logs");
+  $("#app").hidden = v !== "cx"; $("#v-logs").hidden = v !== "logs";
+  clearInterval(netTimer); clearInterval(cxTimer);
+  if (v === "logs") { $("#meta").textContent = "Cargando…"; loadCx(); cxTimer = setInterval(loadCx, 30000); }
+  else { if (D) render(); load(); netTimer = setInterval(() => load(false), 30000); }
+}
+window.addEventListener("hashchange", show);
+show();
 </script>
 </body>
 </html>
