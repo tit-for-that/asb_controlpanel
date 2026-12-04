@@ -1,0 +1,556 @@
+"""Red → Nym: el cliente NymVPN (nym-vpnd + nym-vpnc 2026.17) para todo el servidor.
+
+El daemon nym-vpnd corre como root (nym-vpnd.service) y el panel le habla con nym-vpnc por su socket:
+nym-vpnd deja pasar a root y a los usuarios del grupo nym-vpn, y el ayudante root mete en ese grupo al
+usuario del panel. Lo que necesita root de verdad (instalar los binarios y el bloqueo con nftables) se pide al
+ayudante (scripts/nym-helper.py) escribiendo en /var/lib/atomic-market-nym/request.
+
+Valores por defecto: dVPN (2 saltos WireGuard), entrada y salida al azar, red local permitida (bypass LAN) y
+bloqueo sin VPN (kill switch) activado.
+
+La frase de recuperación solo pasa por la memoria: nym-vpnc la recibe como argumento (no admite otra vía) y la
+guarda nym-vpnd en su propio almacén de root. Para borrar otro dispositivo de la cuenta se vuelve a pedir: con
+ella se firma la petición a la API de Nym, igual que hace nym-vpnc, y se olvida.
+"""
+import base64
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.request
+
+HERE = Path(__file__).resolve().parent
+NYMVPNC = os.environ.get("NYM_VPNC", "/usr/local/bin/nym-vpnc")
+STATE = Path(os.environ.get("NYM_STATE", "/var/lib/atomic-market-nym"))
+TUN = Path(os.environ.get("NYM_TUN", "/dev/net/tun"))
+SETTINGS = HERE / "nym.json"
+API = "https://nymvpn.com/api/public/v1"
+VERSION = "2026.17.0"
+DEFAULTS = {"mode": "dvpn", "entry": "", "exit": "", "allow_lan": True, "killswitch": True, "enabled": False}
+ENV = {"LC_ALL": "C", "LANG": "C", "PATH": "/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "NO_COLOR": "1"}
+CC = re.compile(r"[A-Z]{2}")
+NODE = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,64}")
+WORDS = (12, 15, 18, 21, 24)
+_lock = threading.Lock()
+_gw_cache = {}
+
+
+class NymError(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ ajustes ---
+def settings():
+    try:
+        s = json.loads(SETTINGS.read_text())
+    except (OSError, ValueError):
+        s = {}
+    return {k: (s[k] if type(s.get(k)) is type(v) else v) for k, v in DEFAULTS.items()}
+
+
+def save_settings(s):
+    tmp = SETTINGS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(s))
+    tmp.replace(SETTINGS)
+
+
+# ----------------------------------------------------------------- nym-vpnc ---
+def scrub(text, secret=None):
+    """Quita los códigos de color y, si se da, cualquier palabra de la frase."""
+    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text or "")
+    if secret:
+        for w in set(secret.split()):
+            text = re.sub(rf"\b{re.escape(w)}\b", "•••", text)
+    return text
+
+
+def vpnc(*args, timeout=10, secret=None):
+    """(código, salida) de nym-vpnc; código 127 si no está, 124 si no contesta a tiempo."""
+    try:
+        r = subprocess.run([NYMVPNC, "--table-style", "markdown", *args], capture_output=True, text=True,
+                           timeout=timeout, env=ENV, stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return 127, "nym-vpnc no está instalado"
+    except subprocess.TimeoutExpired:
+        return 124, "nym-vpnd no ha contestado a tiempo"
+    except OSError as exc:
+        return 126, str(exc)
+    return r.returncode, scrub(r.stdout + ("\n" + r.stderr if r.stderr.strip() else ""), secret).strip()
+
+
+def must(*args, timeout=15, secret=None):
+    code, out = vpnc(*args, timeout=timeout, secret=secret)
+    if code:
+        raise NymError(explain(out))
+    return out
+
+
+def explain(out):
+    """Mensaje corto y en español para los errores habituales de nym-vpnc."""
+    if "Failed to create RPC client" in out or "No such file or directory" in out or "Connection refused" in out:
+        return "nym-vpnd no está en marcha. Instala o actualiza el cliente desde esta página."
+    if "Permission denied" in out or "PermissionDenied" in out or "AuthorizationDenied" in out:
+        return "nym-vpnd no deja entrar al usuario del panel (falta en el grupo nym-vpn): vuelve a instalar el cliente."
+    lines = [ln for ln in out.splitlines() if ln.strip()]
+    return (lines[0] if lines else "nym-vpnc falló")[:300]
+
+
+def kv(out):
+    d = {}
+    for ln in out.splitlines():
+        k, sep, v = ln.partition(":")
+        if sep:
+            d[k.strip().lower()] = v.strip()
+    return d
+
+
+def parse_status(out):
+    """«State: Connected wg to 1.2.3.4:51820 [ID] → 5.6.7.8:51820 [ID]» → dict."""
+    line = next((ln[6:].strip() for ln in out.splitlines() if ln.startswith("State:")), "")
+    word = line.split(" ", 1)[0].lower()
+    state = {"connected": "connected", "connecting": "connecting", "disconnected": "disconnected",
+             "disconnecting": "disconnecting", "error": "error", "offline": "offline"}.get(word, "unknown")
+    d = {"state": state, "raw": line[:300]}
+    m = re.match(r"(?:Connected|Connecting) (wg|mix) to (\S+) \[([^\]]+)\] → (\S+) \[([^\]]+)\]", line)
+    if m:
+        d.update(mode="dvpn" if m.group(1) == "wg" else "mixnet", entry_addr=m.group(2), entry_id=m.group(3),
+                 exit_addr=m.group(4), exit_id=m.group(5))
+    m = re.search(r"try #(\d+)", line)
+    if m:
+        d["try"] = int(m.group(1))
+    if state == "error":
+        d["reason"] = line.split(":", 1)[1].strip() if ":" in line else line
+    return d
+
+
+def parse_point(text):
+    """Debug de EntryPoint/ExitPoint → «» (al azar), «CC» (país) o «node:ID»."""
+    m = re.search(r'two_letter_iso_country_code: "([A-Z]{2})"', text)
+    if m:
+        return m.group(1)
+    m = re.search(r"identity: \"?([1-9A-HJ-NP-Za-km-z]{32,64})", text)
+    if m:
+        return "node:" + m.group(1)
+    return ""
+
+
+def parse_table(out):
+    """Tabla markdown de nym-vpnc → filas (dict por cabecera). Une las líneas partidas de los nombres largos."""
+    head, rows = None, []
+    for ln in out.splitlines():
+        ln = ln.strip()
+        if not ln.startswith("|"):
+            continue
+        cells = [c.strip() for c in ln.strip("|").split("|")]
+        if head is None:
+            head = cells
+        elif all(re.fullmatch(r":?-+:?", c) for c in cells if c):
+            continue
+        elif rows and not cells[0]:
+            for h, c in zip(head, cells):
+                if c:
+                    rows[-1][h] = (rows[-1].get(h, "") + " " + c).strip()
+        else:
+            rows.append(dict(zip(head, cells)))
+    return rows
+
+
+def parse_gateways(out):
+    gws = []
+    for r in parse_table(out):
+        gid = r.get("ID", "")
+        if not NODE.fullmatch(gid):
+            continue
+        loc = r.get("Location", "")
+        m = re.search(r"\[([A-Z]{2})(?:-[A-Z0-9]+)?\]\s*$", loc)
+        city = re.sub(r"\s*\[[^\]]*\]\s*$", "", loc).split(",")[0].strip()
+        perf = re.match(r"(High|Medium|Low|Offline)", r.get("Performance", ""))
+        gws.append({"id": gid, "name": r.get("Name", "")[:80], "city": "" if city == "N/A" else city,
+                    "country": m.group(1) if m else "", "score": perf.group(1) if perf else "",
+                    "exit_ipv4": r.get("Exit IPv4", "") if re.fullmatch(r"[0-9.]+", r.get("Exit IPv4", "")) else ""})
+    return gws
+
+
+def parse_devices(out):
+    devs = []
+    for r in parse_table(out):
+        did = r.get("Device ID", "")
+        if NODE.fullmatch(did):
+            devs.append({"id": did, "created": r.get("Created at", ""), "updated": r.get("Updated at", ""),
+                         "status": r.get("Status", "")})
+    return devs
+
+
+def parse_summary(out):
+    """Lo útil del «account summary» de nym-vpnc (un Debug de Rust): plan, caducidad, dispositivos y uso."""
+    def grab(pat, conv=str):
+        m = re.search(pat, out)
+        return conv(m.group(1)) if m else None
+    d = {"active": grab(r"is_active: (true|false)", lambda v: v == "true"),
+         "valid_until": grab(r"valid_until_utc: \"?([0-9T:\-+. Z]+?)\"?,"),
+         "kind": grab(r"kind: \"?([A-Za-z0-9_]+)"),
+         "sub_status": grab(r"subscription: Subscription \{[^}]*?status: \"?([A-Za-z_]+)") or grab(r"\bstatus: \"?([A-Za-z_]+)\"?,"),
+         "devices_active": grab(r"devices: [A-Za-z]* ?\{\s*active: (\d+)", int),
+         "devices_max": grab(r"devices: [A-Za-z]* ?\{[^}]*?max: (\d+)", int),
+         "devices_remaining": grab(r"devices: [A-Za-z]* ?\{[^}]*?remaining: (\d+)", int),
+         "used_gb": grab(r"used_?[gG][bB]: (\d+)", int), "limit_gb": grab(r"limit_?[gG][bB]: (\d+)", int)}
+    if d["valid_until"] and d["valid_until"].isdigit():
+        d["valid_until"] = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(int(d["valid_until"])))
+    return d
+
+
+# -------------------------------------------------------------- ayudante root ---
+def helper_ready():
+    return os.access(STATE / "request", os.W_OK)
+
+
+def helper_job():
+    try:
+        job = json.loads((STATE / "status.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    if job.get("phase") == "running" and time.time() - job.get("t", 0) > 960:
+        job = dict(job, phase="error", message="La operación se interrumpió.")
+    return job
+
+
+def ask_helper(action, **extra):
+    if not helper_ready():
+        raise NymError("Falta preparar el ayudante de Nym en este equipo (lo hace el instalador como root, "
+                       "ver la nota de esta página).")
+    req_id = secrets.token_hex(8)
+    (STATE / "request").write_text(json.dumps({"action": action, "id": req_id, **extra}) + "\n")
+    return req_id
+
+
+def lockdown_applied():
+    try:
+        return (STATE / "lockdown").read_text().strip() == "1"
+    except OSError:
+        return False
+
+
+def tun_ok():
+    return TUN.exists()
+
+
+def installed_version():
+    try:
+        return json.loads((STATE / "installed.json").read_text()).get("version")
+    except (OSError, ValueError):
+        return None
+
+
+# -------------------------------------------------------------------- estado ---
+def state():
+    s = settings()
+    d = {"settings": s, "defaults": DEFAULTS, "helper": helper_ready(), "job": helper_job(),
+         "tun": tun_ok(), "docker": Path("/.dockerenv").exists(), "version": VERSION,
+         "installed": os.path.exists(NYMVPNC), "installed_version": installed_version(),
+         "lockdown": lockdown_applied(), "daemon": False}
+    if not d["installed"]:
+        return d
+    code, out = vpnc("status", timeout=6)
+    if code:
+        d["error"] = explain(out)
+        return d
+    d["daemon"] = True
+    d["status"] = parse_status(out)
+    cfg = {}
+    for args in (("lan", "get"), ("tunnel", "get"), ("gateway", "get"), ("auto-connect", "get"),
+                 ("account", "get"), ("device", "get")):
+        c, o = vpnc(*args, timeout=6)
+        if not c:
+            cfg.update(kv(o))
+    d["live"] = {"allow_lan": cfg.get("local network policy") == "allow" if "local network policy" in cfg else None,
+                 "mode": ("dvpn" if cfg["two-hop"] == "on" else "mixnet") if "two-hop" in cfg else None,
+                 "entry": parse_point(cfg.get("entry point", "")), "exit": parse_point(cfg.get("exit point", "")),
+                 "auto_connect": cfg.get("auto-connect") == "on" if "auto-connect" in cfg else None}
+    acc = cfg.get("account identity", "")
+    d["account"] = {"id": acc if acc and acc != "unset" else None, "state": cfg.get("account state", ""),
+                    "device": cfg.get("device identity")}
+    return d
+
+
+def gateways(mode="dvpn", force=False):
+    """Listas de nodos para elegir entrada y salida: {entry: [...], exit: [...]} (caché de 10 min)."""
+    types = ("wg", "wg") if mode != "mixnet" else ("mixnet-entry", "mixnet-exit")
+    res = {}
+    for side, t in zip(("entry", "exit"), types):
+        hit = _gw_cache.get(t)
+        if force or not hit or time.time() - hit[0] > 600:
+            code, out = vpnc("gateway", "list", t, timeout=40)
+            if code:
+                return {"error": explain(out), "entry": [], "exit": []}
+            hit = _gw_cache[t] = (time.time(), parse_gateways(out))
+        res[side] = hit[1]
+    return res
+
+
+def account_info():
+    """Plan y dispositivos de la cuenta (preguntan a la API de Nym a través del daemon)."""
+    code, out = vpnc("account", "summary", timeout=25)
+    d = {"summary": parse_summary(out) if not code else None, "summary_error": explain(out) if code else None}
+    code, out = vpnc("device", "list", timeout=25)
+    d["devices"] = parse_devices(out) if not code else []
+    d["devices_error"] = explain(out) if code else None
+    code, out = vpnc("device", "get", timeout=6)
+    d["this_device"] = kv(out).get("device identity") if not code else None
+    return d
+
+
+# ------------------------------------------------------------------ acciones ---
+def check_point(value, label):
+    value = str(value or "").strip()
+    if value and not CC.fullmatch(value) and not (value.startswith("node:") and NODE.fullmatch(value[5:])):
+        raise NymError(f"{label} no válida")
+    return value
+
+
+def point_args(side, value):
+    if not value:
+        return [f"--{side}-random"]
+    if value.startswith("node:"):
+        return [f"--{side}-id", value[5:]]
+    return [f"--{side}-country", value]
+
+
+def apply_config(s):
+    must("lan", "set", "allow" if s["allow_lan"] else "block")
+    must("tunnel", "set", "--two-hop", "on" if s["mode"] == "dvpn" else "off")
+    must("gateway", "set", *point_args("entry", s["entry"]), *point_args("exit", s["exit"]))
+
+
+def config(data):
+    s = settings()
+    mode = data.get("mode", s["mode"])
+    if mode not in ("dvpn", "mixnet"):
+        raise NymError("Modo no válido")
+    new = dict(s, mode=mode, entry=check_point(data.get("entry", s["entry"]), "Entrada"),
+               exit=check_point(data.get("exit", s["exit"]), "Salida"),
+               allow_lan=bool(data.get("allow_lan", s["allow_lan"])),
+               killswitch=bool(data.get("killswitch", s["killswitch"])))
+    msgs = []
+    if os.path.exists(NYMVPNC) and not vpnc("status", timeout=6)[0]:
+        apply_config(new)
+        st = parse_status(must("status"))
+        if st["state"] in ("connected", "connecting") and (new["mode"], new["entry"], new["exit"]) != (s["mode"], s["entry"], s["exit"]):
+            must("reconnect")
+            msgs.append("Reconectando con los nodos nuevos.")
+    else:
+        msgs.append("Se aplicará al conectar.")
+    if new["enabled"] and new["killswitch"] != lockdown_applied():
+        ask_helper("lockdown", on=new["killswitch"])
+    save_settings(new)
+    return {"ok": True, "message": " ".join(["Configuración guardada."] + msgs)}
+
+
+def connect():
+    s = settings()
+    if not os.path.exists(NYMVPNC):
+        raise NymError("Primero instala el cliente de Nym.")
+    if not tun_ok():
+        raise NymError("Falta /dev/net/tun: sin él Nym no puede crear el túnel (mira la nota de esta página).")
+    apply_config(s)
+    must("auto-connect", "set", "on")
+    if s["killswitch"] and not lockdown_applied():
+        ask_helper("lockdown", on=True)
+    must("connect", timeout=20)
+    save_settings(dict(s, enabled=True))
+    return {"ok": True, "message": "Conectando a Nym…"}
+
+
+def disconnect():
+    s = settings()
+    if os.path.exists(NYMVPNC) and not vpnc("status", timeout=6)[0]:
+        must("auto-connect", "set", "off")
+        must("disconnect", timeout=20)
+    if lockdown_applied():
+        ask_helper("lockdown", on=False)
+    save_settings(dict(s, enabled=False))
+    return {"ok": True, "message": "Nym desconectado: el servidor vuelve a salir directamente a internet."}
+
+
+def mnemonic(value):
+    words = unicodedata.normalize("NFKD", str(value or "")).lower().split()
+    if len(words) not in WORDS or not all(re.fullmatch(r"[a-z]{3,8}", w) for w in words):
+        raise NymError("La frase de recuperación debe tener 12 o 24 palabras en inglés, separadas por espacios.")
+    return " ".join(words)
+
+
+def login(data):
+    phrase = mnemonic(data.get("mnemonic"))
+    code, out = vpnc("account", "set", phrase, timeout=45, secret=phrase)
+    if code or "Account set successfully" not in out:
+        raise NymError("Nym no aceptó la frase: " + explain(out))
+    return {"ok": True, "message": "Sesión iniciada en Nym. Este servidor cuenta como un dispositivo de la cuenta."}
+
+
+def logout():
+    st = parse_status(must("status"))
+    if st["state"] not in ("disconnected", "offline", "error"):
+        raise NymError("Desconecta Nym antes de cerrar la sesión.")
+    out = must("account", "forget", timeout=40)
+    if "forgotten successfully" not in out:
+        raise NymError(explain(out))
+    return {"ok": True, "message": "Sesión cerrada y este dispositivo dado de baja de la cuenta."}
+
+
+# --------------------------------------- borrar un dispositivo de la cuenta ---
+# Como nym-vpnc no lo hace, se repite su petición: PATCH {"status":"delete_me"} a la API de Nym, firmada con un
+# JWT ES256K de la clave de la cuenta (BIP39 → BIP32 m/44'/118'/0'/0/0, secp256k1, dirección bech32 «n1…»).
+_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+_B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+_B32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+
+def _pub33(k):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    return ec.derive_private_key(k, ec.SECP256K1()).public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.CompressedPoint)
+
+
+def account_key(phrase):
+    seed = hashlib.pbkdf2_hmac("sha512", unicodedata.normalize("NFKD", phrase).encode(), b"mnemonic", 2048)
+    i = hmac.new(b"Bitcoin seed", seed, hashlib.sha512).digest()
+    k, c = int.from_bytes(i[:32], "big"), i[32:]
+    for idx in (44 | 1 << 31, 118 | 1 << 31, 1 << 31, 0, 0):
+        data = (b"\0" + k.to_bytes(32, "big") if idx >> 31 else _pub33(k)) + idx.to_bytes(4, "big")
+        i = hmac.new(c, data, hashlib.sha512).digest()
+        k, c = (int.from_bytes(i[:32], "big") + k) % _N, i[32:]
+    return k
+
+
+def b58(b):
+    n, s = int.from_bytes(b, "big"), ""
+    while n:
+        n, r = divmod(n, 58)
+        s = _B58[r] + s
+    return "1" * (len(b) - len(b.lstrip(b"\0"))) + s
+
+
+def bech32(hrp, data):
+    acc = bits = 0
+    d5 = []
+    for b in data:
+        acc, bits = (acc << 8) | b, bits + 8
+        while bits >= 5:
+            bits -= 5
+            d5.append((acc >> bits) & 31)
+    if bits:
+        d5.append((acc << (5 - bits)) & 31)
+    chk = 1
+    for x in [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp] + d5 + [0] * 6:
+        top, chk = chk >> 25, (chk & 0x1ffffff) << 5 ^ x
+        for j, g in enumerate((0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3)):
+            chk ^= g if (top >> j) & 1 else 0
+    chk ^= 1
+    return hrp + "1" + "".join(_B32[x] for x in d5 + [(chk >> 5 * (5 - j)) & 31 for j in range(6)])
+
+
+def account_address(k):
+    pub = _pub33(k)
+    try:
+        h = hashlib.new("ripemd160", hashlib.sha256(pub).digest()).digest()
+    except ValueError:  # OpenSSL sin RIPEMD-160
+        return None
+    return bech32("n", h)
+
+
+def _u64(b):
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def account_jwt(k, address, now):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import Prehashed, decode_dss_signature
+    head = _u64(json.dumps({"alg": "ES256K", "typ": "JWT"}, separators=(",", ":")).encode())
+    body = _u64(json.dumps({"exp": 30, "iat": int(now), "pubkey": b58(_pub33(k)), "sub": address},
+                           separators=(",", ":")).encode())
+    msg = f"{head}.{body}".encode()
+    key = ec.derive_private_key(k, ec.SECP256K1())
+    digest = hashlib.sha256(msg).digest()
+    try:
+        sig = key.sign(digest, ec.ECDSA(Prehashed(hashes.SHA256()), deterministic_signing=True))
+    except TypeError:  # cryptography < 44: firma aleatoria, igual de válida
+        sig = key.sign(digest, ec.ECDSA(Prehashed(hashes.SHA256())))
+    r, s = decode_dss_signature(sig)
+    s = min(s, _N - s)
+    return f"{head}.{body}.{_u64(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}"
+
+
+def _patch(url, jwt):
+    req = urllib.request.Request(url, data=b'{"status":"delete_me"}', method="PATCH", headers={
+        "Authorization": "Bearer " + jwt, "Content-Type": "application/json", "User-Agent": "Atomic-Market"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.status
+
+
+def delete_device(data, patch=_patch, clock=time.time):
+    did = str(data.get("id") or "")
+    if not NODE.fullmatch(did):
+        raise NymError("Identificador de dispositivo no válido")
+    phrase = mnemonic(data.get("mnemonic"))
+    code, out = vpnc("device", "get", timeout=6)
+    if not code and kv(out).get("device identity") == did:
+        raise NymError("Ese es este servidor: usa «Cerrar sesión» para darlo de baja.")
+    code, out = vpnc("account", "get", timeout=6)
+    current = kv(out).get("account identity") if not code else None
+    k = account_key(phrase)
+    address = account_address(k) or current
+    if not address:
+        raise NymError("No se pudo calcular la cuenta de esa frase.")
+    if current and current != "unset" and current != address:
+        raise NymError("Esa frase es de otra cuenta, no de la que tiene este servidor.")
+    url = f"{API}/account/{address}/device/{did}"
+    now = clock()
+    for attempt in (1, 2):
+        try:
+            patch(url, account_jwt(k, address, now))
+            return {"ok": True, "message": "Dispositivo eliminado de la cuenta de Nym."}
+        except urllib.error.HTTPError as exc:
+            server = exc.headers.get("Date") if exc.headers else None
+            if attempt == 1 and exc.code in (400, 401, 403) and server:
+                from email.utils import parsedate_to_datetime
+                try:
+                    now = parsedate_to_datetime(server).timestamp()  # el reloj de este equipo puede ir desfasado
+                    continue
+                except (TypeError, ValueError):
+                    pass
+            raise NymError(f"La API de Nym rechazó el borrado (HTTP {exc.code}).") from None
+        except (OSError, ValueError) as exc:
+            raise NymError(f"No se pudo contactar con la API de Nym: {exc}") from None
+    raise NymError("La API de Nym rechazó el borrado.")
+
+
+def act(data):
+    """Acciones de la pestaña (todas piden la contraseña de asb-controller en panel.py)."""
+    a = data.get("action")
+    with _lock:
+        if a == "install":
+            if Path("/.dockerenv").exists():
+                raise NymError("En Docker no se puede instalar Nym desde el panel.")
+            return {"ok": True, "id": ask_helper("install"), "message": "Instalación solicitada…"}
+        if a == "connect":
+            return connect()
+        if a == "disconnect":
+            return disconnect()
+        if a == "config":
+            return config(data)
+        if a == "login":
+            return login(data)
+        if a == "logout":
+            return logout()
+        if a == "delete_device":
+            return delete_device(data)
+    raise NymError("Acción no válida")

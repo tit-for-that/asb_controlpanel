@@ -56,6 +56,18 @@
   #v-info .verdict { border-left: 3px solid var(--muted); padding: 6px 10px; border-radius: 4px; margin-top: 10px; font-size: 13px; }
   #v-info .verdict.ok { border-left-color: var(--ok); } #v-info .verdict.warn { border-left-color: var(--warn); }
   #v-info .verdict.info { color: var(--text); background: color-mix(in srgb, var(--muted) 10%, transparent); }
+  /* Pestaña «Nym»: cliente NymVPN para todo el servidor */
+  #v-nym .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  #v-nym .big { font-size: 22px; margin: 2px 0 10px; }
+  #v-nym label.opt { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; cursor: pointer; }
+  #v-nym label.opt input { margin-top: 3px; }
+  #v-nym select, #v-nym input[type=password] { font: inherit; width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  #v-nym .field { margin: 10px 0; } #v-nym .field > span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  #v-nym .seg { display: flex; gap: 8px; flex-wrap: wrap; }
+  #v-nym .seg label { flex: 1; min-width: 140px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+  #v-nym .seg label:has(input:checked) { border-color: var(--accent); outline: 1px solid var(--accent); }
+  #v-nym .msg { font-size: 13px; }
+  #v-nym .msg.err { color: var(--bad); }
 </style>
 </head>
 <body>
@@ -65,11 +77,12 @@
   <div class="meta" id="meta">Cargando…</div>
 </header>
 <main>
-  <nav class="tabs"><a href="#conexiones" id="t-cx">Conexiones</a><a href="#logs" id="t-logs">Logs de conexión</a><a href="#onion" id="t-onion">Onion website</a><a href="#info" id="t-info">Información</a></nav>
+  <nav class="tabs"><a href="#conexiones" id="t-cx">Conexiones</a><a href="#logs" id="t-logs">Logs de conexión</a><a href="#onion" id="t-onion">Onion website</a><a href="#info" id="t-info">Información</a><a href="#nym" id="t-nym">Nym</a></nav>
   <div class="pane" id="app"></div>
   <div class="pane" id="v-logs" hidden></div>
   <div class="pane" id="v-onion" hidden></div>
   <div class="pane" id="v-info" hidden></div>
+  <div class="pane" id="v-nym" hidden></div>
 </main>
 
 <script>
@@ -197,7 +210,7 @@ document.addEventListener("click", e => {
   if (e.target.dataset.act === "pub") { e.target.disabled = true; e.target.textContent = "Consultando…"; load(true); }
 });
 // Pestañas: «Conexiones» (por defecto) y «Logs de conexión» (#logs). Solo se refresca la que está a la vista.
-const view = () => ({ "#logs": "logs", "#onion": "onion", "#info": "info" })[location.hash] || "cx";
+const view = () => ({ "#logs": "logs", "#onion": "onion", "#info": "info", "#nym": "nym" })[location.hash] || "cx";
 let netTimer = null;
 // ------------------------------------------------------- Logs de conexión ---
 // Cuenta los errores de conexión que deja el ASB en tracing-libp2p*.log y tracing-tor*.log.
@@ -490,13 +503,272 @@ $("#v-info").addEventListener("click", async (e) => {
   }
 });
 
+// ------------------------------------------------------------------- Nym ---
+// Cliente NymVPN para todo el servidor. Estado cada 8 s mientras la pestaña está a la vista; cuenta y
+// dispositivos al abrirla y tras cada cambio. Todas las acciones piden la contraseña de asb-controller.
+let NS = null, ND = null, NA = null, NG = null, NF = null, nymErr = "", nymMsg = null, nymBusy = "", nymTimer = null, ngMode = null;
+const region = (() => { try { const d = new Intl.DisplayNames(["es"], { type: "region" }); return (c) => { try { return d.of(c); } catch (_) { return c; } }; } catch (_) { return (c) => c; } })();
+const NSTATE = { connected: ["ok", "Conectado"], connecting: ["warn", "Conectando"], disconnecting: ["warn", "Desconectando"],
+  disconnected: ["bad", "Desconectado"], error: ["bad", "Error"], offline: ["warn", "Sin red"], unknown: ["warn", "Desconocido"] };
+const MODES = { dvpn: "dVPN · 2 saltos (WireGuard)", mixnet: "Mixnet · 5 saltos" };
+
+function nymNode(id) {
+  for (const side of ["entry", "exit"]) {
+    const g = ((NG || {})[side] || []).find(x => x.id === id);
+    if (g) return g;
+  }
+  return null;
+}
+function nodeTxt(id, addr) {
+  if (!id) return "—";
+  const g = nymNode(id);
+  const where = g ? [g.city, g.country ? region(g.country) : ""].filter(Boolean).join(", ") : "";
+  return `${g && g.name ? esc(g.name) + " " : ""}<span class="sub">${esc(where)}</span>
+    <div class="sub mono" title="${esc(id)}">${esc(short(id))}${addr ? " · " + esc(addr) : ""}</div>`;
+}
+function pointTxt(v) {
+  if (!v) return "Automático (al azar)";
+  if (v.startsWith("node:")) { const g = nymNode(v.slice(5)); return "Nodo " + (g ? `${g.name} (${g.country})` : short(v.slice(5))); }
+  return region(v) + ` (${v})`;
+}
+function pointSelect(id, side, value) {
+  const list = (NG && NG[side]) || [];
+  const counts = {};
+  list.forEach(g => { if (g.country && g.score !== "Offline") counts[g.country] = (counts[g.country] || 0) + 1; });
+  const cs = Object.keys(counts).sort((a, b) => region(a).localeCompare(region(b), "es"));
+  if (value && !value.startsWith("node:") && !counts[value]) cs.unshift(value);
+  const nodes = list.filter(g => g.score !== "Offline").sort((a, b) => (a.country + a.name).localeCompare(b.country + b.name));
+  if (value && value.startsWith("node:") && !nodes.some(g => "node:" + g.id === value)) nodes.unshift({ id: value.slice(5), name: short(value.slice(5)), country: "?" });
+  const o = (v, t) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(t)}</option>`;
+  return `<select id="${id}">${o("", "Automático (al azar)")}
+    ${cs.length ? `<optgroup label="País (nodo al azar dentro del país)">${cs.map(c => o(c, `${region(c)} (${c})${counts[c] ? " · " + counts[c] : ""}`)).join("")}</optgroup>` : ""}
+    ${nodes.length ? `<optgroup label="Nodo concreto">${nodes.map(g => o("node:" + g.id, `${g.country} · ${g.name || short(g.id)}${g.city ? " · " + g.city : ""}${g.score ? " · " + g.score : ""}`)).join("")}</optgroup>` : ""}
+  </select>`;
+}
+
+function nymStatusCard() {
+  const d = NS;
+  if (!d) return `<section class="card"><h2>Estado</h2><p class="empty">${nymErr ? "No se pudo cargar: " + esc(nymErr) : "Cargando…"}</p></section>`;
+  const st = d.status || { state: d.installed ? "unknown" : "disconnected" };
+  const [cls, txt] = d.daemon ? NSTATE[st.state] || NSTATE.unknown : ["bad", d.installed ? "nym-vpnd parado" : "Sin instalar"];
+  const job = d.job || {}, running = job.phase === "running" || nymBusy === "install";
+  const ver = d.installed_version || (d.installed ? "instalado" : "");
+  const upd = d.installed && d.installed_version !== d.version;
+  const connected = ["connected", "connecting"].includes(st.state);
+  const warn = [];
+  if (d.docker) warn.push("En Docker, Nym no se puede instalar desde el panel: el contenedor no tiene systemd ni permisos de red.");
+  else if (!d.helper) warn.push(`Falta preparar el ayudante de Nym (una vez, como root). En el LXC, repite el comando de instalación de Atomic Market; en una instalación con install.sh, ejecuta <code>sudo scripts/instalar-nym.sh $USUARIO</code> en la carpeta del panel.`);
+  if (!d.tun) warn.push(`Falta <code>/dev/net/tun</code>: sin él Nym no puede crear el túnel. En Proxmox, añade al <code>/etc/pve/lxc/ID.conf</code> del contenedor <code>lxc.cgroup2.devices.allow: c 10:200 rwm</code> y <code>lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file</code> (o <code>dev0: /dev/net/tun</code> en Proxmox 8.1+) y reinicia el LXC.`);
+  if (d.lockdown && st.state !== "connected") warn.push("El bloqueo sin VPN está activo y Nym no está conectado: ahora el ASB no tiene internet (la red local sí funciona).");
+  if (d.error && d.installed) warn.push(esc(d.error));
+  if (st.state === "error" && st.reason) warn.push("Nym: " + esc(st.reason));
+  return `<section class="card"><h2>Estado</h2>
+    <div class="big"><span class="pill ${cls}">${txt}</span></div>
+    <dl class="kv">
+      <dt>Modo</dt><dd>${esc(MODES[st.mode || (d.live || {}).mode || d.settings.mode] || "—")}</dd>
+      <dt>Entrada</dt><dd>${st.entry_id ? nodeTxt(st.entry_id, st.entry_addr) : esc(pointTxt((d.live || {}).entry ?? d.settings.entry))}</dd>
+      <dt>Salida</dt><dd>${st.exit_id ? nodeTxt(st.exit_id, st.exit_addr) : esc(pointTxt((d.live || {}).exit ?? d.settings.exit))}</dd>
+      <dt>IP pública</dt><dd>${NF ? (NF.ipv4 && NF.ipv4.ip ? `<span class="mono">${esc(NF.ipv4.ip)}</span> <span class="sub">${esc(NF.ipv4.isp || "")} ${place(NF.ipv4)}</span>` : '<span class="sub">no disponible</span>') : '<span class="sub">sin comprobar</span>'}
+        <div><button class="btn" data-nact="ip"${nymBusy === "ip" ? " disabled" : ""}>${nymBusy === "ip" ? "Comprobando…" : "Comprobar IP"}</button></div></dd>
+      <dt>Bloqueo sin VPN</dt><dd>${d.lockdown ? '<span class="pill ok">activo</span>' : '<span class="sub">no aplicado</span>'}</dd>
+      <dt>Cliente</dt><dd>${ver ? esc(ver) : '<span class="sub">no instalado</span>'}${upd ? ` <span class="sub">(disponible ${esc(d.version)})</span>` : ""}
+        ${job.phase ? `<div class="sub">${job.phase === "error" ? '<span class="lvl-ERROR">' + esc(job.message) + "</span>" : esc(job.message)}</div>` : ""}</dd>
+    </dl>
+    ${warn.length ? `<div class="notice" style="margin-top:12px">${warn.join("<br>")}</div>` : ""}
+    <div class="bar">
+      ${connected ? `<button class="btn" data-nact="disconnect"${nymBusy ? " disabled" : ""}>Desconectar</button>`
+        : `<button class="btn primary" data-nact="connect"${nymBusy || !d.daemon || !d.tun ? " disabled" : ""}>Conectar</button>`}
+      ${!d.docker ? `<button class="btn" data-nact="install"${running || !d.helper ? " disabled" : ""}>${running ? "Instalando…" : !d.installed ? "Instalar cliente " + esc(d.version) : upd ? "Actualizar a " + esc(d.version) : "Reinstalar cliente"}</button>` : ""}
+    </div>
+    <p class="note">«Desconectar» apaga Nym del todo: quita el bloqueo y el servidor vuelve a salir directamente a internet. Mientras Nym está activado, si el túnel se cae o se reinicia el equipo, el bloqueo impide salir sin VPN hasta que vuelve a conectar.</p></section>`;
+}
+
+function nymConfigCard() {
+  const d = NS;
+  if (!d) return "";
+  const s = ND || d.settings, mode = s.mode;  // ND: cambios sin guardar (el refresco no los pisa)
+  return `<section class="card"><h2>Configuración</h2>
+    <div class="seg">
+      <label><input type="radio" name="nym-mode" id="nym-mode-dvpn" value="dvpn"${mode === "dvpn" ? " checked" : ""}> <b>dVPN</b><div class="sub">2 saltos con WireGuard: rápido, para el día a día.</div></label>
+      <label><input type="radio" name="nym-mode" id="nym-mode-mixnet" value="mixnet"${mode === "mixnet" ? " checked" : ""}> <b>Mixnet</b><div class="sub">5 saltos con mezcla de tráfico: más privado, más lento.</div></label>
+    </div>
+    <div class="field"><span>Entrada</span>${pointSelect("nym-entry", "entry", s.entry)}</div>
+    <div class="field"><span>Salida</span>${pointSelect("nym-exit", "exit", s.exit)}</div>
+    ${NG && NG.error ? `<p class="sub">No se pudo leer la lista de nodos: ${esc(NG.error)}</p>` : !NG && d.daemon ? '<p class="sub">Cargando la lista de nodos…</p>' : ""}
+    <label class="opt"><input type="checkbox" id="nym-lan"${s.allow_lan ? " checked" : ""}><span><b>Permitir la red local (bypass LAN)</b>
+      <div class="sub">La red local no pasa por Nym: el panel, Proxmox y los nodos de la red local (Electrum, Monero) siguen accesibles.</div></span></label>
+    <label class="opt"><input type="checkbox" id="nym-ks"${s.killswitch ? " checked" : ""}><span><b>Bloquear sin VPN (kill switch)</b>
+      <div class="sub">Mientras Nym está activado, el ASB y el panel solo salen a internet por el túnel: si Nym se cae o tarda en conectar, se quedan sin internet en vez de salir por tu IP. La red local queda fuera del bloqueo. Lo de root (el propio Nym, apt) no se bloquea.</div></span></label>
+    <div class="bar"><button class="btn primary" data-nact="config"${nymBusy ? " disabled" : ""}>Guardar</button>
+      <span class="sub">Por defecto: dVPN, entrada y salida al azar, red local permitida y bloqueo activado.</span></div>
+    <p class="note">El ASB usa además su propio Tor (arti): con Nym, Tor se conecta a través del túnel. Si eliges Mixnet, Tor y el ASB irán bastante más lentos.</p></section>`;
+}
+
+function nymAccountCard() {
+  const d = NS;
+  if (!d) return "";
+  const a = d.account || {};
+  if (!d.daemon) return `<section class="card"><h2>Cuenta</h2><p class="empty">Se gestiona cuando nym-vpnd está en marcha.</p></section>`;
+  if (!a.id) return `<section class="card"><h2>Cuenta</h2>
+    <p>Inicia sesión con la frase de recuperación de tu cuenta de Nym (24 palabras). Este servidor ocupará una plaza de dispositivo de la cuenta.</p>
+    <form id="nym-login" autocomplete="off" onsubmit="return false">
+      <input type="password" id="nym-phrase" autocomplete="off" spellcheck="false" placeholder="palabra1 palabra2 … palabra24">
+      <div class="bar"><button class="btn primary" data-nact="login"${nymBusy ? " disabled" : ""}>Iniciar sesión</button></div></form>
+    <p class="note">La frase va por HTTPS al panel y de ahí a nym-vpnd, que la guarda en su almacén de root. El panel no la guarda ni la escribe en sus registros. Por limitación de nym-vpnc, durante un instante se le pasa como argumento.</p></section>`;
+  const sm = (NA && NA.summary) || {};
+  return `<section class="card"><h2>Cuenta</h2><dl class="kv">
+      <dt>Cuenta</dt><dd class="mono">${esc(a.id)}</dd>
+      <dt>Estado</dt><dd>${esc(a.state || "—")}</dd>
+      <dt>Suscripción</dt><dd>${NA ? (NA.summary ? `${sm.active ? '<span class="pill ok">activa</span>' : '<span class="pill warn">' + esc(sm.sub_status || "inactiva") + "</span>"} ${esc(sm.kind || "")}` : '<span class="sub">' + esc(NA.summary_error || "—") + "</span>") : '<span class="sub">cargando…</span>'}</dd>
+      <dt>Válida hasta</dt><dd>${esc(sm.valid_until || "—")}</dd>
+      <dt>Dispositivos</dt><dd>${sm.devices_max != null ? `${esc(sm.devices_active ?? "?")} de ${esc(sm.devices_max)}${sm.devices_remaining != null ? ` <span class="sub">(${esc(sm.devices_remaining)} libres)</span>` : ""}` : "—"}</dd>
+      ${sm.limit_gb ? `<dt>Uso</dt><dd>${esc(sm.used_gb ?? 0)} de ${esc(sm.limit_gb)} GB</dd>` : ""}
+      <dt>Este servidor</dt><dd class="mono">${esc(short(a.device || ""))}</dd>
+    </dl>
+    <div class="bar"><button class="btn" data-nact="logout"${nymBusy ? " disabled" : ""}>Cerrar sesión</button><span class="sub">Da de baja este dispositivo y borra la frase de nym-vpnd. Antes hay que desconectar.</span></div></section>`;
+}
+
+function nymDevicesCard() {
+  const d = NS;
+  if (!d || !d.daemon || !(d.account || {}).id) return "";
+  const devs = (NA && NA.devices) || [];
+  const me = (NA && NA.this_device) || (d.account || {}).device;
+  const rows = devs.map(x => `<tr><td class="mono" title="${esc(x.id)}">${esc(short(x.id))}${x.id === me ? ' <span class="pill ok">este servidor</span>' : ""}</td>
+    <td>${esc(x.created)}</td><td>${esc(x.updated)}</td><td>${esc(x.status)}</td>
+    <td>${x.id === me ? "" : `<button class="btn" data-nact="delete" data-id="${esc(x.id)}"${nymBusy ? " disabled" : ""}>Eliminar</button>`}</td></tr>`).join("");
+  return `<section class="card wide"><h2>Dispositivos de la cuenta</h2>
+    ${!NA ? '<p class="empty">Cargando…</p>' : NA.devices_error ? `<p class="empty">${esc(NA.devices_error)}</p>`
+      : `<div class="scroll"><table><thead><tr><th>Dispositivo</th><th>Alta</th><th>Último cambio</th><th>Estado</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="empty">Ninguno</td></tr>'}</tbody></table></div>`}
+    <div class="bar"><button class="btn" data-nact="refresh-account">Actualizar</button>
+      <span class="sub">Para eliminar otro dispositivo hace falta la frase de recuperación: con ella se firma la petición a la API de Nym y se olvida al momento.</span></div></section>`;
+}
+
+function renderNym() {
+  const msg = nymMsg ? `<section class="card wide"><div class="msg${nymMsg.err ? " err" : ""}">${esc(nymMsg.text)}</div></section>` : "";
+  $("#v-nym").innerHTML = `<section class="card wide notice">Nym cifra y enruta por su red <b>todo el tráfico de internet de este servidor</b> (ASB, Tor, panel, actualizaciones). Con «Permitir la red local», la red local sigue directa: el panel, Proxmox y tus nodos de la LAN no se ven afectados.</section>`
+    + msg + `<div class="twocol">${nymStatusCard()}${nymConfigCard()}</div><div class="twocol">${nymAccountCard()}</div>` + nymDevicesCard();
+  if (view() === "nym") $("#meta").textContent = NS ? `Estado leído ${new Date().toLocaleTimeString("es-ES")}` : "Cargando…";
+}
+
+async function loadNym(full) {
+  // No se repinta mientras se escribe en un campo de la pestaña (perdería el foco o la frase).
+  const typing = () => document.activeElement && $("#v-nym").contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName);
+  try {
+    const r = await fetch("/api/red/nym", { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    NS = await r.json(); nymErr = "";
+  } catch (e) { nymErr = e.message; }
+  if (NS && NS.daemon) {
+    const mode = (ND || NS.settings).mode;
+    if (full || !NG || ngMode !== mode) {
+      ngMode = mode;
+      fetch("/api/red/nym/gateways?mode=" + mode, { cache: "no-store" }).then(r => r.json()).then(g => { NG = g; if (view() === "nym" && !typing()) renderNym(); }).catch(() => {});
+    }
+    if ((full || !NA) && (NS.account || {}).id) loadNymAccount();
+    if (!(NS.account || {}).id) NA = null;
+  }
+  if (!typing()) renderNym();
+}
+async function loadNymAccount() {
+  try { const r = await fetch("/api/red/nym/account", { cache: "no-store" }); if (r.ok) NA = await r.json(); } catch (e) { /* se reintenta */ }
+  if (view() === "nym") renderNym();
+}
+
+function askPhrase(id) {
+  return new Promise((resolve) => {
+    let dlg = document.getElementById("nymdlg");
+    if (!dlg) {
+      dlg = document.createElement("dialog");
+      dlg.id = "nymdlg";
+      dlg.style.cssText = "border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);padding:22px;width:min(440px,92vw)";
+      dlg.innerHTML = `<form method="dialog" autocomplete="off"><h2 style="margin:0 0 4px">Eliminar dispositivo</h2>
+        <div class="sub" id="nymdlg-why"></div>
+        <input type="password" id="nymdlg-phrase" autocomplete="off" spellcheck="false" placeholder="Frase de recuperación (24 palabras)"
+          style="font:inherit;width:100%;box-sizing:border-box;padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);margin:14px 0 10px">
+        <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="nymdlg-no">Cancelar</button><button type="submit" class="btn primary">Eliminar</button></div></form>`;
+      document.body.appendChild(dlg);
+    }
+    const inp = dlg.querySelector("#nymdlg-phrase");
+    dlg.querySelector("#nymdlg-why").textContent = `El dispositivo ${short(id)} dejará de poder usar la cuenta (si es un móvil u ordenador tuyo, tendrás que volver a iniciar sesión en él). La frase solo se usa para firmar esta petición.`;
+    inp.value = "";
+    const done = (v) => { dlg.onclose = null; dlg.querySelector("#nymdlg-no").onclick = null; if (dlg.open) dlg.close(); inp.value = ""; resolve(v); };
+    dlg.querySelector("form").onsubmit = (e) => { e.preventDefault(); const v = inp.value.trim(); if (v) done(v); };
+    dlg.querySelector("#nymdlg-no").onclick = () => done(null);
+    dlg.onclose = () => done(null);
+    dlg.showModal(); inp.focus();
+  });
+}
+
+async function nymPost(body, why) {
+  const pw = await askRpcPassword(why, { always: true });
+  if (!pw) return null;
+  const r = await POSTJ("/api/red/nym", { ...body, password: pw });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+  return d;
+}
+
+$("#v-nym").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-nact]");
+  if (!b || b.disabled) return;
+  const a = b.dataset.nact;
+  if (a === "refresh-account") { NA = null; renderNym(); loadNymAccount(); return; }
+  if (a === "ip") {
+    nymBusy = "ip"; renderNym();
+    try { const r = await POSTJ("/api/red/externo", { force: true }); const d = await r.json(); if (!r.ok) throw new Error(d.error || "HTTP " + r.status); NF = d; }
+    catch (err) { nymMsg = { err: true, text: "No se pudo comprobar la IP: " + err.message }; }
+    nymBusy = ""; renderNym(); return;
+  }
+  let body = { action: a }, why = "";
+  if (a === "connect") why = "Conecta todo el servidor a Nym.";
+  else if (a === "disconnect") { if (!confirm("¿Desconectar Nym? El servidor volverá a salir a internet directamente, con su IP, y se quita el bloqueo sin VPN.")) return; why = "Desconecta Nym."; }
+  else if (a === "install") why = `Descarga nym-vpn-core ${NS.version} de GitHub, comprueba su SHA-256 y lo instala.`;
+  else if (a === "config") {
+    const f = nymDraft();
+    body = { action: "config", mode: f.mode, entry: f.entry, exit: f.exit, allow_lan: f.allow_lan, killswitch: f.killswitch };
+    if (!body.allow_lan && !confirm("Sin «Permitir la red local», con Nym conectado no llegarás al panel desde la LAN ni a los nodos de tu red. ¿Seguro?")) return;
+    why = "Cambia la configuración de Nym.";
+  } else if (a === "login") {
+    const ph = $("#nym-phrase").value.trim();
+    if (!ph) { $("#nym-phrase").focus(); return; }
+    body = { action: "login", mnemonic: ph }; why = "Inicia sesión en Nym.";
+  } else if (a === "logout") { if (!confirm("¿Cerrar la sesión de Nym en este servidor? Se da de baja este dispositivo de la cuenta.")) return; why = "Cierra la sesión de Nym."; }
+  else if (a === "delete") {
+    const ph = await askPhrase(b.dataset.id);
+    if (!ph) return;
+    body = { action: "delete_device", id: b.dataset.id, mnemonic: ph }; why = "Elimina un dispositivo de la cuenta de Nym.";
+  }
+  nymBusy = a; nymMsg = null; renderNym();
+  try {
+    const d = await nymPost(body, why);
+    if (d) nymMsg = { text: d.message || "Hecho." };
+    if (d && a === "login") NA = null;
+    if (d && a === "config") ND = null;
+  } catch (err) { nymMsg = { err: true, text: err.message }; }
+  body = null;
+  nymBusy = ""; await loadNym(a === "config" || a === "login" || a === "logout" || a === "install");
+  if (a === "delete" || a === "login" || a === "logout") loadNymAccount();
+});
+const nymDraft = () => ({ ...NS.settings, mode: $("#nym-mode-mixnet").checked ? "mixnet" : "dvpn", entry: $("#nym-entry").value,
+  exit: $("#nym-exit").value, allow_lan: $("#nym-lan").checked, killswitch: $("#nym-ks").checked });
+$("#v-nym").addEventListener("change", (e) => {
+  if (!NS || !$("#nym-entry")) return;
+  ND = nymDraft();
+  if (e.target.name === "nym-mode") {  // otra lista de nodos para Mixnet
+    const mode = ND.mode;
+    NG = null; renderNym();
+    fetch("/api/red/nym/gateways?mode=" + mode, { cache: "no-store" }).then(r => r.json()).then(g => { NG = g; if (view() === "nym") renderNym(); }).catch(() => {});
+  }
+});
+
 function show() {
   const v = view();
-  $("#t-cx").classList.toggle("on", v === "cx"); $("#t-logs").classList.toggle("on", v === "logs"); $("#t-onion").classList.toggle("on", v === "onion"); $("#t-info").classList.toggle("on", v === "info");
-  $("#app").hidden = v !== "cx"; $("#v-logs").hidden = v !== "logs"; $("#v-onion").hidden = v !== "onion"; $("#v-info").hidden = v !== "info";
-  clearInterval(netTimer); clearInterval(cxTimer); clearInterval(onTimer);
+  $("#t-cx").classList.toggle("on", v === "cx"); $("#t-logs").classList.toggle("on", v === "logs"); $("#t-onion").classList.toggle("on", v === "onion"); $("#t-info").classList.toggle("on", v === "info"); $("#t-nym").classList.toggle("on", v === "nym");
+  $("#app").hidden = v !== "cx"; $("#v-logs").hidden = v !== "logs"; $("#v-onion").hidden = v !== "onion"; $("#v-info").hidden = v !== "info"; $("#v-nym").hidden = v !== "nym";
+  clearInterval(netTimer); clearInterval(cxTimer); clearInterval(onTimer); clearInterval(nymTimer);
   if (v === "logs") { $("#meta").textContent = "Cargando…"; loadCx(); cxTimer = setInterval(loadCx, 30000); }
   else if (v === "info") { $("#meta").textContent = "Cargando…"; renderInfo(); loadInfo(); }
+  else if (v === "nym") { $("#meta").textContent = "Cargando…"; renderNym(); loadNym(true); nymTimer = setInterval(() => loadNym(false), 8000); }
   else if (v === "onion") { $("#meta").textContent = "Cargando…"; if (OD) renderOnion(); loadOnion(); onTimer = setInterval(loadOnion, 30000); }
   else { if (D) render(); load(); netTimer = setInterval(() => load(false), 30000); }
 }

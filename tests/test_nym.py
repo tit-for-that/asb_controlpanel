@@ -1,0 +1,455 @@
+"""Red → Nym: nym-vpnc falso, ayudante root con descarga falsa y firma del borrado de dispositivos."""
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import sys
+import tarfile
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "panel"))
+import nym as N  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("nym_helper", ROOT / "scripts" / "nym-helper.py")
+H = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(H)
+
+PHRASE = ("kiwi ketchup mix canvas curve ribbon congress method feel frozen act annual aunt comfort side joy "
+          "mesh palace tennis cannon orange name tortoise piece")
+GW1 = "8nZ3aKk5kqbdHGWGCbmjTVrkKoDPpLz9xN4FchQFDeMh"
+GW2 = "2xU4CBE6QiiYt6EyBXSALwxkNvM7gqJfjHXaMkjiFmYW"
+DEV1 = "BPq3mVFLkJ5dLz6SvAAS5AHGo7oQJwW8c6RQiAWXR1XN"
+DEV2 = "5Cg1rS4sVv2dSmEcXzWm1PgU9WXGbDQHx8sJd3k5YbAo"
+
+# nym-vpnc falso: apunta cada orden en calls.jsonl y contesta según state.json.
+FAKE = r'''#!/usr/bin/env python3
+import json, sys, os
+d = os.path.dirname(os.path.abspath(__file__))
+args = sys.argv[1:]
+if args[:2] == ["--table-style", "markdown"]:
+    args = args[2:]
+with open(os.path.join(d, "calls.jsonl"), "a") as f:
+    f.write(json.dumps(args) + "\n")
+st = json.load(open(os.path.join(d, "state.json")))
+if st.get("down"):
+    print("Error: Failed to create RPC client\n\nCaused by:\n    0: transport error", file=sys.stderr); sys.exit(1)
+cmd = " ".join(args)
+out = st.get("out", {}).get(cmd)
+if out is None:
+    if args[:2] == ["account", "set"]:
+        out = "Account set successfully. Welcome to NymVPN!" if st.get("login_ok", True) else "Failed to set account: invalid mnemonic " + args[2].split()[0]
+        if not st.get("login_ok", True):
+            print(out); sys.exit(1)
+    else:
+        out = ""
+print(out)
+'''
+
+STATUS_WG = "State: Connected wg to 51.15.1.2:51822 [%s] → 145.239.3.4:51822 [%s]" % (GW1, GW2)
+GW_TABLE = f"""Gateways available for: Wg (2)
+| ID | Name | Location | Performance | Exit IPv4 | Exit IPv6 | Build Version |
+|----|------|----------|-------------|-----------|-----------|---------------|
+| {GW1} | nym-exit-frankfurt-very-long-name-that- | Frankfurt, Hesse [DE] | High (98%) | 51.15.9.9 | N/A | 1.2.3 |
+|  | wraps |  |  |  |  |  |
+| {GW2} | paris-1 | Paris [FR-IDF] | Medium (61%) | N/A | N/A | 1.2.3 |
+"""
+DEVICES = f"""| Device ID | Created at | Updated at | Status |
+|-----------|------------|------------|--------|
+| {DEV1} | 2026-11-01T10:00:00Z | 2026-12-01T10:00:00Z | Active |
+| {DEV2} | 2026-10-01T10:00:00Z | 2026-10-02T10:00:00Z | Inactive |
+"""
+SUMMARY = """NymVpnAccountSummary {
+    account: NymVpnAccount { account_addr: "n18cjazlxu7t86s85wal3m7hnk8eq7pcfakhdq53", status: Active },
+    subscription: NymVpnAccountSummarySubscription {
+        is_active: true,
+        active: Some(
+            NymVpnSubscription {
+                created_on_utc: "2026-01-01",
+                valid_until_utc: "2027-01-01T00:00:00Z",
+                status: Active,
+                kind: OneMonth,
+            },
+        ),
+    },
+    devices: NymVpnAccountSummaryDevices {
+        active: 2,
+        max: 10,
+        remaining: 8,
+    },
+    fair_usage: NymVpnAccountSummaryFairUsage { used_gb: 12, limit_gb: 200 },
+}"""
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.bin = self.dir / "nym-vpnc"
+        self.bin.write_text(FAKE.replace("#!/usr/bin/env python3", "#!" + sys.executable))
+        self.bin.chmod(0o755)
+        self.state = self.dir / "helper"
+        self.state.mkdir()
+        (self.state / "request").write_text("")
+        self.tun = self.dir / "tun"
+        self.tun.write_text("")
+        for name, value in (("NYMVPNC", str(self.bin)), ("STATE", self.state), ("TUN", self.tun),
+                            ("SETTINGS", self.dir / "nym.json")):
+            self.enterContext(patch.object(N, name, value))
+        N._gw_cache.clear()
+        self.fake({})
+
+    def fake(self, st):
+        (self.dir / "state.json").write_text(json.dumps(st))
+
+    def calls(self):
+        p = self.dir / "calls.jsonl"
+        return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+
+    def request(self):
+        return json.loads((self.state / "request").read_text())
+
+
+class ParseTests(unittest.TestCase):
+    def test_status_lines(self):
+        d = N.parse_status(STATUS_WG)
+        self.assertEqual((d["state"], d["mode"], d["entry_id"], d["exit_id"]), ("connected", "dvpn", GW1, GW2))
+        self.assertEqual(d["entry_addr"], "51.15.1.2:51822")
+        mix = N.parse_status(f"State: Connecting mix to 1.2.3.4 [{GW1}] → 5.6.7.8 [{GW2}], Starting, try #3")
+        self.assertEqual((mix["state"], mix["mode"], mix["try"]), ("connecting", "mixnet", 3))
+        self.assertEqual(N.parse_status("State: Disconnected")["state"], "disconnected")
+        err = N.parse_status("State: Error state: TunDevice")
+        self.assertEqual((err["state"], err["reason"]), ("error", "TunDevice"))
+        self.assertEqual(N.parse_status("basura")["state"], "unknown")
+
+    def test_points(self):
+        self.assertEqual(N.parse_point('Some(Country { two_letter_iso_country_code: "DE" })'), "DE")
+        self.assertEqual(N.parse_point("Random"), "")
+        self.assertEqual(N.parse_point(f"Gateway {{ identity: {GW1} }}"), "node:" + GW1)
+
+    def test_gateway_table_with_wrapped_names(self):
+        gws = N.parse_gateways(GW_TABLE)
+        self.assertEqual(len(gws), 2)
+        self.assertEqual(gws[0]["name"], "nym-exit-frankfurt-very-long-name-that- wraps")
+        self.assertEqual((gws[0]["city"], gws[0]["country"], gws[0]["score"], gws[0]["exit_ipv4"]),
+                         ("Frankfurt", "DE", "High", "51.15.9.9"))
+        self.assertEqual((gws[1]["country"], gws[1]["exit_ipv4"]), ("FR", ""))
+
+    def test_devices_and_summary(self):
+        devs = N.parse_devices(DEVICES)
+        self.assertEqual([d["id"] for d in devs], [DEV1, DEV2])
+        self.assertEqual(devs[1]["status"], "Inactive")
+        s = N.parse_summary(SUMMARY)
+        self.assertEqual((s["active"], s["devices_active"], s["devices_max"], s["devices_remaining"]), (True, 2, 10, 8))
+        self.assertEqual((s["valid_until"], s["kind"], s["used_gb"], s["limit_gb"]),
+                         ("2027-01-01T00:00:00Z", "OneMonth", 12, 200))
+
+
+class PanelTests(Base):
+    def test_defaults_allow_lan_and_kill_switch(self):
+        s = N.settings()
+        self.assertEqual((s["mode"], s["entry"], s["exit"], s["allow_lan"], s["killswitch"], s["enabled"]),
+                         ("dvpn", "", "", True, True, False))
+        (self.dir / "nym.json").write_text('{"allow_lan": "no", "mode": "mixnet"}')  # tipos raros: se ignoran
+        self.assertEqual((N.settings()["allow_lan"], N.settings()["mode"]), (True, "mixnet"))
+
+    def test_connect_applies_defaults_and_asks_for_lockdown(self):
+        self.fake({"out": {"status": "State: Disconnected"}})
+        r = N.act({"action": "connect"})
+        self.assertTrue(r["ok"])
+        self.assertEqual(self.calls(), [["lan", "set", "allow"], ["tunnel", "set", "--two-hop", "on"],
+                                        ["gateway", "set", "--entry-random", "--exit-random"],
+                                        ["auto-connect", "set", "on"], ["connect"]])
+        req = self.request()
+        self.assertEqual((req["action"], req["on"]), ("lockdown", True))
+        self.assertTrue(N.settings()["enabled"])
+
+    def test_connect_without_kill_switch_does_not_lock(self):
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, killswitch=False)))
+        N.act({"action": "connect"})
+        self.assertEqual((self.state / "request").read_text(), "")
+
+    def test_config_country_node_and_mixnet(self):
+        self.fake({"out": {"status": "State: Disconnected"}})
+        r = N.act({"action": "config", "mode": "mixnet", "entry": "CH", "exit": "node:" + GW2,
+                   "allow_lan": True, "killswitch": True})
+        self.assertIn("guardada", r["message"])
+        self.assertIn(["tunnel", "set", "--two-hop", "off"], self.calls())
+        self.assertIn(["gateway", "set", "--entry-country", "CH", "--exit-id", GW2], self.calls())
+        self.assertEqual(N.settings()["exit"], "node:" + GW2)
+        for bad in ({"entry": "Alemania"}, {"exit": "node:../../etc"}, {"mode": "tor"}, {"entry": "de"}):
+            with self.subTest(bad=bad), self.assertRaises(N.NymError):
+                N.act({"action": "config", **bad})
+
+    def test_config_change_while_connected_reconnects(self):
+        self.fake({"out": {"status": STATUS_WG}})
+        N.act({"action": "config", "entry": "DE"})
+        self.assertEqual(self.calls()[-1], ["reconnect"])
+
+    def test_kill_switch_off_while_enabled_removes_lock(self):
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True)))
+        (self.state / "lockdown").write_text("1\n")
+        self.fake({"out": {"status": STATUS_WG}})
+        N.act({"action": "config", "killswitch": False})
+        self.assertEqual((self.request()["action"], self.request()["on"]), ("lockdown", False))
+
+    def test_disconnect_turns_everything_off(self):
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True)))
+        (self.state / "lockdown").write_text("1\n")
+        self.fake({"out": {"status": STATUS_WG}})
+        N.act({"action": "disconnect"})
+        self.assertEqual(self.calls()[1:], [["auto-connect", "set", "off"], ["disconnect"]])
+        self.assertEqual(self.request()["on"], False)
+        self.assertFalse(N.settings()["enabled"])
+
+    def test_state_reads_daemon(self):
+        self.fake({"out": {"status": STATUS_WG, "lan get": "Local network policy: allow",
+                           "tunnel get": "IPv6: off\nTwo-hop: on\nNetstack: off",
+                           "gateway get": 'Entry point: Random\nExit point: Country { two_letter_iso_country_code: "DE" }',
+                           "auto-connect get": "Auto-connect: on",
+                           "account get": "Account identity: n1abc\nAccount state: ReadyToConnect",
+                           "device get": f"Device identity: {DEV1}"}})
+        d = N.state()
+        self.assertTrue(d["daemon"] and d["tun"] and d["helper"])
+        self.assertEqual(d["live"], {"allow_lan": True, "mode": "dvpn", "entry": "", "exit": "DE", "auto_connect": True})
+        self.assertEqual(d["account"], {"id": "n1abc", "state": "ReadyToConnect", "device": DEV1})
+        self.assertEqual(d["status"]["exit_id"], GW2)
+
+    def test_daemon_down_and_tun_missing(self):
+        self.fake({"down": True})
+        self.tun.unlink()
+        d = N.state()
+        self.assertFalse(d["daemon"] or d["tun"])
+        self.assertIn("nym-vpnd no está en marcha", d["error"])
+        with self.assertRaises(N.NymError) as cm:
+            N.act({"action": "connect"})
+        self.assertIn("/dev/net/tun", str(cm.exception))
+
+    def test_not_installed_and_no_helper(self):
+        self.bin.unlink()
+        self.assertFalse(N.state()["installed"])
+        (self.state / "request").unlink()
+        with self.assertRaises(N.NymError) as cm:
+            N.act({"action": "install"})
+        self.assertIn("ayudante", str(cm.exception))
+
+    def test_install_is_a_request_to_the_helper(self):
+        r = N.act({"action": "install"})
+        self.assertEqual(self.request(), {"action": "install", "id": r["id"]})
+
+    def test_gateways_cached(self):
+        self.fake({"out": {"gateway list wg": GW_TABLE}})
+        g = N.gateways("dvpn")
+        self.assertEqual([x["id"] for x in g["entry"]], [GW1, GW2])
+        N.gateways("dvpn")
+        self.assertEqual(self.calls(), [["gateway", "list", "wg"]])
+        self.fake({"out": {"gateway list mixnet-entry": GW_TABLE, "gateway list mixnet-exit": ""}})
+        g = N.gateways("mixnet")
+        self.assertEqual((len(g["entry"]), g["exit"]), (2, []))
+
+    def test_login_never_echoes_the_phrase(self):
+        r = N.act({"action": "login", "mnemonic": "  " + PHRASE.upper().replace(" ", "   ") + "\n"})
+        self.assertIn("Sesión iniciada", r["message"])
+        # nym-vpnc solo la acepta como argumento: se le pasa normalizada (es lo único que la ve)
+        self.assertEqual(self.calls()[-1], ["account", "set", PHRASE])
+        self.assertFalse((self.dir / "nym.json").exists() and PHRASE.split()[0] in (self.dir / "nym.json").read_text())
+        self.fake({"login_ok": False})
+        with self.assertRaises(N.NymError) as cm:
+            N.act({"action": "login", "mnemonic": PHRASE})
+        self.assertNotIn("kiwi", str(cm.exception))
+        self.assertIn("•••", str(cm.exception))
+        for bad in ("", "una frase corta", PHRASE + " extra", PHRASE.replace("kiwi", "k1wi")):
+            with self.subTest(bad=bad), self.assertRaises(N.NymError):
+                N.act({"action": "login", "mnemonic": bad})
+
+    def test_logout_needs_disconnect(self):
+        self.fake({"out": {"status": STATUS_WG}})
+        with self.assertRaises(N.NymError):
+            N.act({"action": "logout"})
+        self.fake({"out": {"status": "State: Disconnected", "account forget": "Account forgotten successfully"}})
+        self.assertTrue(N.act({"action": "logout"})["ok"])
+
+    def test_account_info(self):
+        self.fake({"out": {"account summary": SUMMARY, "device list": DEVICES, "device get": f"Device identity: {DEV1}"}})
+        d = N.account_info()
+        self.assertEqual((d["summary"]["devices_max"], len(d["devices"]), d["this_device"]), (10, 2, DEV1))
+
+
+class DeleteDeviceTests(Base):
+    def test_jwt_matches_nym_snapshot(self):
+        # Vector de nym-vpn-api-client/src/jwt.rs (secp256k1_jwt_matches_javascript)
+        k = N.account_key(PHRASE)
+        addr = N.account_address(k)
+        self.assertEqual(addr, "n18cjazlxu7t86s85wal3m7hnk8eq7pcfakhdq53")
+        jwt = N.account_jwt(k, addr, 1722535718)
+        expected = ("eyJhbGciOiJFUzI1NksiLCJ0eXAiOiJKV1QifQ.eyJleHAiOjMwLCJpYXQiOjE3MjI1MzU3MTgsInB1YmtleSI6IndneFpTM25"
+                    "CbWJBd2Nud0FpTnlDTjE5dWNTZHo5cVdkUXlidDJyYWtQVUhyIiwic3ViIjoibjE4Y2phemx4dTd0ODZzODV3YWwzbTdobms4"
+                    "ZXE3cGNmYWtoZHE1MyJ9")
+        self.assertEqual(jwt.rsplit(".", 1)[0], expected)
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+        import base64
+        raw = base64.urlsafe_b64decode(jwt.rsplit(".", 1)[1] + "==")
+        sig = encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big"))
+        pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256K1(), N._pub33(k))
+        pub.verify(sig, expected.encode(), ec.ECDSA(hashes.SHA256()))
+
+    def test_delete_patches_the_api(self):
+        self.fake({"out": {"device get": f"Device identity: {DEV1}",
+                           "account get": "Account identity: n18cjazlxu7t86s85wal3m7hnk8eq7pcfakhdq53"}})
+        seen = []
+        r = N.delete_device({"id": DEV2, "mnemonic": PHRASE}, patch=lambda url, jwt: seen.append((url, jwt)),
+                            clock=lambda: 1722535718)
+        self.assertTrue(r["ok"])
+        self.assertEqual(seen[0][0], f"https://nymvpn.com/api/public/v1/account/n18cjazlxu7t86s85wal3m7hnk8eq7pcfakhdq53/device/{DEV2}")
+        self.assertTrue(seen[0][1].startswith("eyJhbGciOiJFUzI1NksiLCJ0eXAiOiJKV1QifQ."))
+
+    def test_delete_refuses_this_server_and_other_accounts(self):
+        self.fake({"out": {"device get": f"Device identity: {DEV1}", "account get": "Account identity: n1otra"}})
+        with self.assertRaises(N.NymError) as cm:
+            N.delete_device({"id": DEV1, "mnemonic": PHRASE}, patch=lambda *a: None)
+        self.assertIn("Cerrar sesión", str(cm.exception))
+        with self.assertRaises(N.NymError) as cm:
+            N.delete_device({"id": DEV2, "mnemonic": PHRASE}, patch=lambda *a: self.fail("no debe llamar"))
+        self.assertIn("otra cuenta", str(cm.exception))
+        with self.assertRaises(N.NymError):
+            N.delete_device({"id": "../x", "mnemonic": PHRASE}, patch=lambda *a: None)
+
+    def test_delete_retries_with_server_clock(self):
+        self.fake({"out": {"device get": f"Device identity: {DEV1}"}})
+        times = []
+
+        def patch_(url, jwt):
+            payload = json.loads(__import__("base64").urlsafe_b64decode(jwt.split(".")[1] + "=="))
+            times.append(payload["iat"])
+            if len(times) == 1:
+                raise urllib.error.HTTPError(url, 401, "jwt", {"Date": "Wed, 02 Dec 2026 10:00:00 GMT"}, io.BytesIO())
+        N.delete_device({"id": DEV2, "mnemonic": PHRASE}, patch=patch_, clock=lambda: 1000)
+        self.assertEqual(times, [1000, 1796205600])
+
+
+class HelperTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.st = self.dir / "state"
+        self.st.mkdir()
+        (self.st / "user").write_text("atomic-market\n")
+        (self.dir / "bin").mkdir()
+        (self.dir / "tun").write_text("")
+        for name, value in (("STATE", self.st), ("BIN", self.dir / "bin"), ("UNIT", self.dir / "nym-vpnd.service"),
+                            ("TUN", self.dir / "tun")):
+            self.enterContext(patch.object(H, name, value))
+        self.cmds = []
+
+    def tarball(self, extra=None):
+        buf = io.BytesIO()
+        prefix = f"nym-vpn-core-v{H.VERSION}_linux_x86_64/"
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for name, data in {"nym-vpnd": b"daemon", "nym-vpnc": b"client", "nym-diagnostic": b"x", **(extra or {})}.items():
+                info = tarfile.TarInfo(prefix + name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        return buf.getvalue()
+
+    def fake_run(self, cmd, check=True, timeout=120, **kw):
+        self.cmds.append(cmd)
+        out = "nym-vpnd 2026.17.0" if cmd[-1] == "--version" else ""
+        code = 1 if cmd[:2] == ["getent", "group"] or cmd[:2] == ["systemctl", "is-active"] else 0
+        return type("R", (), {"returncode": code, "stdout": out, "stderr": ""})()
+
+    def test_download_checks_sha256(self):
+        data = self.tarball()
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        with patch.object(H.urllib.request, "urlopen", return_value=Resp(data)), \
+                patch.object(H, "SHA256", hashlib.sha256(b"otra cosa").hexdigest()):
+            with self.assertRaises(ValueError) as cm:
+                H.download(self.dir / "a.tgz")
+            self.assertIn("SHA-256", str(cm.exception))
+        with patch.object(H.urllib.request, "urlopen", return_value=Resp(data)), \
+                patch.object(H, "SHA256", hashlib.sha256(data).hexdigest()):
+            H.download(self.dir / "a.tgz")
+        self.assertEqual((self.dir / "a.tgz").read_bytes(), data)
+
+    def test_install_only_copies_the_two_binaries(self):
+        data = self.tarball()
+
+        def fake_download(dest):
+            Path(dest).write_bytes(data)
+        with patch.object(H, "download", fake_download), patch.object(H, "run", self.fake_run), \
+                patch.object(H.shutil, "which", return_value="/usr/sbin/nft"):
+            msg = H.install()
+        self.assertIn("2026.17.0", msg)
+        self.assertEqual(sorted(p.name for p in (self.dir / "bin").iterdir()), ["nym-vpnc", "nym-vpnd"])
+        self.assertEqual((self.dir / "bin" / "nym-vpnd").read_bytes(), b"daemon")
+        self.assertTrue(os.access(self.dir / "bin" / "nym-vpnc", os.X_OK))
+        self.assertIn(["groupadd", "--system", "nym-vpn"], self.cmds)
+        self.assertIn(["usermod", "-aG", "nym-vpn", "atomic-market"], self.cmds)
+        self.assertIn(["systemctl", "restart", "nym-vpnd.service"], self.cmds)
+        self.assertIn("run-as-service", (self.dir / "nym-vpnd.service").read_text())
+        self.assertEqual(json.loads((self.st / "installed.json").read_text())["version"], H.VERSION)
+
+    def test_install_rejects_links_and_missing_tun(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            info = tarfile.TarInfo(f"nym-vpn-core-v{H.VERSION}_linux_x86_64/nym-vpnd")
+            info.type, info.linkname = tarfile.SYMTYPE, "/etc/shadow"
+            tar.addfile(info)
+        (self.dir / "x.tgz").write_bytes(buf.getvalue())
+        with self.assertRaises(ValueError):
+            H.extract(self.dir / "x.tgz", self.dir)
+        (self.dir / "tun").unlink()
+        with self.assertRaises(ValueError) as cm:
+            H.install()
+        self.assertIn("lxc.mount.entry: /dev/net/tun", str(cm.exception))
+
+    def test_lockdown_rules_keep_lan_and_root(self):
+        rules = H.LOCKDOWN_RULES
+        for want in ("meta skuid 0 accept", 'oifname "tun*" accept', "192.168.0.0/16", "10.0.0.0/8",
+                     "172.16.0.0/12", "fe80::/10", "counter drop", f"delete table inet {H.TABLE}"):
+            self.assertIn(want, rules)
+        with patch.object(H, "run", self.fake_run), patch.object(H.shutil, "which", return_value="/usr/sbin/nft"):
+            H.lockdown(True)
+            self.assertEqual(self.cmds[-1], ["nft", "-f", "-"])
+            self.assertEqual((self.st / "lockdown").read_text(), "1\n")
+            H.lockdown(False)
+            self.assertEqual(self.cmds[-1], ["nft", "delete", "table", "inet", H.TABLE])
+            self.cmds.clear()
+            H.boot()
+            self.assertEqual(self.cmds, [])
+
+    def test_request_validates_action(self):
+        (self.st / "request").write_text('{"action": "rm -rf", "id": "x"}')
+        H.request()
+        self.assertEqual(json.loads((self.st / "status.json").read_text())["phase"], "error")
+        with patch.object(H, "run", self.fake_run), patch.object(H.shutil, "which", return_value="/usr/sbin/nft"):
+            (self.st / "request").write_text('{"action": "lockdown", "on": true, "id": "y"}')
+            H.request()
+        st = json.loads((self.st / "status.json").read_text())
+        self.assertEqual((st["id"], st["phase"]), ("y", "done"))
+
+    def test_bad_user_file(self):
+        (self.st / "user").write_text("root; rm -rf /\n")
+        with self.assertRaises(ValueError):
+            H.panel_user()
+
+
+class PolicyTests(unittest.TestCase):
+    def test_nym_actions_always_need_asb_password(self):
+        import panel as app
+        with patch.object(app.PS, "get", return_value={"asb_password": False}):
+            self.assertTrue(app.needs_asb_password("/api/red/nym", {"action": "connect"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

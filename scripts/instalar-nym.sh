@@ -1,0 +1,70 @@
+#!/bin/sh
+# Prepara NymVPN (Red → Nym) para que el panel lo pueda instalar y manejar sin ser root.
+# Ejecútalo como root con el usuario del panel:   sudo scripts/instalar-nym.sh USUARIO [--instalar]
+#   - Copia el ayudante root (nym-helper.py) a una ruta de root si la carpeta del panel no lo es.
+#   - Crea /var/lib/atomic-market-nym, donde solo ese usuario puede dejar peticiones.
+#   - Instala atomic-market-nym.path/.service (ejecutan las peticiones) y atomic-market-nym-lockdown.service
+#     (vuelve a poner el bloqueo sin VPN al arrancar, antes de que haya red).
+#   - Con --instalar, además descarga e instala ya nym-vpnd/nym-vpnc (si no, se hace desde el panel).
+# Se puede repetir: deja todo como debe estar.
+set -eu
+[ "$(id -u)" = 0 ] || { echo 'Ejecútalo como root (sudo).' >&2; exit 1; }
+user=${1:-}
+[ -n "$user" ] && id "$user" >/dev/null 2>&1 || { echo 'Uso: instalar-nym.sh USUARIO_DEL_PANEL [--instalar]' >&2; exit 1; }
+[ -d /run/systemd/system ] || { echo 'Hace falta systemd.' >&2; exit 1; }
+group=$(id -gn "$user")
+src="$(cd "$(dirname "$0")" && pwd)/nym-helper.py"
+case "$src" in
+  /opt/atomic-market/*) helper=$src ;;  # paquete del LXC: la carpeta es de root
+  *) install -d -m 755 -o root -g root /usr/local/lib/atomic-market-nym
+     install -m 644 -o root -g root "$src" /usr/local/lib/atomic-market-nym/nym-helper.py
+     helper=/usr/local/lib/atomic-market-nym/nym-helper.py ;;
+esac
+state=/var/lib/atomic-market-nym
+install -d -m 750 -o root -g "$group" "$state"
+[ -f "$state/request" ] || install -m 660 -o root -g "$group" /dev/null "$state/request"
+chown root:"$group" "$state/request"; chmod 660 "$state/request"
+printf '%s\n' "$user" > "$state/user"; chmod 644 "$state/user"
+cat > /etc/systemd/system/atomic-market-nym.path <<'EOF'
+[Unit]
+Description=Peticiones de NymVPN desde Atomic Market
+
+[Path]
+PathChanged=/var/lib/atomic-market-nym/request
+
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > /etc/systemd/system/atomic-market-nym.service <<EOF
+[Unit]
+Description=Instalar NymVPN o cambiar su bloqueo desde Atomic Market
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I $helper request
+TimeoutStartSec=15min
+UMask=0022
+EOF
+cat > /etc/systemd/system/atomic-market-nym-lockdown.service <<EOF
+[Unit]
+Description=Bloqueo sin VPN de Atomic Market (NymVPN)
+DefaultDependencies=no
+Before=network-pre.target nym-vpnd.service
+Wants=network-pre.target
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 -I $helper boot
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now atomic-market-nym.path >/dev/null 2>&1
+systemctl enable atomic-market-nym-lockdown.service >/dev/null 2>&1
+if [ "${2:-}" = --instalar ]; then
+  python3 -I "$helper" install
+fi
+echo "NymVPN preparado para el panel (usuario $user). Instálalo o actualízalo en Red → Nym."

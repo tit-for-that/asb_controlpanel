@@ -104,6 +104,8 @@ fi
 install -m 644 /opt/atomic-market/deploy/atomic-market-update.path /opt/atomic-market/deploy/atomic-market-update.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now atomic-market-update.path
+# Red → Nym: ayudante root para instalar NymVPN y su bloqueo sin VPN desde el panel.
+sh /opt/atomic-market/scripts/instalar-nym.sh atomic-market >/dev/null
 # Under systemd stdout can be a journal socket. Supervisor opens the log by
 # pathname, which works for Docker pipes but fails with ENXIO on that socket.
 conf=/opt/atomic-market/deploy/supervisord.conf

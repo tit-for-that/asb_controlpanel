@@ -8,7 +8,7 @@
 | **Swaps** | Lista de swaps con su estado; devolver el depósito anti-spam retenido |
 | **Wallets** | Wallets del ASB, dirección de cobro BTC externa, QR de depósito y una tabla con **todas las carteras** (las del ASB y las minadas) con su saldo, desde la que puedes retirar de cada una si lo activas, con libreta y límite, y **repartir el saldo XMR** en varias partes para atender varios swaps seguidos |
 | **Nodo** | Salud del nodo Monero (latencia, sincronización, historial) y cambio a un nodo de reserva |
-| **Red** | Pestaña **Conexiones**: todas las conexiones del ASB y si van por Tor (clientes que llegan al .onion, relés de Tor, nodo Monero, Electrum, fuentes de precio y puntos de encuentro; IP local y de internet). Pestaña **Logs de conexión**: los errores y entradas de conexión del ASB por franjas. Pestaña **Información**: red local del equipo (interfaces, IP, puerta de enlace, DHCP, DNS) y, al pulsar los botones, IP pública, DNS vistos desde fuera y test de conexión |
+| **Red** | Pestaña **Conexiones**: todas las conexiones del ASB y si van por Tor (clientes que llegan al .onion, relés de Tor, nodo Monero, Electrum, fuentes de precio y puntos de encuentro; IP local y de internet). Pestaña **Logs de conexión**: los errores y entradas de conexión del ASB por franjas. Pestaña **Información**: red local del equipo (interfaces, IP, puerta de enlace, DHCP, DNS) y, al pulsar los botones, IP pública, DNS vistos desde fuera y test de conexión. Pestaña **Nym**: cliente NymVPN para todo el servidor (ver más abajo) |
 | **Mercado** | Makers activos con su precio, markup sobre el mercado, mínimo y máximo, como la lista de la app de eigenwallet (registro público), en qué puesto queda tu ASB y un asistente para comprar XMR con el BTC del ASB |
 | **Identidad** | Minado de **Peer ID**, **.onion**, direcciones **Bitcoin** (bc1q) y **Monero** personalizadas, sueltas o **en grupo** (una palabra en las cuatro), y aplicarlas al ASB |
 | **Logs** | Registro del ASB filtrable |
@@ -150,6 +150,38 @@ panel/                      la aplicación (y, al instalar, sus datos: ignorados
 scripts/                    instalar el ASB, servidor de GPU en red, bot de SimpleX, driver NVIDIA, importar una dirección BTC minada en Bitcoin Core (macOS)
 docs/                       configuración, GPU, importar en Bitcoin Core
 ```
+
+## NymVPN (Red → Nym)
+
+La pestaña **Nym** conecta **todo el servidor** a la red de Nym con el cliente oficial (`nym-vpnd` + `nym-vpnc`, versión 2026.17.0, Linux x86_64). Desde ella se instala o actualiza el cliente, se conecta y desconecta, se elige el modo (**dVPN**, 2 saltos con WireGuard, o **Mixnet**, 5 saltos), el país o el nodo de entrada y de salida, se inicia sesión con la frase de recuperación y se ven y eliminan los dispositivos de la cuenta.
+
+Valores por defecto: dVPN, entrada y salida al azar, **red local permitida** y **bloqueo sin VPN** activado.
+
+- **Permitir la red local (bypass LAN)**: las redes privadas (10/8, 172.16/12, 192.168/16, enlace local) no pasan por Nym. El panel, Proxmox y los nodos de tu red (Electrum, Monero) siguen accesibles.
+- **Bloquear sin VPN (kill switch)**: mientras Nym está activado, una tabla de nftables (`inet atomic_market_nym`) solo deja salir a internet el tráfico de los usuarios que no son root (el ASB con su Tor y el panel) por el túnel de Nym. Si el túnel se cae, tarda en conectar o se reinicia el equipo, el ASB se queda sin internet en lugar de salir con la IP del servidor. La red local sigue abierta y los procesos de root (el propio `nym-vpnd`, apt) no se bloquean. El propio `nym-vpnd` también bloquea mientras reconecta. **Desconectar** apaga Nym del todo: quita el bloqueo y el servidor vuelve a salir directamente.
+
+### Cómo se instala
+
+El panel no es root. Un ayudante root (`scripts/nym-helper.py`) atiende sus peticiones mediante `atomic-market-nym.path` y solo sabe hacer dos cosas: instalar o actualizar el cliente y poner o quitar el bloqueo. Para instalar, descarga de GitHub el `nym-vpn-core-v2026.17.0_linux_x86_64.tar.gz` fijado, comprueba su SHA-256 (`2312c08b…9238`), copia `nym-vpnd` y `nym-vpnc` a `/usr/local/bin`, crea el grupo `nym-vpn` con el usuario del panel (así `nym-vpnc` habla con el daemon sin root) y arranca `nym-vpnd.service`. Los binarios no se incluyen en el repositorio: pesan más de 90 MB y Nym los publica con su propia suma.
+
+- **LXC de Atomic Market**: el comando de instalación prepara el ayudante. En un LXC instalado antes de v1.0.19, ejecútalo una vez más.
+- **Instalación con install.sh**: el instalador ofrece prepararlo. También se puede hacer a mano con `sudo scripts/instalar-nym.sh $USER`.
+- **Docker**: no está disponible.
+
+Nym necesita el dispositivo `/dev/net/tun`. En un LXC sin privilegios de Proxmox hay que pasárselo. En el host, añade a `/etc/pve/lxc/ID.conf`:
+
+```
+lxc.cgroup2.devices.allow: c 10:200 rwm
+lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file
+```
+
+En Proxmox 8.1 o posterior basta con `dev0: /dev/net/tun`. Después reinicia el LXC. La pestaña avisa si falta.
+
+### Cuenta y dispositivos
+
+La frase de recuperación se escribe en un campo oculto, viaja por HTTPS y se entrega a `nym-vpnd`, que la guarda en su almacén de root (`/var/lib/nym-vpnd`). El panel no la guarda ni la registra. `nym-vpnc` solo la acepta como argumento, así que durante el instante que tarda la orden es visible en la lista de procesos del equipo. **Cerrar sesión** da de baja este servidor y borra la frase. Para eliminar otro dispositivo, `nym-vpnc` no tiene orden propia: el panel vuelve a pedir la frase, firma con ella la misma petición que usan las aplicaciones de Nym (`PATCH …/device/ID` a `nymvpn.com/api`) y la olvida.
+
+Todas las acciones de la pestaña piden la contraseña de asb-controller.
 
 ## Seguridad: lo que conviene saber
 

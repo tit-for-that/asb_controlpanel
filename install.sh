@@ -272,6 +272,13 @@ if [ "$REUSE" = 0 ] && [ ! -x "$APP/gpu/vanity_gpu" ]; then
     ok "El minado de direcciones usará la CPU"
   fi
 fi
+if ! es_mac; then
+  if [ -e /etc/systemd/system/atomic-market-nym.path ]; then
+    sudo "$REPO/scripts/instalar-nym.sh" "$ME" >/dev/null && ok "NymVPN: ayudante al día (Red → Nym)" || warn "No se pudo actualizar el ayudante de NymVPN"
+  elif yes "¿Preparar NymVPN (VPN para todo el servidor; se instala y maneja en Red → Nym)?"; then
+    sudo "$REPO/scripts/instalar-nym.sh" "$ME" && ok "NymVPN preparado: instálalo desde Red → Nym" || warn "No se preparó NymVPN (más tarde: sudo scripts/instalar-nym.sh $ME)"
+  fi
+fi
 if svc_exists simplex-bot; then
   ok "Bot de SimpleX ya instalado"
 elif [ "$REUSE" = 0 ] && yes "¿Instalar el bot de SimpleX para recibir avisos en el móvil?"; then

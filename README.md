@@ -57,6 +57,10 @@ La página compara la versión del paquete Atomic Market con la última publicac
 
 Al autorizar la operación con la contraseña de asb-controller, el panel comprueba que ASB puede confirmar que no hay swaps activos. El actualizador verifica el SHA-256 del paquete, comprueba de nuevo los swaps y reinicia el servicio. Si la comprobación de arranque falla, restaura el paquete anterior. En Docker, la página muestra la versión disponible y la actualización se hace desde el host, recreando el contenedor con el mismo volumen.
 
+## NymVPN para todo el servidor
+
+**Red → Nym** instala el cliente oficial de NymVPN y conecta todo el servidor en modo dVPN o Mixnet. Por defecto permite la red local y bloquea la salida a internet sin VPN. En un LXC de Proxmox hay que pasar `/dev/net/tun` al contenedor. En un LXC instalado antes de v1.0.19, ejecuta una vez el comando de instalación. Detalles en la [guía del panel](docs/guia-panel.md#nymvpn-red--nym).
+
 ## Historial de la distribución
 
 | Versión | Cambio |

@@ -2301,6 +2301,7 @@ import gpu_remote as GR  # noqa: E402
 import service as SVC  # noqa: E402  (systemd o launchd)
 import conexiones as CX  # noqa: E402
 import red_info as RI  # noqa: E402
+import nym as NYM  # noqa: E402
 import retiradas as RT  # noqa: E402
 WD = RT.Rules(HERE)
 import ajustes as AJ  # noqa: E402
@@ -3921,7 +3922,7 @@ def needs_asb_password(path, data):
         return False
     if not PS.get()["asb_password"]:
         if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes", "/api/backup", "/api/backup/restore", "/api/config/raw",
-                    "/api/compra", "/api/updates/apply"):
+                    "/api/compra", "/api/updates/apply", "/api/red/nym"):
             return True
         if path == "/api/identity" and data.get("action") in ("use_wallet", "use_internal_btc", "reveal", "trash", "fix_height"):
             return True
@@ -4862,6 +4863,9 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/conexiones": lambda: conexiones_data(qs.get("publica", ["0"])[0] == "1"),
             "/api/red/info": RI.local_info,
             "/api/red/test": RI.SPEED.status,
+            "/api/red/nym": NYM.state,
+            "/api/red/nym/gateways": lambda: NYM.gateways(qs.get("mode", ["dvpn"])[0], qs.get("force", ["0"])[0] == "1"),
+            "/api/red/nym/account": NYM.account_info,
             "/api/mercado": lambda: market_data(qs.get("force", ["0"])[0] == "1"),
             "/api/compra": _compra_state,
             "/api/identity": identity_data,
@@ -5036,6 +5040,11 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return None
             if path == "/api/redeem-address":
                 return self._json(200, set_redeem_address(str(data.get("address") or "").strip()))
+            if path == "/api/red/nym":
+                try:
+                    return self._json(200, NYM.act(data))
+                except NYM.NymError as e:
+                    return self._json(400, {"error": str(e)})
             if path == "/api/updates/apply":
                 return self._json(202, request_update(data.get("tag")))
             if path == "/api/restart":

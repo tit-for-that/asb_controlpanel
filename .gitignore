@@ -12,6 +12,8 @@ panel/backups/
 # Avisos (contacto vinculado, historial)
 panel/avisos.json
 panel/avisos-state.json
+# Red → Nym (modo, nodos, bypass LAN, bloqueo)
+panel/nym.json
 # GPU en red (enlace del panel; clave y certificado del servidor)
 panel/gpu-remote.json
 panel/gpu-worker/
