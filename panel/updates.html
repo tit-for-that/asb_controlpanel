@@ -6,7 +6,22 @@
 <title>Updates · Panel ASB</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
-<style>pre{white-space:pre-wrap;overflow-wrap:anywhere} form{margin-top:1rem} form input{max-width:20rem}</style>
+<style>
+  .vers { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 14px; }
+  .vers .big { margin-top: 2px; }
+  .state { display: flex; align-items: center; min-height: 44px; }
+  #status { margin: 0 0 12px; }
+  #status:empty, #job:empty { display: none; }
+  #job { margin: 0 0 12px; border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  #job.bad { border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); color: inherit; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .confirm { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 10px; max-width: 420px; }
+  .confirm[hidden] { display: none; }
+  .confirm label { font-weight: 600; font-size: 13px; }
+  .confirm .field { display: block; width: 100%; margin-top: 4px; }
+  .links { margin: 14px 0 0; }
+  #notes { max-height: 60vh; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; line-height: 1.5; }
+</style>
 </head>
 <body>
 <header>
@@ -16,12 +31,25 @@
 </header>
 <main>
 <section class="card wide"><h2>Actualizaciones de Atomic Market</h2>
-<p>Versión instalada <strong id="installed">—</strong> · Última estable <strong id="latest">—</strong></p>
-<p id="status" role="status"></p><p id="job" role="status"></p>
-<button id="check">Comprobar ahora</button> <button class="primary" id="apply" hidden>Actualizar ahora</button>
-<form id="confirm" hidden><label>Contraseña de asb-controller <input id="update-password" type="password" required autocomplete="off"></label>
-<button class="primary">Instalar y reiniciar</button> <button type="button" id="cancel">Cancelar</button></form>
-<p><a href="https://github.com/tit-for-that/asb_controlpanel/releases" target="_blank" rel="noopener">Publicaciones en GitHub</a></p></section>
+  <div class="vers">
+    <div><div class="sub">Versión instalada</div><div class="big" id="installed">—</div></div>
+    <div><div class="sub">Última estable en GitHub</div><div class="big" id="latest">—</div></div>
+    <div class="state"><span class="pill" id="state">Comprobando…</span></div>
+  </div>
+  <p id="status" class="notice" role="status"></p>
+  <p id="job" class="notice" role="status"></p>
+  <div class="actions">
+    <button class="btn primary" id="apply" hidden>Actualizar ahora</button>
+    <button class="btn" id="check">Comprobar ahora</button>
+  </div>
+  <form id="confirm" class="confirm" hidden>
+    <label for="update-password">Contraseña de asb-controller
+      <input class="field" id="update-password" type="password" required autocomplete="off"></label>
+    <div class="sub">Se descarga el paquete, se comprueba su SHA-256 y se reinicia el servicio. Si hay swaps en curso, no se instala.</div>
+    <div class="actions"><button class="btn primary">Instalar y reiniciar</button> <button class="btn" type="button" id="cancel">Cancelar</button></div>
+  </form>
+  <p class="links sub"><a href="https://github.com/tit-for-that/asb_controlpanel/releases" target="_blank" rel="noopener">Publicaciones en GitHub →</a></p>
+</section>
 <section id="release" class="card wide" hidden><h2>Notas de la versión</h2><pre id="notes"></pre></section>
 </main><script>
 const el = id => document.getElementById(id);
@@ -43,13 +71,22 @@ async function load(force = false) {
       d.update_available ? (d.native ? (d.latest.ready ? "Hay una actualización disponible." : "GitHub está publicando el paquete.") :
       d.docker ? "Hay una actualización. Descarga la nueva imagen y recrea el contenedor conservando el volumen." :
       "Hay una actualización. Usa el instalador de tu sistema.") : "Tienes la versión más reciente disponible para esta instalación.";
+    const [lvl, txt] = d.error ? ["bad", "Error"] : !d.installed ? ["warn", "Versión desconocida"]
+      : d.update_available ? ["warn", "Actualización disponible"] : ["ok", "Al día"];
+    el("state").className = "pill " + lvl; el("state").textContent = txt;
+    el("status").hidden = lvl === "ok";
     el("apply").hidden = !d.can_update || !el("confirm").hidden;
     if (!d.can_update) el("confirm").hidden = true;
     el("job").textContent = d.job?.message || "";
+    el("job").classList.toggle("bad", d.job?.phase === "error");
     el("notes").textContent = d.latest?.notes || "";
     el("release").hidden = !el("notes").textContent;
     installing = ["queued","downloading","applying"].includes(d.job?.phase);
-  } catch (error) { el("status").textContent = installing ? "Esperando a que vuelva el panel…" : error.message; }
+  } catch (error) {
+    el("status").hidden = false;
+    el("status").textContent = installing ? "Esperando a que vuelva el panel…" : error.message;
+    if (!installing) { el("state").className = "pill bad"; el("state").textContent = "Error"; }
+  }
   finally {
     el("check").disabled = false;
     clearTimeout(polling);
