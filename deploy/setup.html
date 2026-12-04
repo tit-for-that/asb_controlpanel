@@ -1,8 +1,30 @@
 <!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Configurar Atomic Market</title><style>body{font:17px system-ui;background:#10151a;color:#edf1f4;max-width:38rem;margin:5vh auto;padding:1rem}label{display:block;margin:1rem 0}input,button{display:block;box-sizing:border-box;width:100%;padding:.7rem;margin-top:.3rem;font:inherit}button{background:#ff974a;border:0;border-radius:.3rem;cursor:pointer}small{color:#becad3}</style>
+<title>Configurar Atomic Market</title><style>body{font:17px system-ui;background:#10151a;color:#edf1f4;max-width:38rem;margin:5vh auto;padding:1rem}label{display:block;margin:1rem 0}input,button{display:block;box-sizing:border-box;width:100%;padding:.7rem;margin-top:.3rem;font:inherit}button{background:#ff974a;border:0;border-radius:.3rem;cursor:pointer}small{color:#becad3}
+.secret{position:relative}.secret input{padding-right:3.3rem}
+.eye{position:absolute;right:0;top:0;bottom:0;width:3rem;margin:0;background:transparent;color:#222}
+.eye svg{width:1.35rem;height:1.35rem;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8}
+.eye[aria-pressed="false"] .slash{display:none}
+.generate{width:auto;background:#293642;color:#fff;font-size:.9rem}
+.credential{margin-bottom:1rem}.credential label{margin-bottom:.25rem}
+</style>
 <h1>Configurar Atomic Market</h1><p>Configura el maker de Mainnet y crea las claves de acceso al panel.</p>
-<form id="setup"><label>Contraseña del panel<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
-<label>Contraseña para autorizar operaciones del ASB<input type="password" name="rpc" required minlength="16" autocomplete="new-password"></label>
+<form id="setup">
+<div class="credential">
+<label for="password">Contraseña del panel</label>
+<div class="secret">
+<input id="password" type="password" name="password" required minlength="12" maxlength="256" autocomplete="new-password" spellcheck="false">
+<button type="button" class="eye" aria-controls="password" aria-label="Mostrar contraseña del panel" aria-pressed="false" title="Mostrar u ocultar contraseña"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
+</div>
+<button type="button" class="generate" aria-controls="password">Generar contraseña del panel</button>
+</div>
+<div class="credential">
+<label for="rpc">Contraseña para autorizar operaciones del ASB</label>
+<div class="secret">
+<input id="rpc" type="password" name="rpc" required minlength="16" maxlength="256" autocomplete="new-password" spellcheck="false">
+<button type="button" class="eye" aria-controls="rpc" aria-label="Mostrar contraseña del ASB" aria-pressed="false" title="Mostrar u ocultar contraseña"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
+</div>
+<button type="button" class="generate" aria-controls="rpc">Generar contraseña del ASB</button>
+</div>
 <small>Guarda ambas contraseñas. Deben ser distintas. La de operaciones necesita 16 caracteres ASCII con mayúsculas, minúsculas, números y signos, sin espacios.</small>
 <label>Usar una configuración existente (.toml)<input type="file" id="file" accept=".toml"></label>
 <small>Se conservan los ajustes del archivo y se adapta la carpeta de datos. Una configuración TOML no incluye carteras.</small>
@@ -10,12 +32,36 @@
 <label>Mínimo en BTC<input name="minimum" type="number" step="any" value="0.001" required></label>
 <label>Máximo en BTC<input name="maximum" type="number" step="any" value="0.01" required></label>
 <label>Margen (%)<input name="spread" type="number" step="any" value="1" required></label></fieldset>
-<button>Guardar y abrir el panel</button><p id="msg" role="status"></p></form>
+<button type="submit">Guardar y abrir el panel</button><p id="msg" role="status"></p></form>
 <script>
 const token=location.hash.slice(1); history.replaceState(null,'','/');
 const form=document.querySelector('form'), file=document.querySelector('#file'), msg=document.querySelector('#msg');
+// 64 símbolos: cada índice usa seis bits aleatorios sin sesgo.
+const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!-';
+function generatePassword() {
+  let value;
+  do {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    value = Array.from(bytes, byte => alphabet[byte & 63]).join('');
+  } while (!/[a-z]/.test(value) || !/[A-Z]/.test(value) || !/[0-9]/.test(value) || !/[!-]/.test(value));
+  return value;
+}
+for (const button of form.querySelectorAll('.generate, .eye')) {
+  const input = document.getElementById(button.getAttribute('aria-controls'));
+  button.addEventListener('click', () => {
+    if (button.classList.contains('generate')) {
+      const other = form.elements[input.name === 'rpc' ? 'password' : 'rpc'];
+      do { input.value = generatePassword(); } while (input.value === other.value);
+      msg.textContent = input.name === 'rpc' ? 'Contraseña del ASB generada.' : 'Contraseña del panel generada.';
+    } else {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      button.setAttribute('aria-pressed', String(show));
+    }
+  });
+}
 file.onchange=()=>document.querySelector('#limits').disabled=!!file.files.length;
-form.onsubmit=async e=>{e.preventDefault(); const button=form.querySelector('button');button.disabled=true;
+form.onsubmit=async e=>{e.preventDefault(); const button=form.querySelector('[type=submit]');button.disabled=true;
 try{if(!token)throw Error('Abre el enlace completo que muestra el instalador.');
 const data=Object.fromEntries(new FormData(form));
 if(file.files.length){if(file.files[0].size>100000)throw Error('El TOML supera los 100 KB.');data.config=await file.files[0].text();}

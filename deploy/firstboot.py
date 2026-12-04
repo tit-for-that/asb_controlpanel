@@ -26,25 +26,34 @@ def store(path, value):
     os.replace(f.name, path)
 
 
+class SetupError(ValueError):
+    pass
+
+
 def configure(fields):
     pw = fields["password"]
     rpc = fields["rpc"]
-    if not all(isinstance(x, str) and 12 <= len(x) <= 256 and x.strip() == x and x.isprintable() for x in (pw, rpc)) or pw == rpc:
-        raise ValueError("Usa dos contraseñas distintas de al menos 12 caracteres.")
-    if (len(rpc) < 16 or any(c not in string.ascii_letters + string.digits + string.punctuation for c in rpc)
+    if not isinstance(pw, str) or not 12 <= len(pw) <= 256 or not pw.isprintable() or pw != pw.strip():
+        raise SetupError("La contraseña del panel debe tener entre 12 y 256 caracteres imprimibles, sin espacios al principio ni al final.")
+    if pw == rpc:
+        raise SetupError("La contraseña del ASB debe ser distinta de la del panel.")
+    if (not isinstance(rpc, str) or not 16 <= len(rpc) <= 256
+            or any(c not in string.ascii_letters + string.digits + string.punctuation for c in rpc)
             or not all(any(c in group for c in rpc) for group in
                        (string.ascii_lowercase, string.ascii_uppercase, string.digits, string.punctuation))):
-        raise ValueError("Contraseña RPC débil")
+        raise SetupError("La contraseña del ASB necesita entre 16 y 256 caracteres ASCII, con mayúsculas, minúsculas, números y signos, sin espacios.")
     uploaded = fields.get("config")
     doc = tomlkit.parse(uploaded or Path(__file__).with_name("default.toml").read_text())
     if not uploaded:
         import math
         minimum, maximum, spread = (float(fields[k]) for k in ("minimum", "maximum", "spread"))
         if not (0 < minimum <= maximum <= 100 and 0 <= spread <= 100 and math.isfinite(maximum)):
-            raise ValueError("Revisa el mínimo, máximo y margen.")
-        doc["maker"].update(min_buy_btc=minimum, max_buy_btc=maximum, ask_spread=spread / 100)
+            raise SetupError("Revisa el mínimo, máximo y margen.")
+        doc["maker"]["min_buy_btc"] = minimum
+        doc["maker"]["max_buy_btc"] = maximum
+        doc["maker"]["ask_spread"] = spread / 100
     if doc["bitcoin"]["network"] != "Mainnet" or doc["monero"]["network"] != "Mainnet":
-        raise ValueError("Esta instalación requiere una configuración Mainnet.")
+        raise SetupError("Esta instalación requiere una configuración Mainnet.")
     doc["data"]["dir"] = str(ASB / "data")
     with tempfile.TemporaryDirectory(dir=ASB) as tmp:
         candidate = Path(tmp) / "config.toml"
@@ -52,7 +61,7 @@ def configure(fields):
         r = subprocess.run(["/usr/local/bin/asb", "--config", candidate, "config"], stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=30)
         if r.returncode:
-            raise ValueError("ASB ha rechazado el TOML. Revisa sus secciones y valores.")
+            raise SetupError("ASB ha rechazado el TOML. Revisa sus secciones y valores.")
         import hashlib
         salt = secrets.token_hex(16)
         verifier = hmac.new(salt.encode(), rpc.encode(), hashlib.sha256).hexdigest()
@@ -88,8 +97,14 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < n <= 131072:
                 return self.reply(413, b"Archivo demasiado grande.")
             configure(json.loads(self.rfile.read(n)))
-        except (ValueError, TypeError, KeyError, tomlkit.exceptions.TOMLKitError, subprocess.TimeoutExpired):
-            return self.reply(400, "Revisa las contraseñas, los importes y el TOML de Mainnet.".encode())
+        except SetupError as exc:
+            return self.reply(400, str(exc).encode())
+        except (tomlkit.exceptions.TOMLKitError, KeyError, TypeError):
+            return self.reply(400, "Comprueba los campos del formulario y que el TOML contiene las secciones de Mainnet.".encode())
+        except ValueError:
+            return self.reply(400, "Comprueba el formato de los importes y del formulario.".encode())
+        except subprocess.TimeoutExpired:
+            return self.reply(503, "ASB ha tardado demasiado en validar la configuración. Vuelve a intentarlo.".encode())
         self.reply(200, b"Configuracion guardada.")
 
 
@@ -101,7 +116,7 @@ def main():
     if not READY.is_file():
         if not token_path.exists():
             store(token_path, secrets.token_urlsafe(32))
-        net = ipaddress.ip_network(os.environ["PANEL_ALLOW"].split(",")[0])
+        nets = [ipaddress.ip_network(n) for n in os.environ["PANEL_ALLOW"].split(",")]
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(APP / "tls/server.crt", APP / "tls/server.key")
 
@@ -109,7 +124,7 @@ def main():
             def get_request(self):
                 sock, peer = super().get_request()
                 try:
-                    if ipaddress.ip_address(peer[0]) not in net:
+                    if not any(ipaddress.ip_address(peer[0]) in net for net in nets):
                         raise OSError("Cliente fuera de la LAN")
                     sock.settimeout(8)
                     return ctx.wrap_socket(sock, server_side=True), peer

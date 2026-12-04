@@ -3,6 +3,7 @@ set -eu
 repo=${ATOMIC_REPO:-tit-for-that/asb_controlpanel}
 [ "$(id -u)" = 0 ] || { echo 'Ejecuta el instalador como root dentro del LXC.' >&2; exit 1; }
 [ "$(dpkg --print-architecture)" = amd64 ] && [ -d /run/systemd/system ] || { echo 'Se necesita Linux amd64 con systemd.' >&2; exit 1; }
+refresh_setup=0
 if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
@@ -26,6 +27,24 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   install -d -m 700 -o atomic-market /var/lib/atomic-market
   install -m 644 /opt/atomic-market/deploy/atomic-market.service /etc/systemd/system/
   systemctl daemon-reload
+elif [ ! -e /var/lib/atomic-market/configured ]; then
+  # Actualiza solo el asistente de una instalación que aún no ha terminado el alta.
+  target=/opt/atomic-market/deploy
+  setup_hashes='e436fed35534f4d076d30e8af6c7ad3cfcfad526193f3147be68c3f9e4de4d27  setup.html
+5753ee2b466a66d3405f4376b8486816acb70a204c2eb3c27d1c3bb318a5f19e  firstboot.py'
+  if ! (cd "$target" && printf '%s\n' "$setup_hashes" | sha256sum --check --status); then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    for file in setup.html firstboot.py; do
+      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.3/deploy/$file" -o "$tmp/$file"
+    done
+    (cd "$tmp" && printf '%s\n' "$setup_hashes" | sha256sum --check --status)
+    for file in setup.html firstboot.py; do
+      install -m 644 "$tmp/$file" "$target/$file.new"
+      mv -f "$target/$file.new" "$target/$file"
+    done
+    refresh_setup=1
+  fi
 fi
 # Under systemd stdout can be a journal socket. Supervisor opens the log by
 # pathname, which works for Docker pipes but fails with ENXIO on that socket.
@@ -37,6 +56,7 @@ systemctl enable --now atomic-market.service
 if [ -S /var/lib/atomic-market/supervisor.sock ]; then
   supervisorctl -c "$conf" reread >/dev/null
   supervisorctl -c "$conf" update panel >/dev/null
+  if [ "$refresh_setup" = 1 ]; then supervisorctl -c "$conf" restart panel >/dev/null; fi
 fi
 i=0
 while [ ! -s /var/lib/atomic-market/panel-url ] || { [ ! -s /var/lib/atomic-market/configured ] && [ ! -s /var/lib/atomic-market/setup-token ]; }; do
