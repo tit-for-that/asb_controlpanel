@@ -1,0 +1,14 @@
+[Unit]
+Description=Atomic Market
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=atomic-market
+WorkingDirectory=/var/lib/atomic-market
+ExecStart=/bin/sh /opt/atomic-market/deploy/start
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target

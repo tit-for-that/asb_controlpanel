@@ -18,7 +18,7 @@ from pathlib import Path
 
 MANAGER = os.environ.get("ASB_SERVICE_MANAGER") or ("launchd" if sys.platform == "darwin" else "systemd")
 LAUNCHD_PREFIX = os.environ.get("ASB_LAUNCHD_PREFIX", "org.asb-panel.")
-NAME = {"systemd": "systemd", "launchd": "launchd"}[MANAGER]  # para los mensajes («systemd lo vuelve a arrancar…»)
+NAME = {"systemd": "systemd", "launchd": "launchd", "supervisor": "Supervisor"}[MANAGER]  # para los mensajes («systemd lo vuelve a arrancar…»)
 
 _C = dict(os.environ, LC_ALL="C", LANG="C")  # salida de ps/launchctl en inglés, para poder leerla
 
@@ -103,6 +103,13 @@ def info(name):
     """{active, sub, restarts, since, pid, started (epoch), exec}; con los mismos valores que systemd
     (active «active»/«inactive»…, sub «running»…) para que las páginas y los avisos no dependan del gestor."""
     try:
+        if MANAGER == "supervisor":
+            if name != "asb":
+                return {"active": "inactive", "pid": None}
+            out = _run(["supervisorctl", "-c", "/opt/atomic-market/deploy/supervisord.conf", "status", name])
+            match = re.search(r"RUNNING\s+pid (\d+)", out.stdout)
+            return {"active": "active" if match else "inactive", "sub": "running" if match else "stopped",
+                    "pid": int(match[1]) if match else None, "exec": f"asb --rpc-auth-file {Path.home()}/asb/rpc-auth"}
         return _launchd(name) if MANAGER == "launchd" else _systemd(name)
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         return {"error": str(e), "active": None, "sub": None, "restarts": None, "since": None, "pid": None, "started": None, "exec": None}
@@ -135,6 +142,9 @@ def is_active(name):
 
 def commands(name):
     """Comandos de terminal para parar y arrancar el servicio (para mostrarlos en las páginas)."""
+    if MANAGER == "supervisor":
+        ctl = "supervisorctl -c /opt/atomic-market/deploy/supervisord.conf"
+        return {"stop": f"{ctl} stop {name}", "start": f"{ctl} start {name}", "logs": f"{ctl} tail -f {name}"}
     if MANAGER == "launchd":
         label = LAUNCHD_PREFIX + name
         return {"stop": f"launchctl bootout gui/$(id -u)/{label}",
@@ -155,6 +165,8 @@ def _service_command(cmd):
 
 def managed(name):
     """Indica si existe la unidad o si el LaunchAgent está cargado."""
+    if MANAGER == "supervisor":
+        return name == "asb"
     if MANAGER == "systemd":
         result = _run(["systemctl", "show", "--property=LoadState", "--value", "--", name])
         state = result.stdout.strip()
@@ -172,6 +184,13 @@ def managed(name):
 
 def set_running(name, running):
     """Para o arranca mediante el gestor, respetando Restart/KeepAlive."""
+    if MANAGER == "supervisor":
+        if not managed(name):
+            raise RuntimeError("Servicio desconocido")
+        if running != (is_active(name) == "active"):
+            _service_command(["supervisorctl", "-c", "/opt/atomic-market/deploy/supervisord.conf",
+                              "start" if running else "stop", name])
+        return
     if MANAGER == "systemd":
         verb = "start" if running else "stop"
         systemctl = "/usr/bin/systemctl" if Path("/usr/bin/systemctl").is_file() else "/bin/systemctl"

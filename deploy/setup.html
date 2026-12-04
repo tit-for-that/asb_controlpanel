@@ -1,0 +1,28 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Configurar Atomic Market</title><style>body{font:17px system-ui;background:#10151a;color:#edf1f4;max-width:38rem;margin:5vh auto;padding:1rem}label{display:block;margin:1rem 0}input,button{display:block;box-sizing:border-box;width:100%;padding:.7rem;margin-top:.3rem;font:inherit}button{background:#ff974a;border:0;border-radius:.3rem;cursor:pointer}small{color:#becad3}</style>
+<h1>Configurar Atomic Market</h1><p>Configura el maker de Mainnet y crea las claves de acceso al panel.</p>
+<form id="setup"><label>Contraseña del panel<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
+<label>Contraseña para autorizar operaciones del ASB<input type="password" name="rpc" required minlength="16" autocomplete="new-password"></label>
+<small>Guarda ambas contraseñas. Deben ser distintas. La de operaciones necesita 16 caracteres ASCII con mayúsculas, minúsculas, números y signos, sin espacios.</small>
+<label>Usar una configuración existente (.toml)<input type="file" id="file" accept=".toml"></label>
+<small>Se conservan los ajustes del archivo y se adapta la carpeta de datos. Una configuración TOML no incluye carteras.</small>
+<fieldset id="limits"><legend>Oferta inicial</legend>
+<label>Mínimo en BTC<input name="minimum" type="number" step="any" value="0.001" required></label>
+<label>Máximo en BTC<input name="maximum" type="number" step="any" value="0.01" required></label>
+<label>Margen (%)<input name="spread" type="number" step="any" value="1" required></label></fieldset>
+<button>Guardar y abrir el panel</button><p id="msg" role="status"></p></form>
+<script>
+const token=location.hash.slice(1); history.replaceState(null,'','/');
+const form=document.querySelector('form'), file=document.querySelector('#file'), msg=document.querySelector('#msg');
+file.onchange=()=>document.querySelector('#limits').disabled=!!file.files.length;
+form.onsubmit=async e=>{e.preventDefault(); const button=form.querySelector('button');button.disabled=true;
+try{if(!token)throw Error('Abre el enlace completo que muestra el instalador.');
+const data=Object.fromEntries(new FormData(form));
+if(file.files.length){if(file.files[0].size>100000)throw Error('El TOML supera los 100 KB.');data.config=await file.files[0].text();}
+const r=await fetch('/setup',{method:'POST',headers:{'X-Setup':token,'Content-Type':'application/json'},body:JSON.stringify(data)});
+if(!r.ok)throw Error(await r.text());msg.textContent='Guardado. Abriendo el panel…';form.querySelectorAll('input').forEach(input=>input.value='');
+for(let i=0;i<60;i++){await new Promise(resolve=>setTimeout(resolve,1000));
+try{if((await fetch('/login',{cache:'no-store'})).ok){location.replace('/');return;}}catch{}}
+msg.textContent='Configuración guardada. Recarga la página para entrar.';
+}catch(err){msg.textContent=err.message;button.disabled=false;}};
+</script></html>

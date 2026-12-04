@@ -1749,23 +1749,10 @@ def set_redeem_address(address):
     return {"ok": True, "address": cur}
 
 
-FINISHED = re.compile(r"done|complete|redeemed|refunded|punished|cancel|abort|withheld|mercy", re.I)
-
-
 def restart_asb(force=False):
     """Reinicia el ASB parando su proceso: systemd (Restart=always) lo vuelve a lanzar."""
-    if PASSWORD_FILE.exists():
-        swaps = rpc_call("get_swaps", PASSWORD_FILE.read_text().strip())
-        if "error" in swaps:
-            if not force:
-                raise EditError("No se pudo comprobar si hay swaps en curso: " + swaps["error"])
-        else:
-            lst = swaps.get("result")
-            if isinstance(lst, dict):
-                lst = next((v for v in lst.values() if isinstance(v, list)), [])
-            active = [s for s in (lst or []) if not FINISHED.search(json.dumps(s))]
-            if active and not force:
-                raise EditError(f"Hay {len(active)} swap(s) que podrían estar en curso. No se reinicia.")
+    if not force:
+        restart_check_only()
     pid = SVC.pid(SERVICE)
     if not pid:
         raise EditError("El servicio ASB no está en marcha")
@@ -2132,14 +2119,16 @@ def switch_node(target, s, msg, trusted=None):
 
 def active_swaps():
     if not PASSWORD_FILE.exists():
-        return None
+        raise EditError("No se pudo comprobar si hay swaps en curso: falta la contraseña RPC")
     swaps = rpc_call("get_swaps", PASSWORD_FILE.read_text().strip())
     if "error" in swaps:
         raise EditError("No se pudo comprobar si hay swaps en curso: " + swaps["error"])
-    lst = swaps.get("result")
-    if isinstance(lst, dict):
-        lst = next((v for v in lst.values() if isinstance(v, list)), [])
-    return [s for s in (lst or []) if not FINISHED.search(json.dumps(s))]
+    rows = swaps.get("result")
+    if not isinstance(rows, list) or any(
+        not isinstance(row, dict) or type(row.get("completed")) is not bool for row in rows
+    ):
+        raise EditError("No se pudo comprobar si hay swaps en curso: respuesta RPC inválida")
+    return [row for row in rows if not row["completed"]]
 
 
 def restart_check_only():
@@ -4171,17 +4160,19 @@ def restore_upload(rfile, length):
         _restore_cleanup()
         tmp = HERE / "backups" / ".tmp"
         tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if length >= shutil.disk_usage(tmp).free:
+            raise EditError("No hay espacio suficiente para guardar el backup subido")
         up = tmp / f"subida-{secrets.token_hex(6)}.tar.bz2"
         fd = os.open(up, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        left = length
-        with os.fdopen(fd, "wb") as f:
-            while left:
-                b = rfile.read(min(left, 1 << 20))
-                if not b:
-                    break
-                f.write(b)
-                left -= len(b)
         try:
+            left = length
+            with os.fdopen(fd, "wb") as f:
+                while left:
+                    b = rfile.read(min(left, 1 << 20))
+                    if not b:
+                        break
+                    f.write(b)
+                    left -= len(b)
             if left:
                 raise EditError("La subida se cortó: vuelve a intentarlo")
             work, man, root = BK.stage(up, ASB_HOME.parent)
@@ -4652,8 +4643,10 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                    "application/json; charset=utf-8", headers)
 
     def _session(self):
-        if not login_password() or not PS.get()["login"]:
-            return True  # sin contraseña configurada, o desactivada en Configuración → Panel
+        if not login_password():
+            return False
+        if not PS.get()["login"]:
+            return True  # desactivada explícitamente en Configuración → Panel
         for part in self.headers.get("Cookie", "").split(";"):
             k, _, v = part.strip().partition("=")
             if k == "asb_session":
@@ -4908,6 +4901,15 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if not login_password():
+        sys.exit("Falta la contraseña del panel. Ejecuta install.sh para configurarla.")
+    if not TLS_ON:
+        sys.exit(f"El panel requiere HTTPS. Activa PANEL_TLS y configura server.crt y server.key en {TLS_DIR}.")
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(TLS_DIR / "server.crt", TLS_DIR / "server.key")
+    TLS_CTX = ctx
+
     threading.Thread(target=node_loop, daemon=True).start()
     LOGIDX.update()
     threading.Thread(target=price_loop, daemon=True).start()
@@ -4927,13 +4929,6 @@ if __name__ == "__main__":
     threading.Thread(target=btc_loop, daemon=True).start()
     if PUBLIC_PORT:
         threading.Thread(target=public_server, daemon=True).start()
-    if not TLS_ON:
-        print(f"Panel ASB en http://{BIND}:{PORT} (sin HTTPS: falta {TLS_DIR}/server.crt)", flush=True)
-        ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-    ctx.load_cert_chain(TLS_DIR / "server.crt", TLS_DIR / "server.key")
-    TLS_CTX = ctx
     httpd = ThreadingHTTPServer((BIND, TLS_PORT), Handler)
     # El saludo TLS se hace en el hilo de cada conexión (no en el bucle que acepta), así nadie lo bloquea.
     httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True, do_handshake_on_connect=False)

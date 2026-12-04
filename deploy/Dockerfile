@@ -1,0 +1,9 @@
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl iproute2 python3 python3-cryptography python3-tomlkit supervisor procps bash xz-utils && rm -rf /var/lib/apt/lists/*
+COPY atomic-market-amd64.tar.gz /tmp/package.tar.gz
+RUN mkdir /opt/atomic-market && tar -xzf /tmp/package.tar.gz --strip-components=1 -C /opt/atomic-market && rm /tmp/package.tar.gz && ln -s /opt/atomic-market/bin/asb /usr/local/bin/asb && useradd --system --uid 10001 --home-dir /var/lib/atomic-market atomic-market && install -d -o atomic-market -m700 /var/lib/atomic-market
+USER atomic-market
+ENV HOME=/var/lib/atomic-market
+WORKDIR /var/lib/atomic-market
+VOLUME ["/var/lib/atomic-market"]
+ENTRYPOINT ["/bin/sh","/opt/atomic-market/deploy/start"]

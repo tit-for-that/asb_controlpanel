@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+umask 077
+export HOME=/var/lib/atomic-market ASB_HOME=/var/lib/atomic-market/asb ASB_SERVICE_MANAGER=supervisor
+export PANEL_TLS_PORT=8443
+mkdir -p "$HOME/panel" "$HOME/bin" "$ASB_HOME" "$HOME/panel/backups" "$HOME/panel/vanity"
+cp -R /opt/atomic-market/panel/. "$HOME/panel/"
+cp /opt/atomic-market/bin/swap-compra-* "$HOME/bin/"
+ln -sfn /opt/atomic-market/scripts "$HOME/scripts"
+addr=$(ip -j -4 addr show scope global | python3 -c '
+import sys,json,ipaddress
+nets=[ipaddress.ip_network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")]
+for dev in json.load(sys.stdin):
+ if dev["ifname"].startswith(("docker","veth","br-")): continue
+ for a in dev["addr_info"]:
+  i=ipaddress.ip_interface(str(a["local"])+"/"+str(a["prefixlen"]))
+  if any(i.network.subnet_of(n) for n in nets): print(i); sys.exit(0)
+sys.exit("Falta una interfaz IPv4 de red local")
+')
+PANEL_BIND=${addr%/*}
+PANEL_ALLOW=$(python3 -c 'import ipaddress,sys; print(ipaddress.ip_interface(sys.argv[1]).network)' "$addr"),127.0.0.0/8
+export PANEL_BIND PANEL_ALLOW
+if [ ! -s "$HOME/panel/tls/server.crt" ]; then
+  bash "$HOME/panel/tls/generar-certs.sh" "$PANEL_BIND"
+fi
+printf 'https://%s:%s/\n' "$PANEL_BIND" "$PANEL_TLS_PORT" > "$HOME/panel-url"
+exec /usr/bin/supervisord -n -c /opt/atomic-market/deploy/supervisord.conf

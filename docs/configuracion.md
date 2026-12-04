@@ -16,7 +16,7 @@ sudo systemctl restart asb-panel
 | `PANEL_PORT` | `8090` | Puerto HTTP. Con HTTPS activo solo redirige y sirve `/ca.crt` |
 | `PANEL_TLS_PORT` | `8443` | Puerto HTTPS |
 | `PANEL_PUBLIC_PORT` | `8099` | Web pública de la .onion (solo en 127.0.0.1; la trae el asb parcheado con `ASB_ONION_HTTP_FORWARD`). `0` la desactiva |
-| `PANEL_TLS` | `1` | `0` desactiva HTTPS y sirve todo por HTTP en `PANEL_PORT` (no recomendado) |
+| `PANEL_TLS` | `1` | HTTPS es obligatorio para el panel. Con `0` el panel se niega a arrancar. |
 | `PANEL_TLS_DIR` | `panel/tls` | Carpeta con `server.crt`, `server.key` y `ca.crt` |
 | `PANEL_BIND` | `0.0.0.0` | Dirección en la que escucha |
 | `PANEL_WITHDRAW` | (vacío) | Valor inicial de las retiradas mientras no se cambien en **Configuración → Panel** (`1`: activadas). Con `0` quedan **bloqueadas** y la página no puede activarlas ([panel.md](panel.md)) |
@@ -26,7 +26,7 @@ sudo systemctl restart asb-panel
 | `PANEL_ALLOW` | `192.168.0.0/16,127.0.0.0/8,::1/128` | Redes que pueden conectar; las demás se cortan sin respuesta |
 
 Contraseñas, en la carpeta `panel/` con permisos 600:
-- `panel-password`: contraseña para entrar al panel. Si no existe, se usa la del RPC.
+- `panel-password`: contraseña para entrar al panel. Si no existe, se usa la del RPC. El panel requiere que al menos una esté configurada.
 - `rpc-password`: contraseña de `asb-controller`. También se pide para las acciones que cambian algo.
 - `ajustes.json`: lo que eliges en **Configuración → Panel** (retiradas, contraseñas y sincronización de carteras Monero).
 - `xmr-sync/`: copias de las wallets Monero que sincroniza el panel para la tabla «Todas las carteras» (permisos 700).

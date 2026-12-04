@@ -44,6 +44,10 @@ PANEL_FILES = ("rpc-password", "panel-password", "ajustes.json", "retiradas.json
 PANEL_DIRS = ("vanity", "tls", "backups", "xmr-sync/w", "compra-xmr")   # compra-xmr: monedero y swaps de «Comprar XMR»
 DATA_SKIP = ("logs", "tor/cache")
 IMPORT_SCRIPT = "importar-btc-macos.sh"
+MAX_RESTORE_MEMBERS = 50_000
+MAX_RESTORE_BYTES = 16 * 1024**3
+MAX_MANIFEST_BYTES = 16 * 1024**2
+MAX_TAR_HEADER_BYTES = 64 * 1024
 HOME_MAX = 1024 * 1024   # de la carpeta del ASB solo los archivos sueltos pequeños (no binarios ni .tar)
 
 
@@ -240,47 +244,102 @@ def _readme(meta, kw, has_import):
 
 
 # ------------------------------------------------------------------ restaurar ---
-def _safe_members(tar):
-    for m in tar.getmembers():
-        name = m.name
-        if not (name == ROOT or name.startswith(ROOT + "/")) or name.startswith("/") or ".." in Path(name).parts:
+class _RestoreTarInfo(tarfile.TarInfo):
+    __slots__ = ()
+
+    def _proc_member(self, tar):
+        # tarfile consumes extension records internally before yielding a member.
+        if self.type == tarfile.GNUTYPE_SPARSE:
+            raise BackupError("El backup contiene un archivo disperso")
+        if self.type in (tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
+                         tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK):
+            if not 0 <= self.size <= MAX_TAR_HEADER_BYTES:
+                raise BackupError("Una cabecera del backup supera el límite")
+        return super()._proc_member(tar)
+
+
+def _restore_members(tar):
+    members = {}
+    total = 0
+    manifest_name = f"{ROOT}/manifest.json"
+    manifest = None
+    for member in tar:
+        name = member.name
+        path = Path(name)
+        if len(name) > 4096 or path.parts[:1] != (ROOT,) or ".." in path.parts or path.as_posix() != name:
             raise BackupError(f"El archivo tiene una ruta no permitida: {name}")
-        if not (m.isfile() or m.isdir()):
-            raise BackupError(f"El archivo tiene un elemento no permitido (enlace o dispositivo): {name}")
-        yield m
+        if (not (member.isfile() or member.isdir()) or member.issparse()
+                or member.size < 0 or (member.isdir() and member.size != 0)):
+            raise BackupError(f"El archivo tiene un elemento no permitido: {name}")
+        if name in members:
+            raise BackupError(f"El archivo tiene una entrada duplicada: {name}")
+        if len(members) >= MAX_RESTORE_MEMBERS:
+            raise BackupError("El backup contiene demasiadas entradas")
+        total += member.size
+        if total > MAX_RESTORE_BYTES:
+            raise BackupError("El tamaño descomprimido del backup supera el límite")
+        if name == manifest_name:
+            if not member.isfile() or member.size > MAX_MANIFEST_BYTES:
+                raise BackupError("El manifiesto del backup no es válido o es demasiado grande")
+            with tar.extractfile(member) as f:
+                manifest = json.load(f)
+        member.pax_headers = {}  # Los atributos necesarios ya están en el miembro.
+        members[name] = member
+
+    if not isinstance(manifest, dict) or manifest.get("version") != VERSION:
+        raise BackupError("Falta el manifiesto o la versión del backup es desconocida")
+    declared = manifest.get("files")
+    files = {name[len(ROOT) + 1:]: member for name, member in members.items()
+             if member.isfile() and name != manifest_name}
+    if not isinstance(declared, dict) or declared.keys() != files.keys():
+        raise BackupError("Los archivos del backup no coinciden con el manifiesto")
+    for arc, member in files.items():
+        info = declared[arc]
+        if (not isinstance(info, dict) or type(info.get("size")) is not int
+                or info["size"] != member.size or not isinstance(info.get("sha256"), str)
+                or not re.fullmatch(r"[a-f0-9]{64}", info["sha256"])):
+            raise BackupError(f"Metadatos no válidos en el manifiesto: {arc}")
+    for name in members:
+        for parent in Path(name).parents:
+            if parent.as_posix() in members and not members[parent.as_posix()].isdir():
+                raise BackupError(f"Un archivo del backup ocupa el lugar de una carpeta: {parent}")
+    return manifest, members
 
 
 def read_manifest(archive):
-    with tarfile.open(archive, "r:bz2") as tar:
-        try:
-            f = tar.extractfile(f"{ROOT}/manifest.json")
-        except KeyError:
-            raise BackupError("No es un backup del panel (falta manifest.json)") from None
-        man = json.loads(f.read())
-    if man.get("version") != VERSION:
-        raise BackupError(f"Versión de backup desconocida: {man.get('version')}")
-    return man
+    with tarfile.open(archive, "r:bz2", tarinfo=_RestoreTarInfo) as tar:
+        manifest, _ = _restore_members(tar)
+    return manifest
 
 
 def extract(archive, dest):
-    """Extrae a dest y comprueba la suma de cada archivo con el manifiesto. Devuelve (manifiesto, carpeta raíz)."""
+    """Valida las entradas antes de escribir en disco y comprueba su contenido al extraer."""
     dest = Path(dest)
-    with tarfile.open(archive, "r:bz2") as tar:
-        members = list(_safe_members(tar))
-        for m in members:
-            m.mode = (m.mode & 0o700) | (0o700 if m.isdir() else 0)
-        tar.extractall(dest, members=members, filter="data" if hasattr(tarfile, "data_filter") else None)
+    with tarfile.open(archive, "r:bz2", tarinfo=_RestoreTarInfo) as tar:
+        manifest, members = _restore_members(tar)
+        restore_bytes = sum(member.size for member in members.values())
+        if restore_bytes >= shutil.disk_usage(dest).free:
+            raise BackupError("No hay espacio suficiente para extraer el backup")
+        for name, member in members.items():
+            path = dest / name
+            if member.isdir():
+                path.mkdir(mode=0o700, parents=True, exist_ok=True)
+                continue
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            arc = name[len(ROOT) + 1:]
+            digest = hashlib.sha256()
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 | (member.mode & 0o100))
+            with os.fdopen(fd, "wb") as target, tar.extractfile(member) as source:
+                for chunk in iter(lambda: source.read(1 << 20), b""):
+                    target.write(chunk)
+                    digest.update(chunk)
+            if arc != "manifest.json" and digest.hexdigest() != manifest["files"][arc]["sha256"]:
+                raise BackupError(f"El archivo está dañado o incompleto: {arc}")
+            os.utime(path, (member.mtime, member.mtime))
     root = dest / ROOT
-    for dirpath, _dirs, _files in os.walk(root):
-        os.chmod(dirpath, 0o700)  # llevan claves: solo tu usuario
-    man = json.loads((root / "manifest.json").read_text())
-    if man.get("version") != VERSION:
-        raise BackupError(f"Versión de backup desconocida: {man.get('version')}")
-    for arc, info in man["files"].items():
-        p = root / arc
-        if not p.is_file() or _sha(p) != info["sha256"]:
-            raise BackupError(f"El archivo está dañado o incompleto: {arc}")
-    return man, root
+    for directory, _, _ in os.walk(root):
+        os.chmod(directory, 0o700)
+    return manifest, root
 
 
 def _retarget_data_dir(config, new_data):

@@ -52,3 +52,5 @@ panel/xmr-sync/
 panel/compra-xmr/
 bin/swap-compra
 bin/swap-compra.tmp
+
+/dist/

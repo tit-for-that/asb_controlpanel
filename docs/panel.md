@@ -158,6 +158,8 @@ En **Configuración → Panel → Restaurar backup**, sube un archivo descargado
 
 Con swaps en curso no se restaura (cambia la base de datos de swaps), salvo que marques que quieres hacerlo igualmente.
 
+La subida desde el panel admite hasta 2 GiB comprimidos. El restaurador admite hasta 16 GiB de contenido y 50.000 entradas, con un manifiesto de hasta 16 MiB. Antes de extraer comprueba el espacio disponible, la lista de archivos y sus tamaños. Después verifica la suma de cada archivo del manifiesto.
+
 ### Restaurar desde la terminal
 
 En un equipo con el panel y el ASB instalados (`install.sh`):
@@ -173,7 +175,7 @@ El script:
 4. mueve lo que hubiera a `~/restaurar-anterior-FECHA/` (no borra nada) y pone el backup en su sitio;
 5. vuelve a arrancar los servicios.
 
-Si el backup viene de otra carpeta o de otro usuario, ajusta solo la carpeta de datos de `config.toml`. Un archivo dañado o manipulado se rechaza antes de tocar nada.
+Si el backup viene de otra carpeta o de otro usuario, ajusta solo la carpeta de datos de `config.toml`. Un archivo con daños o incoherencias con su manifiesto se rechaza antes de sustituir los datos.
 
 Si restauras en otro equipo, **para el ASB del equipo original**: dos ASB a la vez con las mismas claves se pisan (mismo Peer ID y mismo .onion).
 
