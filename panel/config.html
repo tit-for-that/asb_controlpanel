@@ -106,8 +106,6 @@ const DESC = {
   "network.prometheus_port": "Puerto para métricas Prometheus (sin valor = desactivado).",
   "monero.lock_rebuild_confirmations": "Confirmaciones antes de reconstruir la transacción de bloqueo XMR si hace falta.",
   "monero.lock_construction_cooldown_secs": "Segundos de espera entre intentos de construir el bloqueo XMR.",
-  "maker.get_price_url": "URL HTTP(S) opcional. Vacía para leer el archivo local de CoinGecko. El JSON contiene sats_per_xmr y observed_at (Unix en segundos).",
-  "maker.time_interval_price": "Segundos entre dos consultas a maker.get_price_url (por defecto 900 = 15 min). Conviene que sea bastante menor que price_ticker_validity_duration_secs. Sin URL no se usa: el archivo local se lee en cada cotización.",
   "maker.external_bitcoin_redeem_address": "Dirección BTC externa donde cobrar los swaps (sin valor = wallet interna).",
   "maker.wallet_snapshot_cache_ttl_secs": "Segundos que se reutiliza el estado de las wallets.",
   "maker.hermes_enabled": "Activar Hermes.",
@@ -116,7 +114,7 @@ const DESC = {
   "maker.min_buy_btc": "Cantidad mínima de BTC por swap.",
   "maker.max_buy_btc": "Cantidad máxima de BTC por swap.",
   "maker.ask_spread": "Margen sobre el precio de mercado (0.02 = 2 %).",
-  "maker.price_ticker_validity_duration_secs": "Antigüedad máxima del precio, en segundos (por defecto 3600 = 1 h). Si la última muestra es más vieja, el ASB deja de cotizar hasta tener otra.",
+  "maker.price_ticker_validity_duration_secs": "Antigüedad máxima del precio, en segundos (por defecto 3600 = 1 h). Si la última muestra es más vieja, el ASB deja de cotizar hasta tener otra. El precio lo publica el panel (CoinGecko o la URL de «Precio del ASB»).",
   "maker.btc_swap_fee_rate_multiplier": "Multiplicador sobre la comisión estimada en las transacciones BTC del swap.",
   "maker.btc_redeem_base_fee_multiplier": "Multiplicador de la comisión al cobrar (redeem) el BTC.",
   "maker.developer_tip": "Propina a los desarrolladores (fracción, 0.01 = 1 %).",
@@ -164,8 +162,8 @@ function editor(full, v) {
 
 function kvTable(prefix, obj) {
   // Opciones retiradas: proveedores de precio (Kraken, Bitfinex, HTX…: todo maker.price_ticker_* menos la
-  // antigüedad máxima) y la estimación de comisiones con mempool.space.
-  const OBSOLETE = /^(?:maker\.price_ticker_(?!validity_duration_secs$)|bitcoin\.use_mempool_space_fee_estimation$)/;
+  // antigüedad máxima), la URL de precio (ahora la consulta el panel: «Precio del ASB») y mempool.space.
+  const OBSOLETE = /^(?:maker\.price_ticker_(?!validity_duration_secs$)|maker\.get_price_url$|maker\.time_interval_price$|bitcoin\.use_mempool_space_fee_estimation$)/;
   const rows = Object.entries(obj).filter(([k, v]) => !(v && typeof v === "object" && !Array.isArray(v)) && !OBSOLETE.test(prefix + "." + k));
   if (!rows.length) return "";
   return `<div class="scroll"><table class="kv"><tbody>${rows.map(([k, v]) => {
@@ -560,12 +558,22 @@ async function rawAction(id, btn) {
 }
 window.addEventListener("beforeunload", (e) => { if (rawDirty()) { e.preventDefault(); e.returnValue = ""; } });
 
+const fmtEvery = (n) => n % 60 ? n + " s" : n % 3600 ? n / 60 + " min" : n / 3600 + " h";
 function cgFeedCard(cg) {
-  const every = Number(((DATA.effective || {}).maker || {}).time_interval_price);   // solo si el ASB instalado conoce la opción
-  const text = cg.web ? `ASB consulta la URL configurada en maker.get_price_url${every ? ` cada ${every % 60 ? every + " s" : every / 60 + " min"}` : ""}.` :
-    (cg.ask ? `CoinGecko publicó 1 XMR = ${esc(cg.ask)} BTC hace ${Math.round(cg.age / 60)} min. ASB lee el archivo local.` :
-    "A la espera de una muestra completa de BTC y XMR de CoinGecko.");
-  return `<section class="card wide"><h2>Precio del ASB</h2><p>${text}</p></section>`;
+  const pu = DATA.price_url || { url: "", every: 900, min: 10, max: 86400, default: 900 };
+  const age = cg.age != null ? ` hace ${cg.age < 120 ? cg.age + " s" : Math.round(cg.age / 60) + " min"}` : "";
+  const text = cg.web
+    ? (cg.ask ? `La URL configurada (${esc(cg.source)}) dio 1 XMR = ${esc(cg.ask)} BTC${age}.` : `Esperando el primer precio de la URL configurada (${esc(cg.source)}).`)
+      + ` El panel la consulta cada ${fmtEvery(pu.every)}${cg.url_route ? " " + esc(cg.url_route) : ""} y el ASB lee ese precio.`
+      + (cg.url_error ? ` <span class="msg-bad">Último intento: ${esc(cg.url_error)} (se reintenta a los 30 s).</span>` : "")
+    : (cg.ask ? `CoinGecko publicó 1 XMR = ${esc(cg.ask)} BTC${age}. El panel lo deja en el archivo que lee el ASB.` :
+      "A la espera de una muestra completa de BTC y XMR de CoinGecko.");
+  return `<section class="card wide"><h2>Precio del ASB</h2><p>${text}</p>
+    <div class="toolbar" style="flex-wrap:wrap;gap:8px;align-items:flex-end">
+      <label style="flex:1;min-width:260px">URL de precio propia (opcional)<br><input class="edit wide" id="purl" type="url" spellcheck="false" placeholder="Vacía: CoinGecko" value="${esc(pu.url)}"></label>
+      <label>Cada (segundos)<br><input class="edit" id="pevery" inputmode="numeric" value="${esc(pu.every)}" title="Entre ${pu.min} y ${pu.max}"></label>
+      <button id="psave">Guardar</button><span id="pmsg"></span></div>
+    <div class="sub">La URL la consulta el panel (por Tor si está en marcha; directa si es de tu red local), no el ASB. Tiene que devolver el JSON <code>{"sats_per_xmr": 660000, "observed_at": 1767225600}</code> (enteros: satoshis por 1 XMR y fecha Unix en segundos), como mucho 4 KB y sin redirecciones. Intervalo entre ${pu.min} y ${pu.max} s (por defecto ${pu.default} = 15 min); tras un fallo se reintenta a los 30 s. Conviene que sea bastante menor que maker.price_ticker_validity_duration_secs.</div></section>`;
 }
 
 async function onClick(e) {
@@ -589,6 +597,19 @@ async function onClick(e) {
       DATA = await (await fetch("/api/config", { cache: "no-store" })).json();
       render(DATA);
     } catch (err) { $("#smsg").textContent = err.message; e.target.disabled = false; }
+  }
+  if (id === "psave") {
+    const pw = password || await askRpcPassword();
+    if (!pw) return;
+    e.target.disabled = true; $("#pmsg").textContent = "Guardando…";
+    try {
+      const r = await post("/api/precio-url", { password: pw, url: $("#purl").value.trim(), every: Number($("#pevery").value) });
+      password = pw;
+      DATA = await (await fetch("/api/config", { cache: "no-store" })).json();
+      render(DATA);
+      $("#pmsg").innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
+    } catch (err) { $("#pmsg").innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; e.target.disabled = false; }
+    return;
   }
   if (id === "restart2") return doRestart(e.target);
   if (id === "restart") {

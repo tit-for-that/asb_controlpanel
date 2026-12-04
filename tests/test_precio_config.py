@@ -1,4 +1,4 @@
-"""Configuración: sin los proveedores de precio retirados ni mempool.space, y con maker.time_interval_price."""
+"""Configuración: sin los proveedores de precio retirados, sin mempool.space y sin la URL de precio (ahora del panel)."""
 import json
 import os
 import sys
@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 import panel as app  # noqa: E402
+import datos as DB  # noqa: E402
+import precios as PR  # noqa: E402
 
 OLD = """# mi config
 [bitcoin]
@@ -31,8 +33,10 @@ price_ticker_source_kucoin_enabled = false
 [maker.refund_policy]
 anti_spam_deposit_ratio = 0.0001
 """
-NEW_EFF = {"bitcoin": {"target_block": 1}, "maker": {"min_buy_btc": 0.01, "max_buy_btc": 0.2, "ask_spread": "0.01", "get_price_url": None,
-                     "time_interval_price": 900, "price_ticker_validity_duration_secs": 1800, "developer_tip": "0.001"}}
+NEW_EFF = {"bitcoin": {"target_block": 1}, "maker": {"min_buy_btc": 0.01, "max_buy_btc": 0.2, "ask_spread": "0.01",
+                     "price_ticker_validity_duration_secs": 1800, "developer_tip": "0.001"}}
+# El ASB de v1.0.20 todavía conoce la URL de precio (asb config la enseña con su valor por defecto).
+URL_EFF = {**NEW_EFF, "maker": {**NEW_EFF["maker"], "time_interval_price": 900}}
 
 
 class SpecsTest(unittest.TestCase):
@@ -42,12 +46,13 @@ class SpecsTest(unittest.TestCase):
             self.assertTrue(app.OBSOLETE_KEY.match(k), k)
         self.assertFalse(app.OBSOLETE_KEY.match("maker.price_ticker_validity_duration_secs"))
         self.assertTrue(app.OBSOLETE_KEY.match("bitcoin.use_mempool_space_fee_estimation"))
+        self.assertTrue(app.OBSOLETE_KEY.match("maker.get_price_url"))
+        self.assertTrue(app.OBSOLETE_KEY.match("maker.time_interval_price"))
+        self.assertFalse(app.OBSOLETE_KEY.match("maker.get_price_url_x"))
         self.assertFalse(app.OBSOLETE_KEY.match("bitcoin.use_mempool_space_fee_estimation_x"))
         import tomllib
-        specs = app.edit_specs(NEW_EFF, tomllib.loads(OLD))
-        self.assertEqual(sorted(k for k in specs if "price" in k),
-                         ["maker.get_price_url", "maker.price_ticker_validity_duration_secs", "maker.time_interval_price"])
-        self.assertEqual(specs["maker.time_interval_price"], ("int", 10, 86400))
+        specs = app.edit_specs(URL_EFF, tomllib.loads(OLD.replace("developer_tip = 0.001", 'developer_tip = 0.001\nget_price_url = "https://x.example/p.json"')))
+        self.assertEqual(sorted(k for k in specs if "price" in k), ["maker.price_ticker_validity_duration_secs"])
         self.assertNotIn("bitcoin.use_mempool_space_fee_estimation", specs)
         self.assertNotIn("bitcoin.use_mempool_space_fee_estimation",
                          app.edit_specs({**NEW_EFF, "bitcoin": {"target_block": 1, "use_mempool_space_fee_estimation": True}},
@@ -65,6 +70,11 @@ class CleanTest(unittest.TestCase):
         self.enterContext(patch.object(app, "HERE", d))
         self.validated = []
         self.enterContext(patch.object(app, "asb_validate", self.validated.append))
+        self.store = DB.Store(d / "d.sqlite")
+        self.addCleanup(self.store.close)
+        self.prices = PR.Prices(self.store, proxy=lambda: None, price_file=d / "coingecko-price.json")
+        self.enterContext(patch.object(app, "DATOS", self.store))
+        self.enterContext(patch.object(app, "PRECIOS", self.prices))
 
     def test_removes_with_new_asb(self):
         with patch.object(app, "effective_config", lambda: NEW_EFF):
@@ -94,7 +104,7 @@ class CleanTest(unittest.TestCase):
         import tomllib
         old_eff = tomllib.loads(OLD)
         mempool_only = {**NEW_EFF, "bitcoin": {"target_block": 1, "use_mempool_space_fee_estimation": True}}
-        for eff in (old_eff, mempool_only, None):
+        for eff in (old_eff, mempool_only, URL_EFF, None):
             with patch.object(app, "effective_config", lambda: eff):
                 self.assertIsNone(app.clean_retired_keys())
         self.assertEqual(self.cfg.read_text(), OLD)
@@ -115,6 +125,51 @@ class CleanTest(unittest.TestCase):
             self.assertIsNone(app.clean_retired_keys())
         self.assertIn("min_buy_btc = 0.05", self.cfg.read_text())
         self.assertFalse((app.HERE / "backups" / "cambios.log").exists())
+
+
+class PriceUrlMigrationTest(CleanTest.__mro__[0]):
+    """maker.get_price_url / time_interval_price: pasan al panel una vez y se quitan cuando el ASB ya no los conoce."""
+
+    def write(self, extra):
+        self.cfg.write_text(OLD.replace("developer_tip = 0.001", "developer_tip = 0.001\n" + extra))
+
+    def test_migrated_before_cleaning_and_only_once(self):
+        self.write('get_price_url = "https://precio.example/p.json"\ntime_interval_price = 120')
+        with patch.object(app, "effective_config", lambda: URL_EFF):   # ASB viejo: se adopta pero no se quita
+            self.assertIsNone(app.clean_retired_keys())
+        self.assertEqual(self.prices.url_conf()["url"], "https://precio.example/p.json")
+        self.assertEqual(self.prices.url_conf()["every"], 120)
+        self.assertIn("get_price_url", self.cfg.read_text())
+        self.prices.set_url_conf("", 900)   # el usuario vuelve a CoinGecko en el panel
+        with patch.object(app, "effective_config", lambda: URL_EFF):
+            app.clean_retired_keys()
+        self.assertEqual(self.prices.url_conf()["url"], "")   # el valor viejo de config.toml no la pisa
+        with patch.object(app, "effective_config", lambda: NEW_EFF):  # ASB nuevo: fuera de config.toml
+            gone = app.clean_retired_keys()
+        self.assertIn("maker.get_price_url", gone)
+        self.assertIn("maker.time_interval_price", gone)
+        self.assertNotIn("get_price_url", self.cfg.read_text())
+        self.assertIn("price_ticker_validity_duration_secs = 1800", self.cfg.read_text())
+
+    def test_interval_alone_and_bad_url(self):
+        self.write("time_interval_price = 60")
+        app.migrate_price_url()
+        self.assertEqual((self.prices.url_conf()["url"], self.prices.url_conf()["every"]), ("", 60))
+        self.write('get_price_url = "ftp://x"\ntime_interval_price = 60')
+        self.assertIsNone(app.migrate_price_url())
+        self.assertEqual(self.prices.url_conf()["url"], "")
+
+    def test_action_validates_and_logs(self):
+        r = app.price_url_action({"url": "https://u:secreto@precio.example/p.json?k=1", "every": 300})
+        self.assertEqual(r["price_url"]["every"], 300)
+        log = (app.HERE / "backups" / "cambios.log").read_text()
+        self.assertIn("https://precio.example", log)
+        self.assertNotIn("secreto", log)
+        for bad in ({"url": "file:///etc/passwd"}, {"url": "https://x.example", "every": 5},
+                    {"url": "https://x.example", "every": 90000}, {"url": "http://", "every": 60},
+                    {"url": "https://x.example/a b", "every": 60}):
+            with self.subTest(bad=bad), self.assertRaises(app.EditError):
+                app.price_url_action(bad)
 
 
 class MarketTest(unittest.TestCase):

@@ -789,12 +789,15 @@ def config_data():
     out["editable"] = {k: list(v) for k, v in edit_specs(eff, cur).items()}
     out["readonly"] = sorted(READONLY)
     out["pending_restart"] = config_pending_restart()
-    out["coingecko_feed"] = {**PRECIOS.feed_status(), "web": bool(cur.get("maker", {}).get("get_price_url"))}
+    conf = PRECIOS.url_conf()
+    out["coingecko_feed"] = {**PRECIOS.feed_status(), "web": bool(conf["url"])}
+    out["price_url"] = {"url": conf["url"], "every": conf["every"], "min": PR.URL_EVERY_MIN, "max": PR.URL_EVERY_MAX,
+                        "default": PR.URL_EVERY}
     fe, flat_eff = out["coingecko_feed"], flatten(eff)
     validity = flat_eff.get("maker.price_ticker_validity_duration_secs") or 3600
-    if (eff and not fe["web"] and fe["ask"] and fe["age"] is not None and fe["age"] <= validity
+    if (eff and fe["ask"] and fe["age"] is not None and fe["age"] <= validity
             and not any(k.startswith("maker.") and OBSOLETE_KEY.match(k) for k in flat_eff)):
-        # ASB nuevo leyendo el archivo local: su precio de mercado es el de CoinGecko (ya no lo apunta en el log).
+        # ASB nuevo: su precio de mercado es el del archivo que publica el panel (CoinGecko o la URL configurada).
         out["market"]["average_ask"] = fe["ask"] + " BTC"
     out["can_edit"] = PASSWORD_FILE.exists()
     out["config_backups"] = config_backup_list()
@@ -1103,9 +1106,11 @@ def withdraw_action(data):
 # deja al ASB sin sus wallets. Todo cambio pasa antes por `asb config` y se guarda copia.
 READONLY = {"data.dir", "bitcoin.network", "monero.network"}
 # Opciones retiradas del ASB, que no se enseñan ni se editan: los proveedores de precio (Kraken, Bitfinex,
-# HTX, Hyperliquid, Exolix, KuCoin…; todas las maker.price_ticker_* menos la antigüedad máxima del precio)
-# y la estimación de comisiones con mempool.space (el ASB usa solo Electrum).
-OBSOLETE_KEY = re.compile(r"^(?:maker\.price_ticker_(?!validity_duration_secs$)|bitcoin\.use_mempool_space_fee_estimation$)")
+# HTX, Hyperliquid, Exolix, KuCoin…; todas las maker.price_ticker_* menos la antigüedad máxima del precio),
+# la URL de precio (maker.get_price_url y maker.time_interval_price: ahora la consulta el panel, ver
+# migrate_price_url) y la estimación de comisiones con mempool.space (el ASB usa solo Electrum).
+OBSOLETE_KEY = re.compile(r"^(?:maker\.price_ticker_(?!validity_duration_secs$)|maker\.get_price_url$|maker\.time_interval_price$"
+                          r"|bitcoin\.use_mempool_space_fee_estimation$)")
 
 def config_pending_restart():
     """True si config.toml cambió después del último arranque del ASB (los cambios aún no se usan)."""
@@ -1141,8 +1146,6 @@ SCHEMA = {
     "maker.btc_swap_fee_rate_multiplier": ("float", 1, 3),
     "maker.btc_redeem_base_fee_multiplier": ("decstr", 1, 10),
     "maker.price_ticker_validity_duration_secs": ("int", 10, 86400),
-    "maker.get_price_url": ("url", None, None),
-    "maker.time_interval_price": ("int", 10, 86400),
     "maker.external_bitcoin_redeem_address": ("btcaddr", None, None),
     "maker.wallet_snapshot_cache_ttl_secs": ("int", 0, 3600),
     "maker.hermes_funding_amount_piconero": ("int", 0, 10**13),
@@ -1482,6 +1485,7 @@ def clean_retired_keys():
     en backups/ y nota en cambios.log. Conserva la fecha del archivo: para el ASB no cambia nada, así que no
     hace falta reiniciarlo. Devuelve las claves quitadas ([] si no había ninguna, None si no se tocó)."""
     import tomllib
+    migrate_price_url()   # la URL de precio pasa al panel antes de que se quite de config.toml
     with _edit_lock:
         try:
             st = CONFIG_FILE.stat()
@@ -1527,6 +1531,54 @@ def clean_retired_keys():
                                                              for k in gone}}, ensure_ascii=False) + "\n")
     print("config.toml: quitadas las claves retiradas:", ", ".join(gone), flush=True)
     return gone
+
+
+def migrate_price_url():
+    """maker.get_price_url y maker.time_interval_price de config.toml pasan a la URL de precio del panel, una vez
+    por valor (si después se cambia en el panel, el valor viejo que siga en config.toml no la pisa). → la
+    configuración adoptada o None si no había nada nuevo."""
+    import tomllib
+    try:
+        maker = tomllib.loads(CONFIG_FILE.read_text()).get("maker") or {}
+    except Exception:  # noqa: BLE001
+        return None
+    url, every = maker.get("get_price_url"), maker.get("time_interval_price")
+    if url is None and every is None:
+        return None
+    key = json.dumps([url, every])
+    if DATOS.meta("precio_url_migrated_from") == key:
+        return None
+    cur = PRECIOS.url_conf()
+    try:
+        conf = PRECIOS.set_url_conf(url if isinstance(url, str) else cur["url"],
+                                    every if isinstance(every, int) and not isinstance(every, bool) else cur["every"])
+    except PR.PriceUrlError as e:
+        print("config.toml: no se adopta la URL de precio:", e, flush=True)
+        conf = None
+    DATOS.set_meta("precio_url_migrated_from", key)
+    if conf:
+        _log_change({"precio_url": {"antes": "maker.get_price_url en config.toml (lo consultaba el ASB)",
+                                    "ahora": f"la consulta el panel cada {conf['every']} s" if conf["url"] else "CoinGecko"}})
+        print("Precio: la URL de config.toml la consulta ahora el panel" if conf["url"] else
+              "Precio: sin URL en config.toml (CoinGecko)", flush=True)
+    return conf
+
+
+def price_url_action(data):
+    """Configuración → Precio del ASB: URL propia (vacía = CoinGecko) e intervalo."""
+    before = PRECIOS.url_conf()
+    try:
+        conf = PRECIOS.set_url_conf(data.get("url", ""), data.get("every", PR.URL_EVERY))
+    except PR.PriceUrlError as e:
+        raise EditError(str(e)) from None
+    if (conf["url"], conf["every"]) != (before["url"], before["every"]):
+        _log_change({"precio_url": {"antes": {"url": PR.url_label(before["url"]) if before["url"] else "CoinGecko",
+                                              "cada": before["every"]},
+                                    "ahora": {"url": PR.url_label(conf["url"]) if conf["url"] else "CoinGecko",
+                                              "cada": conf["every"]}}})
+    msg = (f"Guardado: el panel consultará la URL cada {conf['every']} s y el ASB usará ese precio."
+           if conf["url"] else "Guardado: el precio del ASB vuelve a ser el de CoinGecko.")
+    return {"ok": True, "message": msg, "price_url": {"url": conf["url"], "every": conf["every"]}}
 
 
 def retired_keys_loop():
@@ -5026,6 +5078,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, save_config(data.get("changes")))
             if path == "/api/config/raw":
                 return self._json(200, config_raw_action(data))
+            if path == "/api/precio-url":
+                return self._json(200, price_url_action(data))
             if path == "/api/withdraw":
                 return self._json(200, withdraw_action(data))
             if path == "/api/compra":

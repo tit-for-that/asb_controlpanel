@@ -37,15 +37,15 @@ En el LXC, la configuración está en `/var/lib/atomic-market/asb/config.toml` y
 
 ## Precio de ASB
 
-El panel consulta CoinGecko cada 20 minutos y escribe `coingecko-price.json` junto a `config.toml`. Tanto el archivo como una URL de precios usan este formato:
+El panel consulta CoinGecko cada 20 minutos y escribe `coingecko-price.json` junto a `config.toml`. ASB no pide precios a nadie: solo lee ese archivo. Formato:
 
 ```json
-{"sats_per_xmr": 660000, "observed_at": 1800000000}
+{"sats_per_xmr": 660000, "observed_at": 1800000000, "source": "coingecko"}
 ```
 
 El primer entero expresa satoshis por un XMR. El segundo es la hora Unix en segundos de la observación original. ASB aplica el margen del maker y admite muestras de hasta una hora por defecto, configurable con `maker.price_ticker_validity_duration_secs`. Si falta un precio válido, deja de emitir cotizaciones nuevas hasta recibirlo.
 
-Para usar un servidor propio, establece `get_price_url = "https://tu-servidor/precio.json"` dentro de `[maker]` y reinicia ASB. ASB consulta esa URL cada 30 segundos. Quita la opción para volver al archivo del panel.
+Para usar un servidor propio, pon su URL en **Configuración → Precio del ASB**: el panel la consulta (por defecto cada 15 minutos, de 10 s a 1 día; tras un fallo, a los 30 s) y escribe lo que devuelve en el mismo archivo, con `source` indicando el servidor. La URL tiene que devolver `{"sats_per_xmr": …, "observed_at": …}` (como mucho 4 KB, sin redirecciones). Va por Tor si está en marcha, salvo las direcciones de la red local. Vacía, se vuelve a CoinGecko. Las antiguas `maker.get_price_url` y `maker.time_interval_price` de `config.toml` pasan solas a ese ajuste y después se quitan del archivo.
 
 El panel reemplaza el archivo de precio de forma atómica y lo crea con permisos `0600`. ASB conserva el instante de la observación original al evaluar su caducidad. Las claves antiguas de Kraken, Bitfinex, HTX, Hyperliquid y Exolix se ignoran al leer un TOML existente.
 

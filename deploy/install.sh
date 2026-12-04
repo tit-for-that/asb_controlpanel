@@ -87,7 +87,7 @@ e1011aada4d4737ff4991531cb8b9b984490f3e56133523a0b4144eff2348378  scripts/instal
       refresh_setup=1
     fi
   done
-  asb_hash='fc321ef8e2d552e4e9a73bbb76eda63083cac9dfe0208189627a16e35a128b8f  asb'
+  asb_hash='de5d98c4f3e0702831c4e765af0b6d2af2441dd900df24027eef8b324ee4845b  asb'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
     curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.20/bin/asb-amd64.xz" -o "$tmp/asb.xz"
     xz -dc "$tmp/asb.xz" > "$tmp/asb"
