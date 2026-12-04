@@ -5,6 +5,7 @@
 #   - Crea /var/lib/atomic-market-nym, donde solo ese usuario puede dejar peticiones.
 #   - Instala atomic-market-nym.path/.service (ejecutan las peticiones) y atomic-market-nym-lockdown.service
 #     (vuelve a poner el bloqueo sin VPN al arrancar, antes de que haya red).
+#   - Instala atomic-market-nym-asb.path/.service: «asb fuera de Nym» (el panel y asb-start lo piden en asb-request).
 #   - Con --instalar, además descarga e instala ya nym-vpnd/nym-vpnc (si no, se hace desde el panel).
 # Se puede repetir: deja todo como debe estar.
 set -eu
@@ -24,6 +25,8 @@ state=/var/lib/atomic-market-nym
 install -d -m 750 -o root -g "$group" "$state"
 [ -f "$state/request" ] || install -m 660 -o root -g "$group" /dev/null "$state/request"
 chown root:"$group" "$state/request"; chmod 660 "$state/request"
+[ -f "$state/asb-request" ] || install -m 660 -o root -g "$group" /dev/null "$state/asb-request"
+chown root:"$group" "$state/asb-request"; chmod 660 "$state/asb-request"
 printf '%s\n' "$user" > "$state/user"; chmod 644 "$state/user"
 cat > /etc/systemd/system/atomic-market-nym.path <<'EOF'
 [Unit]
@@ -45,6 +48,26 @@ ExecStart=/usr/bin/python3 -I $helper request
 TimeoutStartSec=15min
 UMask=0022
 EOF
+cat > /etc/systemd/system/atomic-market-nym-asb.path <<'EOF'
+[Unit]
+Description=asb fuera de Nym (Atomic Market)
+
+[Path]
+PathChanged=/var/lib/atomic-market-nym/asb-request
+
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > /etc/systemd/system/atomic-market-nym-asb.service <<EOF
+[Unit]
+Description=Sacar el asb de Nym (Tor directo) o volver a meterlo
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I $helper asb
+TimeoutStartSec=2min
+UMask=0022
+EOF
 cat > /etc/systemd/system/atomic-market-nym-lockdown.service <<EOF
 [Unit]
 Description=Bloqueo sin VPN de Atomic Market (NymVPN)
@@ -63,6 +86,7 @@ WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
 systemctl enable --now atomic-market-nym.path >/dev/null 2>&1
+systemctl enable --now atomic-market-nym-asb.path >/dev/null 2>&1
 systemctl enable atomic-market-nym-lockdown.service >/dev/null 2>&1
 if [ "${2:-}" = --instalar ]; then
   python3 -I "$helper" install

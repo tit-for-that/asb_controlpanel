@@ -5125,6 +5125,7 @@ if __name__ == "__main__":
     threading.Thread(target=lambda: (CPX.ensure_bin(HERE), time.sleep(45), COMPRA.supervise()), daemon=True).start()
     threading.Thread(target=btc_loop, daemon=True).start()
     threading.Thread(target=NYM.setup_loop, daemon=True).start()  # Red → Nym: ayudante root vía el actualizador
+    threading.Thread(target=NYM.asb_loop, daemon=True).start()  # Red → Nym: «asb fuera de Nym» al día
     if PUBLIC_PORT:
         threading.Thread(target=public_server, daemon=True).start()
     httpd = ThreadingHTTPServer((BIND, TLS_PORT), Handler)

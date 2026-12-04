@@ -99,10 +99,13 @@ class Base(unittest.TestCase):
         self.tun = self.dir / "tun"
         self.tun.write_text("")
         for name, value in (("NYMVPNC", str(self.bin)), ("STATE", self.state), ("TUN", self.tun),
-                            ("SETTINGS", self.dir / "nym.json"), ("UPDATER", self.dir / "updater")):
+                            ("SETTINGS", self.dir / "nym.json"), ("UPDATER", self.dir / "updater"),
+                            ("PROC", self.dir / "proc")):
             self.enterContext(patch.object(N, name, value))
         (self.dir / "updater").mkdir()
+        (self.dir / "proc").mkdir()
         self.enterContext(patch.dict(N._setup, t=0.0))
+        self.enterContext(patch.dict(N._asb, t=0.0))
         N._gw_cache.clear()
         self.fake({})
 
@@ -155,8 +158,8 @@ class ParseTests(unittest.TestCase):
 class PanelTests(Base):
     def test_defaults_allow_lan_and_kill_switch(self):
         s = N.settings()
-        self.assertEqual((s["mode"], s["entry"], s["exit"], s["allow_lan"], s["killswitch"], s["enabled"]),
-                         ("dvpn", "", "", True, True, False))
+        self.assertEqual((s["mode"], s["entry"], s["exit"], s["allow_lan"], s["killswitch"], s["asb_direct"],
+                          s["enabled"]), ("dvpn", "", "", True, True, True, False))
         (self.dir / "nym.json").write_text('{"allow_lan": "no", "mode": "mixnet"}')  # tipos raros: se ignoran
         self.assertEqual((N.settings()["allow_lan"], N.settings()["mode"]), (True, "mixnet"))
 
@@ -507,6 +510,188 @@ class AutoSetupTests(Base):
             N.setup_loop((1, 2, 3))
         self.assertEqual(calls, [1, 2])
         self.assertEqual(self.upd.read_text(), "nym\n")
+
+
+def fake_proc(root, pid, argv, cgroup, uid_ok=True):
+    d = Path(root) / str(pid)
+    d.mkdir(parents=True)
+    (d / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
+    (d / "cgroup").write_text(f"0::/{cgroup}\n")
+    return d
+
+
+class AsbHelperTests(unittest.TestCase):
+    """Ayudante root: «asb fuera de Nym» con /proc, cgroups y nft falsos."""
+
+    def setUp(self):
+        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.st, self.proc, self.cg = self.dir / "state", self.dir / "proc", self.dir / "cgroup"
+        for d in (self.st, self.proc, self.cg / "system.slice/atomic-market.service"):
+            d.mkdir(parents=True)
+        (self.st / "user").write_text("atomic-market\n")
+        for name, value in (("STATE", self.st), ("PROC", self.proc), ("CGROOT", self.cg)):
+            self.enterContext(patch.object(H, name, value))
+        self.enterContext(patch.object(H.pwd, "getpwnam", return_value=type("P", (), {"pw_uid": os.getuid()})()))
+        self.enterContext(patch.object(H.shutil, "which", return_value="/usr/sbin/nft"))
+        self.cmds, self.inputs, self.nym_table = [], [], None
+        self.enterContext(patch.object(H, "run", self.fake_run))
+
+    def fake_run(self, cmd, check=True, timeout=120, input=None, **kw):
+        self.cmds.append(cmd)
+        if input is not None:
+            self.inputs.append(input)
+        if cmd[:4] == ["nft", "list", "table", "inet"]:
+            code, out = (1, "") if self.nym_table is None else (0, self.nym_table)
+        else:
+            code, out = 0, ""
+        return type("R", (), {"returncode": code, "stdout": out, "stderr": ""})()
+
+    def report(self):
+        return json.loads((self.st / "asb-direct.json").read_text())
+
+    def test_is_asb(self):
+        self.assertTrue(H.is_asb(["/usr/local/bin/asb", "--config", "c.toml", "start", "--rpc-bind-port", "9944"]))
+        self.assertTrue(H.is_asb(["/bin/sh", "/opt/atomic-market/deploy/asb-start"]))
+        for argv in ([], ["/usr/local/bin/asb", "export-bitcoin-wallet"], ["python3", "asb-start"],
+                     ["/bin/sh", "-c", "deploy/asb-start; rm -rf /"], ["/usr/bin/basb", "start"]):
+            self.assertFalse(H.is_asb(argv), argv)
+
+    def test_rules_mark_with_nym_fwmark_except_dns_and_loopback(self):
+        rules = H.asb_rules(["system.slice/atomic-market.service/asb-direct"])
+        for want in ("type route hook output priority -160", 'oifname "lo" return',
+                     "meta l4proto { tcp, udp } th dport 53 return", f"delete table inet {H.ASB_TABLE}",
+                     'socket cgroupv2 level 3 "system.slice/atomic-market.service/asb-direct" meta mark set 0x14d',
+                     'socket cgroupv2 level 9 "system.slice/atomic-market.service/asb-direct" meta mark set 0x14d'):
+            self.assertIn(want, rules)
+        self.assertNotIn("level 2 ", rules)
+        self.assertIn("meta mark 0x14d accept", H.LOCKDOWN_RULES)
+        ks = H.LOCKDOWN_RULES
+        self.assertLess(ks.index("meta mark 0x14d accept"), ks.index("counter drop"))
+
+    def test_on_moves_the_asb_and_loads_the_marks(self):
+        fake_proc(self.proc, 4321, ["/usr/local/bin/asb", "--config", "x", "start"], "system.slice/atomic-market.service")
+        fake_proc(self.proc, 99, ["/usr/bin/python3", "firstboot.py"], "system.slice/atomic-market.service")
+        (self.st / "lockdown").write_text("1\n")
+        self.nym_table = ("table inet nym {\n chain mangle {\n  meta mark 0x0000014d ct mark set 0x00000f42\n }\n"
+                          " chain output {\n  ct mark 0x00000f42 accept\n }\n}\n")
+        (self.st / "asb-request").write_text('{"on": true}')
+        msg = H.asb_request()
+        self.assertIn("aplicado", msg)
+        self.assertEqual((self.st / "asb_direct").read_text(), "1\n")
+        target = self.cg / "system.slice/atomic-market.service/asb-direct"
+        self.assertEqual((target / "cgroup.procs").read_text(), "4321")
+        self.assertIn(["nft", "-f", "-"], self.cmds)
+        self.assertIn('"system.slice/atomic-market.service/asb-direct"', self.inputs[0])
+        self.assertIn("meta mark 0x14d accept", self.inputs[-1])  # el bloqueo se vuelve a poner con la marca
+        rep = self.report()
+        self.assertEqual((rep["on"], rep["pids"], rep["nym_split"], rep["applied"]), (True, [4321], True, True))
+
+    def test_already_in_its_cgroup_is_not_moved_again(self):
+        fake_proc(self.proc, 7, ["/bin/sh", "/opt/atomic-market/deploy/asb-start"],
+                  "system.slice/atomic-market.service/asb-direct")
+        (self.cg / "system.slice/atomic-market.service/asb-direct").mkdir()
+        (self.st / "asb_direct").write_text("1\n")
+        H.asb_sync()
+        self.assertFalse((self.cg / "system.slice/atomic-market.service/asb-direct/cgroup.procs").exists())
+        self.assertEqual(self.report()["cgroups"], ["system.slice/atomic-market.service/asb-direct"])
+        self.assertIsNone(self.report()["nym_split"])  # Nym desconectado: sin su tabla
+
+    def test_without_nym_split_tunnel_nothing_is_marked(self):
+        fake_proc(self.proc, 5, ["/usr/local/bin/asb", "start"], "system.slice/asb.service")
+        (self.cg / "system.slice/asb.service").mkdir()
+        self.nym_table = "table inet nym {\n chain output {\n  oifname \"nym0\" accept\n }\n}\n"
+        (self.st / "asb_direct").write_text("1\n")
+        self.assertIn("túnel dividido", H.asb_sync())
+        self.assertEqual(self.inputs, [])
+        self.assertIn(["nft", "delete", "table", "inet", H.ASB_TABLE], self.cmds)
+        self.assertEqual((self.report()["nym_split"], self.report()["applied"]), (False, False))
+
+    def test_off_removes_the_table(self):
+        (self.st / "asb_direct").write_text("1\n")
+        (self.st / "asb-request").write_text('{"on": false}')
+        H.asb_request()
+        self.assertEqual((self.st / "asb_direct").read_text(), "0\n")
+        self.assertEqual(self.cmds, [["nft", "delete", "table", "inet", H.ASB_TABLE]])
+        self.assertFalse(self.report()["on"])
+
+    def test_bad_request_keeps_the_flag_and_odd_cgroup_paths_are_refused(self):
+        (self.st / "asb_direct").write_text("0\n")
+        (self.st / "asb-request").write_text('{"on": "yes"}')
+        H.asb_request()
+        self.assertEqual((self.st / "asb_direct").read_text(), "0\n")
+        fake_proc(self.proc, 8, ["/usr/local/bin/asb", "start"], 'system.slice/a"b.service')
+        (self.st / "asb_direct").write_text("1\n")
+        with self.assertRaises(ValueError):
+            H.asb_sync()
+        self.assertEqual(self.inputs, [])
+        self.assertTrue(self.report()["errors"])
+
+    def test_boot_with_the_option_on(self):
+        (self.st / "asb_direct").write_text("1\n")
+        H.boot()
+        self.assertFalse(self.report()["applied"])  # el asb aún no corre
+
+
+class AsbPanelTests(Base):
+    """Panel: la casilla «asb fuera de Nym» (por defecto activada) y su vigilancia."""
+
+    def setUp(self):
+        super().setUp()
+        (self.state / "asb-request").write_text("")
+
+    def asb_req(self):
+        return json.loads((self.state / "asb-request").read_text())
+
+    def test_connect_asks_for_asb_direct_by_default(self):
+        self.fake({"out": {"status": "State: Disconnected"}})
+        N.act({"action": "connect"})
+        self.assertEqual(self.asb_req()["on"], True)
+
+    def test_disconnect_and_unchecking_put_it_back(self):
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True)))
+        (self.state / "asb_direct").write_text("1\n")
+        self.fake({"out": {"status": STATUS_WG}})
+        N.act({"action": "config", "asb_direct": False})
+        self.assertEqual(self.asb_req()["on"], False)
+        self.assertFalse(N.settings()["asb_direct"])
+        (self.state / "asb-request").write_text("")
+        N.act({"action": "disconnect"})
+        self.assertEqual(self.asb_req()["on"], False)
+
+    def test_not_enabled_never_asks(self):
+        N.act({"action": "config", "asb_direct": True})
+        self.assertEqual((self.state / "asb-request").read_text(), "")
+        self.assertFalse(N.asb_check(now=1e9))
+
+    def test_watch_reapplies_when_the_asb_restarted_outside_its_cgroup(self):
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True)))
+        (self.state / "asb_direct").write_text("1\n")
+        (self.state / "asb-direct.json").write_text(json.dumps({"t": 1e9, "nym_split": True}))
+        fake_proc(self.dir / "proc", 50, ["/usr/local/bin/asb", "start"], "system.slice/asb.service/asb-direct")
+        self.assertFalse(N.asb_check(now=1e9 + 100))
+        self.assertTrue(N.state()["asb"]["direct"])
+        fake_proc(self.dir / "proc", 51, ["/usr/local/bin/asb", "start"], "system.slice/asb.service")
+        self.assertTrue(N.asb_check(now=1e9 + 200))
+        self.assertEqual(self.asb_req()["on"], True)
+        self.assertFalse(N.asb_check(now=1e9 + 230))  # como mucho una vez por minuto
+
+    def test_watch_checks_nym_split_once_connected(self):
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True)))
+        (self.state / "asb_direct").write_text("1\n")
+        (self.state / "asb-direct.json").write_text(json.dumps({"t": 1000, "nym_split": None}))
+        self.assertFalse(N.asb_check(now=2000, connected=False))
+        self.assertTrue(N.asb_check(now=2000, connected=True))
+
+    def test_watch_turns_it_off_when_settings_say_so(self):
+        (self.state / "asb_direct").write_text("1\n")
+        self.assertTrue(N.asb_check(now=1e9))
+        self.assertEqual(self.asb_req()["on"], False)
+
+    def test_page_has_the_checkbox(self):
+        html = (ROOT / "panel" / "conexiones.html").read_text()
+        self.assertIn('id="nym-asb"', html)
+        self.assertIn("asb_direct: f.asb_direct", html)
+        self.assertIn("asb fuera de Nym (Tor directo)", html)
 
 
 class PolicyTests(unittest.TestCase):

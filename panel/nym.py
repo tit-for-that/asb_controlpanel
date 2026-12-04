@@ -5,8 +5,10 @@ nym-vpnd deja pasar a root y a los usuarios del grupo nym-vpn, y el ayudante roo
 usuario del panel. Lo que necesita root de verdad (instalar los binarios y el bloqueo con nftables) se pide al
 ayudante (scripts/nym-helper.py) escribiendo en /var/lib/atomic-market-nym/request.
 
-Valores por defecto: dVPN (2 saltos WireGuard), entrada y salida al azar, red local permitida (bypass LAN) y
-bloqueo sin VPN (kill switch) activado.
+Valores por defecto: dVPN (2 saltos WireGuard), entrada y salida al azar, red local permitida (bypass LAN),
+bloqueo sin VPN (kill switch) activado y «asb fuera de Nym» activado: el asb (que solo usa Tor y la red local) sale
+directo y el resto del servidor por Nym. Eso lo hace el ayudante root con un cgroup para el asb y la marca de «fuera
+del túnel» de nym-vpnd (ver scripts/nym-helper.py); se pide en /var/lib/atomic-market-nym/asb-request.
 
 La frase de recuperación solo pasa por la memoria: nym-vpnc la recibe como argumento (no admite otra vía) y la
 guarda nym-vpnd en su propio almacén de root. Para borrar otro dispositivo de la cuenta se vuelve a pedir: con
@@ -32,10 +34,12 @@ NYMVPNC = os.environ.get("NYM_VPNC", "/usr/local/bin/nym-vpnc")
 STATE = Path(os.environ.get("NYM_STATE", "/var/lib/atomic-market-nym"))
 UPDATER = Path(os.environ.get("NYM_UPDATER", "/var/lib/atomic-market-updater"))
 TUN = Path(os.environ.get("NYM_TUN", "/dev/net/tun"))
+PROC = Path(os.environ.get("NYM_PROC", "/proc"))
 SETTINGS = HERE / "nym.json"
 API = "https://nymvpn.com/api/public/v1"
 VERSION = "2026.17.0"
-DEFAULTS = {"mode": "dvpn", "entry": "", "exit": "", "allow_lan": True, "killswitch": True, "enabled": False}
+DEFAULTS = {"mode": "dvpn", "entry": "", "exit": "", "allow_lan": True, "killswitch": True, "asb_direct": True,
+            "enabled": False}
 ENV = {"LC_ALL": "C", "LANG": "C", "PATH": "/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "NO_COLOR": "1"}
 CC = re.compile(r"[A-Z]{2}")
 NODE = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,64}")
@@ -43,6 +47,7 @@ WORDS = (12, 15, 18, 21, 24)
 _lock = threading.Lock()
 _gw_cache = {}
 _setup = {"t": 0.0}
+_asb = {"t": 0.0}
 
 
 class NymError(Exception):
@@ -300,13 +305,119 @@ def installed_version():
         return None
 
 
+# ------------------------------------------------------------ asb fuera de Nym ---
+def asb_ready():
+    return os.access(STATE / "asb-request", os.W_OK)
+
+
+def asb_applied():
+    try:
+        return (STATE / "asb_direct").read_text().strip() == "1"
+    except OSError:
+        return False
+
+
+def asb_report():
+    try:
+        r = json.loads((STATE / "asb-direct.json").read_text())
+        return r if isinstance(r, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def asb_want(s=None):
+    s = s or settings()
+    return s["enabled"] and s["asb_direct"]
+
+
+def ask_asb(on):
+    """Pide al ayudante que saque el asb de Nym (o lo vuelva a meter). Sin ayudante no hace nada."""
+    if not asb_ready():
+        return False
+    (STATE / "asb-request").write_text(json.dumps({"on": bool(on), "t": int(time.time())}) + "\n")
+    _asb["t"] = time.time()
+    return True
+
+
+def is_asb(argv):
+    """Igual que en el ayudante: el asb («asb … start») o asb-start antes de su exec."""
+    if not argv:
+        return False
+    if os.path.basename(argv[0]) == "asb" and "start" in argv[1:]:
+        return True
+    return (os.path.basename(argv[0]) in ("sh", "dash", "bash") and len(argv) > 1
+            and argv[1].endswith("/deploy/asb-start"))
+
+
+def asb_procs():
+    """[(pid, ¿en el cgroup asb-direct?)] de los procesos del asb de este usuario."""
+    out = []
+    try:
+        entries = list(PROC.iterdir())
+    except OSError:
+        return out
+    for d in entries:
+        if not d.name.isdigit():
+            continue
+        try:
+            if d.stat().st_uid != os.getuid():
+                continue
+            argv = [a.decode(errors="replace") for a in (d / "cmdline").read_bytes().split(b"\0") if a]
+            if not is_asb(argv):
+                continue
+            cg = next((ln[3:].strip() for ln in (d / "cgroup").read_text().splitlines() if ln.startswith("0::")), "")
+        except OSError:
+            continue
+        out.append((int(d.name), os.path.basename(cg) == "asb-direct"))
+    return out
+
+
+def asb_check(now=None, connected=None):
+    """Vigilancia (cada minuto): que el ayudante tenga lo que pide la configuración, que el asb esté en su cgroup
+    (p. ej. tras reiniciarlo en una instalación con systemd, donde no hay asb-start) y que se haya comprobado el
+    túnel dividido de nym-vpnd con Nym conectado. Como mucho una petición por minuto."""
+    now = time.time() if now is None else now
+    if not asb_ready() or now - _asb["t"] < 60:
+        return False
+    want = asb_want()
+    need = want != asb_applied()
+    if want and not need:
+        need = any(not direct for _, direct in asb_procs())
+    if want and not need:
+        rep = asb_report()
+        if rep.get("nym_split") is not True:
+            if connected is None:
+                code, out = vpnc("status", timeout=6)
+                connected = not code and parse_status(out)["state"] == "connected"
+            need = connected and now - rep.get("t", 0) > (60 if rep.get("nym_split") is None else 600)
+    if not need:
+        return False
+    return ask_asb(want)
+
+
+def asb_loop(every=60):
+    while True:
+        time.sleep(every)
+        try:
+            asb_check()
+        except Exception as exc:  # noqa: BLE001 - la vigilancia no debe morir
+            print(f"Nym (asb fuera de Nym): {exc}", flush=True)
+
+
+def asb_state(s):
+    rep = asb_report()
+    procs = asb_procs()
+    return {"ready": asb_ready(), "want": asb_want(s), "applied": asb_applied(), "report": rep,
+            "running": bool(procs), "direct": bool(procs) and all(d for _, d in procs)}
+
+
 # -------------------------------------------------------------------- estado ---
 def state():
     s = settings()
     d = {"settings": s, "defaults": DEFAULTS, "helper": helper_ready(), "job": helper_job(),
          "tun": tun_ok(), "docker": Path("/.dockerenv").exists(), "version": VERSION,
          "installed": os.path.exists(NYMVPNC), "installed_version": installed_version(),
-         "lockdown": lockdown_applied(), "daemon": False, "auto_setup": auto_setup()}
+         "lockdown": lockdown_applied(), "daemon": False, "auto_setup": auto_setup(), "asb": asb_state(s)}
     if not d["helper"] and not d["docker"]:
         ask_setup()
         report = setup_report()
@@ -394,7 +505,8 @@ def config(data):
     new = dict(s, mode=mode, entry=check_point(data.get("entry", s["entry"]), "Entrada"),
                exit=check_point(data.get("exit", s["exit"]), "Salida"),
                allow_lan=bool(data.get("allow_lan", s["allow_lan"])),
-               killswitch=bool(data.get("killswitch", s["killswitch"])))
+               killswitch=bool(data.get("killswitch", s["killswitch"])),
+               asb_direct=bool(data.get("asb_direct", s["asb_direct"])))
     msgs = []
     if os.path.exists(NYMVPNC) and not vpnc("status", timeout=6)[0]:
         apply_config(new)
@@ -407,6 +519,8 @@ def config(data):
     if new["enabled"] and new["killswitch"] != lockdown_applied():
         ask_helper("lockdown", on=new["killswitch"])
     save_settings(new)
+    if asb_want(new) != asb_applied():
+        ask_asb(asb_want(new))
     return {"ok": True, "message": " ".join(["Configuración guardada."] + msgs)}
 
 
@@ -422,6 +536,7 @@ def connect():
         ask_helper("lockdown", on=True)
     must("connect", timeout=20)
     save_settings(dict(s, enabled=True))
+    ask_asb(s["asb_direct"])
     return {"ok": True, "message": "Conectando a Nym…"}
 
 
@@ -433,6 +548,8 @@ def disconnect():
     if lockdown_applied():
         ask_helper("lockdown", on=False)
     save_settings(dict(s, enabled=False))
+    if asb_applied():
+        ask_asb(False)
     return {"ok": True, "message": "Nym desconectado: el servidor vuelve a salir directamente a internet."}
 
 

@@ -546,6 +546,18 @@ function pointSelect(id, side, value) {
   </select>`;
 }
 
+function asbTxt(d) {
+  const a = d.asb || {}, rep = a.report || {};
+  if (!a.ready) return '<span class="sub">sin el ayudante de Nym</span>';
+  if (!a.want) return '<span class="sub">no (el asb sale por Nym)</span>';
+  if (!a.applied) return '<span class="sub">aplicando…</span>';
+  if ((rep.errors || []).length) return '<span class="lvl-ERROR">' + esc(rep.errors.join("; ")) + "</span>";
+  if (rep.nym_split === false) return '<span class="lvl-ERROR">no disponible: nym-vpnd no tiene activo su túnel dividido en este equipo, así que el asb sigue dentro de Nym</span>';
+  if (!a.running) return '<span class="sub">sí; se aplica cuando arranque el asb</span>';
+  if (!a.direct) return '<span class="sub">aplicando al proceso del asb…</span>';
+  return '<span class="pill ok">activo</span> <span class="sub">Tor del asb directo</span>';
+}
+
 function nymStatusCard() {
   const d = NS;
   if (!d) return `<section class="card"><h2>Estado</h2><p class="empty">${nymErr ? "No se pudo cargar: " + esc(nymErr) : "Cargando…"}</p></section>`;
@@ -574,6 +586,7 @@ function nymStatusCard() {
       <dt>IP pública</dt><dd>${NF ? (NF.ipv4 && NF.ipv4.ip ? `<span class="mono">${esc(NF.ipv4.ip)}</span> <span class="sub">${esc(NF.ipv4.isp || "")} ${place(NF.ipv4)}</span>` : '<span class="sub">no disponible</span>') : '<span class="sub">sin comprobar</span>'}
         <div><button class="btn" data-nact="ip"${nymBusy === "ip" ? " disabled" : ""}>${nymBusy === "ip" ? "Comprobando…" : "Comprobar IP"}</button></div></dd>
       <dt>Bloqueo sin VPN</dt><dd>${d.lockdown ? '<span class="pill ok">activo</span>' : '<span class="sub">no aplicado</span>'}</dd>
+      <dt>asb fuera de Nym</dt><dd>${asbTxt(d)}</dd>
       <dt>Cliente</dt><dd>${ver ? esc(ver) : '<span class="sub">no instalado</span>'}${upd ? ` <span class="sub">(disponible ${esc(d.version)})</span>` : ""}
         ${job.phase ? `<div class="sub">${job.phase === "error" ? '<span class="lvl-ERROR">' + esc(job.message) + "</span>" : esc(job.message)}</div>` : ""}</dd>
     </dl>
@@ -601,10 +614,12 @@ function nymConfigCard() {
     <label class="opt"><input type="checkbox" id="nym-lan"${s.allow_lan ? " checked" : ""}><span><b>Permitir la red local (bypass LAN)</b>
       <div class="sub">La red local no pasa por Nym: el panel, Proxmox y los nodos de la red local (Electrum, Monero) siguen accesibles.</div></span></label>
     <label class="opt"><input type="checkbox" id="nym-ks"${s.killswitch ? " checked" : ""}><span><b>Bloquear sin VPN (kill switch)</b>
-      <div class="sub">Mientras Nym está activado, el ASB y el panel solo salen a internet por el túnel: si Nym se cae o tarda en conectar, se quedan sin internet en vez de salir por tu IP. La red local queda fuera del bloqueo. Lo de root (el propio Nym, apt) no se bloquea.</div></span></label>
+      <div class="sub">Mientras Nym está activado, el panel (y el ASB si no lo sacas de Nym) solo salen a internet por el túnel: si Nym se cae o tarda en conectar, se quedan sin internet en vez de salir por tu IP. La red local queda fuera del bloqueo. Lo de root (el propio Nym, apt) no se bloquea.</div></span></label>
+    <label class="opt"><input type="checkbox" id="nym-asb"${s.asb_direct ? " checked" : ""}${d.asb && !d.asb.ready ? " disabled" : ""}><span><b>asb fuera de Nym (Tor directo)</b>
+      <div class="sub">El Tor del asb sale directo por tu conexión; el resto del servidor (panel, compra de XMR, sistema) sigue por Nym. El asb solo usa Tor y la red local, así que las contrapartes siguen sin ver tu IP, y Tor va más rápido y estable que metido dentro de Nym.</div></span></label>
     <div class="bar"><button class="btn primary" data-nact="config"${nymBusy ? " disabled" : ""}>Guardar</button>
-      <span class="sub">Por defecto: dVPN, entrada y salida al azar, red local permitida y bloqueo activado.</span></div>
-    <p class="note">El ASB usa además su propio Tor (arti): con Nym, Tor se conecta a través del túnel. Si eliges Mixnet, Tor y el ASB irán bastante más lentos.</p></section>`;
+      <span class="sub">Por defecto: dVPN, entrada y salida al azar, red local permitida, bloqueo activado y asb fuera de Nym.</span></div>
+    <p class="note">El ASB usa su propio Tor (arti). Con «asb fuera de Nym», Tor se conecta directo; sin ella, a través del túnel (y con Mixnet, Tor y el ASB irán bastante más lentos).</p></section>`;
 }
 
 function nymAccountCard() {
@@ -648,7 +663,7 @@ function nymDevicesCard() {
 
 function renderNym() {
   const msg = nymMsg ? `<section class="card wide"><div class="msg${nymMsg.err ? " err" : ""}">${esc(nymMsg.text)}</div></section>` : "";
-  $("#v-nym").innerHTML = `<section class="card wide notice">Nym cifra y enruta por su red <b>todo el tráfico de internet de este servidor</b> (ASB, Tor, panel, actualizaciones). Con «Permitir la red local», la red local sigue directa: el panel, Proxmox y tus nodos de la LAN no se ven afectados.</section>`
+  $("#v-nym").innerHTML = `<section class="card wide notice">Nym cifra y enruta por su red <b>todo el tráfico de internet de este servidor</b> (panel, actualizaciones y, si no lo sacas de Nym, el Tor del ASB). Con «Permitir la red local», la red local sigue directa: el panel, Proxmox y tus nodos de la LAN no se ven afectados.</section>`
     + msg + `<div class="twocol">${nymStatusCard()}${nymConfigCard()}</div><div class="twocol">${nymAccountCard()}</div>` + nymDevicesCard();
   if (view() === "nym") $("#meta").textContent = NS ? `Estado leído ${new Date().toLocaleTimeString("es-ES")}` : "Cargando…";
 }
@@ -724,7 +739,7 @@ $("#v-nym").addEventListener("click", async (e) => {
   if (a === "disconnect") { if (!confirm("¿Desconectar Nym? El servidor volverá a salir a internet directamente, con su IP, y se quita el bloqueo sin VPN.")) return; }
   else if (a === "config") {
     const f = nymDraft();
-    body = { action: "config", mode: f.mode, entry: f.entry, exit: f.exit, allow_lan: f.allow_lan, killswitch: f.killswitch };
+    body = { action: "config", mode: f.mode, entry: f.entry, exit: f.exit, allow_lan: f.allow_lan, killswitch: f.killswitch, asb_direct: f.asb_direct };
     if (!body.allow_lan && !confirm("Sin «Permitir la red local», con Nym conectado no llegarás al panel desde la LAN ni a los nodos de tu red. ¿Seguro?")) return;
   } else if (a === "login") {
     const ph = $("#nym-phrase").value.trim();
@@ -748,7 +763,7 @@ $("#v-nym").addEventListener("click", async (e) => {
   if (a === "delete" || a === "login" || a === "logout") loadNymAccount();
 });
 const nymDraft = () => ({ ...NS.settings, mode: $("#nym-mode-mixnet").checked ? "mixnet" : "dvpn", entry: $("#nym-entry").value,
-  exit: $("#nym-exit").value, allow_lan: $("#nym-lan").checked, killswitch: $("#nym-ks").checked });
+  exit: $("#nym-exit").value, allow_lan: $("#nym-lan").checked, killswitch: $("#nym-ks").checked, asb_direct: $("#nym-asb").checked });
 $("#v-nym").addEventListener("change", (e) => {
   if (!NS || !$("#nym-entry")) return;
   ND = nymDraft();

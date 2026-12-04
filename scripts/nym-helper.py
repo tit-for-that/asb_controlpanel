@@ -8,12 +8,19 @@ ejecuta este programa como root. Solo hay dos acciones y ningún argumento libre
 - lockdown: activa o quita el bloqueo («kill switch») de nftables: con él, el tráfico de los usuarios que no son
   root (el ASB y el panel) solo sale por el túnel de Nym o a la red local. Se vuelve a aplicar al arrancar.
 
-Uso: nym-helper.py request | install | boot
+«asb fuera de Nym» (petición aparte en /var/lib/atomic-market-nym/asb-request, otra unidad .path): el proceso del
+asb pasa a un cgroup hijo «asb-direct» del suyo y una tabla de nftables marca sus paquetes con 0x14d, la marca de
+nym-vpnd para el tráfico que no va por el túnel (TUNNEL_FWMARK). Con esa marca, las reglas de nym-vpnd lo mandan por
+la tabla main (`not fwmark 0x14d lookup 0x14d`) y su cortafuegos lo deja salir como túnel dividido (lo pasa a
+ct mark 0xf42, lo acepta y le hace masquerade). Así el Tor del asb sale directo y el resto del servidor sigue en Nym.
+
+Uso: nym-helper.py request | asb | install | boot
 """
 import hashlib
 import json
 import os
 from pathlib import Path
+import pwd
 import re
 import shutil
 import subprocess
@@ -34,6 +41,12 @@ UNIT = Path(os.environ.get("NYM_HELPER_UNIT", "/etc/systemd/system/nym-vpnd.serv
 TUN = Path(os.environ.get("NYM_HELPER_TUN", "/dev/net/tun"))
 GROUP = "nym-vpn"
 TABLE = "atomic_market_nym"
+ASB_TABLE = "atomic_market_asb"
+NYM_FWMARK = 0x14d  # TUNNEL_FWMARK de nym-vpnd 2026.17 (nym-firewall-config)
+NYM_SPLIT_MARK = "0x00000f42"  # SPLIT_TUNNEL_MARK: ct mark que nym-vpnd pone al tráfico que sale fuera del túnel
+ASB_CG = "asb-direct"
+CGROOT = Path(os.environ.get("NYM_HELPER_CGROUP", "/sys/fs/cgroup"))
+PROC = Path(os.environ.get("NYM_HELPER_PROC", "/proc"))
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 
 UNIT_TEXT = f"""[Unit]
@@ -58,7 +71,8 @@ TUN_HELP = ("Falta el dispositivo /dev/net/tun. En un LXC de Proxmox hay que pas
             "«lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file» "
             "(o, en Proxmox 8.1 o posterior, «dev0: /dev/net/tun») y reinicia el LXC.")
 
-# Bloqueo: lo de root (nym-vpnd, apt) sale siempre; el resto, solo por el túnel (tun*/nym*) o a la red local.
+# Bloqueo: lo de root (nym-vpnd, apt) sale siempre; el resto, solo por el túnel (tun*/nym*), a la red local o, si
+# lleva la marca de fuera del túnel (el asb con «asb fuera de Nym»), directo.
 LOCKDOWN_RULES = f"""table inet {TABLE}
 delete table inet {TABLE}
 table inet {TABLE} {{
@@ -68,6 +82,7 @@ table inet {TABLE} {{
     meta skuid 0 accept
     oifname "tun*" accept
     oifname "nym*" accept
+    meta mark {NYM_FWMARK:#x} accept
     ip daddr {{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255 }} accept
     ip6 daddr {{ fe80::/10, fc00::/7, ff00::/8 }} accept
     counter drop
@@ -213,13 +228,170 @@ def lockdown(on):
             if on else "Bloqueo sin VPN desactivado.")
 
 
-def boot():
+def flag(name):
     try:
-        on = (STATE / "lockdown").read_text().strip() == "1"
+        return (STATE / name).read_text().strip() == "1"
     except OSError:
-        on = False
-    if on:
+        return False
+
+
+def set_flag(name, on):
+    (STATE / name).write_text("1\n" if on else "0\n")
+    (STATE / name).chmod(0o644)
+
+
+# ------------------------------------------------------------ asb fuera de Nym ---
+def is_asb(argv):
+    """El asb («asb … start …») o su lanzador del paquete del LXC («sh …/deploy/asb-start»)."""
+    if not argv:
+        return False
+    if os.path.basename(argv[0]) == "asb" and "start" in argv[1:]:
+        return True
+    return (os.path.basename(argv[0]) in ("sh", "dash", "bash") and len(argv) > 1
+            and argv[1].endswith("/deploy/asb-start"))
+
+
+def find_asb(uid):
+    """PIDs del asb (y de asb-start antes de su exec) que corren con el usuario del panel."""
+    pids = []
+    for d in PROC.iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            if d.stat().st_uid != uid:
+                continue
+            argv = (d / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if is_asb([a.decode(errors="replace") for a in argv if a]):
+            pids.append(int(d.name))
+    return sorted(pids)
+
+
+def cgroup_of(pid):
+    for line in (PROC / str(pid) / "cgroup").read_text().splitlines():
+        if line.startswith("0::"):
+            return line[3:].strip("/")
+    raise ValueError("Sin cgroup v2 (hace falta el modo unificado de cgroups).")
+
+
+def move_asb(pid):
+    """Pasa el proceso a un cgroup hijo «asb-direct» del suyo (systemd lo sigue parando con su unidad)."""
+    cg = cgroup_of(pid)
+    target = cg if os.path.basename(cg) == ASB_CG else f"{cg}/{ASB_CG}".lstrip("/")
+    if not re.fullmatch(r"[A-Za-z0-9_.@:/-]{1,400}", target) or ".." in target.split("/"):
+        raise ValueError(f"Ruta de cgroup no admitida: {target[:120]}")
+    path = CGROOT / target
+    path.mkdir(exist_ok=True)
+    if cg != target:
+        (path / "cgroup.procs").write_text(str(pid))
+    return target
+
+
+def asb_rules(cgroups):
+    """Marca 0x14d para lo que sale de los cgroups del asb. El DNS no se marca: va por el túnel como el resto
+    (el cortafuegos de nym-vpnd no deja DNS fuera del túnel). El nivel de `socket cgroupv2` es el de la ruta vista
+    desde este cgroup namespace (LXC), pero los kernels sin el arreglo para namespaces cuentan desde la raíz real:
+    se ponen varios niveles; como se compara el inode exacto, solo coincide el bueno."""
+    lines = []
+    for cg in cgroups:
+        depth = len(cg.split("/"))
+        for level in range(depth, depth + 7):
+            lines.append(f'    socket cgroupv2 level {level} "{cg}" meta mark set {NYM_FWMARK:#x}')
+    body = "\n".join(lines)
+    return f"""table inet {ASB_TABLE}
+delete table inet {ASB_TABLE}
+table inet {ASB_TABLE} {{
+  chain output {{
+    type route hook output priority -160; policy accept;
+    oifname "lo" return
+    meta l4proto {{ tcp, udp }} th dport 53 return
+{body}
+  }}
+}}
+"""
+
+
+def nym_split():
+    """¿Deja salir nym-vpnd el tráfico con la marca 0x14d? None si su tabla no está (desconectado)."""
+    if not shutil.which("nft", path=ENV["PATH"]):
+        return None
+    r = run(["nft", "list", "table", "inet", "nym"], check=False, timeout=20)
+    if r.returncode:
+        return None
+    lines = [ln.strip() for ln in r.stdout.splitlines()]
+    # La regla que pasa la marca del socket (SO_MARK) a ct mark y la que acepta ese ct mark: solo las pone si su
+    # túnel dividido funciona (cgroup creado y nftables con `socket cgroupv2`).
+    bridge = any(ln.startswith(f"meta mark 0x{NYM_FWMARK:08x} ct mark set {NYM_SPLIT_MARK}") for ln in lines)
+    accept = any(ln.startswith(f"ct mark {NYM_SPLIT_MARK} accept") for ln in lines)
+    return bridge and accept
+
+
+def asb_report(**data):
+    tmp = STATE / "asb-direct.tmp"
+    tmp.write_text(json.dumps({"t": int(time.time()), **data}))
+    tmp.chmod(0o644)
+    tmp.replace(STATE / "asb-direct.json")
+
+
+def asb_sync():
+    if not flag("asb_direct"):
+        if shutil.which("nft", path=ENV["PATH"]):
+            run(["nft", "delete", "table", "inet", ASB_TABLE], check=False)
+        asb_report(on=False)
+        return "asb fuera de Nym desactivado: el asb vuelve a salir por Nym."
+    ensure_nft()
+    uid = pwd.getpwnam(panel_user()).pw_uid
+    cgroups, pids, errors = set(), [], []
+    for pid in find_asb(uid):
+        try:
+            cgroups.add(move_asb(pid))
+            pids.append(pid)
+        except (OSError, ValueError) as exc:
+            errors.append(f"{pid}: {exc}"[:200])
+    split = nym_split()
+    if cgroups and split is not False:
+        run(["nft", "-f", "-"], input=asb_rules(sorted(cgroups)))
+    else:
+        # Sin el túnel dividido de nym-vpnd (p. ej. no pudo crear su cgroup), su cortafuegos tiraría lo marcado y el asb
+        # se quedaría sin Tor: mejor dentro de Nym.
+        run(["nft", "delete", "table", "inet", ASB_TABLE], check=False)
+    if flag("lockdown"):
+        apply_lockdown(True)  # por si el bloqueo es de una versión sin la regla de la marca 0x14d
+    asb_report(on=True, cgroups=sorted(cgroups), pids=pids, errors=errors, nym_split=split,
+               applied=bool(cgroups) and split is not False)
+    if errors:
+        raise ValueError("No se pudo sacar el asb de Nym: " + "; ".join(errors))
+    if split is False:
+        return "nym-vpnd no tiene el túnel dividido en este equipo: el asb sigue dentro de Nym."
+    return "asb fuera de Nym aplicado." if cgroups else "asb fuera de Nym: el asb no está en marcha; se aplica al arrancar."
+
+
+def asb_request():
+    """Petición del panel o de asb-start: {"on": true|false}. Siempre se repasa (es idempotente)."""
+    try:
+        with (STATE / "asb-request").open() as f:
+            req = json.loads(f.read(4096) or "{}")
+    except (OSError, ValueError):
+        req = {}
+    if isinstance(req, dict) and isinstance(req.get("on"), bool):
+        set_flag("asb_direct", req["on"])
+    try:
+        return asb_sync()
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        detail = getattr(exc, "stderr", "") or ""
+        asb_report(on=flag("asb_direct"), errors=[(str(exc) + (" " + detail.strip()[-300:] if detail else ""))[:600]])
+        raise
+
+
+def boot():
+    if flag("lockdown"):
         apply_lockdown(True)
+    if flag("asb_direct"):
+        try:
+            asb_sync()  # al arrancar el asb aún no corre: asb-start lo pedirá
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
 
 
 def request():
@@ -252,6 +424,8 @@ if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "request":
         request()
+    elif cmd == "asb":
+        print(asb_request())
     elif cmd == "install":
         print(install())
     elif cmd == "boot":
