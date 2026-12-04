@@ -3921,12 +3921,15 @@ _rot_lock = threading.Lock()
 def needs_asb_password(path, data):
     """Acciones que piden SIEMPRE la contraseña de asb-controller, aunque esté desactivada para el resto:
     mover fondos, cambiar a dónde van, cambiar de wallet, ver claves y los ajustes del panel.
-    Buscar makers y crear, elegir o ver el saldo de las direcciones de compra no la piden nunca: no mueven nada."""
+    Buscar makers y crear, elegir o ver el saldo de las direcciones de compra no la piden nunca: no mueven nada.
+    Red → Nym tampoco la pide nunca."""
     if path == "/api/compra" and data.get("action") in CPX.FREE_ACTIONS:
+        return False
+    if path == "/api/red/nym":  # Red → Nym: basta con la sesión del panel
         return False
     if not PS.get()["asb_password"]:
         if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes", "/api/backup", "/api/backup/restore", "/api/config/raw",
-                    "/api/compra", "/api/updates/apply", "/api/red/nym"):
+                    "/api/compra", "/api/updates/apply"):
             return True
         if path == "/api/identity" and data.get("action") in ("use_wallet", "use_internal_btc", "reveal", "trash", "fix_height"):
             return True
@@ -4987,6 +4990,12 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             return self._json(200, RI.external(bool(data.get("force"))))
         if path == "/api/red/test":
             return self._json(200, RI.SPEED.start())
+        # Red → Nym: basta con la sesión del panel; nunca pide la contraseña de asb-controller.
+        if path == "/api/red/nym":
+            try:
+                return self._json(200, NYM.act(data))
+            except NYM.NymError as e:
+                return self._json(400, {"error": str(e)})
         if path == "/api/wallets/sync":  # solo vuelve a leer saldos: no cambia nada
             XP.sync_now()
             btc_balances([m["address"] for m in mined_btc()], force=True)
@@ -5044,11 +5053,6 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return None
             if path == "/api/redeem-address":
                 return self._json(200, set_redeem_address(str(data.get("address") or "").strip()))
-            if path == "/api/red/nym":
-                try:
-                    return self._json(200, NYM.act(data))
-                except NYM.NymError as e:
-                    return self._json(400, {"error": str(e)})
             if path == "/api/updates/apply":
                 return self._json(202, request_update(data.get("tag")))
             if path == "/api/restart":

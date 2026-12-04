@@ -510,11 +510,70 @@ class AutoSetupTests(Base):
 
 
 class PolicyTests(unittest.TestCase):
-    def test_nym_actions_always_need_asb_password(self):
-        import panel as app
-        with patch.object(app.PS, "get", return_value={"asb_password": False}):
-            self.assertTrue(app.needs_asb_password("/api/red/nym", {"action": "connect"}))
+    """Red → Nym no pide nunca la contraseña de asb-controller: basta con la sesión del panel."""
+    ACTIONS = ({"action": "install"}, {"action": "connect"}, {"action": "disconnect"},
+               {"action": "config", "mode": "dvpn", "allow_lan": True, "killswitch": False},
+               {"action": "login", "mnemonic": PHRASE}, {"action": "logout"},
+               {"action": "delete_device", "id": DEV1, "mnemonic": PHRASE})
 
+    def setUp(self):
+        import http.client
+        import threading
+        import panel as app
+        self.app, self.http = app, http.client
+        self.session = True
+        self.enterContext(patch.object(app.Handler, "_session", lambda h: self.session))
+        self.httpd = app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+
+    def post(self, body, headers=None):
+        c = self.http.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
+        h = {"X-Panel": "1", "Content-Type": "application/json"} if headers is None else headers
+        c.request("POST", "/api/red/nym", body=json.dumps(body).encode(), headers=h)
+        r = c.getresponse()
+        d = json.loads(r.read() or b"{}")
+        c.close()
+        return r.status, d
+
+    def test_no_asb_password_needed_with_or_without_the_global_setting(self):
+        for on in (True, False):
+            with patch.object(self.app.PS, "get", return_value={"asb_password": on}):
+                self.assertFalse(self.app.needs_asb_password("/api/red/nym", {"action": "connect"}))
+
+    def test_every_action_works_without_password(self):
+        with patch.object(self.app.NYM, "act", side_effect=lambda d: {"ok": True, "message": d["action"]}) as act, \
+                patch.object(self.app, "check_password", side_effect=AssertionError("no debe mirarse")):
+            for body in self.ACTIONS:
+                self.assertEqual(self.post(body), (200, {"ok": True, "message": body["action"]}))
+        self.assertEqual([c.args[0] for c in act.call_args_list], list(self.ACTIONS))
+
+    def test_not_blocked_by_failed_password_attempts(self):
+        with patch.object(self.app, "blocked", return_value=True), \
+                patch.object(self.app.NYM, "act", return_value={"ok": True}):
+            self.assertEqual(self.post({"action": "connect"})[0], 200)
+
+    def test_nym_errors_are_400(self):
+        with patch.object(self.app.NYM, "act", side_effect=N.NymError("mal")):
+            self.assertEqual(self.post({"action": "connect"}), (400, {"error": "mal"}))
+
+    def test_still_needs_panel_session_and_same_origin(self):
+        with patch.object(self.app.NYM, "act") as act:
+            self.session = False
+            st, d = self.post({"action": "connect"})
+            self.assertEqual((st, d.get("login")), (401, True))
+            self.session = True
+            st, _ = self.post({"action": "connect"}, headers={"Content-Type": "application/json"})  # sin X-Panel
+            self.assertEqual(st, 403)
+        act.assert_not_called()
+
+    def test_page_does_not_ask_for_asb_password(self):
+        html = (ROOT / "panel" / "conexiones.html").read_text()
+        js = html[html.index("// ------------------------------------------------------------------- Nym ---"):html.index("function show()")]
+        self.assertNotIn("askRpcPassword", js)
+        self.assertNotIn("password:", js)
+        self.assertIn('POSTJ("/api/red/nym", body)', js)
 
 if __name__ == "__main__":
     unittest.main()

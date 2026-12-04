@@ -505,7 +505,7 @@ $("#v-info").addEventListener("click", async (e) => {
 
 // ------------------------------------------------------------------- Nym ---
 // Cliente NymVPN para todo el servidor. Estado cada 8 s mientras la pestaña está a la vista; cuenta y
-// dispositivos al abrirla y tras cada cambio. Todas las acciones piden la contraseña de asb-controller.
+// dispositivos al abrirla y tras cada cambio. Ninguna acción pide la contraseña de asb-controller.
 let NS = null, ND = null, NA = null, NG = null, NF = null, nymErr = "", nymMsg = null, nymBusy = "", nymTimer = null, ngMode = null;
 const region = (() => { try { const d = new Intl.DisplayNames(["es"], { type: "region" }); return (c) => { try { return d.of(c); } catch (_) { return c; } }; } catch (_) { return (c) => c; } })();
 const NSTATE = { connected: ["ok", "Conectado"], connecting: ["warn", "Conectando"], disconnecting: ["warn", "Desconectando"],
@@ -702,10 +702,8 @@ function askPhrase(id) {
   });
 }
 
-async function nymPost(body, why) {
-  const pw = await askRpcPassword(why, { always: true });
-  if (!pw) return null;
-  const r = await POSTJ("/api/red/nym", { ...body, password: pw });
+async function nymPost(body) {
+  const r = await POSTJ("/api/red/nym", body);
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
   return d;
@@ -722,28 +720,25 @@ $("#v-nym").addEventListener("click", async (e) => {
     catch (err) { nymMsg = { err: true, text: "No se pudo comprobar la IP: " + err.message }; }
     nymBusy = ""; renderNym(); return;
   }
-  let body = { action: a }, why = "";
-  if (a === "connect") why = "Conecta todo el servidor a Nym.";
-  else if (a === "disconnect") { if (!confirm("¿Desconectar Nym? El servidor volverá a salir a internet directamente, con su IP, y se quita el bloqueo sin VPN.")) return; why = "Desconecta Nym."; }
-  else if (a === "install") why = `Descarga nym-vpn-core ${NS.version} de GitHub, comprueba su SHA-256 y lo instala.`;
+  let body = { action: a };
+  if (a === "disconnect") { if (!confirm("¿Desconectar Nym? El servidor volverá a salir a internet directamente, con su IP, y se quita el bloqueo sin VPN.")) return; }
   else if (a === "config") {
     const f = nymDraft();
     body = { action: "config", mode: f.mode, entry: f.entry, exit: f.exit, allow_lan: f.allow_lan, killswitch: f.killswitch };
     if (!body.allow_lan && !confirm("Sin «Permitir la red local», con Nym conectado no llegarás al panel desde la LAN ni a los nodos de tu red. ¿Seguro?")) return;
-    why = "Cambia la configuración de Nym.";
   } else if (a === "login") {
     const ph = $("#nym-phrase").value.trim();
     if (!ph) { $("#nym-phrase").focus(); return; }
-    body = { action: "login", mnemonic: ph }; why = "Inicia sesión en Nym.";
-  } else if (a === "logout") { if (!confirm("¿Cerrar la sesión de Nym en este servidor? Se da de baja este dispositivo de la cuenta.")) return; why = "Cierra la sesión de Nym."; }
+    body = { action: "login", mnemonic: ph };
+  } else if (a === "logout") { if (!confirm("¿Cerrar la sesión de Nym en este servidor? Se da de baja este dispositivo de la cuenta.")) return; }
   else if (a === "delete") {
     const ph = await askPhrase(b.dataset.id);
     if (!ph) return;
-    body = { action: "delete_device", id: b.dataset.id, mnemonic: ph }; why = "Elimina un dispositivo de la cuenta de Nym.";
+    body = { action: "delete_device", id: b.dataset.id, mnemonic: ph };
   }
   nymBusy = a; nymMsg = null; renderNym();
   try {
-    const d = await nymPost(body, why);
+    const d = await nymPost(body);
     if (d) nymMsg = { text: d.message || "Hecho." };
     if (d && a === "login") NA = null;
     if (d && a === "config") ND = null;

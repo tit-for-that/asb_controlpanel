@@ -591,7 +591,7 @@ def delete_device(data, patch=_patch, clock=time.time):
 
 
 def act(data):
-    """Acciones de la pestaña (todas piden la contraseña de asb-controller en panel.py)."""
+    """Acciones de la pestaña (basta con la sesión del panel: no piden la contraseña de asb-controller)."""
     a = data.get("action")
     with _lock:
         if a == "install":
