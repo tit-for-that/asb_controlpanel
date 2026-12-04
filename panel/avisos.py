@@ -24,9 +24,9 @@ EVENTS = {  # clave: (texto en el panel, activo por defecto)
     "swap_step": ("Swap: cada cambio de estado (BTC bloqueado, XMR bloqueado, firma, cobro…)", True),
     "swap_end": ("Swap completado", True),
     "swap_problem": ("Swap reembolsado, fallido o retenido", True),
-    "asb": ("ASB parado / recuperado", True),
+    "asb": ("atomic_xmr parado / recuperado", True),
     "node": ("Nodo Monero caído o desincronizado", True),
-    "quote": ("ASB sin precio (no puede vender)", True),
+    "quote": ("atomic_xmr sin precio (no puede vender)", True),
     "xmr_low": ("Saldo XMR bajo", True),
     "disk": ("Disco casi lleno", True),
     "gpu": ("GPU / minero GPU con fallos", True),
@@ -259,7 +259,7 @@ class Avisos:
                     if old and old["id"] != cid:
                         self._delete_contact(old["id"])
                     threading.Thread(target=self.send, daemon=True, args=(
-                        "Móvil vinculado al panel ASB. Recibirás aquí los avisos.\nEscribe /ayuda para ver las órdenes.",
+                        "Móvil vinculado al panel atomic_xmr. Recibirás aquí los avisos.\nEscribe /ayuda para ver las órdenes.",
                         False)).start()
                 else:
                     # Nadie más puede conectarse: el enlace es de un solo uso, pero por si acaso.
@@ -309,7 +309,7 @@ class Avisos:
         self._save_state()
         if o:
             try:
-                self.client.send_text(o["id"], "Este móvil se ha desvinculado del panel ASB. No recibirás más avisos.")
+                self.client.send_text(o["id"], "Este móvil se ha desvinculado del panel atomic_xmr. No recibirás más avisos.")
             except (OSError, WSError, AttributeError):
                 pass
             self._delete_contact(o["id"])
@@ -320,7 +320,7 @@ class Avisos:
             raise RuntimeError("Primero vincula tu móvil.")
         if not self.connected():
             raise RuntimeError("El bot de SimpleX no está conectado.")
-        ok = self.send("Aviso de prueba del panel ASB. Si lo lees, los avisos funcionan.", record=False)
+        ok = self.send("Aviso de prueba del panel atomic_xmr. Si lo lees, los avisos funcionan.", record=False)
         return {"ok": ok, "message": "Enviado" if ok else "En cola: se enviará cuando haya conexión"}
 
     def status(self):
@@ -352,7 +352,7 @@ class Avisos:
             elif cmd == "/swaps":
                 reply = self._swaps()
             else:
-                reply = ("Órdenes (solo lectura):\n/estado – ASB, nodo y minado\n/saldo – saldos del ASB\n"
+                reply = ("Órdenes (solo lectura):\n/estado – atomic_xmr, nodo y minado\n/saldo – saldos del atomic_xmr\n"
                          "/swaps – últimos swaps\n\nEl bot no mueve fondos ni muestra claves.")
         except Exception as e:  # noqa: BLE001
             reply = "No se pudo obtener: " + str(e)[:150]
@@ -360,7 +360,7 @@ class Avisos:
 
     def _estado(self):
         sv = self.src["service"]()
-        lines = ["ASB: " + ("en marcha" if sv.get("active") == "active" else f"PARADO ({sv.get('active')}/{sv.get('sub')})")]
+        lines = ["atomic_xmr: " + ("en marcha" if sv.get("active") == "active" else f"PARADO ({sv.get('active')}/{sv.get('sub')})")]
         n = self.src["node"]()
         if n:
             lines.append("Nodo: " + (f"OK, altura {n.get('height')}" + ("" if n.get("synced", True) else " (sincronizando)")
@@ -396,7 +396,7 @@ class Avisos:
         else:
             cobro = "no disponible" + (f" ({str(ext.get('error'))[:80]})" if ext.get("error") else "")
         return (f"Bitcoin, dirección de cobro {short}: {cobro}\n"
-                f"Bitcoin, wallet interna del ASB: {fmt(b.get('btc'), 1e8, 'BTC', 8)}\n"
+                f"Bitcoin, wallet interna del atomic_xmr: {fmt(b.get('btc'), 1e8, 'BTC', 8)}\n"
                 f"Monero: {fmt(b.get('xmr'), 1e12, 'XMR', 6)}")
 
     def _swaps(self):
@@ -511,8 +511,8 @@ class Avisos:
 
         # ASB
         sv = self.src["service"]()
-        self._flag("asb", sv.get("active") != "active", 2, f"🔴 El ASB está parado ({sv.get('active')}/{sv.get('sub')})",
-                   "🟢 El ASB vuelve a estar en marcha", "asb")
+        self._flag("asb", sv.get("active") != "active", 2, f"🔴 El atomic_xmr está parado ({sv.get('active')}/{sv.get('sub')})",
+                   "🟢 El atomic_xmr vuelve a estar en marcha", "asb")
 
         # Nodo
         n = self.src["node"]()
@@ -528,9 +528,9 @@ class Avisos:
             q = qh()
             mins = int((time.time() - q["since"]) / 60) if q.get("since") else 15
             self._flag("no_quote", q.get("bad"), 15,
-                       f"🔴 El ASB lleva al menos {mins} min sin poder dar precio: los clientes no lo ven. Motivo: {q.get('reason')}. "
-                       "Si es el precio y no se arregla solo, reinicia el ASB.",
-                       "🟢 El ASB vuelve a dar precio", "quote")
+                       f"🔴 El atomic_xmr lleva al menos {mins} min sin poder dar precio: los clientes no lo ven. Motivo: {q.get('reason')}. "
+                       "Si es el precio y no se arregla solo, reinicia el atomic_xmr.",
+                       "🟢 El atomic_xmr vuelve a dar precio", "quote")
 
         # Saldo XMR
         xmr = self.src["balances"]().get("xmr")

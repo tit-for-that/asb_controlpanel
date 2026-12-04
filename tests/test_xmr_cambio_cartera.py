@@ -77,7 +77,7 @@ class WalletRowsTest(unittest.TestCase):
         pool = XR.Pool(Path(self.enterContext(tempfile.TemporaryDirectory())), dict)
         pool.state["asb"] = {"balance": 7, "unlocked": 7, "address": "OLD"}
         self.enterContext(patch.object(app, "XP", pool))
-        self.enterContext(patch.object(app, "xmr_sources", lambda: {"asb": {"dir": "/x", "address": "NEW", "label": "Wallet del ASB"}}))
+        self.enterContext(patch.object(app, "xmr_sources", lambda: {"asb": {"dir": "/x", "address": "NEW", "label": "Wallet del atomic_xmr"}}))
         self.enterContext(patch.object(app, "mined_btc", list))
         self.enterContext(patch.object(app, "btc_balances", lambda a: {}))
         self.enterContext(patch.object(app, "DATOS", DB.Store(Path(self.enterContext(tempfile.TemporaryDirectory())) / "d.sqlite")))
@@ -115,10 +115,10 @@ class WalletRowsTest(unittest.TestCase):
         m = W.xmr_error("monero-wallet-rpc no pudo preparar la transacción", XR.XmrError("No unlocked balance in the specified account"), "asb")
         self.assertIn("10 bloques", m)
         self.assertIn("No unlocked balance", m)
-        self.assertIn("cambiar la cartera del ASB", m)
+        self.assertIn("cambiar la cartera del atomic_xmr", m)
         m = W.xmr_error("x", XR.XmrError("not enough unlocked money"), "m1")
         self.assertIn("no hay bastantes", m)
-        self.assertNotIn("cartera del ASB", m)
+        self.assertNotIn("cartera del atomic_xmr", m)
         self.assertEqual(W.xmr_error("x", XR.XmrError("otro")), "x: otro")
 
 

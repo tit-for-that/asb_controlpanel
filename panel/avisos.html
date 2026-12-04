@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Avisos · Panel ASB</title>
+<title>Avisos · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -19,7 +19,7 @@
 </head>
 <body>
 <header>
-  <h1>Panel <span>ASB</span></h1>
+  <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
   <div class="meta" id="meta">Cargando…</div>
 </header>
@@ -54,9 +54,9 @@ function botCard(d) {
     ${d.bot_name ? `<dt>Nombre</dt><dd><b>${esc(d.bot_name)}</b></dd>` : ""}
     ${d.queued ? `<dt>En cola</dt><dd>${d.queued} aviso(s) pendientes de enviar</dd>` : ""}</dl>
     ${!d.connected && d.error ? `<div class="sub" style="margin-top:8px">${esc(d.error)}</div>` : ""}
-    ${d.connected ? `<div class="frm"><input class="field" id="botname" maxlength="50" placeholder="${esc("ASB " + (d.host || ""))}" value="${esc(BOTNAME ?? "")}" style="min-width:180px">
+    ${d.connected ? `<div class="frm"><input class="field" id="botname" maxlength="50" placeholder="${esc("atomic_xmr " + (d.host || ""))}" value="${esc(BOTNAME ?? "")}" style="min-width:180px">
       <button class="btn" id="rename">Cambiar nombre</button></div>
-      <div class="sub">Así aparece el bot en tu móvil. Útil si tienes varios ASB (por ejemplo «ASB Ubuntu», «ASB Debian»).</div>` : ""}
+      <div class="sub">Así aparece el bot en tu móvil. Útil si tienes varios atomic_xmr (por ejemplo «atomic_xmr Ubuntu», «atomic_xmr Debian»).</div>` : ""}
     ${!svc ? `<div class="notice" style="margin-top:10px">El servicio no está en marcha. Arráncalo en el terminal:<pre>${esc(d.start_cmd || "sudo systemctl start simplex-bot")}</pre></div>` : ""}
   </section>`;
 }

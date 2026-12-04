@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mercado · Panel ASB</title>
+<title>Mercado · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -70,7 +70,7 @@
 </head>
 <body>
 <header>
-  <h1>Panel <span>ASB</span></h1>
+  <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
   <div class="meta" id="meta">Cargando…</div>
 </header>
@@ -111,7 +111,7 @@ function card(m, i) {
   return `<section class="card mk${m.mine ? " mine" : ""}">
     ${ava(m.peer)}
     <div><div class="id">${esc(m.peer)}</div>
-      <div class="ad">${m.addr ? esc(m.addr) : "tu ASB (no aparece en el registro público)"}</div>
+      <div class="ad">${m.addr ? esc(m.addr) : "tu atomic_xmr (no aparece en el registro público)"}</div>
       <div class="chips">
         <span class="chip"><b>${btc(m.price, 8)}</b> BTC/XMR</span>${mk}
         <span class="chip">${btc(m.min)} – ${btc(m.max)} BTC</span>
@@ -119,7 +119,7 @@ function card(m, i) {
         ${m.version ? `<span class="chip">v${esc(m.version)}</span>` : ""}
         ${m.age_days != null ? `<span class="chip">${m.age_days} días en el registro</span>` : ""}
         ${m.recommended ? '<span class="chip good">recomendado</span>' : ""}
-        ${m.mine ? '<span class="chip acc">tu ASB</span>' : ""}
+        ${m.mine ? '<span class="chip acc">tu atomic_xmr</span>' : ""}
       </div></div>
     <div class="rank">#${i + 1}</div></section>`;
 }
@@ -134,18 +134,18 @@ function buyCard(d) {
   const b = d.buy || {};
   const best = (d.makers || []).filter(m => m.price && !m.mine).sort((x, y) => x.price - y.price)[0];
   let send;
-  if (!b.enabled) send = `<div class="note">El envío desde la wallet del ASB necesita las retiradas de BTC activadas (en <a href="/panel">Configuración → Panel</a>). Si no, envía el BTC desde otro monedero.</div>`;
+  if (!b.enabled) send = `<div class="note">El envío desde la wallet del atomic_xmr necesita las retiradas de BTC activadas (en <a href="/panel">Configuración → Panel</a>). Si no, envía el BTC desde otro monedero.</div>`;
   else if (BR) send = `<div class="wdok"><b class="msg-ok">BTC enviado ✓</b> ${esc(BR.amount)} BTC · <span class="mono" style="overflow-wrap:anywhere">${esc(BR.txid || "")}</span>
-      <div class="note">La app empezará el swap cuando vea el depósito (normalmente con 1 confirmación). Sigue el progreso en la app; el XMR llegará a tu ASB al terminar.</div>
+      <div class="note">La app empezará el swap cuando vea el depósito (normalmente con 1 confirmación). Sigue el progreso en la app; el XMR llegará a tu atomic_xmr al terminar.</div>
       <div style="margin-top:8px"><button class="btn" data-buy="done">Cerrar</button></div></div>`;
   else {
     send = `<div class="row2"><input class="field mono" id="bdep" placeholder="Dirección de depósito BTC que te da la app" value="${esc(BF.addr)}" autocomplete="off" spellcheck="false"></div>
       <div class="row2"><input class="field" id="bamt" inputmode="decimal" placeholder="Cantidad de BTC a enviar" value="${esc(BF.amt)}" autocomplete="off" style="flex:0 1 220px">
         <button class="btn primary" data-buy="preview">Revisar envío</button><span id="bmsg"></span></div>
-      <div class="note">Sale de la wallet BTC del ASB (saldo ${esc(b.btc_balance ?? "—")} BTC), con las mismas reglas que una retirada: revisión, contraseña, ${b.allowlist_only ? "<b>solo direcciones de la libreta</b> (añade antes esta dirección en Wallets, o desactiva esa regla)" : "libreta opcional"}${b.daily_limit_btc != null ? `, límite ${b.daily_limit_btc} BTC/24 h (usado ${esc(b.used_24h_btc)})` : ""}, registro y aviso por SimpleX.</div>`;
+      <div class="note">Sale de la wallet BTC del atomic_xmr (saldo ${esc(b.btc_balance ?? "—")} BTC), con las mismas reglas que una retirada: revisión, contraseña, ${b.allowlist_only ? "<b>solo direcciones de la libreta</b> (añade antes esta dirección en Wallets, o desactiva esa regla)" : "libreta opcional"}${b.daily_limit_btc != null ? `, límite ${b.daily_limit_btc} BTC/24 h (usado ${esc(b.used_24h_btc)})` : ""}, registro y aviso por SimpleX.</div>`;
     if (BP) {
       const left = Math.max(0, Math.round((BP.until - Date.now()) / 1000));
-      send += `<div class="wdconf"><div class="note">Vas a enviar desde la wallet del ASB</div><div class="big">${esc(BP.amount)} BTC</div>
+      send += `<div class="wdconf"><div class="note">Vas a enviar desde la wallet del atomic_xmr</div><div class="big">${esc(BP.amount)} BTC</div>
         <div class="note" style="margin-top:6px">a la dirección de depósito de la app:</div><div class="chunks">${chunks(BP.address)}</div>
         <div class="note">Compárala con la que muestra la app (como mínimo, los grupos resaltados). Saldo después ≈ ${esc(BP.after)} BTC. ${esc(BP.fee_note)}</div>
         <div class="row2" style="margin-top:8px"><button class="btn primary" data-buy="send" ${left ? "" : "disabled"}>Enviar${left ? ` (${left} s)` : ": caducado"}</button>
@@ -153,14 +153,14 @@ function buyCard(d) {
     }
   }
   return `<section class="card wide buy" id="buy"><h2>Con la app de escritorio de eigenwallet</h2>
-    <div class="note">La otra forma: el swap lo hace la <b>app de eigenwallet</b> en tu ordenador; el panel te da la dirección de tu ASB y envía el BTC a la dirección de depósito que te dé la app.</div>
+    <div class="note">La otra forma: el swap lo hace la <b>app de eigenwallet</b> en tu ordenador; el panel te da la dirección de tu atomic_xmr y envía el BTC a la dirección de depósito que te dé la app.</div>
     <ol>
       <li><b>Elige maker.</b> Abajo tienes la lista por precio${best ? `: ahora el mejor es <span class="mono">${esc(best.peer.slice(0, 14))}…</span> a ${best.price.toFixed(8)} BTC/XMR, de ${best.min} a ${best.max} BTC` : ""}. En la app, en <b>Swap</b>, elige el mismo (o el que prefieras).</li>
-      <li><b>Destino del XMR: tu ASB.</b> En la app, pon como dirección de recepción de Monero la de tu ASB:
+      <li><b>Destino del XMR: tu atomic_xmr.</b> En la app, pon como dirección de recepción de Monero la de tu atomic_xmr:
         <div class="copyrow" style="margin-top:6px">${b.xmr_address ? `<div class="addrbox">${esc(b.xmr_address)}</div>${copyBtn(b.xmr_address)}` : '<span class="note">no disponible (¿RPC sin configurar?)</span>'}</div></li>
       <li><b>Envía el BTC.</b> La app te da una dirección de depósito BTC. Envía una cantidad dentro del mínimo y el máximo del maker (la app descuenta su comisión de red):
         ${send}</li>
-      <li><b>Espera.</b> El swap tarda de 20 a 60 minutos. Si algo falla, la app te devuelve el BTC (refund) a la dirección de cambio que le indiques: pon una de la wallet del ASB o tuya. El XMR recibido se desbloquea a los 10 bloques y tu ASB podrá venderlo.</li>
+      <li><b>Espera.</b> El swap tarda de 20 a 60 minutos. Si algo falla, la app te devuelve el BTC (refund) a la dirección de cambio que le indiques: pon una de la wallet del atomic_xmr o tuya. El XMR recibido se desbloquea a los 10 bloques y tu atomic_xmr podrá venderlo.</li>
     </ol></section>`;
 }
 
@@ -181,16 +181,16 @@ function render() {
   const kp = `<div class="kpis">
     <section class="card kpi"><h2>Makers activos</h2><div class="big">${(d.makers || []).filter(m => m.in_registry).length}</div><div class="sub">en el registro público</div></section>
     <section class="card kpi"><h2>Mejor precio</h2><div class="big">${byPrice[0] ? btc(byPrice[0].price, 8) : "—"}</div><div class="sub">BTC por XMR${byPrice[0] && byPrice[0].markup != null ? ` · ${byPrice[0].markup > 0 ? "+" : ""}${byPrice[0].markup.toFixed(2)}%` : ""}</div></section>
-    <section class="card kpi"><h2>Mercado</h2><div class="big">${d.market ? btc(d.market, 8) : "—"}</div><div class="sub">precio de referencia de tu ASB</div></section>
-    <section class="card kpi"><h2>Tu ASB</h2><div class="big">${me >= 0 ? `#${me + 1} de ${byPrice.length}` : "—"}</div><div class="sub">${me >= 0 ? `por precio${byPrice[me].in_registry ? "" : " (no está en el registro)"}` : "sin cotización ahora"}</div></section>
+    <section class="card kpi"><h2>Mercado</h2><div class="big">${d.market ? btc(d.market, 8) : "—"}</div><div class="sub">precio de referencia de tu atomic_xmr</div></section>
+    <section class="card kpi"><h2>Tu atomic_xmr</h2><div class="big">${me >= 0 ? `#${me + 1} de ${byPrice.length}` : "—"}</div><div class="sub">${me >= 0 ? `por precio${byPrice[me].in_registry ? "" : " (no está en el registro)"}` : "sin cotización ahora"}</div></section>
     <section class="card kpi"><h2>Liquidez</h2><div class="big">${btc(liq, 3)}</div><div class="sub">BTC: suma de los máximos</div></section>
   </div>`;
   const bar = `<div class="bar"><div class="seg" role="group" aria-label="Ordenar">
       ${[["price", "Precio"], ["markup", "Markup"], ["max", "Máximo"], ["min", "Mínimo"]].map(([k, t]) => `<button data-sort="${k}" class="${SORT === k ? "on" : ""}">${t}</button>`).join("")}
     </div><button class="btn" data-act="reload">Actualizar</button></div>`;
   const err = d.error ? `<div class="notice" style="grid-column:1/-1">No se pudo consultar el registro: ${esc(d.error)}${d.makers.length ? " (se muestra la última lista)" : ""}</div>` : "";
-  $("#mk").innerHTML = kp + `<p class="note" style="grid-column:1/-1">Para reponer la liquidez de XMR de tu ASB comprando a otro maker, el panel lo hace solo en <a href="/swaps/comprar">Swaps → BTC → XMR</a>. Abajo, la otra forma: con la app de escritorio.</p>` + bar + err + `<div class="makers">${list.map(card).join("") || '<p class="empty">Ningún maker en el registro.</p>'}</div>`
-    + `<p class="note" style="grid-column:1/-1">Lista del registro público que usa la app de eigenwallet (<span class="mono">${esc(d.source)}</span>). La app, además, pregunta a los puntos de encuentro de la red P2P y puede ver algún maker más. Precio en BTC por cada XMR que vende el maker: cuanto más bajo, mejor para quien compra XMR. Markup frente al precio de mercado que usa tu ASB.</p>`;
+  $("#mk").innerHTML = kp + `<p class="note" style="grid-column:1/-1">Para reponer la liquidez de XMR de tu atomic_xmr comprando a otro maker, el panel lo hace solo en <a href="/swaps/comprar">Swaps → BTC → XMR</a>. Abajo, la otra forma: con la app de escritorio.</p>` + bar + err + `<div class="makers">${list.map(card).join("") || '<p class="empty">Ningún maker en el registro.</p>'}</div>`
+    + `<p class="note" style="grid-column:1/-1">Lista del registro público que usa la app de eigenwallet (<span class="mono">${esc(d.source)}</span>). La app, además, pregunta a los puntos de encuentro de la red P2P y puede ver algún maker más. Precio en BTC por cada XMR que vende el maker: cuanto más bajo, mejor para quien compra XMR. Markup frente al precio de mercado que usa tu atomic_xmr.</p>`;
   MK_META = `Registro consultado ${d.fetched ? new Date(d.fetched * 1000).toLocaleTimeString("es-ES") : "—"} · se refresca cada 2 min`;
   if (TAB === "makers") $("#meta").textContent = MK_META;
   if (!BUSY || !$("#buy")) { const old = $("#buy"); const html = buyCard(d); if (old) old.outerHTML = html; else $("#mk").insertAdjacentHTML("beforeend", html); }
@@ -220,7 +220,7 @@ document.addEventListener("click", async e => {
     return;
   }
   if (ba === "send" && BP) {
-    if (!confirm(`¿Enviar ${BP.amount} BTC desde la wallet del ASB a la dirección de depósito de la app?\n${BP.address}\n\nNo se puede deshacer.`)) return;
+    if (!confirm(`¿Enviar ${BP.amount} BTC desde la wallet del atomic_xmr a la dirección de depósito de la app?\n${BP.address}\n\nNo se puede deshacer.`)) return;
     e.target.disabled = true;
     const j = await buyPost({ action: "send_btc", address: BP.address, amount: BP.amountIn, token: BP.token }, "#bmsg2", "Para ENVIAR el BTC a la app de eigenwallet.");
     if (!j) { e.target.disabled = false; return; }

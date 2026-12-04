@@ -58,7 +58,7 @@ test("the dashboard keeps its snapshot and schedules each poll after the previou
 
   timer = next();
   assert.equal(timer.delay, 15000);
-  await respond({ ...first, refresh_error: "No se pudo consultar el RPC del ASB" }, timer.callback());
+  await respond({ ...first, refresh_error: "No se pudo consultar el RPC del atomic_xmr" }, timer.callback());
   assert.equal(rendered.length, 1);
   assert.ok(meta.textContent.startsWith(timestampLabel));
   assert.match(meta.textContent, /últimos datos disponibles/);

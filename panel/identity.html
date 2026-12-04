@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Identidad · Panel ASB</title>
+<title>Identidad · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -32,7 +32,7 @@
 </head>
 <body>
 <header>
-  <h1>Panel <span>ASB</span></h1>
+  <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
   <div class="meta" id="meta">Cargando…</div>
 </header>
@@ -167,7 +167,7 @@ function groupsCard(gs) {
              <button class="btn" data-act="delete_group" data-id="${esc(g.id)}">Borrar</button>`}</div>
       <div class="scroll"><table style="margin-top:6px"><tbody>${rows}</tbody></table></div></div>`;
   }).join("")}
-  <p class="sub">«Aplicar grupo» cambia de una vez lo encontrado: Peer ID y .onion del ASB, el destino de cobro BTC y la wallet Monero del ASB. Antes comprueba todo; el ASB se para una sola vez y se guarda copia de lo anterior.
+  <p class="sub">«Aplicar grupo» cambia de una vez lo encontrado: Peer ID y .onion del atomic_xmr, el destino de cobro BTC y la wallet Monero del atomic_xmr. Antes comprueba todo; el atomic_xmr se para una sola vez y se guarda copia de lo anterior.
     Borrar un grupo no borra sus resultados ni sus carteras.</p></section>`;
 }
 
@@ -212,22 +212,22 @@ function walletsCard(w) {
   const row = (x, kind) => `<tr>
     <td>${esc(x.label || "")}${x.original ? ' <span class="tag">original</span>' : ""}</td>
     <td class="v">${mark(x.address || "—", { kind, text: x.mined ? x.label : "", pos: "start", icase: true })}</td>
-    <td>${x.active ? `<span class="pill ok">${kind === "btc" ? "destino de cobro" : "en uso por el ASB"}</span>` : ""}
+    <td>${x.active ? `<span class="pill ok">${kind === "btc" ? "destino de cobro" : "en uso por el atomic_xmr"}</span>` : ""}
         ${kind === "xmr" && !x.active && x.files === false ? '<span class="pill warn" title="Se crearán al usarla, si monero-wallet-cli está instalado">sin archivos</span>' : ""}
         ${kind === "xmr" && x.mined && !x.height_ok ? '<span class="pill warn" title="Sus archivos de wallet pueden tener altura de inicio 0: revisaría la cadena entera desde 2014, con horas de CPU">revisar altura</span>' : ""}</td>
     <td style="white-space:nowrap">
-      ${!x.active ? `<button class="btn primary" data-act="use_wallet" data-kind="${kind}" data-id="${esc(x.id)}" data-addr="${esc(x.address || "")}">${kind === "btc" ? "Usar para cobrar" : "Usar en el ASB"}</button>` : ""}
+      ${!x.active ? `<button class="btn primary" data-act="use_wallet" data-kind="${kind}" data-id="${esc(x.id)}" data-addr="${esc(x.address || "")}">${kind === "btc" ? "Usar para cobrar" : "Usar en el atomic_xmr"}</button>` : ""}
       ${kind === "xmr" && x.mined && !x.height_ok ? `<button class="btn primary" data-act="fix_height" data-id="${esc(x.id)}" data-active="${x.active ? 1 : ""}">Corregir altura</button>` : ""}
       ${x.original ? "" : `<button class="btn" data-act="reveal" data-kind="${kind}" data-id="${esc(x.id)}">Ver claves</button>`}
       ${!x.active ? `<button class="btn" data-act="trash" data-kind="${kind}" data-id="${esc(x.id)}">Quitar</button>` : ""}</td></tr>`;
   const table = (list, kind) => list.length ? `<div class="scroll"><table><thead><tr><th>Nombre</th><th>Dirección</th><th>Estado</th><th></th></tr></thead>
     <tbody>${list.map(x => row(x, kind)).join("")}</tbody></table></div>` : '<p class="empty">Ninguna todavía: las que mines aparecen aquí solas.</p>';
   return `<section class="card wide"><h2>Carteras</h2>
-    <p class="sub" style="margin-top:-4px">Guardadas en <code>${esc(w.dir)}</code> (solo accesible para tu usuario). La wallet que usa el ASB sigue en la carpeta <code>data/monero/wallets/</code> del ASB: al cambiar, la actual vuelve aquí y la elegida pasa allí.</p>
+    <p class="sub" style="margin-top:-4px">Guardadas en <code>${esc(w.dir)}</code> (solo accesible para tu usuario). La wallet que usa el atomic_xmr sigue en la carpeta <code>data/monero/wallets/</code> del atomic_xmr: al cambiar, la actual vuelve aquí y la elegida pasa allí.</p>
     <h2 style="margin-top:14px">Monero</h2>${table(w.xmr, "xmr")}
-    ${!w.monero_cli ? '<div class="warnbox">No encuentro monero-wallet-cli: las wallets Monero minadas se guardan solo como claves, sin archivos para el ASB. Instálalo con <code>scripts/instalar-monero-cli.sh</code> (no hace falta reiniciar el panel): los archivos que falten se crearán al usar o aplicar la cartera.</div>' : ""}
+    ${!w.monero_cli ? '<div class="warnbox">No encuentro monero-wallet-cli: las wallets Monero minadas se guardan solo como claves, sin archivos para el atomic_xmr. Instálalo con <code>scripts/instalar-monero-cli.sh</code> (no hace falta reiniciar el panel): los archivos que falten se crearán al usar o aplicar la cartera.</div>' : ""}
     <h2 style="margin-top:18px">Bitcoin</h2>${table(w.btc, "btc")}
-    <div class="sub" style="margin-top:6px">Destino de cobro actual: ${w.btc_external ? `<code>${esc(w.btc_external)}</code> <button class="btn" data-act="use_internal_btc">Volver a la wallet interna</button>` : "wallet interna del ASB"}</div>
+    <div class="sub" style="margin-top:6px">Destino de cobro actual: ${w.btc_external ? `<code>${esc(w.btc_external)}</code> <button class="btn" data-act="use_internal_btc">Volver a la wallet interna</button>` : "wallet interna del atomic_xmr"}</div>
     <div id="reveal"></div>
   </section>`;
 }
@@ -259,7 +259,7 @@ function render() {
       <div><div class="label sub" style="margin-bottom:4px">Peer ID</div><div class="idval">${esc(d.peer_id || "—")}</div></div>
       <div><div class="label sub" style="margin-bottom:4px">Dirección .onion</div><div class="idval">${esc(d.onion ? d.onion + ".onion" : "—")}</div></div>
     </div>
-    <p class="sub" style="margin-bottom:0">Las claves nunca se muestran ni salen de esta VM. Al aplicar un cambio se guarda copia de lo anterior y se reinicia el ASB.</p></section>`;
+    <p class="sub" style="margin-bottom:0">Las claves nunca se muestran ni salen de esta VM. Al aplicar un cambio se guarda copia de lo anterior y se reinicia el atomic_xmr.</p></section>`;
   html += groupFormCard();
   html += groupsCard(d.groups);
   html += `<div class="two">${minerCard("peer")}${minerCard("onion")}${minerCard("btc")}${minerCard("xmr")}</div>`;
@@ -361,8 +361,8 @@ document.addEventListener("click", async (e) => {
       if (f.peer) lines.push(`• Peer ID → ${f.peer.value}\n   (cambia la seed y con ella la wallet BTC interna, que debe estar vacía)`);
       if (f.onion) lines.push(`• .onion → ${f.onion.value}.onion`);
       if (f.btc) lines.push(`• Destino de cobro BTC → ${f.btc.value}\n   (importa antes su clave en tu monedero: «Ver claves» en Carteras)`);
-      if (f.xmr) lines.push(`• Wallet Monero del ASB → ${f.xmr.value.slice(0, 20)}…\n   (la actual vuelve a Carteras; su XMR deja de estar a la venta hasta que vuelvas a ella)`);
-      if (!confirm(`¿Aplicar el grupo «${g.word}»?\n\n${lines.join("\n")}\n\nSe comprueba todo antes de cambiar nada, se guarda copia de lo anterior y el ASB se para una vez (unos 10 s).`)) return;
+      if (f.xmr) lines.push(`• Wallet Monero del atomic_xmr → ${f.xmr.value.slice(0, 20)}…\n   (la actual vuelve a Carteras; su XMR deja de estar a la venta hasta que vuelvas a ella)`);
+      if (!confirm(`¿Aplicar el grupo «${g.word}»?\n\n${lines.join("\n")}\n\nSe comprueba todo antes de cambiar nada, se guarda copia de lo anterior y el atomic_xmr se para una vez (unos 10 s).`)) return;
       msg.innerHTML = "Aplicando…";
       e.target.disabled = true; e.target.textContent = "Aplicando…";
       const r = await post({ action: "apply_group", id: g.id }, true);
@@ -375,8 +375,8 @@ document.addEventListener("click", async (e) => {
     } else if (act === "apply") {
       const kind = e.target.dataset.kind, val = e.target.dataset.val;
       const txt = kind === "peer"
-        ? `¿Cambiar el Peer ID a\n${val}?\n\nEsto cambia la seed del ASB y con ella la wallet BTC interna (que está vacía). La wallet de Monero no cambia.\nSe guarda copia de la seed y la wallet anteriores, y el ASB se reinicia.`
-        : `¿Cambiar la dirección .onion a\n${val}.onion?\n\nSe guarda copia de la clave anterior y el ASB se reinicia. Tor puede tardar unos minutos en publicar la nueva dirección.`;
+        ? `¿Cambiar el Peer ID a\n${val}?\n\nEsto cambia la seed del atomic_xmr y con ella la wallet BTC interna (que está vacía). La wallet de Monero no cambia.\nSe guarda copia de la seed y la wallet anteriores, y el atomic_xmr se reinicia.`
+        : `¿Cambiar la dirección .onion a\n${val}.onion?\n\nSe guarda copia de la clave anterior y el atomic_xmr se reinicia. Tor puede tardar unos minutos en publicar la nueva dirección.`;
       if (!confirm(txt)) return;
       msg.innerHTML = "Aplicando…";
       const r = await post({ action: "apply", id: e.target.dataset.id }, true);
@@ -385,20 +385,20 @@ document.addEventListener("click", async (e) => {
       const kind = e.target.dataset.kind, addr = e.target.dataset.addr;
       const txt = kind === "btc"
         ? `¿Cobrar el BTC de los swaps en\n${addr}?\n\nAntes, importa su clave en tu monedero (botón «Ver claves») para poder gastarlo.`
-        : `¿Poner esta wallet como wallet Monero del ASB?\n${addr}\n\nEl ASB se para unos segundos. La wallet actual vuelve a la colección (nada se borra). El XMR de la wallet actual deja de estar a la venta hasta que vuelvas a ella.`;
+        : `¿Poner esta wallet como wallet Monero del atomic_xmr?\n${addr}\n\nEl atomic_xmr se para unos segundos. La wallet actual vuelve a la colección (nada se borra). El XMR de la wallet actual deja de estar a la venta hasta que vuelvas a ella.`;
       if (!confirm(txt)) return;
       const r = await post({ action: "use_wallet", kind, id: e.target.dataset.id }, true);
       msg.innerHTML = `<span class="msg-ok">${esc(r.message || "Hecho ✓")}</span>`;
     } else if (act === "fix_height") {
       const txt = "¿Corregir la altura de inicio de esta cartera?\n\nSus archivos de wallet pueden tener altura 0 (un fallo de versiones anteriores del panel): entonces revisa la cadena Monero entera desde 2014, lo que tarda horas y usa mucha CPU sin poder encontrar nada, porque la clave no existía antes de minarla. Se rehacen sus archivos para empezar en el bloque en que se minó."
-        + (e.target.dataset.active ? "\n\nLa usa el ASB: se para unos segundos y vuelve a arrancar solo (se guarda copia de los archivos actuales)." : "");
+        + (e.target.dataset.active ? "\n\nLa usa el atomic_xmr: se para unos segundos y vuelve a arrancar solo (se guarda copia de los archivos actuales)." : "");
       if (!confirm(txt)) return;
       msg.innerHTML = "Corrigiendo…";
       const r = await post({ action: "fix_height", kind: "xmr", id: e.target.dataset.id }, true);
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
       alert(r.message);
     } else if (act === "use_internal_btc") {
-      if (!confirm("¿Volver a cobrar en la wallet interna del ASB?")) return;
+      if (!confirm("¿Volver a cobrar en la wallet interna del atomic_xmr?")) return;
       await post({ action: "use_internal_btc" }, true);
       msg.innerHTML = '<span class="msg-ok">Destino de cobro: wallet interna ✓</span>';
     } else if (act === "reveal") {
@@ -421,7 +421,7 @@ document.addEventListener("click", async (e) => {
       const r = await post({ action: "trash", kind: e.target.dataset.kind, id: e.target.dataset.id }, true);
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
     } else if (act === "restore") {
-      if (!confirm("¿Restaurar esta identidad anterior? Se guarda copia de la actual y se reinicia el ASB.")) return;
+      if (!confirm("¿Restaurar esta identidad anterior? Se guarda copia de la actual y se reinicia el atomic_xmr.")) return;
       const r = await post({ action: "restore", name: e.target.dataset.name }, true);
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
     }

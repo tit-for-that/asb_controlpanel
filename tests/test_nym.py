@@ -634,7 +634,16 @@ class AsbHelperTests(unittest.TestCase):
     def test_is_asb(self):
         self.assertTrue(H.is_asb(["/usr/local/bin/asb", "--config", "c.toml", "start", "--rpc-bind-port", "9944"]))
         self.assertTrue(H.is_asb(["/bin/sh", "/opt/atomic-market/deploy/asb-start"]))
+        # nombre nuevo (v1.0.24) y el lanzador nuevo; los de antes siguen valiendo hasta que se reinicia
+        self.assertTrue(H.is_asb(["/opt/atomic-market/bin/atomic_xmr", "--config", "c.toml", "start"]))
+        self.assertTrue(H.is_asb(["/bin/sh", "/opt/atomic-market/deploy/atomic_xmr-start"]))
+        for helper in (H, N):
+            self.assertTrue(helper.is_asb(["/usr/local/bin/asb", "start"]))
+            self.assertTrue(helper.is_asb(["/opt/atomic-market/bin/atomic_xmr", "start"]))
+            self.assertTrue(helper.is_asb(["sh", "/opt/atomic-market/deploy/atomic_xmr-start"]))
+            self.assertFalse(helper.is_asb(["/opt/atomic-market/bin/atomic_btc", "start"]))
         for argv in ([], ["/usr/local/bin/asb", "export-bitcoin-wallet"], ["python3", "asb-start"],
+                     ["/opt/atomic-market/bin/atomic_xmr", "config"], ["/usr/bin/xatomic_xmr", "start"],
                      ["/bin/sh", "-c", "deploy/asb-start; rm -rf /"], ["/usr/bin/basb", "start"]):
             self.assertFalse(H.is_asb(argv), argv)
 
@@ -667,6 +676,13 @@ class AsbHelperTests(unittest.TestCase):
         self.assertIn("meta mark 0x14d accept", self.inputs[-1])  # el bloqueo se vuelve a poner con la marca
         rep = self.report()
         self.assertEqual((rep["on"], rep["pids"], rep["nym_split"], rep["applied"]), (True, [4321], True, True))
+
+    def test_old_and_new_process_names_are_both_moved(self):
+        """Al actualizar desde v1.0.23 el asb viejo sigue en marcha hasta el reinicio; después es atomic_xmr."""
+        fake_proc(self.proc, 4321, ["/usr/local/bin/asb", "--config", "x", "start"], "system.slice/atomic-market.service")
+        fake_proc(self.proc, 4322, ["/opt/atomic-market/bin/atomic_xmr", "--config", "x", "start"],
+                  "system.slice/atomic-market.service")
+        self.assertEqual(H.find_asb(os.getuid()), [4321, 4322])
 
     def test_already_in_its_cgroup_is_not_moved_again(self):
         fake_proc(self.proc, 7, ["/bin/sh", "/opt/atomic-market/deploy/asb-start"],
@@ -773,7 +789,7 @@ class AsbPanelTests(Base):
         html = (ROOT / "panel" / "conexiones.html").read_text()
         self.assertIn('id="nym-asb"', html)
         self.assertIn("asb_direct: f.asb_direct", html)
-        self.assertIn("asb fuera de Nym (Tor directo)", html)
+        self.assertIn("atomic_xmr fuera de Nym (Tor directo)", html)
 
 
 class PolicyTests(unittest.TestCase):

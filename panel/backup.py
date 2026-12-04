@@ -201,13 +201,13 @@ def _readme(meta, kw, has_import):
     when = time.strftime("%Y-%m-%d %H:%M")
     btc = _wallet_list(kw.get("wallets_dir"), "btc")
     xmr = _wallet_list(kw.get("wallets_dir"), "xmr")
-    lines = [f"# Backup del ASB · {socket.gethostname()} · {when}", "",
-             "> ⚠️ **Este backup no está cifrado.** Lleva la semilla del ASB y las claves de todas las carteras: "
+    lines = [f"# Backup del atomic_xmr · {socket.gethostname()} · {when}", "",
+             "> ⚠️ **Este backup no está cifrado.** Lleva la semilla del atomic_xmr y las claves de todas las carteras: "
              "quien lo tenga puede vaciarlas. Guárdalo en un sitio seguro (un USB cifrado, por ejemplo) y no lo subas a la nube.", "",
              "## Qué hay", "",
              "| Carpeta | Contenido |", "|---|---|",
-             "| `asb/home/` | `config.toml`, `rpc-auth` y los archivos pequeños de la carpeta del ASB |",
-             "| `asb/data/` | `seed.pem` (de ahí salen las claves del ASB), base de datos de swaps (`sqlite`), wallet BTC (`wallet/`), wallet Monero (`monero/wallets/`) y claves del .onion (`tor/state/`) |",
+             "| `asb/home/` | `config.toml`, `rpc-auth` y los archivos pequeños de la carpeta del atomic_xmr |",
+             "| `asb/data/` | `seed.pem` (de ahí salen las claves del atomic_xmr), base de datos de swaps (`sqlite`), wallet BTC (`wallet/`), wallet Monero (`monero/wallets/`) y claves del .onion (`tor/state/`) |",
              "| `panel/` | contraseñas, ajustes, libreta de retiradas, avisos, nodo, minados, certificados HTTPS e historial |",
              "| `wallets/` | las carteras minadas: `btc/<id>/key.json` (clave WIF) y `xmr/<id>/` (archivos de wallet y `keys.json`) |",
              "| `simplex/` | el bot de avisos de SimpleX |",
@@ -226,20 +226,20 @@ def _readme(meta, kw, has_import):
                   "- Las claves no aparecen en la lista de procesos. Si las muestra en pantalla (modo consola), cierra la terminal al terminar.", ""]
         if btc:
             lines += ["Direcciones BTC minadas en este backup:", ""] + [f"- **{l}** · `{a}`" for l, a, _ in btc] + [""]
-    lines += ["## La wallet BTC interna del ASB", "",
-              "No es una dirección suelta: sale de `asb/data/seed.pem`. Se recupera restaurando el backup en un ASB, "
-              "o exportándola con `asb export-bitcoin-wallet` (con el ASB parado) para importarla en otro monedero.", "",
+    lines += ["## La wallet BTC interna del atomic_xmr", "",
+              "No es una dirección suelta: sale de `asb/data/seed.pem`. Se recupera restaurando el backup en un atomic_xmr, "
+              "o exportándola con `asb export-bitcoin-wallet` (con el atomic_xmr parado) para importarla en otro monedero.", "",
               "## Carteras Monero", "",
-              "- La wallet del ASB: `asb/data/monero/wallets/asb-wallet.keys` (contraseña vacía).",
+              "- La wallet del atomic_xmr: `asb/data/monero/wallets/asb-wallet.keys` (contraseña vacía).",
               "- Las minadas: `wallets/xmr/<id>/asb-wallet.keys` (contraseña vacía); en `keys.json` están la clave de gasto, "
               "la de vista y la altura de inicio, por si prefieres restaurarlas en Monero GUI o Feather con **Restaurar desde claves**.", ""]
     if xmr:
         lines += ["Carteras Monero en este backup:", ""] + [f"- **{l}** · `{a[:12]}…{a[-8:]}` (`wallets/xmr/{i}/`)" for l, a, i in xmr] + [""]
-    lines += ["## Restaurarlo todo en un ASB", "",
-              "En un equipo con el panel y el ASB instalados (`install.sh` del repositorio asb_controlpanel):", "",
+    lines += ["## Restaurarlo todo en un atomic_xmr", "",
+              "En un equipo con el panel y el atomic_xmr instalados (`install.sh` del repositorio asb_controlpanel):", "",
               "```bash", "scripts/restaurar-backup.sh asb-backup-….tar.bz2", "```", "",
               "Comprueba el archivo, para los servicios, guarda lo que hubiera en `~/restaurar-anterior-FECHA/` y lo pone todo "
-              "en su sitio. Si restauras en otro equipo, para el ASB del original: dos ASB con las mismas claves se pisan.", ""]
+              "en su sitio. Si restauras en otro equipo, para el atomic_xmr del original: dos atomic_xmr con las mismas claves se pisan.", ""]
     return "\n".join(lines)
 
 
@@ -509,7 +509,7 @@ def apply(man, root, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, p
 
 def main(argv):
     import argparse
-    ap = argparse.ArgumentParser(description="Restaura un backup del panel ASB (con los servicios parados).")
+    ap = argparse.ArgumentParser(description="Restaura un backup del panel atomic_xmr (con los servicios parados).")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("ver")
     s.add_argument("archivo")

@@ -490,14 +490,20 @@ def ask_asb(on):
     return True
 
 
+# Nombres del proceso del maker: atomic_xmr desde v1.0.24; asb antes (y el oficial de una instalación a mano).
+ASB_NAMES = ("atomic_xmr", "asb")
+ASB_LAUNCHERS = ("/deploy/atomic_xmr-start", "/deploy/asb-start")
+
+
 def is_asb(argv):
-    """Igual que en el ayudante: el asb («asb … start») o asb-start antes de su exec."""
+    """Igual que en el ayudante: el maker («atomic_xmr … start», o «asb … start» de antes del cambio de nombre o de una
+    instalación a mano) o su lanzador (atomic_xmr-start, o asb-start) antes de su exec."""
     if not argv:
         return False
-    if os.path.basename(argv[0]) == "asb" and "start" in argv[1:]:
+    if os.path.basename(argv[0]) in ASB_NAMES and "start" in argv[1:]:
         return True
     return (os.path.basename(argv[0]) in ("sh", "dash", "bash") and len(argv) > 1
-            and argv[1].endswith("/deploy/asb-start"))
+            and argv[1].endswith(ASB_LAUNCHERS))
 
 
 def asb_procs():

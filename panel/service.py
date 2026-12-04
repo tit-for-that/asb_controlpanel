@@ -109,7 +109,7 @@ def info(name):
             out = _run(["supervisorctl", "-c", "/opt/atomic-market/deploy/supervisord.conf", "status", name])
             match = re.search(r"RUNNING\s+pid (\d+)", out.stdout)
             return {"active": "active" if match else "inactive", "sub": "running" if match else "stopped",
-                    "pid": int(match[1]) if match else None, "exec": f"asb --rpc-auth-file {Path.home()}/asb/rpc-auth"}
+                    "pid": int(match[1]) if match else None, "exec": f"atomic_xmr --rpc-auth-file {Path.home()}/asb/rpc-auth"}
         return _launchd(name) if MANAGER == "launchd" else _systemd(name)
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         return {"error": str(e), "active": None, "sub": None, "restarts": None, "since": None, "pid": None, "started": None, "exec": None}
@@ -201,7 +201,7 @@ def set_running(name, running):
             if str(exc).startswith("sudo:"):
                 raise RuntimeError(f"El panel no tiene permiso para {'arrancar' if running else 'parar'} {unit}. "
                                    "Vuelve a ejecutar install.sh: crea la regla de sudo que lo permite "
-                                   "(solo parar y arrancar el ASB y SimpleX).") from exc
+                                   "(solo parar y arrancar el atomic_xmr y SimpleX).") from exc
             raise
         return
     label = LAUNCHD_PREFIX + name

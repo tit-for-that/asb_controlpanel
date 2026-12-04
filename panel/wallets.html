@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wallets · Panel ASB</title>
+<title>Wallets · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -81,7 +81,7 @@
 </head>
 <body>
 <header>
-  <h1>Panel <span>ASB</span></h1>
+  <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
   <div class="meta" id="meta">Cargando…</div>
 </header>
@@ -119,7 +119,7 @@ function xmrCard(d) {
     ${a ? `<div class="qrrow"><img class="qr" src="/api/qr/xmr" alt="Código QR de la dirección de depósito XMR" width="148" height="148">
       <div style="flex:1;min-width:0"><div class="copyrow"><div class="addr mono">${esc(a)}</div>${copyBtn(a)}</div>
       <div class="hint" style="margin-top:6px">Escanea el QR con tu monedero móvil para depositar.</div></div></div>` : `<span class="pill bad">error</span><div class="detail">${esc(addr.err)}</div>`}
-    <div class="hint">Envía XMR aquí para que el ASB pueda ofrecer swaps. Los fondos recibidos tardan 10 bloques (unos 20 min) en desbloquearse.
+    <div class="hint">Envía XMR aquí para que el atomic_xmr pueda ofrecer swaps. Los fondos recibidos tardan 10 bloques (unos 20 min) en desbloquearse.
       ${lg.refresh ? `Última actualización de la wallet: ${fmtTime(lg.refresh.timestamp)}.` : ""}</div>
     ${d.paths ? `<div class="label">Archivos de la wallet</div>${fileRows([
       ["Carpeta", d.paths.xmr_dir],
@@ -144,7 +144,7 @@ function destBox(extAddr, err, canEdit) {
   <div class="dest" id="dest">
     <b style="font-size:13px">Cambiar destino</b>
     <label class="opt"><input type="radio" name="dmode" value="int" ${mode === "int" ? "checked" : ""}>
-      <span><b>Wallet interna</b><span class="sub">El BTC se queda en la wallet del ASB, en esta VM.</span></span></label>
+      <span><b>Wallet interna</b><span class="sub">El BTC se queda en la wallet del atomic_xmr, en esta VM.</span></span></label>
     <label class="opt"><input type="radio" name="dmode" value="ext" ${mode === "ext" ? "checked" : ""}>
       <span><b>Dirección externa</b><span class="sub">El BTC va directo a tu monedero (recomendado: una dirección nueva sin usar).</span></span></label>
     ${mode === "ext" ? `<input class="field mono" id="daddr" placeholder="bc1… / 1… / 3…" value="${esc(extAddr || "")}" autocomplete="off" spellcheck="false">` : ""}
@@ -165,7 +165,7 @@ async function saveDest() {
   if (!password) return;
   const q = mode === "ext"
     ? `¿Enviar el BTC de los swaps a esta dirección?\n\n${address.slice(0, 8)} … ${address.slice(-8)}\n\nComprueba el principio y el final en tu monedero.`
-    : "¿Volver a cobrar en la wallet interna del ASB?";
+    : "¿Volver a cobrar en la wallet interna del atomic_xmr?";
   if (!confirm(q)) return;
   $("#dsave").disabled = true; msg.textContent = "Guardando…";
   try {
@@ -247,7 +247,7 @@ const short = (a) => a ? `${esc(a.slice(0, 8))}…${esc(a.slice(-6))}` : "";
 function stateCell(x) {
   if (x.syncing) return '<span class="pill warn">sincronizando…</span>';
   if (x.error) return `<span class="pill bad" title="${esc(x.error)}">error</span> <span class="sub">${esc(x.error.slice(0, 60))}</span>`;
-  if (x.source === "asb" && x.kind === "btc") return '<span class="sub">del ASB</span>';
+  if (x.source === "asb" && x.kind === "btc") return '<span class="sub">del atomic_xmr</span>';
   if (x.at) return `<span class="sub">${ago(x.at)}</span>`;
   return '<span class="sub">pendiente</span>';
 }
@@ -265,12 +265,12 @@ function allCard(d) {
   const syncTxt = !w.xmr_sync_on ? 'Sincronización Monero desactivada (<a href="/panel">Configuración → Panel</a>).'
     : !w.xmr_rpc ? "Para el saldo de las carteras Monero falta <code>monero-wallet-rpc</code> (<code>scripts/instalar-monero-cli.sh</code>)."
     : !w.xmr_node ? "Para el saldo de las carteras Monero hace falta un nodo Monero (daemon_url o el de reserva en Nodo)."
-    : sy.msg ? `Monero: ${esc(sy.msg)}` : sy.round ? `Monero: última ronda ${ago(sy.round)}; la cartera del ASB se sincroniza cada 2 min y las demás cada 10.` : "Monero: la primera ronda empieza en unos segundos.";
+    : sy.msg ? `Monero: ${esc(sy.msg)}` : sy.round ? `Monero: última ronda ${ago(sy.round)}; la cartera del atomic_xmr se sincroniza cada 2 min y las demás cada 10.` : "Monero: la primera ronda empieza en unos segundos.";
   const sel = rows.find(x => x.key === SEL);
   return `<section class="card wide" id="allw"><h2>Todas las carteras</h2>
     <div class="scroll"><table class="allt"><thead><tr><th></th><th>Moneda</th><th>Cartera</th><th>Dirección</th><th class="num">Saldo</th><th class="num">Disponible</th><th>Estado</th></tr></thead>
       <tbody>${tr || '<tr><td colspan="7" class="empty">Sin carteras.</td></tr>'}</tbody></table></div>
-    <div class="actions"><button class="btn" data-w="sync">Actualizar saldos</button><span class="sub">${syncTxt} BTC minado: saldo del servidor Electrum del ASB${w.electrum ? ` (<code>${esc(w.electrum)}</code>)` : ""}.</span></div>
+    <div class="actions"><button class="btn" data-w="sync">Actualizar saldos</button><span class="sub">${syncTxt} BTC minado: saldo del servidor Electrum del atomic_xmr${w.electrum ? ` (<code>${esc(w.electrum)}</code>)` : ""}.</span></div>
     ${sel ? formBox(d, sel) + movBox(sel) : '<div class="hint">Elige una cartera en la tabla para retirar sus fondos y ver sus movimientos. «Disponible»: confirmado (BTC) o desbloqueado (XMR).</div>'}
   </section>`;
 }
@@ -378,12 +378,12 @@ function splitBox(d, x) {
       <div class="hint">Las partes nuevas tardan 10 bloques (unos 20 min) en desbloquearse. Mientras tanto ese XMR no se puede usar para swaps; después cada swap solo bloquea la parte que usa.</div>
       <div style="margin-top:8px"><button class="btn" data-w="sdone">Cerrar</button></div></div>`;
   const form = `<div class="wd" id="sf">
-    <div class="sub">Divide todo el saldo <b>desbloqueado</b> en varias partes iguales que se quedan en esta misma cartera. Cuando el ASB bloquea XMR en un swap, la salida que gasta y su cambio quedan bloqueados 10 bloques (unos 20 min); con el saldo repartido, solo se bloquea esa parte y las demás siguen libres para otros swaps.</div>
+    <div class="sub">Divide todo el saldo <b>desbloqueado</b> en varias partes iguales que se quedan en esta misma cartera. Cuando el atomic_xmr bloquea XMR en un swap, la salida que gasta y su cambio quedan bloqueados 10 bloques (unos 20 min); con el saldo repartido, solo se bloquea esa parte y las demás siguen libres para otros swaps.</div>
     <div class="row2"><span class="sub">Partes</span>
       <input class="field parts" id="sfparts" type="number" min="2" max="${SPLIT_MAX}" step="1" value="${esc(SF.parts)}" inputmode="numeric" aria-label="Número de partes">
       <span class="sub" id="sfper">${perPart(x, Number(SF.parts))}</span>
       <button class="go" data-w="spreview">Revisar</button></div>
-    <div class="hint">Elige cuántas partes según el swap más grande que aceptes: cada parte debería cubrirlo. Al repartir, <b>todo el saldo queda bloqueado unos 20 min</b> y el ASB no podrá hacer swaps durante ese rato: hazlo cuando no haya swaps en curso. Revisar prepara la transacción sin enviarla y te enseña la comisión.</div>
+    <div class="hint">Elige cuántas partes según el swap más grande que aceptes: cada parte debería cubrirlo. Al repartir, <b>todo el saldo queda bloqueado unos 20 min</b> y el atomic_xmr no podrá hacer swaps durante ese rato: hazlo cuando no haya swaps en curso. Revisar prepara la transacción sin enviarla y te enseña la comisión.</div>
     <span id="sfmsg"></span></div>`;
   if (!SP || SP.wallet !== x.key) return form;
   const left = Math.max(0, Math.round((SP.until - Date.now()) / 1000));
@@ -574,7 +574,7 @@ function render(d) {
   html += pane("libreta", bookCard(d) || `<section class="card wide"><h2>Retiradas: libreta y reglas</h2><div class="hint">${d.rpc_configured
     ? 'Las retiradas están <b>desactivadas</b>. Se activan en <a href="/panel">Configuración → Panel</a>; entonces aquí podrás guardar direcciones de confianza y poner límites.'
     : "Hace falta la contraseña del RPC configurada en el panel."}</div></section>`);
-  html += `<section class="card wide"><div class="sub">El panel nunca muestra seeds ni claves privadas de la wallet del ASB. ${((d.withdraw || {}).enabled || (d.withdraw || {}).enabled_xmr)
+  html += `<section class="card wide"><div class="sub">El panel nunca muestra seeds ni claves privadas de la wallet del atomic_xmr. ${((d.withdraw || {}).enabled || (d.withdraw || {}).enabled_xmr)
     ? "Las retiradas están activadas: van en dos pasos (revisar y enviar), con la contraseña de asb-controller, y quedan registradas y avisadas por SimpleX."
     : "No puede mover fondos: lo único que se puede cambiar aquí es el destino del cobro BTC, con contraseña."}</div></section>`;
   $("#app").innerHTML = html;

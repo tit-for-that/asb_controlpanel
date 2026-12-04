@@ -5,7 +5,9 @@ export HOME=/var/lib/atomic-market ASB_HOME=/var/lib/atomic-market/asb ASB_SERVI
 export PANEL_TLS_PORT=8443
 mkdir -p "$HOME/panel" "$HOME/bin" "$ASB_HOME" "$HOME/panel/backups" "$HOME/panel/vanity"
 cp -R /opt/atomic-market/panel/. "$HOME/panel/"
-cp /opt/atomic-market/bin/swap-compra-* "$HOME/bin/"
+cp /opt/atomic-market/bin/atomic_btc-* "$HOME/bin/"
+# atomic_btc se llamaba swap-compra: el panel ya descomprime y usa bin/atomic_btc, se quitan las copias viejas.
+rm -f "$HOME/bin/swap-compra" "$HOME/bin/swap-compra.tmp" "$HOME/bin"/swap-compra-*
 ln -sfn /opt/atomic-market/scripts "$HOME/scripts"
 addr=$(ip -j -4 addr show scope global | python3 -c '
 import sys,json,ipaddress

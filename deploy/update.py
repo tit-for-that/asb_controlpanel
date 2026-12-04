@@ -21,6 +21,9 @@ DOCKERENV = Path("/.dockerenv")
 SYSTEMD = Path("/run/systemd/system")
 NYM_REQUEST = "nym"  # el panel lo escribe en la solicitud para que se prepare el ayudante de Nym
 CHECK_REQUEST = "check"  # el panel no llega a GitHub (p. ej. kill switch de Nym): lo consulta root, que sí sale
+LINKS_REQUEST = "links"  # el panel ve sin rehacer los enlaces de /usr/local/bin tras el cambio de nombre asb → atomic_xmr
+LOCAL_BIN = Path("/usr/local/bin")
+MAKER = "atomic_xmr"  # el binario del maker en el paquete (bin/atomic_xmr); hasta v1.0.23 se llamaba bin/asb
 RELEASES_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 
 
@@ -50,7 +53,32 @@ def check_swaps():
                     "import sys; sys.path.insert(0,'/var/lib/atomic-market/panel'); "
                     "import panel; panel.restart_check_only()"], capture_output=True, timeout=40)
     if result.returncode:
-        raise ValueError("Hay swaps en curso o ASB no ha podido confirmar su estado.")
+        raise ValueError("Hay swaps en curso o el atomic_xmr no ha podido confirmar su estado.")
+
+
+def fix_links():
+    """Enlaces de /usr/local/bin al maker del paquete: atomic_xmr y, por compatibilidad, asb (el nombre de antes de
+    v1.0.24, que un enlace viejo deja apuntando a bin/asb, que ya no existe). Solo toca enlaces que no existan o que
+    ya apunten al paquete; un asb que no sea nuestro (un archivo, o un enlace a otro sitio) se deja. Solo root, nunca
+    en Docker (la imagen ya trae los suyos). Devuelve los enlaces cambiados."""
+    target = ROOT / "bin" / MAKER
+    if os.geteuid() != 0 or DOCKERENV.exists() or not target.is_file():
+        return []
+    ours = {str(ROOT / "bin" / "asb"), str(target)}
+    changed = []
+    for name in (MAKER, "asb"):
+        link = LOCAL_BIN / name
+        if link.is_symlink():
+            if os.readlink(link) == str(target) or os.readlink(link) not in ours:
+                continue
+        elif link.exists():
+            continue
+        tmp = LOCAL_BIN / f".{name}.tmp"
+        tmp.unlink(missing_ok=True)
+        tmp.symlink_to(target)
+        tmp.replace(link)
+        changed.append(name)
+    return changed
 
 
 def prepare_nym():
@@ -146,6 +174,10 @@ def apply(tag):
             subprocess.run(["systemctl", "restart", "atomic-market.service"], check=True)
             raise RuntimeError("Falló el arranque. Se ha restaurado la versión anterior.") from None
     try:
+        fix_links()  # /usr/local/bin/atomic_xmr (y asb) al binario de la versión nueva
+    except Exception:
+        pass
+    try:
         prepare_nym()  # con el instalar-nym.sh de la versión nueva; si falla, la pestaña Nym lo dice
     except Exception:
         pass
@@ -154,6 +186,12 @@ def apply(tag):
 def main():
     with (STATE / "request").open() as f:
         tag = f.read(64).strip()
+    try:
+        fix_links()  # con cualquier solicitud: tras actualizar desde v1.0.23 o antes, la primera que llegue los rehace
+    except OSError:
+        pass
+    if tag == LINKS_REQUEST:
+        return
     if tag == NYM_REQUEST:
         prepare_nym()
         return

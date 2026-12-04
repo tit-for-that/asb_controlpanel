@@ -18,11 +18,14 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
     (cd "$tmp" && curl -fsSLO "$base/atomic-market-amd64.tar.gz" && curl -fsSLO "$base/atomic-market-amd64.tar.gz.sha256")
   fi
   (cd "$tmp" && sha256sum -c atomic-market-amd64.tar.gz.sha256 && tar -xzf atomic-market-amd64.tar.gz)
-  "$tmp/package/bin/asb" --version
-  [ ! -e /usr/local/bin/asb ] || [ "$(readlink /usr/local/bin/asb)" = /opt/atomic-market/bin/asb ] || { echo 'Ya existe /usr/local/bin/asb. Usa un LXC dedicado.' >&2; exit 1; }
+  "$tmp/package/bin/atomic_xmr" --version
+  for name in atomic_xmr asb; do
+    case "$(readlink "/usr/local/bin/$name" 2>/dev/null)" in /opt/atomic-market/bin/atomic_xmr|/opt/atomic-market/bin/asb) ;;
+      *) [ ! -e "/usr/local/bin/$name" ] && [ ! -L "/usr/local/bin/$name" ] || { echo "Ya existe /usr/local/bin/$name. Usa un LXC dedicado." >&2; exit 1; } ;;
+    esac
+  done
   install -d /opt/atomic-market
   cp -R "$tmp/package/." /opt/atomic-market/
-  [ -L /usr/local/bin/asb ] || ln -s /opt/atomic-market/bin/asb /usr/local/bin/asb
   id atomic-market >/dev/null 2>&1 || useradd --system --home-dir /var/lib/atomic-market --shell /usr/sbin/nologin atomic-market
   install -d -m 700 -o atomic-market /var/lib/atomic-market
   install -m 644 /opt/atomic-market/deploy/atomic-market.service /etc/systemd/system/
@@ -87,17 +90,28 @@ a3cf055b867b50b741770b6a17519bce3c97c7aa1c48f320c11431162043a478  panel/style.cs
       refresh_setup=1
     fi
   done
-  asb_hash='de5d98c4f3e0702831c4e765af0b6d2af2441dd900df24027eef8b324ee4845b  asb'
+  asb_hash='de5d98c4f3e0702831c4e765af0b6d2af2441dd900df24027eef8b324ee4845b  atomic_xmr'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
-    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.23/bin/asb-amd64.xz" -o "$tmp/asb.xz"
-    xz -dc "$tmp/asb.xz" > "$tmp/asb"
+    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.23/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
+    xz -dc "$tmp/atomic_xmr.xz" > "$tmp/atomic_xmr"
     (cd "$tmp" && printf '%s\n' "$asb_hash" | sha256sum --check --status)
-    install -m 755 "$tmp/asb" "$target/bin/asb.new"
-    mv -f "$target/bin/asb.new" "$target/bin/asb"
-    echo 'ASB actualizado. Si ya estaba en marcha, aplica el cambio con Reiniciar ASB en el panel.'
+    install -m 755 "$tmp/atomic_xmr" "$target/bin/atomic_xmr.new"
+    mv -f "$target/bin/atomic_xmr.new" "$target/bin/atomic_xmr"
+    echo 'atomic_xmr actualizado. Si ya estaba en marcha, aplica el cambio con Reiniciar atomic_xmr en el panel.'
   fi
-  printf '%s\n' "$asb_hash" > "$target/bin/asb.sha256"
+  printf '%s\n' "$asb_hash" > "$target/bin/atomic_xmr.sha256"
+  # Hasta v1.0.23 el maker era bin/asb y lo lanzaba deploy/asb-start (que ahora solo pasa a atomic_xmr-start). El
+  # proceso en marcha sigue con el binario viejo (ya abierto) hasta que se reinicie desde el panel.
+  rm -f "$target/bin/asb" "$target/bin/asb.sha256" "$target/bin"/swap-compra-*
+  sed -i 's@^command=/bin/sh /opt/atomic-market/deploy/asb-start$@command=/bin/sh /opt/atomic-market/deploy/atomic_xmr-start@' "$target/deploy/supervisord.conf"
 fi
+# Enlaces del maker (atomic_xmr; asb es el nombre de antes, se mantiene por compatibilidad).
+for name in atomic_xmr asb; do
+  case "$(readlink "/usr/local/bin/$name" 2>/dev/null)" in
+    /opt/atomic-market/bin/atomic_xmr) ;;
+    /opt/atomic-market/bin/asb|'') [ -e "/usr/local/bin/$name" ] && [ ! -L "/usr/local/bin/$name" ] || ln -sfn /opt/atomic-market/bin/atomic_xmr "/usr/local/bin/$name" ;;
+  esac
+done
 # El usuario del panel solo puede escribir la versión solicitada en este archivo.
 state=/var/lib/atomic-market-updater
 install -d -m 755 "$state"

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Configuración · Panel ASB</title>
+<title>Configuración · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -65,7 +65,7 @@
 </head>
 <body>
 <header>
-  <h1>Panel <span>ASB</span></h1>
+  <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
   <div class="meta" id="meta">Cargando…</div>
 </header>
@@ -85,18 +85,18 @@ const SECTIONS = {
 // Descripciones de las claves conocidas. Las que no aparecen se muestran sin descripción.
 const DESC = {
   "data.dir": "Carpeta de datos: wallets, base de datos, logs y seed.",
-  "network.listen": "Direcciones y puertos donde el ASB acepta conexiones P2P.",
-  "network.rendezvous_point": "Nodos rendezvous donde se anuncia el ASB para que los clientes lo encuentren.",
+  "network.listen": "Direcciones y puertos donde el atomic_xmr acepta conexiones P2P.",
+  "network.rendezvous_point": "Nodos rendezvous donde se anuncia el atomic_xmr para que los clientes lo encuentren.",
   "network.external_addresses": "Direcciones públicas anunciadas a mano (vacío = solo las detectadas y la .onion).",
   "bitcoin.electrum_rpc_urls": "Servidores Electrum usados para la wallet BTC y estimar comisiones.",
   "bitcoin.target_block": "En cuántos bloques se quiere confirmación al estimar comisión (1 = siguiente bloque, la más cara).",
   "bitcoin.network": "Red de Bitcoin.",
   "bitcoin.finality_confirmations": "Confirmaciones que se esperan para dar una transacción BTC por definitiva.",
-  "monero.daemon_url": "Nodo Monero. Si pide usuario y contraseña (--rpc-login): http://usuario:contraseña@máquina:puerto; el ASB y BTC → XMR los usan, y aquí se ocultan.",
+  "monero.daemon_url": "Nodo Monero. Si pide usuario y contraseña (--rpc-login): http://usuario:contraseña@máquina:puerto; el atomic_xmr y BTC → XMR los usan, y aquí se ocultan.",
   "monero.network": "Red de Monero.",
   "monero.trusted_daemon": "Si se confía en el nodo (permite operaciones que un nodo no fiable no debería hacer).",
   "monero.finality_confirmations": "Confirmaciones que se esperan para dar una transacción XMR por definitiva.",
-  "tor.register_hidden_service": "Publicar el ASB como servicio .onion.",
+  "tor.register_hidden_service": "Publicar el atomic_xmr como servicio .onion.",
   "tor.hidden_service_num_intro_points": "Puntos de introducción del servicio .onion (más = más disponibilidad).",
   "tor.max_concurrent_rend_requests": "Máximo de conexiones entrantes simultáneas por Tor que se atienden.",
   "tor.wormhole_enabled": "Servicio .onion adicional y efímero para cada swap (wormhole).",
@@ -114,7 +114,7 @@ const DESC = {
   "maker.min_buy_btc": "Cantidad mínima de BTC por swap.",
   "maker.max_buy_btc": "Cantidad máxima de BTC por swap.",
   "maker.ask_spread": "Margen sobre el precio de mercado (0.02 = 2 %).",
-  "maker.price_ticker_validity_duration_secs": "Antigüedad máxima del precio, en segundos (por defecto 3600 = 1 h). Si la última muestra es más vieja, el ASB deja de cotizar hasta tener otra. El precio lo publica el panel (CoinGecko o la URL de «Precio del ASB»).",
+  "maker.price_ticker_validity_duration_secs": "Antigüedad máxima del precio, en segundos (por defecto 3600 = 1 h). Si la última muestra es más vieja, el atomic_xmr deja de cotizar hasta tener otra. El precio lo publica el panel (CoinGecko o la URL de «Precio del atomic_xmr»).",
   "maker.btc_swap_fee_rate_multiplier": "Multiplicador sobre la comisión estimada en las transacciones BTC del swap.",
   "maker.btc_redeem_base_fee_multiplier": "Multiplicador de la comisión al cobrar (redeem) el BTC.",
   "maker.developer_tip": "Propina a los desarrolladores (fracción, 0.01 = 1 %).",
@@ -140,9 +140,9 @@ function editor(full, v) {
   const has = full in changes, cur = has ? changes[full] : v;
   const cls = has ? " changed" : "";
   const reset = inFile(full) && !(has && changes[full] === null)
-    ? `<button class="mini" data-reset="${esc(full)}" title="Quita la clave de config.toml: el ASB usará su valor por defecto">${full === "monero.daemon_url" ? "quitar (pool público)" : "↺ por defecto"}</button>` : "";
+    ? `<button class="mini" data-reset="${esc(full)}" title="Quita la clave de config.toml: el atomic_xmr usará su valor por defecto">${full === "monero.daemon_url" ? "quitar (pool público)" : "↺ por defecto"}</button>` : "";
   if (has && cur === null)
-    return `<span class="nullv">se quitará del archivo (valor por defecto del ASB)</span><button class="mini" data-undo="${esc(full)}">deshacer</button>`;
+    return `<span class="nullv">se quitará del archivo (valor por defecto del atomic_xmr)</span><button class="mini" data-undo="${esc(full)}">deshacer</button>`;
   if (kind === "bool")
     return `<label class="${cls.trim()}" style="padding:2px 4px"><input type="checkbox" data-key="${esc(full)}" ${cur ? "checked" : ""}> ${cur ? "sí" : "no"}</label>${reset}`;
   if (LISTS.includes(kind)) {
@@ -162,20 +162,20 @@ function editor(full, v) {
 
 function kvTable(prefix, obj) {
   // Opciones retiradas: proveedores de precio (Kraken, Bitfinex, HTX…: todo maker.price_ticker_* menos la
-  // antigüedad máxima), la URL de precio (ahora la consulta el panel: «Precio del ASB») y mempool.space.
+  // antigüedad máxima), la URL de precio (ahora la consulta el panel: «Precio del atomic_xmr») y mempool.space.
   const OBSOLETE = /^(?:maker\.price_ticker_(?!validity_duration_secs$)|maker\.get_price_url$|maker\.time_interval_price$|bitcoin\.use_mempool_space_fee_estimation$)/;
   const rows = Object.entries(obj).filter(([k, v]) => !(v && typeof v === "object" && !Array.isArray(v)) && !OBSOLETE.test(prefix + "." + k));
   if (!rows.length) return "";
   return `<div class="scroll"><table class="kv"><tbody>${rows.map(([k, v]) => {
     const full = prefix + "." + k;
     const ed = editing && DATA.editable[full];
-    const def = DATA.effective && !inFile(full) ? ' <span class="tag def" title="No está en config.toml: es el valor por defecto del ASB">por defecto</span>' : "";
-    const ro = editing && (DATA.readonly || []).includes(full) ? " (no se cambia desde el panel: cambiarlo deja al ASB sin sus wallets)" : "";
+    const def = DATA.effective && !inFile(full) ? ' <span class="tag def" title="No está en config.toml: es el valor por defecto del atomic_xmr">por defecto</span>' : "";
+    const ro = editing && (DATA.readonly || []).includes(full) ? " (no se cambia desde el panel: cambiarlo deja al atomic_xmr sin sus wallets)" : "";
     return `<tr class="${ed ? "editable" : ""}"><td class="key">${esc(k)}${def}</td><td class="value">${ed ? editor(full, v) : fmt(v)}</td><td class="desc">${esc((DESC[full] || "") + ro)}</td></tr>`;
   }).join("")}</tbody></table></div>`;
 }
 
-// Lo que usa de verdad el ASB: config.toml más sus valores por defecto.
+// Lo que usa de verdad el atomic_xmr: config.toml más sus valores por defecto.
 function merged() {
   const deep = (a, b) => { const o = { ...(a || {}) }; for (const [k, v] of Object.entries(b || {}))
     o[k] = v && typeof v === "object" && !Array.isArray(v) ? deep(o[k], v) : v; return o; };
@@ -219,9 +219,9 @@ function renderBar() {
   let h = "";
   if (lastSaved) {
     h += `<div class="msg-ok"><b>Guardado.</b> Copia del archivo anterior en <code>panel/${esc(lastSaved.backup)}</code>.
-      Los cambios no se aplican hasta reiniciar el ASB.</div>
+      Los cambios no se aplican hasta reiniciar el atomic_xmr.</div>
       <div class="diff">${Object.entries(lastSaved.changed).map(([k, c]) => `${esc(k)}: ${esc(Array.isArray(c.antes) ? c.antes.join(", ") : c.antes)} → <b>${esc(Array.isArray(c.ahora) ? c.ahora.join(", ") : c.ahora)}</b>`).join("<br>")}</div>
-      <div class="toolbar" style="margin-top:10px"><button class="primary" id="restart">Reiniciar ASB ahora</button>
+      <div class="toolbar" style="margin-top:10px"><button class="primary" id="restart">Reiniciar atomic_xmr ahora</button>
       <span class="sub">Comprueba antes que no haya swaps en curso.</span><span id="rmsg"></span></div>`;
   } else {
     const w = warnings();
@@ -296,8 +296,8 @@ function rawView() {
   return `<section class="card wide"><h2>config.toml <span class="tag">editor</span></h2>
     <div class="sub mono" style="overflow-wrap:anywhere">${esc(RAW.file)} · leído del disco ${esc(RAW.modified)}</div>
     <div class="note">Aquí se ve el archivo tal cual, <b>credenciales incluidas</b>: no lo dejes abierto en un equipo compartido.
-      Al guardar se comprueba que sea TOML válido y que el ASB lo acepte (<code>asb config</code>), y se guarda copia del anterior.
-      ${ro} no se pueden cambiar desde aquí. Los cambios se aplican al reiniciar el ASB.</div>
+      Al guardar se comprueba que sea TOML válido y que el atomic_xmr lo acepte (<code>asb config</code>), y se guarda copia del anterior.
+      ${ro} no se pueden cambiar desde aquí. Los cambios se aplican al reiniciar el atomic_xmr.</div>
     <div class="code"><pre class="gutter" id="gutter" aria-hidden="true"></pre>
       <div class="codewrap"><pre class="hl" id="hl" aria-hidden="true"></pre>
         <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Contenido de config.toml"></textarea></div></div>
@@ -398,11 +398,11 @@ window.addEventListener("hashchange", () => {
 });
 window.addEventListener("beforeunload", (e) => { if ((tab === "editar" && Object.keys(changes).length) || BK.text) { e.preventDefault(); e.returnValue = ""; } });
 
-// Botón «Reiniciar ASB ahora» tras guardar (el mensaje va al elemento con id `target`).
-const restartBar = (target) => `<div class="toolbar" style="margin-top:10px"><button class="primary" data-restart="${target}">Reiniciar ASB ahora</button>
+// Botón «Reiniciar atomic_xmr ahora» tras guardar (el mensaje va al elemento con id `target`).
+const restartBar = (target) => `<div class="toolbar" style="margin-top:10px"><button class="primary" data-restart="${target}">Reiniciar atomic_xmr ahora</button>
   <span class="sub">No se reinicia si hay swaps en curso.</span><span id="${target}"></span></div>`;
 async function doRestart(btn) {
-  if (!confirm("¿Reiniciar el ASB ahora? Estará sin servicio unos segundos.")) return;
+  if (!confirm("¿Reiniciar el atomic_xmr ahora? Estará sin servicio unos segundos.")) return;
   const out = document.getElementById(btn.dataset.restart);
   const pw = rawPw || password || await askRpcPassword();
   if (!pw) return;
@@ -437,7 +437,7 @@ function backupView(d) {
       <div class="toolbar" style="margin-top:12px"><button class="primary" id="bkdown" ${d.can_edit ? "" : "disabled"}>Descargar config.toml</button></div>${no}</section>
     <section class="card"><h2>Subir un config.toml</h2>
       <div class="sub">Reemplaza el actual. Antes de nada se comprueba que sea TOML válido, que no cambie la carpeta de datos ni las redes
-        y que el ASB lo acepte; verás qué valores cambian y tendrás que confirmarlo. Se guarda copia del actual.</div>
+        y que el atomic_xmr lo acepte; verás qué valores cambian y tendrás que confirmarlo. Se guarda copia del actual.</div>
       <div class="toolbar" style="margin-top:12px"><input type="file" id="bkfile" accept=".toml,text/plain,application/toml" ${d.can_edit ? "" : "disabled"}></div></section>
     <section class="card wide" id="bkmsg"${BK.msg ? "" : " hidden"}>${BK.msg}</section>
     <section class="card wide"><h2>Copias anteriores <span class="tag">panel/backups</span></h2>
@@ -448,7 +448,7 @@ async function bkPreview(text, name) {
   const gen = bkGen;
   const pw = await rawPassword("Para comprobar y reemplazar config.toml.");
   if (!pw || gen !== bkGen) return;
-  setBkMsg('<span class="sub">Comprobando con el ASB…</span>');
+  setBkMsg('<span class="sub">Comprobando con el atomic_xmr…</span>');
   try {
     const cur = await post("/api/config/raw", { action: "load", password: pw });
     rawPw = pw;
@@ -457,9 +457,9 @@ async function bkPreview(text, name) {
     if (r.same) { BK = { text: null, name: "", msg: "", sha: null }; setBkMsg(`<span class="sub">${esc(name)} es igual que el config.toml actual: no hay nada que cambiar.</span>`); return; }
     BK = { ...BK, text, name, sha: cur.sha };
     setBkMsg(`<h2 style="margin-top:0">Reemplazar config.toml por ${esc(name)}</h2>
-      <div class="msg-ok"><b>Correcto:</b> es TOML válido y el ASB lo acepta. Cambiaría:</div><div class="diff">${changedList(r.changed)}</div>
+      <div class="msg-ok"><b>Correcto:</b> es TOML válido y el atomic_xmr lo acepta. Cambiaría:</div><div class="diff">${changedList(r.changed)}</div>
       <div class="toolbar" style="margin-top:10px"><button class="primary" id="bkapply">Reemplazar config.toml</button><button id="bkcancel">Cancelar</button>
-      <span class="sub">Se guarda copia del actual. Se aplica al reiniciar el ASB.</span></div>`);
+      <span class="sub">Se guarda copia del actual. Se aplica al reiniciar el atomic_xmr.</span></div>`);
   } catch (err) {
     rawFail(err);
     if (gen !== bkGen) return;
@@ -498,7 +498,7 @@ async function bkClick(e) {
       const f = $("#bkfile"); if (f) f.value = "";
       try { DATA = await (await fetch("/api/config", { cache: "no-store" })).json(); } catch (e2) { /* nada */ }
       render(DATA);
-      setBkMsg(`<div class="msg-ok"><b>config.toml reemplazado por ${esc(name)}.</b> Copia del anterior en <code>panel/${esc(r.backup)}</code>. Los cambios no se aplican hasta reiniciar el ASB.</div>
+      setBkMsg(`<div class="msg-ok"><b>config.toml reemplazado por ${esc(name)}.</b> Copia del anterior en <code>panel/${esc(r.backup)}</code>. Los cambios no se aplican hasta reiniciar el atomic_xmr.</div>
         <div class="diff">${changedList(r.changed)}</div>${restartBar("bkrmsg")}`);
     } catch (err) { rawFail(err); t.disabled = false; setBkMsg(BK.msg + `<div class="msg-bad" style="margin-top:8px">${esc(err.message)}</div>`); }
     return true;
@@ -531,7 +531,7 @@ async function rawAction(id, btn) {
   const save = id === "rawsave";
   if (save && !rawDirty()) return;
   btn.disabled = true;
-  setRawMsg(`<span class="sub">${save ? "Comprobando con el ASB y guardando…" : "Comprobando con el ASB…"}</span>`);
+  setRawMsg(`<span class="sub">${save ? "Comprobando con el atomic_xmr y guardando…" : "Comprobando con el atomic_xmr…"}</span>`);
   const sent = rawText;  // lo que se escriba mientras tanto sigue contando como cambio sin guardar
   try {
     const r = await post("/api/config/raw", { action: save ? "save" : "check", password: rawPw, text: sent, base_sha: RAW.sha });
@@ -539,12 +539,12 @@ async function rawAction(id, btn) {
     if (save && RAW) {
       RAW = { ...RAW, text: sent.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n").replace(/([^\n])$/, "$1\n"), sha: r.sha };
       if (rawText === sent && RAW.text !== rawText) { rawText = RAW.text; $("#src").value = rawText; }
-      setRawMsg(`<div class="msg-ok"><b>Guardado.</b> Copia del archivo anterior en <code>panel/${esc(r.backup)}</code>. Los cambios no se aplican hasta reiniciar el ASB.</div>
+      setRawMsg(`<div class="msg-ok"><b>Guardado.</b> Copia del archivo anterior en <code>panel/${esc(r.backup)}</code>. Los cambios no se aplican hasta reiniciar el atomic_xmr.</div>
         <div class="diff">${changedList(r.changed)}</div>
         ${restartBar("rawrmsg")}`);
     } else {
       setRawMsg(r.same ? '<span class="sub">Es igual que el archivo guardado.</span>'
-        : `<div class="msg-ok"><b>Correcto:</b> es TOML válido y el ASB lo acepta. Al guardar cambiaría:</div><div class="diff">${changedList(r.changed)}</div>`);
+        : `<div class="msg-ok"><b>Correcto:</b> es TOML válido y el atomic_xmr lo acepta. Al guardar cambiaría:</div><div class="diff">${changedList(r.changed)}</div>`);
     }
   } catch (err) {
     rawFail(err);
@@ -564,16 +564,16 @@ function cgFeedCard(cg) {
   const age = cg.age != null ? ` hace ${cg.age < 120 ? cg.age + " s" : Math.round(cg.age / 60) + " min"}` : "";
   const text = cg.web
     ? (cg.ask ? `La URL configurada (${esc(cg.source)}) dio 1 XMR = ${esc(cg.ask)} BTC${age}.` : `Esperando el primer precio de la URL configurada (${esc(cg.source)}).`)
-      + ` El panel la consulta cada ${fmtEvery(pu.every)}${cg.url_route ? " " + esc(cg.url_route) : ""} y el ASB lee ese precio.`
+      + ` El panel la consulta cada ${fmtEvery(pu.every)}${cg.url_route ? " " + esc(cg.url_route) : ""} y el atomic_xmr lee ese precio.`
       + (cg.url_error ? ` <span class="msg-bad">Último intento: ${esc(cg.url_error)} (se reintenta a los 30 s).</span>` : "")
-    : (cg.ask ? `CoinGecko publicó 1 XMR = ${esc(cg.ask)} BTC${age}. El panel lo deja en el archivo que lee el ASB.` :
+    : (cg.ask ? `CoinGecko publicó 1 XMR = ${esc(cg.ask)} BTC${age}. El panel lo deja en el archivo que lee el atomic_xmr.` :
       "A la espera de una muestra completa de BTC y XMR de CoinGecko.");
-  return `<section class="card wide"><h2>Precio del ASB</h2><p>${text}</p>
+  return `<section class="card wide"><h2>Precio del atomic_xmr</h2><p>${text}</p>
     <div class="toolbar" style="flex-wrap:wrap;gap:8px;align-items:flex-end">
       <label style="flex:1;min-width:260px">URL de precio propia (opcional)<br><input class="edit wide" id="purl" type="url" spellcheck="false" placeholder="Vacía: CoinGecko" value="${esc(pu.url)}"></label>
       <label>Cada (segundos)<br><input class="edit" id="pevery" inputmode="numeric" value="${esc(pu.every)}" title="Entre ${pu.min} y ${pu.max}"></label>
       <button id="psave">Guardar</button><span id="pmsg"></span></div>
-    <div class="sub">La URL la consulta el panel (por Tor si está en marcha; directa si es de tu red local), no el ASB. Tiene que devolver el JSON <code>{"sats_per_xmr": 660000, "observed_at": 1767225600}</code> (enteros: satoshis por 1 XMR y fecha Unix en segundos), como mucho 4 KB y sin redirecciones. Intervalo entre ${pu.min} y ${pu.max} s (por defecto ${pu.default} = 15 min); tras un fallo se reintenta a los 30 s. Conviene que sea bastante menor que maker.price_ticker_validity_duration_secs.</div></section>`;
+    <div class="sub">La URL la consulta el panel (por Tor si está en marcha; directa si es de tu red local), no el atomic_xmr. Tiene que devolver el JSON <code>{"sats_per_xmr": 660000, "observed_at": 1767225600}</code> (enteros: satoshis por 1 XMR y fecha Unix en segundos), como mucho 4 KB y sin redirecciones. Intervalo entre ${pu.min} y ${pu.max} s (por defecto ${pu.default} = 15 min); tras un fallo se reintenta a los 30 s. Conviene que sea bastante menor que maker.price_ticker_validity_duration_secs.</div></section>`;
 }
 
 async function onClick(e) {
@@ -613,7 +613,7 @@ async function onClick(e) {
   }
   if (id === "restart2") return doRestart(e.target);
   if (id === "restart") {
-    if (!confirm("¿Reiniciar el ASB ahora? Estará sin servicio unos segundos.")) return;
+    if (!confirm("¿Reiniciar el atomic_xmr ahora? Estará sin servicio unos segundos.")) return;
     e.target.disabled = true; $("#rmsg").textContent = "Reiniciando…";
     try {
       const r = await post("/api/restart", { password });
@@ -671,9 +671,9 @@ function render(d) {
   if (d.external_redeem) {
     const r = d.external_redeem;
     const v = r.error ? `<span class="pill bad">error</span>` : (r.result && (r.result.address || r.result.external_bitcoin_redeem_address)) || null;
-    html += r.error ? stat("Dirección de cobro BTC", `<span class="pill bad">error</span>`, "no se pudo consultar al ASB")
+    html += r.error ? stat("Dirección de cobro BTC", `<span class="pill bad">error</span>`, "no se pudo consultar al atomic_xmr")
       : stat("Dirección de cobro BTC", v ? `<span class="mono" style="font-size:13px;overflow-wrap:anywhere">${esc(v)}</span>` : "Wallet interna",
-      v ? "el BTC de los swaps va a esta dirección externa" : "el BTC de los swaps se queda en la wallet del ASB");
+      v ? "el BTC de los swaps va a esta dirección externa" : "el BTC de los swaps se queda en la wallet del atomic_xmr");
   }
 
   // Configuración completa
@@ -688,12 +688,12 @@ function render(d) {
   if (d.exec_start) html += `<section class="card wide"><h2>Arranque del servicio</h2><div class="addr mono">${esc(d.exec_start)}</div></section>`;
 
   const notices = editing ? "" : (d.pending_restart && d.can_edit ? `<section class="card wide"><div class="alert" style="margin-top:0;border-left-color:var(--warn);background:color-mix(in srgb, var(--warn) 9%, transparent)">
-      <b>Hay cambios guardados en config.toml que el ASB todavía no usa:</b> se guardaron después de su último arranque y no se aplican hasta reiniciarlo.
-      <div class="toolbar" style="margin-top:8px"><button class="primary" id="restart2" data-restart="r2msg">Reiniciar ASB ahora</button><span class="sub">Unos segundos sin servicio. No se reinicia si hay swaps en curso.</span><span id="r2msg"></span></div></div></section>` : "");
+      <b>Hay cambios guardados en config.toml que el atomic_xmr todavía no usa:</b> se guardaron después de su último arranque y no se aplican hasta reiniciarlo.
+      <div class="toolbar" style="margin-top:8px"><button class="primary" id="restart2" data-restart="r2msg">Reiniciar atomic_xmr ahora</button><span class="sub">Unos segundos sin servicio. No se reinicia si hay swaps en curso.</span><span id="r2msg"></span></div></div></section>` : "");
   const cg = d.coingecko_feed;
   const cgCard = !editing && d.can_edit && cg ? cgFeedCard(cg) : "";
   const head = editing ? `<section class="card wide"><div class="sub">Se puede cambiar cualquier parámetro, esté o no en config.toml (salvo la carpeta de datos y las redes).
-      El ASB comprueba el cambio antes de guardarlo y se hace una copia del archivo. Para tocar el archivo entero, con sus comentarios, usa «Editar config.toml».</div></section>`
+      El atomic_xmr comprueba el cambio antes de guardarlo y se hace una copia del archivo. Para tocar el archivo entero, con sus comentarios, usa «Editar config.toml».</div></section>`
     : notices + cgCard + (d.can_edit ? "" : `<section class="card wide"><span class="sub">Para editar hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span></section>`);
   html = head + html + (editing ? `<section class="savebar" id="savebar"></section>` : "");
 
@@ -701,7 +701,7 @@ function render(d) {
   $("#app").innerHTML = tabsNav() + html;
   window.scrollTo(0, y);
   renderBar();
-  $("#meta").textContent = `${d.file} · modificado ${d.modified} · ${d.effective ? "con los valores por defecto del ASB" : "solo lo que hay en el archivo"} · las credenciales se ocultan`;
+  $("#meta").textContent = `${d.file} · modificado ${d.modified} · ${d.effective ? "con los valores por defecto del atomic_xmr" : "solo lo que hay en el archivo"} · las credenciales se ocultan`;
 }
 
 fetch("/api/config", { cache: "no-store" }).then(r => r.json()).then(d => {

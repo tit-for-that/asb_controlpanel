@@ -278,7 +278,7 @@ def lockdown(on):
     apply_lockdown(on)
     set_flag("lockdown", on)
     report()
-    return ("Bloqueo sin VPN activado: el ASB y el panel solo salen a internet por Nym (la red local sigue abierta)."
+    return ("Bloqueo sin VPN activado: el atomic_xmr y el panel solo salen a internet por Nym (la red local sigue abierta)."
             if on else "Bloqueo sin VPN desactivado.")
 
 
@@ -564,14 +564,20 @@ def set_flag(name, on):
 
 
 # ------------------------------------------------------------ asb fuera de Nym ---
+# Nombres del proceso del maker: atomic_xmr desde v1.0.24; asb antes (y el oficial de una instalación a mano).
+ASB_NAMES = ("atomic_xmr", "asb")
+ASB_LAUNCHERS = ("/deploy/atomic_xmr-start", "/deploy/asb-start")
+
+
 def is_asb(argv):
-    """El asb («asb … start …») o su lanzador del paquete del LXC («sh …/deploy/asb-start»)."""
+    """El maker («atomic_xmr … start …», o «asb … start …» de antes del cambio de nombre o de una instalación a mano) o su
+    lanzador del paquete del LXC («sh …/deploy/atomic_xmr-start», o el antiguo «sh …/deploy/asb-start»)."""
     if not argv:
         return False
-    if os.path.basename(argv[0]) == "asb" and "start" in argv[1:]:
+    if os.path.basename(argv[0]) in ASB_NAMES and "start" in argv[1:]:
         return True
     return (os.path.basename(argv[0]) in ("sh", "dash", "bash") and len(argv) > 1
-            and argv[1].endswith("/deploy/asb-start"))
+            and argv[1].endswith(ASB_LAUNCHERS))
 
 
 def find_asb(uid):
@@ -662,7 +668,7 @@ def asb_sync():
         if shutil.which("nft", path=ENV["PATH"]):
             run(["nft", "delete", "table", "inet", ASB_TABLE], check=False)
         asb_report(on=False)
-        return "asb fuera de Nym desactivado: el asb vuelve a salir por Nym."
+        return "atomic_xmr fuera de Nym desactivado: el atomic_xmr vuelve a salir por Nym."
     ensure_nft()
     uid = pwd.getpwnam(panel_user()).pw_uid
     cgroups, pids, errors = set(), [], []
@@ -684,10 +690,10 @@ def asb_sync():
     asb_report(on=True, cgroups=sorted(cgroups), pids=pids, errors=errors, nym_split=split,
                applied=bool(cgroups) and split is not False)
     if errors:
-        raise ValueError("No se pudo sacar el asb de Nym: " + "; ".join(errors))
+        raise ValueError("No se pudo sacar el atomic_xmr de Nym: " + "; ".join(errors))
     if split is False:
-        return "nym-vpnd no tiene el túnel dividido en este equipo: el asb sigue dentro de Nym."
-    return "asb fuera de Nym aplicado." if cgroups else "asb fuera de Nym: el asb no está en marcha; se aplica al arrancar."
+        return "nym-vpnd no tiene el túnel dividido en este equipo: el atomic_xmr sigue dentro de Nym."
+    return "atomic_xmr fuera de Nym aplicado." if cgroups else "atomic_xmr fuera de Nym: el atomic_xmr no está en marcha; se aplica al arrancar."
 
 
 def asb_request():

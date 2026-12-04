@@ -18,7 +18,7 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/atomic-market"
           docker build -f deploy/Dockerfile -t "$image:$GITHUB_REF_NAME" dist
-          docker run --rm --entrypoint /usr/local/bin/asb "$image:$GITHUB_REF_NAME" --version
+          docker run --rm --entrypoint /usr/local/bin/atomic_xmr "$image:$GITHUB_REF_NAME" --version
           echo "IMAGE=$image" >> "$GITHUB_ENV"
       - name: Verificar primera instalación y carga de TOML
         run: |

@@ -370,15 +370,16 @@ class ForwardStateTest(unittest.TestCase):
 
 
 class AsbStartTest(unittest.TestCase):
-    """deploy/asb-start pone ASB_ONION_HTTP_FORWARD para el asb del paquete LXC/Docker."""
-    SCRIPT = Path(__file__).resolve().parents[1] / "deploy" / "asb-start"
+    """deploy/atomic_xmr-start pone ASB_ONION_HTTP_FORWARD para el atomic_xmr del paquete LXC/Docker."""
+    SCRIPT = Path(__file__).resolve().parents[1] / "deploy" / "atomic_xmr-start"
+    SHIM = Path(__file__).resolve().parents[1] / "deploy" / "asb-start"
 
     def run_start(self, **extra):
         import subprocess
         home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (home / "configured").touch()
-        fake = home / "asb-start"
-        fake.write_text(self.SCRIPT.read_text().replace("exec /usr/local/bin/asb ", "exec env #"))
+        fake = home / "atomic_xmr-start"
+        fake.write_text(self.SCRIPT.read_text().replace("exec /opt/atomic-market/bin/atomic_xmr ", "exec env #"))
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "ASB_HOME": str(home / "asb"), **extra}
         out = subprocess.run(["/bin/sh", str(fake)], env=env, capture_output=True, text=True, timeout=10, check=True).stdout
         return dict(line.split("=", 1) for line in out.splitlines() if "=" in line).get("ASB_ONION_HTTP_FORWARD")
@@ -386,7 +387,23 @@ class AsbStartTest(unittest.TestCase):
     def test_syntax(self):
         import subprocess
         subprocess.run(["/bin/sh", "-n", str(self.SCRIPT)], check=True)
-        self.assertIn("exec /usr/local/bin/asb ", self.SCRIPT.read_text())
+        self.assertIn("exec /opt/atomic-market/bin/atomic_xmr ", self.SCRIPT.read_text())
+        subprocess.run(["/bin/sh", "-n", str(self.SHIM)], check=True)
+
+    def test_old_launcher_name_runs_the_new_one(self):
+        """Un supervisord.conf de v1.0.23 o antes lanza deploy/asb-start hasta que se reinicia: pasa a atomic_xmr-start."""
+        import subprocess
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (d / "asb-start").write_text(self.SHIM.read_text())
+        (d / "atomic_xmr-start").write_text('echo "nuevo $*"\n')
+        out = subprocess.run(["/bin/sh", str(d / "asb-start"), "x"], capture_output=True, text=True, timeout=10, check=True)
+        self.assertEqual(out.stdout.strip(), "nuevo x")
+
+    def test_supervisor_keeps_the_program_name_and_runs_the_new_launcher(self):
+        """El programa sigue llamándose «asb» en Supervisor: el actualizador de v1.0.23 (el que instala esta versión)
+        espera «panel» y «asb» en RUNNING; si no, deshace la actualización."""
+        conf = (Path(__file__).resolve().parents[1] / "deploy" / "supervisord.conf").read_text()
+        self.assertIn("[program:asb]\ncommand=/bin/sh /opt/atomic-market/deploy/atomic_xmr-start\n", conf)
 
     def test_forward(self):
         self.assertEqual(self.run_start(), "127.0.0.1:8099")

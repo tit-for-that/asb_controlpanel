@@ -1,4 +1,4 @@
-"""Comprar XMR con la herramienta swap-compra (panel/compra_xmr.py), con un binario falso."""
+"""Comprar XMR con la herramienta atomic_btc (antes swap-compra; panel/compra_xmr.py), con un binario falso."""
 import json
 import os
 import sqlite3
@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "panel"))
 import compra_xmr as CX  # noqa: E402
@@ -74,7 +75,7 @@ if cmd in ("buy-xmr", "resume", "withdraw-btc"):
 class CompraTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        b = self.tmp / "bin" / "swap-compra"
+        b = self.tmp / "bin" / "atomic_btc"
         b.parent.mkdir()
         b.write_text(FAKE)
         b.chmod(0o755)
@@ -607,16 +608,37 @@ class BinTest(unittest.TestCase):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (tmp / "bin").mkdir()
         data = b"#!/bin/sh\necho hola\n"
-        (tmp / "bin" / "swap-compra-5.1.0.xz").write_bytes(lzma.compress(data))
-        (tmp / "bin" / "swap-compra-5.1.0.sha256").write_text(hashlib.sha256(data).hexdigest() + "  swap-compra-5.1.0\n")
+        (tmp / "bin" / "atomic_btc-5.1.0.xz").write_bytes(lzma.compress(data))
+        (tmp / "bin" / "atomic_btc-5.1.0.sha256").write_text(hashlib.sha256(data).hexdigest() + "  atomic_btc-5.1.0\n")
         got = CX.ensure_bin(tmp / "panel")
         self.assertEqual(Path(got).read_bytes(), data)
         self.assertTrue(os.access(got, os.X_OK))
         self.assertEqual(CX.ensure_bin(tmp / "panel"), got)          # ya estaba: no se toca
-        (tmp / "bin" / "swap-compra-5.1.0.sha256").write_text("0" * 64)
+        self.assertEqual(Path(got).name, "atomic_btc")
+        (tmp / "bin" / "atomic_btc-5.1.0.sha256").write_text("0" * 64)
         Path(got).unlink()
         self.assertIsNone(CX.ensure_bin(tmp / "panel"))              # sha256 distinto: no se instala
-        self.assertFalse((tmp / "bin" / "swap-compra").exists())
+        self.assertFalse((tmp / "bin" / "atomic_btc").exists())
+
+    def test_old_name_still_works_until_the_new_one_exists(self):
+        """Hasta v1.0.23 la herramienta era bin/swap-compra: se usa si todavía no hay bin/atomic_btc."""
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (tmp / "bin").mkdir()
+        old = tmp / "bin" / "swap-compra"
+        old.write_text("#!/bin/sh\n")
+        old.chmod(0o755)
+        with patch.dict(os.environ, {CX.BIN_ENV: ""}), patch.object(Path, "home", return_value=tmp / "home"):
+            self.assertEqual(CX.find_bin(tmp / "panel"), str(old))
+            new = tmp / "bin" / "atomic_btc"
+            new.write_text("#!/bin/sh\n")
+            new.chmod(0o755)
+            self.assertEqual(CX.find_bin(tmp / "panel"), str(new))
+
+    def test_running_process_is_recognised_by_either_name(self):
+        for cmd, want in (("/var/lib/atomic-market/bin/atomic_btc\0buy-xmr", True),
+                          ("/var/lib/atomic-market/bin/swap-compra\0resume", True), ("/usr/bin/python3\0x", False)):
+            with patch("os.kill"), patch.object(Path, "read_bytes", return_value=cmd.encode()):
+                self.assertEqual(CX._pid_alive(1234), want, cmd)
 
 
 if __name__ == "__main__":

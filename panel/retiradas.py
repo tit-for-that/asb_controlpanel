@@ -73,7 +73,7 @@ def validate_btc(addr, network="mainnet"):
             raise WithdrawError("La dirección mezcla mayúsculas y minúsculas")
         hrp, _, data = low.rpartition("1")
         if hrp != hrp_ok:
-            raise WithdrawError(f"Es una dirección de {'mainnet' if hrp == 'bc' else 'testnet/regtest'}, y tu ASB está en {net}")
+            raise WithdrawError(f"Es una dirección de {'mainnet' if hrp == 'bc' else 'testnet/regtest'}, y tu atomic_xmr está en {net}")
         if len(data) < 7 or any(c not in _B32 for c in data) or len(low) > 90:
             raise WithdrawError("Dirección bech32 no válida")
         d = [_B32.index(c) for c in data]
@@ -94,7 +94,7 @@ def validate_btc(addr, network="mainnet"):
             raise WithdrawError("La suma de verificación no cuadra: revisa que la dirección esté bien copiada")
         if raw[0] not in vers:
             other = "mainnet" if raw[0] in (0x00, 0x05) else "testnet/regtest"
-            raise WithdrawError(f"Es una dirección de {other}, y tu ASB está en {net}")
+            raise WithdrawError(f"Es una dirección de {other}, y tu atomic_xmr está en {net}")
         return a
     raise WithdrawError("No parece una dirección de Bitcoin")
 
@@ -142,7 +142,7 @@ def validate_xmr(addr, network="mainnet"):
     for n, tags in XMR_NETS.items():
         if tag in tags:
             if n != net:
-                raise WithdrawError(f"Es una dirección de {n}, y tu ASB está en {net}")
+                raise WithdrawError(f"Es una dirección de {n}, y tu atomic_xmr está en {net}")
             if tags[tag] == "integrada" and len(raw) != 77 or tags[tag] != "integrada" and len(raw) != 69:
                 raise WithdrawError("Dirección Monero con una longitud no válida para su tipo")
             return a

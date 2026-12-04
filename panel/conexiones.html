@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Red · Panel ASB</title>
+<title>Red · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -72,7 +72,7 @@
 </head>
 <body>
 <header>
-  <h1>Panel <span>ASB</span></h1>
+  <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
   <div class="meta" id="meta">Cargando…</div>
 </header>
@@ -110,7 +110,7 @@ function kpis(d) {
   const inc = d.asb.onion.incoming || (p.has_logs ? { count: p.incoming_1h, last: null } : null);
   return `<div class="kpis">
     <section class="card kpi"><h2>Conexiones P2P</h2><div class="big">${d.asb.active_connections ?? open.length}</div>
-      <div class="sub">${open.length ? `${torOpen} por Tor · ${open.length - torOpen} directas` : "según el ASB"}</div></section>
+      <div class="sub">${open.length ? `${torOpen} por Tor · ${open.length - torOpen} directas` : "según el atomic_xmr"}</div></section>
     <section class="card kpi"><h2>Entrantes por Tor · 1 h</h2><div class="big">${inc ? inc.count : (p.incoming_1h ?? "—")}</div>
       <div class="sub">${inc && inc.last ? `última ${ago(inc.last)}` : "clientes que llegaron al .onion"}${inc && (inc.inc_fail || inc.rend_fail) ? ` · ${(inc.inc_fail || 0) + (inc.rend_fail || 0)} fallidas` : ""}${inc && inc.rtt_med != null ? ` · ping ${inc.rtt_med.toLocaleString("es-ES", { maximumFractionDigits: 1 })} s` : ""}</div></section>
     <section class="card kpi"><h2>Conexiones de red</h2><div class="big">${s.length}</div>
@@ -136,11 +136,11 @@ function asbCard(d) {
   const a = d.asb || {};
   const ma = (a.multiaddresses || []).map(x => { const r = route(x); return `<div>${viaTag(r.via)} <span class="mono">${esc(x)}</span></div>`; }).join("");
   const ls = (a.listen || []).map(l => `<div><span class="mono">${esc(l.ip)}:${l.port}</span> · ${esc(l.what)}${l.local_only ? ' <span class="via lan">solo este equipo</span>' : ' <span class="via dir">abierto a la red</span>'}</div>`).join("");
-  return `<section class="card"><h2>Identidad de red del ASB</h2><dl class="kv">
+  return `<section class="card"><h2>Identidad de red del atomic_xmr</h2><dl class="kv">
     <dt>Peer ID</dt><dd class="mono">${esc(a.peer_id || "—")}</dd>
     <dt>Anuncia</dt><dd>${ma || "—"}</dd>
-    <dt>Escucha en</dt><dd>${ls || (d.asb_running ? "—" : "el ASB no está en marcha")}</dd></dl>
-    <p class="note">Los clientes encuentran el ASB por su dirección .onion (Tor). El puerto P2P directo solo sirve si lo abres en el router, y entonces quien conecte por ahí ve tu IP.</p></section>`;
+    <dt>Escucha en</dt><dd>${ls || (d.asb_running ? "—" : "el atomic_xmr no está en marcha")}</dd></dl>
+    <p class="note">Los clientes encuentran el atomic_xmr por su dirección .onion (Tor). El puerto P2P directo solo sirve si lo abres en el router, y entonces quien conecte por ahí ve tu IP.</p></section>`;
 }
 
 function nodeCard(d) {
@@ -155,10 +155,10 @@ function nodeCard(d) {
   return `<section class="card wide"><h2>Nodo Monero y servidores</h2>
     <div class="twocol" style="margin-bottom:12px"><dl class="kv">
       <dt>Nodo Monero</dt><dd>${st}${n.using_backup ? ' <span class="pill warn">de reserva</span>' : ""}</dd>
-      <dt>Dirección</dt><dd class="mono">${esc(n.pool ? "nodos públicos que elige el ASB" : n.url || "—")}</dd>
+      <dt>Dirección</dt><dd class="mono">${esc(n.pool ? "nodos públicos que elige el atomic_xmr" : n.url || "—")}</dd>
       <dt>Latencia</dt><dd>${n.ms != null ? n.ms + " ms" : "—"}</dd>
       <dt>Altura</dt><dd>${n.height != null ? Number(n.height).toLocaleString("es-ES") : "—"}${n.t ? ` <span class="sub">(${ago(n.t)})</span>` : ""}</dd></dl>
-      <p class="note" style="margin:0">El ASB habla con el nodo Monero, Electrum, las fuentes de precio y los puntos de encuentro <b>directamente, sin Tor</b>: esos servidores ven la IP de este equipo. Solo el servicio .onion (los clientes) va por Tor.</p></div>
+      <p class="note" style="margin:0">El atomic_xmr habla con el nodo Monero, Electrum, las fuentes de precio y los puntos de encuentro <b>directamente, sin Tor</b>: esos servidores ven la IP de este equipo. Solo el servicio .onion (los clientes) va por Tor.</p></div>
     <div class="scroll"><table><thead><tr><th>Para qué</th><th>Servidor</th><th>Ruta</th><th>Estado</th></tr></thead>
       <tbody>${srv.map(row).join("") || '<tr><td colspan="4" class="empty">Sin datos de la configuración</td></tr>'}</tbody></table></div>
     ${off.length ? `<p class="note">Desactivadas en la configuración: ${off.map(s => esc(s.label.replace("Precio · ", ""))).join(", ")}.</p>` : ""}
@@ -169,7 +169,7 @@ function nodeCard(d) {
 
 function p2pCard(d) {
   const p = d.p2p || {};
-  if (!p.has_logs) return `<section class="card wide"><h2>Conexiones P2P</h2><p class="empty">Esta versión del ASB no escribe tracing-libp2p*.log, así que no se puede ver la lista.</p></section>`;
+  if (!p.has_logs) return `<section class="card wide"><h2>Conexiones P2P</h2><p class="empty">Esta versión del atomic_xmr no escribe tracing-libp2p*.log, así que no se puede ver la lista.</p></section>`;
   const open = (p.open || []).slice().reverse();
   const rows = open.map(c => { const r = route(c.addr);
     return `<tr><td class="mono" title="${esc(c.peer)}">${esc(short(c.peer))}</td><td>${c.in ? "entrante" : "saliente"}</td><td>${viaTag(r.via)}</td><td class="mono">${esc(r.txt)}</td><td>${ago(c.since)}</td></tr>`; }).join("");
@@ -178,17 +178,17 @@ function p2pCard(d) {
   return `<section class="card wide"><h2>Conexiones P2P abiertas · ${open.length}</h2>
     <div class="scroll"><table><thead><tr><th>Peer</th><th>Sentido</th><th>Ruta</th><th>Dirección</th><th>Desde</th></tr></thead>
       <tbody>${rows || '<tr><td colspan="5" class="empty">Ninguna ahora mismo</td></tr>'}</tbody></table></div>
-    <p class="note">Entrantes: clientes y otros ASB que llegan a tu .onion. Salientes: tu ASB conectando a puntos de encuentro y a otros peers. Lista sacada del log del ASB (desde ${p.log_since ? new Date(p.log_since * 1000).toLocaleTimeString("es-ES") : "—"}); el total de arriba es el que da el propio ASB.${p.rend_fail_1h ? ` En la última hora, ${p.rend_fail_1h} intentos de clientes no llegaron a completarse.` : ""}</p>
+    <p class="note">Entrantes: clientes y otros makers que llegan a tu .onion. Salientes: tu atomic_xmr conectando a puntos de encuentro y a otros peers. Lista sacada del log del atomic_xmr (desde ${p.log_since ? new Date(p.log_since * 1000).toLocaleTimeString("es-ES") : "—"}); el total de arriba es el que da el propio atomic_xmr.${p.rend_fail_1h ? ` En la última hora, ${p.rend_fail_1h} intentos de clientes no llegaron a completarse.` : ""}</p>
     ${ev ? `<details><summary>Últimos eventos</summary><div class="scroll"><table><tbody>${ev}</tbody></table></div></details>` : ""}</section>`;
 }
 
 function sockCard(d) {
   const s = d.sockets || [];
   const rows = s.map(r => `<tr><td>${viaTag(r.via === "tor" ? "tor" : r.net === "red local" ? "lan" : "dir")}</td><td>${esc(r.what)}</td><td class="mono">${esc(r.remote)}:${r.port}</td><td class="sub">${esc(r.net)}</td></tr>`).join("");
-  return `<section class="card wide"><h2>Conexiones de red del proceso asb · ${s.length}</h2>
+  return `<section class="card wide"><h2>Conexiones de red del proceso atomic_xmr · ${s.length}</h2>
     <div class="scroll"><table><thead><tr><th>Ruta</th><th>Qué es</th><th>Destino</th><th>Red</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="4" class="empty">${d.asb_running ? "Ninguna" : "El ASB no está en marcha"}</td></tr>`}</tbody></table></div>
-    <p class="note">Sockets TCP reales del ASB. «Tor» = conexión a un relé de Tor (comprobado con el consenso que guarda el ASB: ${d.tor.relays_known} relés${d.tor.consensus ? ", " + esc(d.tor.consensus) + " UTC" : ""}); por ellas viajan todas las conexiones .onion, cifradas.</p></section>`;
+      <tbody>${rows || `<tr><td colspan="4" class="empty">${d.asb_running ? "Ninguna" : "El atomic_xmr no está en marcha"}</td></tr>`}</tbody></table></div>
+    <p class="note">Sockets TCP reales del atomic_xmr. «Tor» = conexión a un relé de Tor (comprobado con el consenso que guarda el atomic_xmr: ${d.tor.relays_known} relés${d.tor.consensus ? ", " + esc(d.tor.consensus) + " UTC" : ""}); por ellas viajan todas las conexiones .onion, cifradas.</p></section>`;
 }
 
 function render() {
@@ -213,7 +213,7 @@ document.addEventListener("click", e => {
 const view = () => ({ "#logs": "logs", "#onion": "onion", "#info": "info", "#nym": "nym" })[location.hash] || "cx";
 let netTimer = null;
 // ------------------------------------------------------- Logs de conexión ---
-// Cuenta los errores de conexión que deja el ASB en tracing-libp2p*.log y tracing-tor*.log.
+// Cuenta los errores de conexión que deja el atomic_xmr en tracing-libp2p*.log y tracing-tor*.log.
 let cxHours = 3, cxCat = "", cxTimer = null, cxData = null;
 const hhmm = (t) => new Date(t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
 const nf = (n) => Number(n).toLocaleString("es-ES");
@@ -224,13 +224,13 @@ function verdict(d) {
   const rate = inTotal ? Math.round(100 * c.in_ok / inTotal) : null;
   const last = d.buckets.filter(b => b.rtt != null).slice(-1)[0];
   const lines = [];
-  if (!d.has_logs) return '<p>El ASB no escribe <code>tracing-libp2p*.log</code>: no hay datos de conexión.</p>';
+  if (!d.has_logs) return '<p>El atomic_xmr no escribe <code>tracing-libp2p*.log</code>: no hay datos de conexión.</p>';
   if (inTotal === 0) lines.push('<p><span class="pill bad">Sin entradas</span> Ningún cliente ha llegado a tu .onion en este periodo.</p>');
   else lines.push(`<p><span class="pill ${rate >= 60 ? "ok" : rate >= 35 ? "warn" : "bad"}">${rate} % de entradas completadas</span> `
     + `${nf(c.in_ok)} de ${nf(inTotal)} intentos de clientes a tu .onion terminaron bien. Lo normal con Tor es que se pierda una parte (clientes que se rinden o circuitos que se caen).</p>`);
   if (last) lines.push(`<p><span class="pill ${last.rtt < 1 ? "ok" : last.rtt < 3 ? "warn" : "bad"}">ping ${last.rtt.toLocaleString("es-ES")} s</span> Mediana del ping con los clientes en la última franja (lo normal: menos de 1 s; la app corta a los 10 s).</p>`);
-  if (c.hs_dial_fail) lines.push(`<p><span class="pill warn">${nf(c.hs_dial_fail)} salientes a .onion fallidas</span> El propio ASB tampoco consigue llegar a algunos .onion: el mismo error que ves en la app. Si son muchas, el Tor de esta red va justo.</p>`);
-  if (d.cpu && d.cpu.busy) lines.push(`<p><span class="pill bad">CPU saturada</span> Carga ${d.cpu.load1.toLocaleString("es-ES")} con ${d.cpu.cpus} núcleos: frena el Tor del ASB.</p>`);
+  if (c.hs_dial_fail) lines.push(`<p><span class="pill warn">${nf(c.hs_dial_fail)} salientes a .onion fallidas</span> El propio atomic_xmr tampoco consigue llegar a algunos .onion: el mismo error que ves en la app. Si son muchas, el Tor de esta red va justo.</p>`);
+  if (d.cpu && d.cpu.busy) lines.push(`<p><span class="pill bad">CPU saturada</span> Carga ${d.cpu.load1.toLocaleString("es-ES")} con ${d.cpu.cpus} núcleos: frena el Tor del atomic_xmr.</p>`);
   return lines.join("");
 }
 
@@ -254,7 +254,7 @@ function renderCx() {
     <section class="card wide"><div class="bar">
       <span class="sub">Periodo:</span>
       ${[1, 3, 6].map(h => `<button class="btn${h === cxHours ? " primary" : ""}" data-h="${h}">${h} h</button>`).join("")}
-      <span class="sub" style="margin-left:auto">Del log del ASB (guarda unas 6 h${d.log_since ? `, desde las ${hhmm(d.log_since)}` : ""}). Pulsa una tarjeta para ver solo esos eventos.</span>
+      <span class="sub" style="margin-left:auto">Del log del atomic_xmr (guarda unas 6 h${d.log_since ? `, desde las ${hhmm(d.log_since)}` : ""}). Pulsa una tarjeta para ver solo esos eventos.</span>
     </div></section>
     <section class="card wide verdict"><h2>Resumen</h2>${verdict(d)}</section>
     <div class="ckpis">${kp}</div>
@@ -330,7 +330,7 @@ function renderOnion() {
       <div class="pgrow">${pagerHtml(d.page, pages, { attr: "wpage", label: "Páginas del registro" })}
         <span class="sub">${nf(d.total)} peticiones</span>
         <select class="field" id="wv-per" aria-label="Filas por página">${[25, 50, 100].map(n => `<option value="${n}"${n === d.per ? " selected" : ""}>${n} por página</option>`).join("")}</select></div>
-      <p class="note">Por Tor no llega ninguna IP: todas las visitas entran por el asb desde 127.0.0.1. Cada navegador se reconoce por una cookie con un número al azar; Tor Browser la borra al cerrarse o con «Nueva identidad», así que cada sesión cuenta como un visitante. Pasa el ratón por el navegador para ver el User-Agent completo. Con la web desactivada también se apunta quien entra (respuesta «web desactivada») y cuenta como visita. Se guarda todo en <code>web-visitas.sqlite</code> del panel (hasta 200.000 peticiones; después se borran las más antiguas). No entra en las copias de seguridad.</p></section>`;
+      <p class="note">Por Tor no llega ninguna IP: todas las visitas entran por el atomic_xmr desde 127.0.0.1. Cada navegador se reconoce por una cookie con un número al azar; Tor Browser la borra al cerrarse o con «Nueva identidad», así que cada sesión cuenta como un visitante. Pasa el ratón por el navegador para ver el User-Agent completo. Con la web desactivada también se apunta quien entra (respuesta «web desactivada») y cuenta como visita. Se guarda todo en <code>web-visitas.sqlite</code> del panel (hasta 200.000 peticiones; después se borran las más antiguas). No entra en las copias de seguridad.</p></section>`;
   if (view() === "onion") $("#meta").textContent = `Onion website · actualizado ${new Date().toLocaleTimeString("es-ES")} (cada 30 s)`;
 }
 
@@ -450,7 +450,7 @@ function testCard() {
   return `<section class="card wide"><h2>Test de conexión</h2>${body}
     <div class="bar"><button class="btn primary" data-iact="test"${run ? " disabled" : ""}>${run ? "Test en curso…" : r ? "Repetir test" : "Iniciar test"}</button>
       <span class="sub">${run ? esc(phase) + "… (tarda unos 30 s)" : r && t.finished ? "último test: " + esc(idt(t.finished)) : ""}</span></div>
-    <p class="note">La latencia es el tiempo de abrir una conexión TCP al puerto 443 de 1.1.1.1, 8.8.8.8 y speed.cloudflare.com (3 intentos cada uno; el ping ICMP necesita privilegios). La bajada y la subida se miden contra speed.cloudflare.com durante unos 10 s cada una (hasta ~30 MB de bajada y ~15 MB de subida). El ASB sigue funcionando mientras tanto, pero el test ocupa la conexión.</p></section>`;
+    <p class="note">La latencia es el tiempo de abrir una conexión TCP al puerto 443 de 1.1.1.1, 8.8.8.8 y speed.cloudflare.com (3 intentos cada uno; el ping ICMP necesita privilegios). La bajada y la subida se miden contra speed.cloudflare.com durante unos 10 s cada una (hasta ~30 MB de bajada y ~15 MB de subida). El atomic_xmr sigue funcionando mientras tanto, pero el test ocupa la conexión.</p></section>`;
 }
 
 function renderInfo() {
@@ -549,13 +549,13 @@ function pointSelect(id, side, value) {
 function asbTxt(d) {
   const a = d.asb || {}, rep = a.report || {};
   if (!a.ready) return '<span class="sub">sin el ayudante de Nym</span>';
-  if (!a.want) return '<span class="sub">no (el asb sale por Nym)</span>';
+  if (!a.want) return '<span class="sub">no (el atomic_xmr sale por Nym)</span>';
   if (!a.applied) return '<span class="sub">aplicando…</span>';
   if ((rep.errors || []).length) return '<span class="lvl-ERROR">' + esc(rep.errors.join("; ")) + "</span>";
-  if (rep.nym_split === false) return '<span class="lvl-ERROR">no disponible: nym-vpnd no tiene activo su túnel dividido en este equipo, así que el asb sigue dentro de Nym</span>';
-  if (!a.running) return '<span class="sub">sí; se aplica cuando arranque el asb</span>';
-  if (!a.direct) return '<span class="sub">aplicando al proceso del asb…</span>';
-  return '<span class="pill ok">activo</span> <span class="sub">Tor del asb directo</span>';
+  if (rep.nym_split === false) return '<span class="lvl-ERROR">no disponible: nym-vpnd no tiene activo su túnel dividido en este equipo, así que el atomic_xmr sigue dentro de Nym</span>';
+  if (!a.running) return '<span class="sub">sí; se aplica cuando arranque el atomic_xmr</span>';
+  if (!a.direct) return '<span class="sub">aplicando al proceso del atomic_xmr…</span>';
+  return '<span class="pill ok">activo</span> <span class="sub">Tor del atomic_xmr directo</span>';
 }
 
 // Lo que hay de verdad en nftables y en las reglas de rutas (lo mira el ayudante root; firewall.json).
@@ -607,7 +607,7 @@ function nymStatusCard() {
   else if (!d.helper) warn.push(`Esta instalación no tiene el actualizador del panel (que corre como root), así que el panel no puede preparar el ayudante de Nym por sí solo. Se prepara al actualizar con el instalador de tu sistema: vuelve a ejecutar <code>./install.sh</code> en la carpeta del panel y responde que sí a NymVPN.`);
   if (!d.tun) warn.push(`Falta <code>/dev/net/tun</code>: sin él Nym no puede crear el túnel. En Proxmox, añade al <code>/etc/pve/lxc/ID.conf</code> del contenedor <code>lxc.cgroup2.devices.allow: c 10:200 rwm</code> y <code>lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file</code> (o <code>dev0: /dev/net/tun</code> en Proxmox 8.1+) y reinicia el LXC.`);
   const fw = d.firewall || {};
-  if ((fw.t ? fw.lockdown : d.lockdown) && st.state !== "connected") warn.push("El bloqueo sin VPN está activo y Nym no está conectado: ahora el panel (y el ASB si no está fuera de Nym) no tiene internet (la red local sí funciona). Las actualizaciones del panel sí funcionan: las hace root.");
+  if ((fw.t ? fw.lockdown : d.lockdown) && st.state !== "connected") warn.push("El bloqueo sin VPN está activo y Nym no está conectado: ahora el panel (y el atomic_xmr si no está fuera de Nym) no tiene internet (la red local sí funciona). Las actualizaciones del panel sí funcionan: las hace root.");
   if (fw.nym && st.state !== "connected") warn.push("nym-vpnd bloquea internet por su cuenta mientras conecta, sin conexión o en error (a todo el servidor, también a root y a las actualizaciones). No es el kill switch: para quitarlo, pulsa «Desconectar».");
   if (d.error && d.installed) warn.push(esc(d.error));
   if (st.state === "error" && st.reason) warn.push("Nym: " + esc(st.reason));
@@ -622,7 +622,7 @@ function nymStatusCard() {
       <dt>Bloqueo sin VPN</dt><dd>${fwTxt(d)}</dd>
       <dt>Cortafuegos de nym-vpnd</dt><dd>${nymFwTxt(d, st)}</dd>
       <dt>Rutas de la red local</dt><dd>${lanTxt(d)}</dd>
-      <dt>asb fuera de Nym</dt><dd>${asbTxt(d)}</dd>
+      <dt>atomic_xmr fuera de Nym</dt><dd>${asbTxt(d)}</dd>
       <dt>Cliente</dt><dd>${ver ? esc(ver) : '<span class="sub">no instalado</span>'}${upd ? ` <span class="sub">(disponible ${esc(d.version)})</span>` : ""}
         ${job.phase ? `<div class="sub">${job.phase === "error" ? '<span class="lvl-ERROR">' + esc(job.message) + "</span>" : esc(job.message)}</div>` : ""}</dd>
     </dl>
@@ -652,12 +652,12 @@ function nymConfigCard() {
     <div class="field"><span>DNS de la red local</span><input id="nym-dns" style="width:100%;max-width:360px" value="${esc(s.lan_dns || "")}" placeholder="${esc(d.lan_dns_suggest ? "p. ej. " + d.lan_dns_suggest : "IP del DNS de tu red, p. ej. 192.168.1.1")}" spellcheck="false" autocomplete="off">
       <div class="sub">Opcional. Hace falta si usas nombres de tu red (p. ej. un nodo en <code>cryptonode.lan</code>): con Nym, el servidor pregunta los nombres a este DNS en vez de al de Nym. Tu DNS resolverá también los nombres de internet, así que quien lo gestione (o tu operador, si tu DNS no los cifra) los verá. Vacío: el DNS de Nym (los nombres de tu red no se resuelven).${(d.live || {}).lan_dns ? ` Ahora en nym-vpnd: <span class="mono">${esc(d.live.lan_dns)}</span>.` : ""}</div></div>
     <label class="opt"><input type="checkbox" id="nym-ks"${s.killswitch ? " checked" : ""}><span><b>Bloquear sin VPN (kill switch)</b>
-      <div class="sub">Mientras Nym está activado, el panel (y el ASB si no lo sacas de Nym) solo salen a internet por el túnel: si Nym se cae, se quedan sin internet en vez de salir por tu IP. La red local queda fuera del bloqueo y el panel siempre contesta a quien se conecta a él. Lo de root (el propio Nym, apt, las actualizaciones del panel) no se bloquea. Aparte, nym-vpnd bloquea todo mientras conecta o está en error: eso solo se quita desconectando.</div></span></label>
-    <label class="opt"><input type="checkbox" id="nym-asb"${s.asb_direct ? " checked" : ""}${d.asb && !d.asb.ready ? " disabled" : ""}><span><b>asb fuera de Nym (Tor directo)</b>
-      <div class="sub">El Tor del asb sale directo por tu conexión; el resto del servidor (panel, compra de XMR, sistema) sigue por Nym. El asb solo usa Tor y la red local, así que las contrapartes siguen sin ver tu IP, y Tor va más rápido y estable que metido dentro de Nym.</div></span></label>
+      <div class="sub">Mientras Nym está activado, el panel (y el atomic_xmr si no lo sacas de Nym) solo salen a internet por el túnel: si Nym se cae, se quedan sin internet en vez de salir por tu IP. La red local queda fuera del bloqueo y el panel siempre contesta a quien se conecta a él. Lo de root (el propio Nym, apt, las actualizaciones del panel) no se bloquea. Aparte, nym-vpnd bloquea todo mientras conecta o está en error: eso solo se quita desconectando.</div></span></label>
+    <label class="opt"><input type="checkbox" id="nym-asb"${s.asb_direct ? " checked" : ""}${d.asb && !d.asb.ready ? " disabled" : ""}><span><b>atomic_xmr fuera de Nym (Tor directo)</b>
+      <div class="sub">El Tor del atomic_xmr sale directo por tu conexión; el resto del servidor (panel, compra de XMR, sistema) sigue por Nym. El atomic_xmr solo usa Tor y la red local, así que las contrapartes siguen sin ver tu IP, y Tor va más rápido y estable que metido dentro de Nym.</div></span></label>
     <div class="bar"><button class="btn primary" data-nact="config"${nymBusy ? " disabled" : ""}>Guardar</button>
-      <span class="sub">Por defecto: dVPN, entrada y salida al azar, red local permitida, bloqueo activado y asb fuera de Nym.</span></div>
-    <p class="note">El ASB usa su propio Tor (arti). Con «asb fuera de Nym», Tor se conecta directo; sin ella, a través del túnel (y con Mixnet, Tor y el ASB irán bastante más lentos).</p></section>`;
+      <span class="sub">Por defecto: dVPN, entrada y salida al azar, red local permitida, bloqueo activado y atomic_xmr fuera de Nym.</span></div>
+    <p class="note">El atomic_xmr usa su propio Tor (arti). Con «atomic_xmr fuera de Nym», Tor se conecta directo; sin ella, a través del túnel (y con Mixnet, Tor y el atomic_xmr irán bastante más lentos).</p></section>`;
 }
 
 function nymAccountCard() {
@@ -701,7 +701,7 @@ function nymDevicesCard() {
 
 function renderNym() {
   const msg = nymMsg ? `<section class="card wide"><div class="msg${nymMsg.err ? " err" : ""}">${esc(nymMsg.text)}</div></section>` : "";
-  $("#v-nym").innerHTML = `<section class="card wide notice">Nym cifra y enruta por su red <b>todo el tráfico de internet de este servidor</b> (panel, actualizaciones y, si no lo sacas de Nym, el Tor del ASB). Con «Permitir la red local», la red local sigue directa: el panel, Proxmox y tus nodos de la LAN no se ven afectados.</section>`
+  $("#v-nym").innerHTML = `<section class="card wide notice">Nym cifra y enruta por su red <b>todo el tráfico de internet de este servidor</b> (panel, actualizaciones y, si no lo sacas de Nym, el Tor del atomic_xmr). Con «Permitir la red local», la red local sigue directa: el panel, Proxmox y tus nodos de la LAN no se ven afectados.</section>`
     + msg + (NS ? guardCard(NS) : "") + `<div class="twocol">${nymStatusCard()}${nymConfigCard()}</div><div class="twocol">${nymAccountCard()}</div>` + nymDevicesCard();
   if (view() === "nym") $("#meta").textContent = NS ? `Estado leído ${new Date().toLocaleTimeString("es-ES")}` : "Cargando…";
 }

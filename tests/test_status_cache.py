@@ -52,7 +52,7 @@ class StatusCacheTests(unittest.TestCase):
             stale = cache.get(wait=True)
             self.assertEqual(stale["generated_at"], valid["generated_at"])
             self.assertEqual(stale["rpc"], rpc)
-            self.assertEqual(stale["refresh_error"], "No se pudo consultar el RPC del ASB")
+            self.assertEqual(stale["refresh_error"], "No se pudo consultar el RPC del atomic_xmr")
             cache.invalidate()
             self.assertIsNone(cache.get(wait=True)["refresh_error"])
 

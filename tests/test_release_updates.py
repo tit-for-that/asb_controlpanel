@@ -2,6 +2,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import subprocess
@@ -211,3 +212,167 @@ class RootReleaseCheckTest(unittest.TestCase):
             d = panel.updates_data(force=True)
         self.assertIn("Connection refused", d["error"])
         self.assertFalse(d["can_update"])
+
+
+class RenameMigrationTest(unittest.TestCase):
+    """v1.0.24: el maker pasa de bin/asb a bin/atomic_xmr y la herramienta de compra de swap-compra a atomic_btc.
+    El paquete lo instala el actualizador de la versión anterior; lo que haga falta después lo hace la versión nueva."""
+
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = self.tmp / "opt"
+        (self.root / "bin").mkdir(parents=True)
+        (self.root / "deploy").mkdir()
+        (self.root / "deploy/VERSION").write_text("v1.0.24")
+        self.maker = self.root / "bin/atomic_xmr"
+        self.maker.write_text("#!/bin/sh\n")
+        self.local = self.tmp / "local-bin"
+        self.local.mkdir()
+        (self.tmp / "request").touch()
+        for key, value in [("ROOT", self.root), ("STATE", self.tmp), ("LOCAL_BIN", self.local),
+                           ("DOCKERENV", self.tmp / "no-docker")]:
+            self.enterContext(patch.object(worker, key, value))
+        self.euid = self.enterContext(patch("os.geteuid", return_value=0))
+
+    def links(self):
+        return {p.name: os.readlink(p) for p in self.local.iterdir()}
+
+    def test_old_dangling_link_is_moved_to_the_new_binary(self):
+        (self.local / "asb").symlink_to(self.root / "bin/asb")  # lo que deja v1.0.23 tras cambiar el paquete
+        self.assertEqual(worker.fix_links(), ["atomic_xmr", "asb"])
+        self.assertEqual(self.links(), {"atomic_xmr": str(self.maker), "asb": str(self.maker)})
+        self.assertEqual(worker.fix_links(), [])  # ya está
+
+    def test_foreign_files_and_links_are_left_alone(self):
+        (self.local / "asb").write_text("el asb de otra instalación")
+        (self.local / "atomic_xmr").symlink_to("/otro/sitio")
+        self.assertEqual(worker.fix_links(), [])
+        self.assertEqual((self.local / "asb").read_text(), "el asb de otra instalación")
+        self.assertEqual(os.readlink(self.local / "atomic_xmr"), "/otro/sitio")
+
+    def test_only_as_root_outside_docker_and_with_the_new_package(self):
+        self.euid.return_value = 1000
+        self.assertEqual(worker.fix_links(), [])
+        self.euid.return_value = 0
+        (self.tmp / "no-docker").touch()
+        self.assertEqual(worker.fix_links(), [])
+        (self.tmp / "no-docker").unlink()
+        self.maker.unlink()  # todavía el paquete de antes
+        self.assertEqual(worker.fix_links(), [])
+        self.assertEqual(self.links(), {})
+
+    def test_links_request_and_any_other_request_fix_the_links(self):
+        (self.tmp / "request").write_text("links\n")
+        with patch.object(worker, "apply") as apply, patch.object(worker, "prepare_nym") as prep:
+            worker.main()
+        apply.assert_not_called()
+        prep.assert_not_called()
+        self.assertFalse((self.tmp / "status.json").exists())  # no es una actualización
+        self.assertEqual(self.links(), {"atomic_xmr": str(self.maker), "asb": str(self.maker)})
+        for p in self.local.iterdir():
+            p.unlink()
+        (self.tmp / "request").write_text("nym\n")
+        with patch.object(worker, "prepare_nym"):
+            worker.main()
+        self.assertEqual(set(self.links()), {"atomic_xmr", "asb"})
+
+    def test_successful_update_fixes_the_links(self):
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+            for name, data in [("deploy/VERSION", b"v1.0.25"), ("deploy/supervisord.conf", b"stdout_logfile=/dev/stdout"),
+                               ("bin/atomic_xmr", b"#!/bin/sh\n")]:
+                entry = tarfile.TarInfo("package/" + name)
+                entry.size = len(data)
+                tar.addfile(entry, io.BytesIO(data))
+        data = archive.getvalue()
+        release = dict(tag_name="v1.0.25", draft=False, prerelease=False,
+                       assets=[dict(name=worker.ASSET, digest="sha256:" + hashlib.sha256(data).hexdigest())])
+        def download(request, **kwargs):
+            url = getattr(request, "full_url", request)
+            return io.BytesIO(json.dumps(release).encode() if "api.github.com" in url else data)
+        with patch("urllib.request.urlopen", side_effect=download), patch.object(worker, "check_swaps"), \
+                patch.object(worker, "prepare_nym"), patch("time.sleep"), patch("subprocess.run") as run:
+            run.return_value = Mock(returncode=0, stdout="panel RUNNING\nasb RUNNING")
+            worker.apply("v1.0.25")
+            probe = [c.args[0] for c in run.call_args_list if "supervisorctl" in c.args[0]][0]
+        self.assertEqual(probe[-2:], ["panel", "asb"])  # el programa de Supervisor sigue llamándose asb
+        self.assertEqual(self.links(), {"atomic_xmr": str(self.maker), "asb": str(self.maker)})
+
+
+class PanelRenameTest(unittest.TestCase):
+    """El panel: binario del maker, enlaces pendientes y los archivos del paquete con los nombres nuevos."""
+
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.maker = self.tmp / "opt/bin/atomic_xmr"
+        self.local = self.tmp / "local-bin"
+        self.local.mkdir()
+        (self.tmp / "request").touch()
+        for key, value in [("PACKAGE_BIN", self.maker), ("LOCAL_BIN", self.local), ("UPDATE_STATE", self.tmp)]:
+            self.enterContext(patch.object(panel, key, value))
+
+    def test_maker_binary(self):
+        with patch.dict(os.environ, {"ASB_BIN": ""}):
+            self.assertEqual(panel._asb_bin(), "/usr/local/bin/asb")  # instalación a mano: el asb de eigenwallet
+            self.maker.parent.mkdir(parents=True)
+            self.maker.write_text("x")
+            self.assertEqual(panel._asb_bin(), str(self.maker))  # paquete: directo, sin depender del enlace
+        with patch.dict(os.environ, {"ASB_BIN": "/a/medida"}):
+            self.assertEqual(panel._asb_bin(), "/a/medida")
+
+    def test_links_loop_asks_root_until_fixed(self):
+        self.assertFalse(panel.links_outdated())  # sin paquete (instalación a mano): nada que hacer
+        self.maker.parent.mkdir(parents=True)
+        self.maker.write_text("x")
+        (self.local / "asb").symlink_to(self.tmp / "opt/bin/asb")
+        self.assertTrue(panel.links_outdated())
+        def root_answers(_):
+            if (self.tmp / "request").read_text() == "links\n":
+                for name in ("atomic_xmr", "asb"):
+                    (self.local / name).unlink(missing_ok=True)
+                    (self.local / name).symlink_to(self.maker)
+        with patch.object(Path, "exists", lambda p: False if str(p) == "/.dockerenv" else os.path.exists(p)):
+            self.assertTrue(panel.links_loop(waits=(0, 0), sleep=lambda w: None) is False)
+            self.assertEqual((self.tmp / "request").read_text(), "links\n")
+            calls = []
+            self.assertTrue(panel.links_loop(waits=(0, 0), sleep=lambda w: (calls.append(w), root_answers(w))))
+        self.assertFalse(panel.links_outdated())
+
+    def test_links_loop_does_not_step_on_an_update(self):
+        self.maker.parent.mkdir(parents=True)
+        self.maker.write_text("x")
+        (self.tmp / "request").write_text("v1.0.30\n")
+        (self.tmp / "status.json").write_text(json.dumps({"phase": "downloading"}))
+        with patch.object(Path, "exists", lambda p: False if str(p) == "/.dockerenv" else os.path.exists(p)):
+            self.assertFalse(panel.links_loop(waits=(0,), sleep=lambda w: None))
+        self.assertEqual((self.tmp / "request").read_text(), "v1.0.30\n")
+
+
+class PackageNamesTest(unittest.TestCase):
+    """Los archivos del repositorio y del paquete llevan los nombres nuevos."""
+
+    def test_repository_files(self):
+        for name in ("bin/atomic_xmr-amd64.xz", "bin/atomic_xmr.sha256", "bin/atomic_btc-5.1.0.xz",
+                     "bin/atomic_btc-5.1.0.sha256", "deploy/atomic_xmr-start", "deploy/asb-start"):
+            self.assertTrue((ROOT / name).is_file(), name)
+        for name in ("bin/asb-amd64.xz", "bin/asb.sha256", "bin/swap-compra-5.1.0.xz", "bin/swap-compra-5.1.0.sha256"):
+            self.assertFalse((ROOT / name).exists(), name)
+        self.assertTrue((ROOT / "bin/atomic_xmr.sha256").read_text().endswith("  atomic_xmr\n"))
+        self.assertTrue((ROOT / "bin/atomic_btc-5.1.0.sha256").read_text().endswith("  atomic_btc-5.1.0\n"))
+
+    def test_launch_paths(self):
+        start = (ROOT / "deploy/start").read_text()
+        self.assertIn('cp /opt/atomic-market/bin/atomic_btc-* "$HOME/bin/"', start)
+        self.assertIn('rm -f "$HOME/bin/swap-compra"', start)
+        self.assertIn('ATOMIC_XMR = "/opt/atomic-market/bin/atomic_xmr"', (ROOT / "deploy/firstboot.py").read_text())
+        self.assertIn("/usr/local/bin/atomic_xmr", (ROOT / "deploy/Dockerfile").read_text())
+        self.assertIn("/usr/local/bin/asb", (ROOT / "deploy/Dockerfile").read_text())
+
+    def test_installer_migrates_an_old_supervisor_config(self):
+        script = (ROOT / "deploy/install.sh").read_text()
+        sed = next(line.strip() for line in script.splitlines() if line.strip().startswith("sed -i 's@^command="))
+        conf = self.enterContext(tempfile.TemporaryDirectory()) + "/supervisord.conf"
+        Path(conf).write_text("[program:asb]\ncommand=/bin/sh /opt/atomic-market/deploy/asb-start\nautorestart=true\n")
+        subprocess.run(["/bin/sh", "-c", sed.replace('"$target/deploy/supervisord.conf"', '"$1"'), "sh", conf], check=True)
+        self.assertEqual(Path(conf).read_text(),
+                         "[program:asb]\ncommand=/bin/sh /opt/atomic-market/deploy/atomic_xmr-start\nautorestart=true\n")

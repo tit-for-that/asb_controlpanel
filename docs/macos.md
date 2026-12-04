@@ -1,13 +1,13 @@
 # macOS (Apple Silicon)
 
-El panel y el ASB funcionan también en un Mac. Probado en Apple Silicon; en un Mac Intel debería funcionar igual (sin probar). Si algo falla en tu Mac, abre un issue con lo que muestra el instalador.
+El panel y el atomic_xmr funcionan también en un Mac. Probado en Apple Silicon; en un Mac Intel debería funcionar igual (sin probar). Si algo falla en tu Mac, abre un issue con lo que muestra el instalador.
 
 ## Diferencias con Linux
 
 | | Linux | macOS |
 |---|---|---|
 | Servicios | systemd (`asb`, `asb-panel`, `simplex-bot`) | LaunchAgents de tu usuario: `org.asb-panel.asb`, `org.asb-panel.panel`, `org.asb-panel.simplex-bot` en `~/Library/LaunchAgents` |
-| Logs de los servicios | `journalctl -u asb` | `~/Library/Logs/asb-panel/` (el log del ASB sigue en su carpeta de datos, igual que en Linux) |
+| Logs de los servicios | `journalctl -u asb` | `~/Library/Logs/asb-panel/` (el log del atomic_xmr sigue en su carpeta de datos, igual que en Linux) |
 | Cuándo funcionan | Siempre, desde el arranque | **Con tu sesión abierta** (son servicios de usuario) |
 | Cortafuegos | ufw (se abren los puertos) | El de macOS: si está activado, permite las conexiones entrantes a `python3` |
 | GPU local | NVIDIA + CUDA | No: los Mac no tienen NVIDIA. Usa la **GPU en red** de otra máquina ([gpu.md](gpu.md)) |
@@ -28,15 +28,15 @@ Todo lo demás es igual: las páginas, el HTTPS con tu autoridad, el minado por 
    ./install.sh
    ```
    El instalador es el mismo que en Linux:
-   - Si no hay ASB, descarga la versión para macOS de eigenwallet, comprueba su firma y lo instala en `/usr/local/bin` (pide tu contraseña de administrador para eso).
+   - Si no hay maker (el `asb` oficial; en el panel, atomic_xmr), descarga la versión para macOS de eigenwallet, comprueba su firma y lo instala en `/usr/local/bin` (pide tu contraseña de administrador para eso).
    - Crea un entorno virtual solo para el panel (`panel/.venv`) con el paquete `cryptography` de PyPI: el Python de Homebrew no deja instalar paquetes con `pip`.
-   - Crea los LaunchAgents del ASB y del panel y los arranca.
+   - Crea los LaunchAgents del atomic_xmr y del panel y los arranca.
    - Ofrece instalar `monero-wallet-cli` (paquete oficial para Mac de getmonero.org, con la firma comprobada) y el bot de SimpleX.
 3. Abre `https://IP-DEL-MAC:8443` e instala la autoridad en tus equipos (README → «Instalar la autoridad en tus equipos»).
 
-## Que el ASB esté siempre encendido
+## Que el atomic_xmr esté siempre encendido
 
-Un ASB tiene que estar disponible a todas horas: si el Mac se duerme, nadie puede hacer swaps contigo y los swaps en curso se retrasan.
+Un atomic_xmr tiene que estar disponible a todas horas: si el Mac se duerme, nadie puede hacer swaps contigo y los swaps en curso se retrasan.
 
 - **No dejes que se duerma.** Desde la terminal:
   ```bash
@@ -44,7 +44,7 @@ Un ASB tiene que estar disponible a todas horas: si el Mac se duerme, nadie pued
   ```
   O en *Ajustes del Sistema → Pantalla bloqueada / Batería → Opciones*: que no entre en reposo con la pantalla apagada. La pantalla sí puede apagarse.
 - **Si el Mac se reinicia** (por una actualización, por ejemplo), los servicios no vuelven hasta que inicias sesión. Para que vuelvan solos, activa el inicio de sesión automático en *Ajustes del Sistema → Usuarios y grupos*. No funciona si FileVault está activado.
-- Un portátil con la tapa cerrada se duerme aunque cambies esos ajustes, salvo con una pantalla externa y alimentación. Para un ASB es mejor un Mac mini o un portátil siempre abierto y enchufado.
+- Un portátil con la tapa cerrada se duerme aunque cambies esos ajustes, salvo con una pantalla externa y alimentación. Para un atomic_xmr es mejor un Mac mini o un portátil siempre abierto y enchufado.
 
 ## Comandos útiles
 
@@ -57,11 +57,11 @@ launchctl bootout gui/$(id -u)/org.asb-panel.asb                       # parar e
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.asb-panel.asb.plist   # volver a arrancarlo
 ```
 
-El panel reinicia el ASB igual que en Linux: lo para y launchd lo vuelve a arrancar a los 10 segundos.
+El panel reinicia el atomic_xmr igual que en Linux: lo para y launchd lo vuelve a arrancar a los 10 segundos.
 
 ## Desinstalar
 
-`./uninstall.sh` quita los LaunchAgents del panel y del bot (sin sudo) y deja los datos en su sitio. El ASB no se toca. Para quitarlo también:
+`./uninstall.sh` quita los LaunchAgents del panel y del bot (sin sudo) y deja los datos en su sitio. El atomic_xmr no se toca. Para quitarlo también:
 
 ```bash
 launchctl bootout gui/$(id -u)/org.asb-panel.asb

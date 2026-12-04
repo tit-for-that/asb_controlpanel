@@ -1,18 +1,4 @@
 #!/bin/sh
-set -eu
-while [ ! -f "$HOME/configured" ]; do sleep 1; done
-# Web pública de la .onion: el ASB reenvía su puerto 80 a la página que sirve el panel en
-# 127.0.0.1:PANEL_PUBLIC_PORT (8099 por defecto; 0 la desactiva). Un valor ya puesto se respeta.
-port=${PANEL_PUBLIC_PORT:-8099}
-if [ "$port" != 0 ] && [ -z "${ASB_ONION_HTTP_FORWARD:-}" ]; then
-  export ASB_ONION_HTTP_FORWARD="127.0.0.1:$port"
-fi
-# Red → Nym, «asb fuera de Nym»: el ayudante root pasa este proceso al cgroup asb-direct, cuyo tráfico (el Tor del
-# asb) sale directo y no por el túnel. Se espera un poco a que lo haga; si no, el asb arranca igual (dentro de Nym).
-nym=/var/lib/atomic-market-nym
-if [ "$(cat "$nym/asb_direct" 2>/dev/null)" = 1 ] && [ -w "$nym/asb-request" ]; then
-  echo '{"on": true}' > "$nym/asb-request" || true
-  i=0
-  while [ "$i" -lt 30 ] && ! grep -q '/asb-direct$' /proc/self/cgroup 2>/dev/null; do sleep 0.5; i=$((i+1)); done
-fi
-exec /usr/local/bin/asb --config "$ASB_HOME/config.toml" start --rpc-bind-host 127.0.0.1 --rpc-bind-port 9944 --rpc-auth-file "$ASB_HOME/rpc-auth"
+# Compatibilidad durante el cambio de nombre (asb → atomic_xmr): un supervisord.conf de una versión anterior
+# todavía puede lanzar este archivo hasta que se reinicie el servicio. Se quitará en una versión próxima.
+exec /bin/sh "$(dirname "$0")/atomic_xmr-start" "$@"

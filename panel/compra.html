@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Comprar XMR · Panel ASB</title>
+<title>Comprar XMR · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -89,11 +89,11 @@
 </head>
 <body>
 <header>
-  <h1>Panel <span>ASB</span></h1>
+  <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
   <div class="meta" id="meta">Cargando…</div>
 </header>
-<nav class="dirtabs" aria-label="Tipo de swap"><a href="/swaps">XMR → BTC <small>clientes de tu ASB</small></a><a href="/swaps/comprar" class="on" aria-current="page">BTC → XMR <small>comprar para tu ASB</small></a></nav>
+<nav class="dirtabs" aria-label="Tipo de swap"><a href="/swaps">XMR → BTC <small>clientes de tu atomic_xmr</small></a><a href="/swaps/comprar" class="on" aria-current="page">BTC → XMR <small>comprar para tu atomic_xmr</small></a></nav>
 <main id="app" class="cpx">
   <section class="card side" id="side" aria-label="Secciones"></section>
   <div id="cp"><p class="empty">Cargando…</p></div>
@@ -147,7 +147,7 @@ const secOf = () => SECTIONS.some(([k]) => k === location.hash.slice(1)) ? locat
 const SWAP_STATE = { Started: "empezado", ExecutionSetupDone: "acordado con el maker", BtcLockReadyToPublish: "BTC listo para bloquear",
   BtcLocked: "BTC bloqueado", XmrLockProofReceived: "el maker dice que bloqueó el XMR", XmrLockTransactionSeen: "XMR del maker visto",
   XmrLocked: "XMR bloqueado", EncSigReadyToBeSent: "firmando", EncSigSent: "firma enviada", BtcRedeemed: "el maker cobró: recogiendo el XMR",
-  XmrRedeemConstructed: "recogiendo el XMR", XmrRedeemPublished: "XMR enviado a tu ASB", XmrRedeemed: "terminado: XMR recibido ✓",
+  XmrRedeemConstructed: "recogiendo el XMR", XmrRedeemPublished: "XMR enviado a tu atomic_xmr", XmrRedeemed: "terminado: XMR recibido ✓",
   WaitingForCancelTimelockExpiration: "esperando al plazo para cancelar", CancelTimelockExpired: "plazo vencido: se puede reembolsar",
   BtcCancelPublished: "cancelación publicada", BtcCancelled: "cancelado", BtcRefundPublished: "reembolso publicado", BtcRefunded: "reembolsado ✓",
   BtcEarlyRefundPublished: "reembolso anticipado publicado", BtcEarlyRefunded: "reembolsado ✓", BtcPartialRefundPublished: "reembolso parcial publicado",
@@ -193,15 +193,15 @@ function secXmr(c) {
   const x = c.xmr || {};
   const done = (c.swaps || []).filter(s => s.state === "XmrRedeemed").length;
   return `<section class="card"><h2>Cartera XMR · destino de lo que compras</h2>
-    <div class="note">Todo el XMR que compras aquí va directamente a la wallet Monero de tu ASB, la misma que usa para vender. No hace falta moverlo después.</div>
+    <div class="note">Todo el XMR que compras aquí va directamente a la wallet Monero de tu atomic_xmr, la misma que usa para vender. No hace falta moverlo después.</div>
     <div class="kp" style="margin-top:12px">
       <div><div class="sub">Saldo</div><div class="big">${x4(x.balance)} <small>XMR</small></div></div>
       <div><div class="sub">Desbloqueado</div><div class="big">${x4(x.unlocked)} <small>XMR</small></div></div>
       <div><div class="sub">Compras terminadas</div><div class="big">${done}</div></div>
     </div>
-    <div class="note" style="margin-top:12px">Dirección de la wallet del ASB:</div>
+    <div class="note" style="margin-top:12px">Dirección de la wallet del atomic_xmr:</div>
     <div class="copyrow">${x.address ? `<div class="addrbox">${esc(x.address)}</div>${copyBtn(x.address)}` : '<span class="note">no disponible (¿RPC sin configurar?)</span>'}</div>
-    <div class="note" style="margin-top:10px">El XMR recibido se desbloquea a los 10 bloques (unos 20 min) y desde entonces tu ASB ya puede venderlo. Más detalle en <a href="/wallets">Wallets</a>.</div>
+    <div class="note" style="margin-top:10px">El XMR recibido se desbloquea a los 10 bloques (unos 20 min) y desde entonces tu atomic_xmr ya puede venderlo. Más detalle en <a href="/wallets">Wallets</a>.</div>
   </section>`;
 }
 
@@ -327,7 +327,7 @@ function secSwaps(c, busy) {
         <label class="note">Por página <select class="field" id="mper">${[5, 10, 25].map(n => `<option ${n === MPER ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
       <div class="makers">${shown.map((x, i) => makerCard(x, MPAGE * MPER + i, c.market)).join("")}</div>
       ${pages > 1 ? pagerHtml(MPAGE, pages, { attr: "mpage", label: "Páginas de makers", note: `${sellers.length} makers` }) : `<div class="note" style="margin-top:6px">${sellers.length} maker${sellers.length > 1 ? "s" : ""}</div>`}
-      <div class="note" style="margin-top:8px">Precio en BTC por cada XMR (más bajo, mejor para comprar); «Máximo» pone primero a los que aceptan más BTC y «Mínimo» a los que piden menos. Markup frente al precio de mercado que usa tu ASB; mínimo y máximo de BTC que acepta cada maker. Toca uno para elegirlo.</div>`
+      <div class="note" style="margin-top:8px">Precio en BTC por cada XMR (más bajo, mejor para comprar); «Máximo» pone primero a los que aceptan más BTC y «Mínimo» a los que piden menos. Markup frente al precio de mercado que usa tu atomic_xmr; mínimo y máximo de BTC que acepta cada maker. Toca uno para elegirlo.</div>`
       : (w.running ? '<p class="note">Todavía ninguno: los primeros suelen tardar uno o dos minutos (arrancar Tor y preguntar a los puntos de encuentro).</p>'
         : c.sellers ? '<p class="note">Ningún maker con liquidez.</p>' : "")}
   </section>`;
@@ -336,7 +336,7 @@ function secSwaps(c, busy) {
       <div><span>Precio ofrecido</span><span>${s8(sel.price)} BTC/XMR</span></div>
       <div><span>Se gasta</span><span>${bal == null ? 'lee el saldo en <a href="#btc">Cartera BTC</a>' : `${s8(Math.min(bal, sel.max))} BTC`} <small>(menos la comisión de red)</small></span></div>
       <div><span>XMR estimado</span><span>${bal == null ? "—" : `≈ ${(Math.min(bal, sel.max) / sel.price).toFixed(4)} XMR`}</span></div>
-      <div><span>Destino del XMR</span><span>tu ASB ${esc((c.xmr_address || "—").slice(0, 10))}…</span></div></div>
+      <div><span>Destino del XMR</span><span>tu atomic_xmr ${esc((c.xmr_address || "—").slice(0, 10))}…</span></div></div>
       <div class="row2"><label class="note">Precio máximo (BTC/XMR) <input class="field mono" id="cmax" value="${esc(CMAX)}" inputmode="decimal" style="max-width:160px"></label></div>
       ${Number(CMAX) > 0 && Math.round(Number(CMAX) * 1e8) < sel.price ? `<div class="notice">El máximo está por debajo del precio de este maker: la orden esperará hasta que lo baje.</div>` : ""}
       ${sel.stale ? `<div class="notice">Este maker no contesta desde hace ${esc(ago(sel.last_seen))}: puede que la compra no llegue a empezar.</div>` : ""}
@@ -359,7 +359,7 @@ function secTx(c) {
   const KIND = { compra: "Compra", reanudar: "Reanudación", reembolso: "Reembolso", retirar: "Retirada", direccion: "Dirección", saldo: "Saldo", saldos: "Saldos", makers: "Búsqueda" };
   const rows = [
     ...(c.transfers || []).filter(t => t.dir === "entra").map(t => ({ t: t.t, what: "BTC entra", amt: t.sats != null ? `+${s8(t.sats)} BTC` : "", ok: t.ok,
-      det: `desde ${!t.from || t.from === "btc:asb" ? "la wallet del ASB" : esc(((c.sources || []).find(x => x.key === t.from) || {}).label || t.from.replace(/^btc:/, ""))}${t.txid ? ` · tx <span class="mono">${esc(t.txid)}</span>` : ""}`, err: t.error })),
+      det: `desde ${!t.from || t.from === "btc:asb" ? "la wallet del atomic_xmr" : esc(((c.sources || []).find(x => x.key === t.from) || {}).label || t.from.replace(/^btc:/, ""))}${t.txid ? ` · tx <span class="mono">${esc(t.txid)}</span>` : ""}`, err: t.error })),
     ...(c.history || []).filter(h => ["compra", "reanudar", "reembolso", "retirar"].includes(h.kind)).map(h => ({ t: h.ended, what: KIND[h.kind] + (h.auto ? " (auto)" : ""),
       amt: h.kind === "retirar" && h.sats ? `−${s8(h.sats)} BTC` : h.kind === "compra" && h.max_price ? `máx. ${s8(h.max_price)} BTC/XMR` : "",
       ok: h.ok, stopped: h.stopped, det: [h.peer_id ? `maker <span class="mono">${esc(h.peer_id.slice(0, 16))}…</span>` : "", h.swap_id ? `swap <span class="mono">${esc(h.swap_id.slice(0, 8))}</span>` : "",
@@ -400,7 +400,7 @@ function secAjustes(c) {
   const rv = Array.isArray(s.rendezvous) ? s.rendezvous.join("\n") : (s.rendezvous ?? "");
   const xmrWhy = { formato: "la dirección del nodo no es http(s)://máquina:puerto",
     sin_nodo: "no hay nodo configurado" }[n.monero_why_not] || "";
-  const xmrFrom = n.monero_from === "asb" ? "el del asb (Configuración → monero.daemon_url)" : n.monero_from === "panel" ? "el de respaldo del panel (Nodo)" : "";
+  const xmrFrom = n.monero_from === "asb" ? "el del atomic_xmr (Configuración → monero.daemon_url)" : n.monero_from === "panel" ? "el de respaldo del panel (Nodo)" : "";
   return `<section class="card"><h2>Ajustes</h2><div class="set">
       <label class="chk"><input type="checkbox" id="sauto" ${s.auto_resume !== false ? "checked" : ""}> Reanudar solos los swaps cortados y volver a lanzar una compra que no llegó a empezar</label>
       <label>Margen del precio máximo sobre el precio del maker (%)<input class="field" id="smargin" inputmode="decimal" value="${esc(s.margin_pct ?? 0.5)}" style="max-width:120px"></label>
@@ -413,14 +413,14 @@ function secAjustes(c) {
     <section class="card"><h2>Conexión y datos</h2><div class="rows">
       <div><span>Red</span><span>${esc(c.network)}</span></div>
       <div><span>Electrum</span><span>${(c.electrum_urls || []).map(u => `<span class="mono">${esc(u)}</span>`).join("<br>") || "ninguno sin .onion"}
-        <div class="note">los del asb (Configuración → bitcoin.electrum_rpc_urls)${n.electrum_onion_skipped ? `; ${n.electrum_onion_skipped} .onion no se usa${n.electrum_onion_skipped > 1 ? "n" : ""}` : ""}; conexión directa, no por Tor</div></span></div>
+        <div class="note">los del atomic_xmr (Configuración → bitcoin.electrum_rpc_urls)${n.electrum_onion_skipped ? `; ${n.electrum_onion_skipped} .onion no se usa${n.electrum_onion_skipped > 1 ? "n" : ""}` : ""}; conexión directa, no por Tor</div></span></div>
       <div><span>Nodo Monero</span><span>${c.monero_node ? `<span class="mono">${esc(hostPort(c.monero_node))}</span><div class="note">${esc(xmrFrom)}; ${c.monero_login ? "con usuario y contraseña; " : ""}conexión directa</div>`
         : `los nodos públicos de la herramienta<div class="note">${esc(xmrWhy)}${xmrFrom ? ` (${esc(xmrFrom)})` : ""}; solo hacen falta al comprar y reanudar, no para buscar makers</div>`}</span></div>
       <div><span>Tor</span><span>búsqueda de makers, puntos de encuentro y swaps por el Tor propio de la herramienta (Arti), también las direcciones /dns4/…/wss</span></div>
       <div><span>Herramienta</span><span>${esc(c.bin || "—")}</span></div>
       <div><span>Datos</span><span>${esc(c.data_dir || "—")}</span></div>
-    </div><div class="note" style="margin-top:8px">Electrum y nodo Monero se toman de la configuración del ASB y se cambian allí. La herramienta es la línea de comandos de eigenwallet 5.1.0 con un parche para comprar sin la app; viene con el panel.</div></section>
-    <section class="card"><h2>Otra forma</h2><div class="note">También puedes comprar con la app de escritorio de eigenwallet y enviar el BTC desde la wallet del ASB: lo tienes en <a href="/mercado">Mercado → Makers</a>.</div></section>`;
+    </div><div class="note" style="margin-top:8px">Electrum y nodo Monero se toman de la configuración del atomic_xmr y se cambian allí. La herramienta es la línea de comandos de eigenwallet 5.1.0 con un parche para comprar sin la app; viene con el panel.</div></section>
+    <section class="card"><h2>Otra forma</h2><div class="note">También puedes comprar con la app de escritorio de eigenwallet y enviar el BTC desde la wallet del atomic_xmr: lo tienes en <a href="/mercado">Mercado → Makers</a>.</div></section>`;
 }
 
 function render(force) {
@@ -435,7 +435,7 @@ function render(force) {
   }).join("");
   if (!force && typing) return;   // no pisar lo que se escribe
   if (!c.available) {
-    el.innerHTML = `<section class="card"><h2>Comprar XMR para tu ASB</h2><div class="notice">Falta la herramienta <b>swap-compra</b> (la línea de comandos de eigenwallet 5.1.0 con un parche para comprar sin la app).
+    el.innerHTML = `<section class="card"><h2>Comprar XMR para tu atomic_xmr</h2><div class="notice">Falta la herramienta <b>atomic_btc</b> (la línea de comandos de eigenwallet 5.1.0 con un parche para comprar sin la app).
       Viene con el panel en <code>bin/</code> y se instala sola al arrancar el panel; si no está, actualiza el panel y reinícialo.</div></section>`;
     return;
   }
@@ -529,7 +529,7 @@ document.addEventListener("click", async e => {
   if (a === "compra") {
     const sel = (C.sellers || []).find(x => x.peer_id === CSEL);
     if (!sel) return;
-    if (!confirm(`¿Comprar XMR al maker ${sel.peer_id.slice(0, 20)}… con el saldo del monedero de compra (hasta ${s8(sel.max)} BTC), a ${CMAX} BTC/XMR como mucho?\nEl XMR irá a tu ASB.\n\nSi el maker pide más, la orden espera hasta que el precio encaje o pulses «Detener».\nUna vez bloqueado el BTC no se puede deshacer: el swap termina o se reembolsa.`)) return;
+    if (!confirm(`¿Comprar XMR al maker ${sel.peer_id.slice(0, 20)}… con el saldo del monedero de compra (hasta ${s8(sel.max)} BTC), a ${CMAX} BTC/XMR como mucho?\nEl XMR irá a tu atomic_xmr.\n\nSi el maker pide más, la orden espera hasta que el precio encaje o pulses «Detener».\nUna vez bloqueado el BTC no se puede deshacer: el swap termina o se reembolsa.`)) return;
     return void compraPost({ action: "compra", peer_id: sel.peer_id, multiaddr: sel.multiaddr, max_price: CMAX }, "Para COMPRAR XMR con el BTC del monedero de compra.");
   }
 });

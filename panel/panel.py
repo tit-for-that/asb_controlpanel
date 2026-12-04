@@ -404,13 +404,13 @@ CONN_CATS = [
     ("in_ok", "Entrantes completadas", "ok", "Clientes que llegaron a tu .onion y conectaron (normalmente piden precio y se van)."),
     ("in_fail", "Entrantes cortadas", "bad", "Llegaron a tu .onion pero la conexión se cayó antes de completarse: casi siempre un cliente "
                                              "que se rinde (la app corta a los 10 s) o un circuito de Tor que se cierra."),
-    ("rend_fail", "Rendezvous fallidos", "bad", "El ASB no pudo montar el circuito de vuelta hasta el punto de encuentro que eligió el cliente."),
+    ("rend_fail", "Rendezvous fallidos", "bad", "El atomic_xmr no pudo montar el circuito de vuelta hasta el punto de encuentro que eligió el cliente."),
     ("upgrade_fail", "Saludos cifrados fallidos", "bad", "La conexión llegó pero se cayó durante el saludo cifrado (noise)."),
     ("ping_fail", "Pings sin respuesta", "warn", "Un peer ya conectado dejó de contestar al ping."),
-    ("hs_dial_fail", "Salientes a .onion fallidas", "bad", "El propio ASB no pudo conectar con un .onion (puntos de encuentro o peers). "
+    ("hs_dial_fail", "Salientes a .onion fallidas", "bad", "El propio atomic_xmr no pudo conectar con un .onion (puntos de encuentro o peers). "
                                                          "Es el mismo error que da la app de eigenwallet."),
-    ("dial_fail", "Salientes directas fallidas", "warn", "El ASB no pudo conectar con un punto de encuentro por internet (DNS, TLS, caído)."),
-    ("out_ok", "Salientes completadas", "ok", "Conexiones que abrió el ASB y funcionaron (puntos de encuentro, peers)."),
+    ("dial_fail", "Salientes directas fallidas", "warn", "El atomic_xmr no pudo conectar con un punto de encuentro por internet (DNS, TLS, caído)."),
+    ("out_ok", "Salientes completadas", "ok", "Conexiones que abrió el atomic_xmr y funcionaron (puntos de encuentro, peers)."),
     ("circ_slow", "Circuitos lentos (Tor)", "warn", "arti descartó un circuito por tardar más que su límite aprendido."),
     ("hsdir_fail", "Descripciones no descargadas (Tor)", "bad", "arti no pudo bajar la descripción de un .onion desde los directorios de Tor."),
     ("tor_warn", "Avisos de Tor", "warn", "Mensajes WARN/ERROR del registro de arti."),
@@ -541,7 +541,7 @@ def conexiones_data(public=False):
                 "multiaddresses": (res("multiaddresses") or {}).get("multiaddresses") or [],
                 "active_connections": (res("active_connections") or {}).get("connections"),
                 "onion": {"state": on.get("state"), "reachable": on.get("reachable"), "incoming": on.get("incoming")},
-                "listen": [{"ip": h, "port": p, "what": "RPC del ASB (asb-controller)" if p == rpc_port else "P2P (conexiones directas, sin Tor)",
+                "listen": [{"ip": h, "port": p, "what": "RPC del atomic_xmr (asb-controller)" if p == rpc_port else "P2P (conexiones directas, sin Tor)",
                             "local_only": h in ("127.0.0.1", "::1")} for h, p in listen]},
         "rendezvous": [{"address": r.get("address"), "connection": r.get("connection"), "registration": r.get("registration")} for r in reg],
         "node": node,
@@ -612,7 +612,7 @@ def market_data(force=False):
                        "mine": bool(mine) and x.get("peerId") == mine, "in_registry": True})
     if mine and not any(k["mine"] for k in makers) and q.get("price") is not None:
         price = _sats(q.get("price"))
-        makers.append({"peer": mine, "addr": None, "via": "tor", "where": "tu ASB", "price": price,
+        makers.append({"peer": mine, "addr": None, "via": "tor", "where": "tu atomic_xmr", "price": price,
                        "min": _sats(q.get("min_quantity")), "max": _sats(q.get("max_quantity")),
                        "markup": round((price / market - 1) * 100, 2) if price and market else None,
                        "version": None, "age_days": None, "recommended": False, "relevancy": None,
@@ -812,8 +812,8 @@ def _collect_status():
     rpc = rpc_all()
     log = log_summary()
     unavailable = rpc["configured"] and not any("result" in result for result in rpc["methods"].values())
-    error = ("No se pudo consultar el RPC del ASB" if unavailable
-             else "No se pudo consultar el servicio ASB" if service.get("error") else None)
+    error = ("No se pudo consultar el RPC del atomic_xmr" if unavailable
+             else "No se pudo consultar el servicio atomic_xmr" if service.get("error") else None)
     return {"generated_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
             "service": service, "rpc": rpc, "log": log,
             "btc_redeem": btc_redeem_cached(rpc["methods"].get("get_external_bitcoin_redeem_address"))}, error
@@ -1002,7 +1002,7 @@ def _btc_balances_refresh(addrs):
     for a in addrs:
         try:
             if not url:
-                raise BS.SpendError("El ASB no tiene servidor Electrum configurado")
+                raise BS.SpendError("El atomic_xmr no tiene servidor Electrum configurado")
             b = BS.balance(url, a, btc_network())
             v = {**b, "at": int(time.time()), "ok_at": int(time.time()), "error": None}
         except Exception as e:  # noqa: BLE001
@@ -1027,14 +1027,14 @@ def xmr_sources():
     """Las wallets Monero que sincroniza el panel: «asb» (la que usa el ASB ahora) y las de la colección con archivos."""
     st = wallets_state()
     active = st.get("xmr_active")
-    out = {"asb": {"dir": asb_data_dir() / "monero" / "wallets", "address": _asb_xmr_address(), "label": "Wallet del ASB"}}
+    out = {"asb": {"dir": asb_data_dir() / "monero" / "wallets", "address": _asb_xmr_address(), "label": "Wallet del atomic_xmr"}}
     for d in sorted((WALLETS_DIR / "xmr").glob("*"), reverse=True):
         try:
             info = json.loads((d / "info.json").read_text())
         except (OSError, ValueError):
             continue
         if info.get("id") == active:
-            out["asb"]["label"] = f"Wallet del ASB · {info.get('label') or info['id']}"
+            out["asb"]["label"] = f"Wallet del atomic_xmr · {info.get('label') or info['id']}"
             continue
         if (d / "asb-wallet.keys").exists():
             out[info["id"]] = {"dir": d, "address": info.get("address"), "label": info.get("label") or info["id"]}
@@ -1061,7 +1061,7 @@ def all_wallets(rpc):
     """Filas de la tabla «Todas las carteras»."""
     num = lambda m: (lambda v: v.get("balance") if isinstance(v, dict) else v)((rpc.get(m) or {}).get("result"))  # noqa: E731
     ext = ((rpc.get("get_external_bitcoin_redeem_address") or {}).get("result") or {}).get("address")
-    rows = [{"key": "btc:asb", "kind": "btc", "label": "Wallet interna del ASB", "address": None,
+    rows = [{"key": "btc:asb", "kind": "btc", "label": "Wallet interna del atomic_xmr", "address": None,
              "balance": num("bitcoin_balance"), "available": num("bitcoin_balance"), "source": "asb",
              "tags": ["cobro"] if not ext else [], "can_send": True}]
     if rows[0]["balance"] is None:   # el ASB no responde: el último saldo que vio el panel en Electrum
@@ -1387,7 +1387,16 @@ def set_monero_node(text, url, trusted=None):
     return "".join(out + new_lines + kept + lines[end:])
 
 
-ASB_BIN = os.environ.get("ASB_BIN", "/usr/local/bin/asb")
+# El binario del maker. En el paquete LXC/Docker es atomic_xmr (antes «asb», con un enlace en /usr/local/bin que
+# puede no estar al día tras actualizar); en una instalación a mano, el asb oficial de eigenwallet.
+PACKAGE_BIN = Path("/opt/atomic-market/bin/atomic_xmr")
+
+
+def _asb_bin():
+    return os.environ.get("ASB_BIN") or (str(PACKAGE_BIN) if PACKAGE_BIN.is_file() else "/usr/local/bin/asb")
+
+
+ASB_BIN = _asb_bin()
 
 
 def asb_validate(text):
@@ -1400,7 +1409,7 @@ def asb_validate(text):
     try:
         r = subprocess.run([ASB_BIN, "--config", str(tmp), "config"], capture_output=True, text=True, timeout=60)
     except Exception as e:  # noqa: BLE001
-        raise EditError(f"No se pudo validar con el ASB: {e}")
+        raise EditError(f"No se pudo validar con el atomic_xmr: {e}")
     finally:
         tmp.unlink(missing_ok=True)
     if r.returncode != 0:
@@ -1411,7 +1420,7 @@ def asb_validate(text):
         else:
             err = next((l for l in lines if l.startswith("Error:")), (lines[-1:] or ["error desconocido"])[0])
         err = err.replace("missing field", "falta la clave")
-        raise EditError("El ASB no acepta este cambio: " + scrub(err.replace("Error: ", "")))
+        raise EditError("El atomic_xmr no acepta este cambio: " + scrub(err.replace("Error: ", "")))
 
 
 def save_config(changes):
@@ -1557,7 +1566,7 @@ def migrate_price_url():
         conf = None
     DATOS.set_meta("precio_url_migrated_from", key)
     if conf:
-        _log_change({"precio_url": {"antes": "maker.get_price_url en config.toml (lo consultaba el ASB)",
+        _log_change({"precio_url": {"antes": "maker.get_price_url en config.toml (lo consultaba el atomic_xmr)",
                                     "ahora": f"la consulta el panel cada {conf['every']} s" if conf["url"] else "CoinGecko"}})
         print("Precio: la URL de config.toml la consulta ahora el panel" if conf["url"] else
               "Precio: sin URL en config.toml (CoinGecko)", flush=True)
@@ -1576,8 +1585,8 @@ def price_url_action(data):
                                               "cada": before["every"]},
                                     "ahora": {"url": PR.url_label(conf["url"]) if conf["url"] else "CoinGecko",
                                               "cada": conf["every"]}}})
-    msg = (f"Guardado: el panel consultará la URL cada {conf['every']} s y el ASB usará ese precio."
-           if conf["url"] else "Guardado: el precio del ASB vuelve a ser el de CoinGecko.")
+    msg = (f"Guardado: el panel consultará la URL cada {conf['every']} s y el atomic_xmr usará ese precio."
+           if conf["url"] else "Guardado: el precio del atomic_xmr vuelve a ser el de CoinGecko.")
     return {"ok": True, "message": msg, "price_url": {"url": conf["url"], "every": conf["every"]}}
 
 
@@ -1678,8 +1687,8 @@ def _raw_candidate(text, base_sha):
             elif ref.get(k) != new_flat.get(k):
                 touched.append(k)
     if touched:
-        raise EditError("No se puede cambiar ni quitar " + ", ".join(touched) + " desde el panel: el ASB se quedaría sin sus wallets "
-                        "(los valores tienen que quedar como estaban" + ref_note + "). Si de verdad hace falta, hazlo a mano con el ASB parado.")
+        raise EditError("No se puede cambiar ni quitar " + ", ".join(touched) + " desde el panel: el atomic_xmr se quedaría sin sus wallets "
+                        "(los valores tienen que quedar como estaban" + ref_note + "). Si de verdad hace falta, hazlo a mano con el atomic_xmr parado.")
     changed = {k: (old_flat.get(k), new_flat.get(k)) for k in sorted(set(old_flat) | set(new_flat))
                if old_flat.get(k) != new_flat.get(k) or (k in old_flat) != (k in new_flat)}
     return old, text, changed
@@ -1739,7 +1748,7 @@ def config_raw_save(text, base_sha):
     keys = list(shown)
     _notify("📝 config.toml editado a mano desde el panel" +
             (": " + ", ".join(keys[:8]) + (f" y {len(keys) - 8} más" if len(keys) > 8 else "") if keys else " (solo comentarios o formato)") +
-            ". Se aplica al reiniciar el ASB.")
+            ". Se aplica al reiniciar el atomic_xmr.")
     try:
         STATUS.invalidate()
     except Exception:  # noqa: BLE001
@@ -1833,7 +1842,7 @@ def validate_btc_mainnet(addr):
             raise EditError("La suma de verificación no cuadra: revisa que la dirección esté bien copiada")
         return a
     if a[:1] in ("m", "n", "2") or a.lower().startswith(("tb1", "bcrt1")):
-        raise EditError("Es una dirección de testnet; tu ASB está en mainnet")
+        raise EditError("Es una dirección de testnet; tu atomic_xmr está en mainnet")
     raise EditError("No parece una dirección de Bitcoin")
 
 
@@ -1845,7 +1854,7 @@ def set_redeem_address(address):
     else:
         r = rpc_call("clear_external_bitcoin_redeem_address", pw)
     if "error" in r:
-        raise EditError("El ASB rechazó el cambio: " + r["error"])
+        raise EditError("El atomic_xmr rechazó el cambio: " + r["error"])
     now = rpc_call("get_external_bitcoin_redeem_address", pw)
     cur = (now.get("result") or {}).get("address")
     backups = HERE / "backups"
@@ -1863,10 +1872,10 @@ def restart_asb(force=False):
         restart_check_only()
     pid = SVC.pid(SERVICE)
     if not pid:
-        raise EditError("El servicio ASB no está en marcha")
+        raise EditError("El servicio atomic_xmr no está en marcha")
     os.kill(pid, 15)
     STATUS.invalidate()
-    return {"ok": True, "message": f"ASB parado; {SVC.NAME} lo vuelve a arrancar en unos 10 segundos."}
+    return {"ok": True, "message": f"atomic_xmr parado; {SVC.NAME} lo vuelve a arrancar en unos 10 segundos."}
 
 
 # ------------------------------------------------------------ índice de log ---
@@ -2185,7 +2194,7 @@ def node_action(data):
                            trusted=bool(trusted) if isinstance(trusted, bool) else None)
     if action == "set_pool":
         s["primary_url"] = ""
-        return switch_node(None, s, "Ahora el ASB usa el pool de nodos públicos. ", trusted=False)
+        return switch_node(None, s, "Ahora el atomic_xmr usa el pool de nodos públicos. ", trusted=False)
     raise EditError("Acción no válida")
 
 
@@ -2205,7 +2214,7 @@ def switch_node(target, s, msg, trusted=None):
         new = set_monero_node(old, target, trusted)
         if new == old:
             save_node_settings(s)
-            return {"ok": True, "message": "config.toml ya tenía ese nodo: no hace falta reiniciar el ASB."}
+            return {"ok": True, "message": "config.toml ya tenía ese nodo: no hace falta reiniciar el atomic_xmr."}
         tomllib.loads(new)
         asb_validate(new)
         backups = HERE / "backups"
@@ -2293,7 +2302,7 @@ def grant_mercy(swap_id):
         raise EditError("ID de swap no válido")
     r = rpc_call("grant_mercy", PASSWORD_FILE.read_text().strip(), [swap_id])
     if "error" in r:
-        raise EditError("El ASB rechazó la devolución: " + r["error"])
+        raise EditError("El atomic_xmr rechazó la devolución: " + r["error"])
     with open(HERE / "backups" / "cambios.log", "a") as f:
         f.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "grant_mercy": swap_id}) + "\n")
     return {"ok": True, "result": r.get("result")}
@@ -2479,7 +2488,7 @@ def btc_wallets():
 def collect_btc():
     url = electrum_url()
     if not url:
-        _datos.update(btc_error="El ASB no tiene servidor Electrum configurado")
+        _datos.update(btc_error="El atomic_xmr no tiene servidor Electrum configurado")
         return
     errors = []
     try:
@@ -3264,7 +3273,7 @@ def fix_xmr_height(wid):
     h = _xmr_fixed_height(d, k)
     active = wallets_state().get("xmr_active") == wid
     if active and active_swaps():
-        raise EditError("Hay swaps en curso. No se cambia la wallet del ASB.")
+        raise EditError("Hay swaps en curso. No se cambia la wallet del atomic_xmr.")
     tmp = d / ".altura"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(mode=0o700)
@@ -3296,7 +3305,7 @@ def fix_xmr_height(wid):
     STATUS.invalidate()
     hs = f"{h:,}".replace(",", ".")
     if active:
-        return {"ok": True, "message": f"Altura de inicio corregida a {hs}. El ASB vuelve a arrancar en unos 10 s y sincroniza "
+        return {"ok": True, "message": f"Altura de inicio corregida a {hs}. El atomic_xmr vuelve a arrancar en unos 10 s y sincroniza "
                                        f"desde ahí (minutos, no horas). Los archivos anteriores están en backups/{bk.name}."}
     return {"ok": True, "message": f"Altura de inicio corregida a {hs}."}
 
@@ -3406,7 +3415,7 @@ def _stop_asb_and_wait():
             os.kill(pid, 0)
         except OSError:
             return
-    raise EditError("El ASB no se detuvo a tiempo; no se ha cambiado nada")
+    raise EditError("El atomic_xmr no se detuvo a tiempo; no se ha cambiado nada")
 
 
 def use_xmr_wallet(wid, stopped=False, orig_addr=None):
@@ -3427,7 +3436,7 @@ def use_xmr_wallet(wid, stopped=False, orig_addr=None):
         cur_id = f"{time.strftime('%Y%m%d-%H%M%S')}-original"
         cd = _wdir("xmr", cur_id)
         cd.mkdir(mode=0o700, parents=True)
-        (cd / "info.json").write_text(json.dumps({"id": cur_id, "kind": "xmr", "address": addr, "label": "Wallet original del ASB",
+        (cd / "info.json").write_text(json.dumps({"id": cur_id, "kind": "xmr", "address": addr, "label": "Wallet original del atomic_xmr",
                                                   "created": int(time.time()), "mined": False, "original": True}))
     cur_dir = _wdir("xmr", cur_id)
     if not stopped:
@@ -3448,7 +3457,7 @@ def use_xmr_wallet(wid, stopped=False, orig_addr=None):
     with open(HERE / "backups" / "cambios.log", "a") as fh:
         fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "wallet_xmr": wid, "anterior": cur_id, "direccion": tinfo.get("address")}) + "\n")
     STATUS.invalidate()
-    return {"ok": True, "message": f"Wallet cambiada. El ASB arranca en unos 10 s con {tinfo.get('address', '')[:12]}…; la anterior queda en {cur_dir}."}
+    return {"ok": True, "message": f"Wallet cambiada. El atomic_xmr arranca en unos 10 s con {tinfo.get('address', '')[:12]}…; la anterior queda en {cur_dir}."}
 
 
 def reveal_wallet(kind, wid):
@@ -3458,7 +3467,7 @@ def reveal_wallet(kind, wid):
     if not f.exists():
         return {"info": info, "keys": None,
                 "note": "Esta wallet no la creó el panel y sus claves no están guardadas aquí. "
-                        "Para ver su semilla: con el ASB parado, `asb --config " + str(CONFIG_FILE) + " export-monero-wallet`."}
+                        "Para ver su semilla: con el atomic_xmr parado, `asb --config " + str(CONFIG_FILE) + " export-monero-wallet`."}
     return {"info": info, "keys": json.loads(f.read_text())}
 
 
@@ -3747,7 +3756,7 @@ def apply_group(gid):
     with open(HERE / "backups" / "cambios.log", "a") as fh:
         fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "grupo": g["word"], "aplicado": done}) + "\n")
     STATUS.invalidate()
-    return {"ok": True, "message": "Aplicado: " + ", ".join(done) + ". El ASB arranca en unos 10 s (Tor puede tardar unos minutos en publicar la .onion nueva)."}
+    return {"ok": True, "message": "Aplicado: " + ", ".join(done) + ". El atomic_xmr arranca en unos 10 s (Tor puede tardar unos minutos en publicar la .onion nueva)."}
 
 
 
@@ -3804,6 +3813,41 @@ def root_release(wait=20, sleep=None):
             pass
         sleep(0.5)
     return None
+
+
+LOCAL_BIN = Path("/usr/local/bin")
+
+
+def links_outdated():
+    """¿Faltan o apuntan a otro sitio /usr/local/bin/atomic_xmr y asb? Pasa tras actualizar desde v1.0.23 o antes:
+    el actualizador de esa versión no los rehace y el enlace asb se queda apuntando a bin/asb, que ya no existe."""
+    if not PACKAGE_BIN.is_file():
+        return False
+    for name in ("atomic_xmr", "asb"):
+        try:
+            if os.readlink(LOCAL_BIN / name) != str(PACKAGE_BIN):
+                return True
+        except OSError:
+            return True
+    return False
+
+
+def links_loop(waits=(30, 120, 600, 1800), sleep=None):
+    """Al arrancar, si hace falta, pide al actualizador (root) que rehaga los enlaces. Unos pocos intentos: la
+    solicitud la puede pisar otra (p. ej. la de Nym) antes de que la lea."""
+    sleep = sleep or time.sleep
+    request = UPDATE_STATE / "request"
+    for w in waits:
+        sleep(w)
+        if not links_outdated():
+            return True
+        if Path("/.dockerenv").exists() or not os.access(request, os.W_OK) or NYM.update_busy(time.time(), UPDATE_STATE):
+            continue
+        try:
+            request.write_text("links\n")
+        except OSError:
+            pass
+    return not links_outdated()
 
 
 def updates_data(force=False):
@@ -4069,16 +4113,16 @@ def rotate_asb_password(force=False):
             raise EditError("Ya se está cambiando la contraseña: espera a que termine")
         auth = asb_auth_file()
         if not auth:
-            raise EditError("El ASB no arranca con --rpc-auth-file, así que el panel no puede cambiar su contraseña. "
+            raise EditError("El atomic_xmr no arranca con --rpc-auth-file, así que el panel no puede cambiar su contraseña. "
                             "Se cambia volviendo a ejecutar scripts/instalar-asb.sh.")
         if not auth.exists() or not os.access(auth, os.W_OK) or not os.access(auth.parent, os.W_OK):
             raise EditError(f"El panel no puede escribir {auth}")
         pid = SVC.pid(SERVICE)
         if not pid:
-            raise EditError("El ASB no está en marcha: arráncalo antes para poder comprobar la contraseña nueva")
+            raise EditError("El atomic_xmr no está en marcha: arráncalo antes para poder comprobar la contraseña nueva")
         sw = active_swaps()
         if sw and not force:
-            raise EditError(f"Hay {len(sw)} swap(s) que podrían estar en curso y hay que reiniciar el ASB. Espera a que terminen.")
+            raise EditError(f"Hay {len(sw)} swap(s) que podrían estar en curso y hay que reiniciar el atomic_xmr. Espera a que terminen.")
         old_pw = PASSWORD_FILE.read_text().strip()
         old_auth = auth.read_text()
         bk = HERE / "backups"
@@ -4089,12 +4133,12 @@ def rotate_asb_password(force=False):
         pw, verifier = AJ.new_rpc_password()
         AJ.write_secret(auth, verifier)
         AJ.write_secret(PASSWORD_FILE, pw)
-        _rot.update(state="esperando", msg="reiniciando el ASB con la contraseña nueva…", at=int(time.time()))
+        _rot.update(state="esperando", msg="reiniciando el atomic_xmr con la contraseña nueva…", at=int(time.time()))
         os.kill(pid, 15)
         STATUS.invalidate()
         _log_change({"panel": "contraseña de asb-controller regenerada", "copia": f"backups/rpc-*-{stamp}"})
     threading.Thread(target=_rot_verify, args=(pid, pw, old_pw, auth, old_auth), daemon=True).start()
-    return {"ok": True, "password": pw, "message": "Contraseña nueva generada. El ASB se está reiniciando para usarla."}
+    return {"ok": True, "password": pw, "message": "Contraseña nueva generada. El atomic_xmr se está reiniciando para usarla."}
 
 
 def _rot_verify(old_pid, pw, old_pw, auth, old_auth, secs=900):
@@ -4106,17 +4150,17 @@ def _rot_verify(old_pid, pw, old_pw, auth, old_auth, secs=900):
             continue
         r = rpc_call("peer_id", pw)
         if "result" in r:
-            _rot.update(state="ok", msg="El ASB ya usa la contraseña nueva", at=int(time.time()))
+            _rot.update(state="ok", msg="El atomic_xmr ya usa la contraseña nueva", at=int(time.time()))
             _notify("🔑 Se ha generado una contraseña nueva de asb-controller desde el panel.")
             return
         if "401" in r.get("error", "") and "result" in rpc_call("peer_id", old_pw):
             # el ASB sigue con la anterior: se deja todo como estaba
             AJ.write_secret(auth, old_auth.strip())
             AJ.write_secret(PASSWORD_FILE, old_pw)
-            _rot.update(state="error", msg="El ASB no aceptó la contraseña nueva; se ha dejado la anterior", at=int(time.time()))
+            _rot.update(state="error", msg="El atomic_xmr no aceptó la contraseña nueva; se ha dejado la anterior", at=int(time.time()))
             return
     _rot.update(state="error", at=int(time.time()),
-                msg="El ASB no ha respondido en 15 minutos. La contraseña nueva está guardada; si no funciona, la anterior está en panel/backups/.")
+                msg="El atomic_xmr no ha respondido en 15 minutos. La contraseña nueva está guardada; si no funciona, la anterior está en panel/backups/.")
 
 
 def gpu_remote_data():
@@ -4259,7 +4303,7 @@ def make_backup():
         DATOS.checkpoint()   # que datos.sqlite tenga todo (sin depender del -wal)
         man = BK.create(tmp / name, meta, _service_texts(), **backup_sources())
         _log_change({"backup": name, "archivos": len(man["files"]), "bytes": man["total_bytes"]})
-        _notify(f"🗄️ Se ha descargado un backup completo del ASB desde el panel ({name}). Contiene las claves de las wallets.")
+        _notify(f"🗄️ Se ha descargado un backup completo del atomic_xmr desde el panel ({name}). Contiene las claves de las wallets.")
         return tmp / name, name, man
     finally:
         _backup_lock.release()
@@ -5102,7 +5146,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             if not PASSWORD_FILE.exists():
                 return self._json(401, {"error": "No hay contraseña de asb-controller guardada en el panel (rpc-password): vuelve a ejecutar install.sh"})
             if login_ok(str(data.get("password", ""))):
-                return self._json(401, {"error": "Esa es la contraseña para entrar al panel. Aquí hace falta la de asb-controller (la del RPC del ASB)"})
+                return self._json(401, {"error": "Esa es la contraseña para entrar al panel. Aquí hace falta la de asb-controller (la del RPC del atomic_xmr)"})
             return self._json(401, {"error": "Contraseña de asb-controller incorrecta"})
         try:
             if path == "/api/config":
@@ -5210,6 +5254,7 @@ if __name__ == "__main__":
     threading.Thread(target=lambda: (CPX.ensure_bin(HERE), time.sleep(45), COMPRA.supervise()), daemon=True).start()
     threading.Thread(target=btc_loop, daemon=True).start()
     threading.Thread(target=NYM.setup_loop, daemon=True).start()  # Red → Nym: ayudante root vía el actualizador
+    threading.Thread(target=links_loop, daemon=True).start()  # /usr/local/bin/atomic_xmr tras el cambio de nombre
     threading.Thread(target=NYM.asb_loop, daemon=True).start()  # Red → Nym: «asb fuera de Nym» al día
     if PUBLIC_PORT:
         threading.Thread(target=public_server, daemon=True).start()
@@ -5217,5 +5262,5 @@ if __name__ == "__main__":
     # El saludo TLS se hace en el hilo de cada conexión (no en el bucle que acepta), así nadie lo bloquea.
     httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True, do_handshake_on_connect=False)
     threading.Thread(target=ThreadingHTTPServer((BIND, PORT), RedirectHandler).serve_forever, daemon=True).start()
-    print(f"Panel ASB en https://{BIND}:{TLS_PORT} (http://{BIND}:{PORT} redirige)", flush=True)
+    print(f"Panel atomic_xmr en https://{BIND}:{TLS_PORT} (http://{BIND}:{PORT} redirige)", flush=True)
     httpd.serve_forever()

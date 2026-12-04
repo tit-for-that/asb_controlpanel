@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nodo Monero · Panel ASB</title>
+<title>Nodo Monero · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <script src="/charts.js"></script>
@@ -17,7 +17,7 @@
 </head>
 <body>
 <header>
-  <h1>Panel <span>ASB</span></h1>
+  <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
   <div class="meta" id="meta">Cargando…</div>
 </header>
@@ -43,23 +43,23 @@ function render() {
   const tile = (t, v, s = "") => `<section class="card"><h2>${t}</h2><div class="big">${v}</div><div class="sub">${s}</div></section>`;
   const errs = d.health_errors.counts.reduce((a, c) => a + c, 0);
   let html = `<div class="kpis">
-    ${tile("Nodo en uso", d.pool ? '<span class="pill">pool público</span>' : nodeStatus(p), d.pool ? "nodos públicos elegidos por el ASB" : d.using_backup ? "usando el nodo de <b>respaldo</b>" : "nodo principal")}
+    ${tile("Nodo en uso", d.pool ? '<span class="pill">pool público</span>' : nodeStatus(p), d.pool ? "nodos públicos elegidos por el atomic_xmr" : d.using_backup ? "usando el nodo de <b>respaldo</b>" : "nodo principal")}
     ${tile("Latencia ahora", ms(p.last && p.last.ms), p.last ? "comprobado " + new Date(p.last.t * 1000).toLocaleTimeString("es-ES") : "")}
     ${tile("Disponibilidad 24 h", p.h24 && p.h24.uptime !== null ? p.h24.uptime + " %" : "—", p.h24 ? `${p.h24.fails} fallos en ${p.h24.samples} comprobaciones` : "")}
     ${tile("Latencia media / p95", p.h24 && p.h24.ms_avg !== null ? `${p.h24.ms_avg} / ${p.h24.ms_p95} ms` : "—", "últimas 24 h")}
-    ${tile("Fallos health check del ASB", errs, "últimas 24 h, según el log")}
+    ${tile("Fallos health check del atomic_xmr", errs, "últimas 24 h, según el log")}
   </div>`;
 
   html += `<section class="card wide"><h2>Latencia del nodo en uso · 24 h</h2>
     <div class="legend"><span><i style="background:var(--s1)"></i>latencia (ms)</span><span><i style="background:var(--bad)"></i>sin respuesta</span></div>
     <div id="lat"></div><p class="sub">El panel consulta el nodo cada minuto con <code>get_info</code>.</p></section>`;
 
-  html += `<section class="card wide"><h2>Fallos de health check del ASB por hora · 24 h</h2><div id="hc"></div>
-    <p class="sub">Cada fallo es un "Monero daemon RPC health check failed" en el log del ASB: no pudo pedir la altura al nodo y no generó la quote en ese momento.
+  html += `<section class="card wide"><h2>Fallos de health check del atomic_xmr por hora · 24 h</h2><div id="hc"></div>
+    <p class="sub">Cada fallo es un "Monero daemon RPC health check failed" en el log del atomic_xmr: no pudo pedir la altura al nodo y no generó la quote en ese momento.
       Muchos fallos con latencia baja suelen indicar que el nodo corta conexiones (por ejemplo, por límite de conexiones o de tiempo).</p></section>`;
 
   const primTxt = d.primary_url ? `<div class="nodeurl">${esc(d.primary_url)}</div>`
-    : `<div>Pool de nodos públicos del ASB</div><div class="sub">Sin <code>daemon_url</code>: el ASB elige nodos públicos por su cuenta. El panel no puede medir su latencia.</div>`;
+    : `<div>Pool de nodos públicos del atomic_xmr</div><div class="sub">Sin <code>daemon_url</code>: el atomic_xmr elige nodos públicos por su cuenta. El panel no puede medir su latencia.</div>`;
   html += `<section class="card wide"><h2>Nodos</h2><div class="twocol">
     <div><h2>Principal ${!d.using_backup ? '<span class="tag">en uso</span>' : ""} ${!d.pool && !d.using_backup && d.trusted ? '<span class="tag">de confianza</span>' : ""}</h2>
       ${primTxt}
@@ -83,7 +83,7 @@ function render() {
       <button class="btn" data-act="test" data-src="burl">Probar</button></div>
     <div class="form"><button class="btn primary" data-act="set_backup">Guardar respaldo</button>
       ${d.backup_url ? `<button class="btn" data-act="clear_backup">Quitar respaldo</button>` : ""}<span id="nmsg"></span></div>
-    <p class="sub">Cambiar el nodo en uso edita <code>daemon_url</code> en config.toml, lo valida con el propio ASB, guarda una copia en <code>backups/</code> y reinicia el ASB
+    <p class="sub">Cambiar el nodo en uso edita <code>daemon_url</code> en config.toml, lo valida con el propio atomic_xmr, guarda una copia en <code>backups/</code> y reinicia el atomic_xmr
       (unos segundos sin servicio). No se hace si el nodo no responde, si no está sincronizado o si hay swaps en curso. El panel no cambia de nodo solo.</p></div>` : ""}
   </section>`;
 
@@ -120,8 +120,8 @@ document.addEventListener("click", async (e) => {
   const password = ($("#npw") || {}).value;
   const body = { password, action: act === "clear_backup" ? "set_backup" : act, url: act === "clear_backup" || act === "set_pool" ? "" : url };
   if (act === "set_primary") body.trusted = !!($("#ptrust") || {}).checked;
-  const what = act === "set_pool" ? "quita daemon_url de config.toml (el ASB usará nodos públicos)" : "edita config.toml";
-  if (RESTARTS.includes(act) && !confirm(`Esto ${what} y reinicia el ASB (unos segundos sin servicio). ¿Seguir?`)) return;
+  const what = act === "set_pool" ? "quita daemon_url de config.toml (el atomic_xmr usará nodos públicos)" : "edita config.toml";
+  if (RESTARTS.includes(act) && !confirm(`Esto ${what} y reinicia el atomic_xmr (unos segundos sin servicio). ¿Seguir?`)) return;
   e.target.disabled = true; out.innerHTML = "…";
   try {
     const r = await fetch("/api/node", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });

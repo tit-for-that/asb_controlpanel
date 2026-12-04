@@ -34,7 +34,7 @@ def xmr_error(what, e, wid=None):
         why = "no hay bastantes XMR desbloqueados para esa cantidad más la comisión"
     else:
         return f"{what}: {msg}"
-    tail = (" Si acabas de cambiar la cartera del ASB, los XMR siguen en la anterior: retíralos desde ella en la pestaña Carteras."
+    tail = (" Si acabas de cambiar la cartera del atomic_xmr, los XMR siguen en la anterior: retíralos desde ella en la pestaña Carteras."
             if wid == "asb" else "")
     return f"{what}: {why} ({msg}). Lo recibido tarda 10 bloques (unos 20 min) en poder gastarse.{tail}"
 
@@ -109,7 +109,7 @@ class Withdrawals:
         params = {"kind": "btc", "wallet": key, "address": addr, "sats": sats, "speed": speed}
         url = self.electrum_url()
         if not url:
-            raise RT.WithdrawError("El ASB no tiene servidor Electrum configurado")
+            raise RT.WithdrawError("El atomic_xmr no tiene servidor Electrum configurado")
         if preview:
             if addr == info["address"]:
                 raise RT.WithdrawError("El destino es la misma dirección")
@@ -157,7 +157,7 @@ class Withdrawals:
         if wid == "asb":
             sw = self.active_swaps()
             if sw:
-                raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para retirar de la wallet del ASB")
+                raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para retirar de la wallet del atomic_xmr")
         if not self.xmr_daemon()[0]:
             raise RT.WithdrawError("Retirar XMR necesita un nodo Monero (daemon_url o el nodo de reserva de la página Nodo)")
         addr = RT.validate_xmr(str(data.get("address") or ""), self.xmr_network())
@@ -222,7 +222,7 @@ class Withdrawals:
         if preview and wid == "asb":   # al enviar se mira más abajo, después de gastar la revisión
             sw = self.active_swaps()
             if sw:
-                raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para repartir la wallet del ASB")
+                raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para repartir la wallet del atomic_xmr")
         if not self.xmr_daemon()[0]:
             raise RT.WithdrawError("Repartir XMR necesita un nodo Monero (daemon_url o el nodo de reserva de la página Nodo)")
         try:
@@ -301,7 +301,7 @@ class Withdrawals:
             raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para retirar")
         bal = self.rpc_number("bitcoin_balance")
         if bal is None:
-            raise RT.WithdrawError("No se pudo leer el saldo BTC del ASB")
+            raise RT.WithdrawError("No se pudo leer el saldo BTC del atomic_xmr")
         if sats is not None and sats > bal:
             raise RT.WithdrawError(f"No hay tanto: el saldo es {RT.fmt_btc(bal)} BTC")
         if sats is None and bal < RT.MIN_SATS:
@@ -314,13 +314,13 @@ class Withdrawals:
                     "sats": sats, "amount": RT.fmt_btc(sats) if sats is not None else None, "all": sats is None,
                     "balance": RT.fmt_btc(bal), "after": RT.fmt_btc(bal - sats) if sats is not None else "0.00000000",
                     "expires_in": RT.TOKEN_TTL,
-                    "fee_note": ("La comisión la calcula el ASB según la red y se descuenta de lo enviado." if sats is None
-                                 else "La comisión la calcula el ASB según la red y se paga aparte, del saldo que queda.")}
+                    "fee_note": ("La comisión la calcula el atomic_xmr según la red y se descuenta de lo enviado." if sats is None
+                                 else "La comisión la calcula el atomic_xmr según la red y se paga aparte, del saldo que queda.")}
         self.rules.redeem(data.get("token"), params)
         r = self.rpc_call("withdraw_btc", self.password_file.read_text().strip(), [addr, sats])
         if "error" in r:
             self.rules.record({"kind": "btc", "ok": False, "address": addr, "sats": sats, "error": r["error"][:300]})
-            raise RT.WithdrawError("El ASB no hizo la retirada: " + r["error"])
+            raise RT.WithdrawError("El atomic_xmr no hizo la retirada: " + r["error"])
         res = r.get("result") or {}
         sent, txid = int(res.get("amount") or sats or 0), res.get("txid")
         self.rules.record({"kind": "btc", "ok": True, "address": addr, "sats": sent, "txid": txid, "label": book})

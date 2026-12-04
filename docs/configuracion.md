@@ -7,7 +7,7 @@ sudo systemctl edit asb-panel     # añade líneas Environment=NOMBRE=valor en [
 sudo systemctl restart asb-panel
 ```
 
-`install.sh` ya fija las principales (puertos, redes, carpeta y servicio del ASB, URL del RPC).
+`install.sh` ya fija las principales (puertos, redes, carpeta y servicio del atomic_xmr, URL del RPC).
 
 ## Panel
 
@@ -15,7 +15,7 @@ sudo systemctl restart asb-panel
 |---|---|---|
 | `PANEL_PORT` | `8090` | Puerto HTTP. Con HTTPS activo solo redirige y sirve `/ca.crt` |
 | `PANEL_TLS_PORT` | `8443` | Puerto HTTPS |
-| `PANEL_PUBLIC_PORT` | `8099` | Web pública de la .onion (solo en 127.0.0.1; la trae el asb parcheado con `ASB_ONION_HTTP_FORWARD`). `0` la desactiva |
+| `PANEL_PUBLIC_PORT` | `8099` | Web pública de la .onion (solo en 127.0.0.1; la trae el atomic_xmr parcheado con `ASB_ONION_HTTP_FORWARD`). `0` la desactiva |
 | `PANEL_TLS` | `1` | HTTPS es obligatorio para el panel. Con `0` el panel se niega a arrancar. |
 | `PANEL_TLS_DIR` | `panel/tls` | Carpeta con `server.crt`, `server.key` y `ca.crt` |
 | `PANEL_BIND` | `0.0.0.0` | Dirección en la que escucha |
@@ -33,7 +33,7 @@ Contraseñas, en la carpeta `panel/` con permisos 600:
 
 Las dos contraseñas se cambian desde **Configuración → Panel** ([panel.md](panel.md)).
 
-## ASB
+## atomic_xmr
 
 | Variable | Por defecto | Qué es |
 |---|---|---|
@@ -41,12 +41,12 @@ Las dos contraseñas se cambian desde **Configuración → Panel** ([panel.md](p
 | `ASB_CONFIG_FILE` | `$ASB_HOME/config.toml` | |
 | `ASB_LOG_FILE` | `$ASB_HOME/data/logs/swap-all.log` | |
 | `ASB_BTC_DB` | `$ASB_HOME/data/wallet/wallet-post-bdk-1.0/wallet-db.sqlite` | Base de datos de la wallet BTC (solo lectura) |
-| `ASB_SERVICE` | `asb` | Servicio del ASB (unidad systemd, o etiqueta launchd sin el prefijo) |
-| `ASB_SERVICE_MANAGER` | `systemd` en Linux, `launchd` en macOS | Gestor de servicios que usa el panel para ver, parar y reiniciar el ASB |
+| `ASB_SERVICE` | `asb` | Servicio del atomic_xmr (unidad systemd, o etiqueta launchd sin el prefijo) |
+| `ASB_SERVICE_MANAGER` | `systemd` en Linux, `launchd` en macOS | Gestor de servicios que usa el panel para ver, parar y reiniciar el atomic_xmr |
 | `ASB_LAUNCHD_PREFIX` | `org.asb-panel.` | Prefijo de las etiquetas launchd (macOS): `org.asb-panel.asb`, `org.asb-panel.simplex-bot` |
-| `ASB_RPC_URL` | `http://127.0.0.1:9944` | RPC del ASB |
+| `ASB_RPC_URL` | `http://127.0.0.1:9944` | RPC del atomic_xmr |
 | `ASB_RPC_PASSWORD_FILE` | `panel/rpc-password` | |
-| `ASB_BIN` | `/usr/local/bin/asb` | Para leer la versión instalada |
+| `ASB_BIN` | `/opt/atomic-market/bin/atomic_xmr` si existe (paquete LXC/Docker); si no, `/usr/local/bin/asb` | Binario del maker: valida `config.toml` y lee la versión instalada |
 | `ORCHESTRATOR_BIN` | `$ASB_HOME/orchestrator` | Ídem |
 
 ## Minado y carteras

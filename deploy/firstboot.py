@@ -19,6 +19,7 @@ HOME = Path.home()
 APP = HOME / "panel"
 ASB = HOME / "asb"
 READY = HOME / "configured"
+ATOMIC_XMR = "/opt/atomic-market/bin/atomic_xmr"  # el maker (antes «asb»); ruta directa, sin el enlace de /usr/local/bin
 
 
 def store(path, value):
@@ -92,12 +93,12 @@ def configure(fields):
     if not isinstance(pw, str) or not 12 <= len(pw) <= 256 or not pw.isprintable() or pw != pw.strip():
         raise SetupError("La contraseña del panel debe tener entre 12 y 256 caracteres imprimibles, sin espacios al principio ni al final.")
     if pw == rpc:
-        raise SetupError("La contraseña del ASB debe ser distinta de la del panel.")
+        raise SetupError("La contraseña del atomic_xmr debe ser distinta de la del panel.")
     if (not isinstance(rpc, str) or not 16 <= len(rpc) <= 256
             or any(c not in string.ascii_letters + string.digits + string.punctuation for c in rpc)
             or not all(any(c in group for c in rpc) for group in
                        (string.ascii_lowercase, string.ascii_uppercase, string.digits, string.punctuation))):
-        raise SetupError("La contraseña del ASB necesita entre 16 y 256 caracteres ASCII, con mayúsculas, minúsculas, números y signos, sin espacios.")
+        raise SetupError("La contraseña del atomic_xmr necesita entre 16 y 256 caracteres ASCII, con mayúsculas, minúsculas, números y signos, sin espacios.")
     uploaded = fields.get("config")
     doc = tomlkit.parse(uploaded or Path(__file__).with_name("default.toml").read_text())
     if uploaded:
@@ -121,10 +122,10 @@ def configure(fields):
     with tempfile.TemporaryDirectory(dir=ASB) as tmp:
         candidate = Path(tmp) / "config.toml"
         candidate.write_text(tomlkit.dumps(doc))
-        r = subprocess.run(["/usr/local/bin/asb", "--config", candidate, "config"], stdout=subprocess.DEVNULL,
+        r = subprocess.run([ATOMIC_XMR, "--config", candidate, "config"], stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=30)
         if r.returncode:
-            raise SetupError("ASB ha rechazado el TOML. Revisa sus secciones y valores.")
+            raise SetupError("atomic_xmr ha rechazado el TOML. Revisa sus secciones y valores.")
         import hashlib
         salt = secrets.token_hex(16)
         verifier = hmac.new(salt.encode(), rpc.encode(), hashlib.sha256).hexdigest()
@@ -167,7 +168,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.reply(400, "Comprueba el formato de los importes y del formulario.".encode())
         except subprocess.TimeoutExpired:
-            return self.reply(503, "ASB ha tardado demasiado en validar la configuración. Vuelve a intentarlo.".encode())
+            return self.reply(503, "atomic_xmr ha tardado demasiado en validar la configuración. Vuelve a intentarlo.".encode())
         self.reply(200, b"Configuracion guardada.")
 
 

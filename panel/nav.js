@@ -94,7 +94,7 @@
       keep.addEventListener("change", () => localStorage.setItem("asb_keep_rpcpw", keep.checked ? "1" : "0"));
     }
     const form = dlg.querySelector("#rpcform"), pw = dlg.querySelector("#rpcpw");
-    dlg.querySelector("#rpcwhy").textContent = "La del RPC del ASB, no la de entrar al panel." + (why ? " " + why : "");
+    dlg.querySelector("#rpcwhy").textContent = "La del RPC del atomic_xmr, no la de entrar al panel." + (why ? " " + why : "");
     pw.value = "";
     const done = (v) => { form.onsubmit = null; dlg.querySelector("#rpccancel").onclick = null; dlg.onclose = null; if (dlg.open) dlg.close(); resolve(v); };
     form.onsubmit = (e) => {

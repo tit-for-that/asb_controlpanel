@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+while [ ! -f "$HOME/configured" ]; do sleep 1; done
+# Lanzador del atomic_xmr (el maker; antes «asb») en el paquete LXC/Docker.
+# Web pública de la .onion: el atomic_xmr reenvía su puerto 80 a la página que sirve el panel en
+# 127.0.0.1:PANEL_PUBLIC_PORT (8099 por defecto; 0 la desactiva). Un valor ya puesto se respeta.
+port=${PANEL_PUBLIC_PORT:-8099}
+if [ "$port" != 0 ] && [ -z "${ASB_ONION_HTTP_FORWARD:-}" ]; then
+  export ASB_ONION_HTTP_FORWARD="127.0.0.1:$port"
+fi
+# Red → Nym, «atomic_xmr fuera de Nym»: el ayudante root pasa este proceso al cgroup asb-direct, cuyo tráfico (el Tor
+# del atomic_xmr) sale directo y no por el túnel. Se espera un poco a que lo haga; si no, arranca igual (dentro de Nym).
+nym=/var/lib/atomic-market-nym
+if [ "$(cat "$nym/asb_direct" 2>/dev/null)" = 1 ] && [ -w "$nym/asb-request" ]; then
+  echo '{"on": true}' > "$nym/asb-request" || true
+  i=0
+  while [ "$i" -lt 30 ] && ! grep -q '/asb-direct$' /proc/self/cgroup 2>/dev/null; do sleep 0.5; i=$((i+1)); done
+fi
+exec /opt/atomic-market/bin/atomic_xmr --config "$ASB_HOME/config.toml" start --rpc-bind-host 127.0.0.1 --rpc-bind-port 9944 --rpc-auth-file "$ASB_HOME/rpc-auth"

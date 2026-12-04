@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Panel ASB</title>
+<title>Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -110,7 +110,7 @@
 </head>
 <body>
 <header>
-  <h1>Panel <span>ASB</span></h1>
+  <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script><script src="/charts.js"></script>
   <div class="meta" id="meta" role="status">Cargando…</div>
 </header>
@@ -165,7 +165,7 @@ function show(v) {
   return "<dl>" + keys.map(k => `<dt>${esc(k)}</dt><dd>${show(v[k])}</dd>`).join("") + "</dl>";
 }
 
-// Cantidades del ASB: satoshis (número) o texto «0.0065 BTC» / «7.0 XMR».
+// Cantidades del atomic_xmr: satoshis (número) o texto «0.0065 BTC» / «7.0 XMR».
 const btcOf = (v) => typeof v === "number" ? v / 1e8 : (m => m ? Number(m[1]) : null)(/^\s*([\d.]+)/.exec(String(v ?? "")));
 const trim = (s) => s.replace(/\.?0+$/, "") || "0";
 const fmtBtc = (x, d = 8) => x == null || !isFinite(x) ? "—" : trim(x.toFixed(d)) + " BTC";
@@ -189,7 +189,7 @@ function torInfo(on) {
   if (on.err) return { level: "bad", label: "Error", short: on.err, text: on.err };
   const v = on.v || {}, p = String(v.problem || "");
   const mins = v.since ? Math.floor((Date.now() / 1000 - v.since) / 60) : null;
-  const inc = v.incoming;  // conexiones que de verdad entraron por Tor en la última hora (null si el ASB no las anota)
+  const inc = v.incoming;  // conexiones que de verdad entraron por Tor en la última hora (null si el atomic_xmr no las anota)
   const agoTxt = inc && inc.last ? ago(Date.now() / 1000 - inc.last) : "";
   const fails = inc ? (inc.rend_fail || 0) + (inc.inc_fail || 0) : 0;
   const failTxt = fails ? ` ${fails} intentos de clientes no llegaron a completarse${fails > (inc.count || 0) ? "" : " (algunos son normales: el cliente lo reintenta)"}.` : "";
@@ -198,18 +198,18 @@ function torInfo(on) {
   const fmtS = (x) => x.toLocaleString("es-ES", { maximumFractionDigits: 1 });
   const slowTxt = !slow ? "" :
     (inc.rtt_slow ? ` Tor va muy lento: el ping con los clientes tarda ${fmtS(inc.rtt_med)} s (lo normal es menos de 1 s) y su app corta la conexión a los 10 s, así que muchos no llegan.` : "")
-    + (cpuBusy ? ` La CPU está saturada (carga ${fmtS(cpu.load1)} ahora, ${fmtS(cpu.load15)} en 15 min, con ${cpu.cpus} núcleos) y eso frena el Tor del ASB: si hay un minado u otra tarea pesada, párala o bájale la prioridad.`
+    + (cpuBusy ? ` La CPU está saturada (carga ${fmtS(cpu.load1)} ahora, ${fmtS(cpu.load15)} en 15 min, con ${cpu.cpus} núcleos) y eso frena el Tor del atomic_xmr: si hay un minado u otra tarea pesada, párala o bájale la prioridad.`
                : inc.rtt_slow ? " La CPU no está saturada: revisa la conexión a internet de este equipo." : "");
   const rtt = inc && inc.rtt_med != null ? `ping ${fmtS(inc.rtt_med)} s` : "";
   let o;
   if (inc && inc.count > 0) {
     o = { level: slow ? "warn" : "ok", label: slow ? "Accesible · lento" : "Accesible", short: `${inc.count} conexiones en 1 h${rtt ? " · " + rtt : ""}`,
-          text: `Los clientes llegan al ASB por Tor; la última conexión entró ${agoTxt}.${failTxt}${slowTxt}`
+          text: `Los clientes llegan al atomic_xmr por Tor; la última conexión entró ${agoTxt}.${failTxt}${slowTxt}`
             + (!v.reachable || p ? ` Tor dice «${v.state || "?"}» porque está renovando su publicación (pasa a menudo); las anteriores siguen valiendo y la gente sigue entrando.` : "") };
   } else if (!v.reachable) {
     o = { level: "bad", label: "No accesible", short: inc ? "ninguna conexión en 1 h" : (v.state || ""),
-          text: inc ? `Ninguna conexión ha entrado por Tor en la última hora y Tor dice «${v.state || "?"}».${failTxt}${slowTxt} Si sigue así, revisa la conexión a internet y el log del ASB.`
-                    : "Los clientes no pueden encontrar el ASB por Tor ahora mismo. Si dura más de unos minutos, revisa la conexión a internet y el log del ASB." };
+          text: inc ? `Ninguna conexión ha entrado por Tor en la última hora y Tor dice «${v.state || "?"}».${failTxt}${slowTxt} Si sigue así, revisa la conexión a internet y el log del atomic_xmr.`
+                    : "Los clientes no pueden encontrar el atomic_xmr por Tor ahora mismo. Si dura más de unos minutos, revisa la conexión a internet y el log del atomic_xmr." };
   } else if (v.state === "Running" && !p) {
     o = { level: slow ? "warn" : "ok", label: slow ? "Accesible · lento" : "Funcionando", short: rtt || "accesible", text: slowTxt.trim() };
   } else {
@@ -268,7 +268,7 @@ function health(d) {
   const up = stOk && s.started ? Date.now() / 1000 - s.started : null;   // parado: systemd guarda la hora del último arranque
   const nr = Number(s.restarts) || 0;
   const mem = /^(\d+) kB$/.exec(String(s.memory || ""));
-  t.push({ k: "asb", icon: "server", label: "Servicio ASB", href: "/logs", level: s.error ? "bad" : stOk ? "ok" : "bad",
+  t.push({ k: "asb", icon: "server", label: "Servicio atomic_xmr", href: "/logs", level: s.error ? "bad" : stOk ? "ok" : "bad",
            value: s.error ? "Sin datos" : stOk ? "En marcha" : `${s.active || "?"} / ${s.sub || "?"}`,
            detail: s.error ? s.error : [up != null ? "lleva " + dur(up) : "", nr ? `${nr} reinicios` : "", mem ? `${Math.round(mem[1] / 1024)} MB` : ""].filter(Boolean).join(" · ") });
   if (cfg) {
@@ -291,7 +291,7 @@ function health(d) {
            level: !NODE ? "none" : pool ? (asbErr >= 5 ? "warn" : "info") : !l ? "warn" : l.ok ? (l.synced === false || asbErr >= 5 ? "warn" : "ok") : "bad",
            value: !NODE ? "Consultando…" : pool ? "Nodos públicos" : !l ? "Sin datos recientes" : l.ok ? (l.synced === false ? "Sincronizando" : `${l.ms} ms`) : "No responde",
            detail: [pool ? "sin nodo propio configurado" : p && p.h24 && p.h24.uptime != null ? `disponible ${p.h24.uptime} % en 24 h` : (NODE && NODE.using_backup ? "usando el de reserva" : ""),
-                    asbErr ? `${asbErr} ${asbErr === 1 ? "fallo" : "fallos"} del ASB en 24 h` : ""].filter(Boolean).join(" · ") });
+                    asbErr ? `${asbErr} ${asbErr === 1 ? "fallo" : "fallos"} del atomic_xmr en 24 h` : ""].filter(Boolean).join(" · ") });
   if (cfg) {
     const r = d.btc_redeem;
     if (r) t.push({ k: "electrum", icon: "bolt", label: "Electrum (BTC)", href: "/wallets", level: r.confirmed == null ? (r.error ? "bad" : "none") : r.error ? "warn" : "ok",
@@ -318,22 +318,22 @@ function hero(tiles, d) {
   if (STALE) {
     const when = new Date(d.generated_at).toLocaleTimeString("es-ES");
     return `<section class="hero bad"><span class="badge">${ico("xcirc")}</span>
-      <div style="min-width:0"><h3>${esc(STALE)}</h3><p>${esc(`Las tarjetas muestran los últimos datos (de las ${when}) y pueden no estar al día. Si el ASB se ha parado, mira el servicio y el log.`)}</p></div>
+      <div style="min-width:0"><h3>${esc(STALE)}</h3><p>${esc(`Las tarjetas muestran los últimos datos (de las ${when}) y pueden no estar al día. Si el atomic_xmr se ha parado, mira el servicio y el log.`)}</p></div>
       <div class="chips"><span class="chip">${ico("clock")}datos de las ${esc(when)}</span></div></section>`;
   }
   const cfg = d.rpc && d.rpc.configured;
   const bad = tiles.filter(t => t.level === "bad"), warn = tiles.filter(t => t.level === "warn" && t.k !== "swaps");
   const lvl = bad.length ? "bad" : warn.length || !cfg ? "warn" : "ok";
   // Qué pasa, dicho en corto (si no, el nombre de la tarjeta).
-  const WHAT = { asb: { bad: "el servicio ASB no está en marcha" }, quote: { bad: "el ASB no tiene precio para cotizar", warn: "el ASB no tiene XMR libre para ofrecer" },
-                 tor: { bad: "no se llega al ASB por Tor", warn: "Tor va lento o con avisos" }, rv: { bad: "sin registro en los puntos de encuentro", warn: "falta registro en algún punto de encuentro" },
+  const WHAT = { asb: { bad: "el servicio atomic_xmr no está en marcha" }, quote: { bad: "el atomic_xmr no tiene precio para cotizar", warn: "el atomic_xmr no tiene XMR libre para ofrecer" },
+                 tor: { bad: "no se llega al atomic_xmr por Tor", warn: "Tor va lento o con avisos" }, rv: { bad: "sin registro en los puntos de encuentro", warn: "falta registro en algún punto de encuentro" },
                  node: { bad: "el nodo Monero no responde", warn: "el nodo Monero da avisos" }, electrum: { bad: "Electrum no responde", warn: "el saldo BTC no está al día" } };
   const names = (l) => l.map(t => (WHAT[t.k] || {})[t.level] || t.label).join("; ");
   const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
   const title = bad.length ? cap(names(bad)) : warn.length ? `Funciona, pero ${names(warn)}` : cfg ? "Todo en orden" : "Servicio en marcha";
   const sub = bad.length ? (warn.length ? `Además: ${names(warn)}. ` : "") + "Pulsa en las tarjetas en rojo para ver el detalle."
-    : warn.length ? "El ASB sigue dando servicio. Las tarjetas en amarillo dicen qué mirar."
-    : cfg ? "El ASB está en marcha, cotiza y se puede llegar a él por Tor." : "Sin el RPC no se puede comprobar la oferta, Tor ni los rendezvous.";
+    : warn.length ? "El atomic_xmr sigue dando servicio. Las tarjetas en amarillo dicen qué mirar."
+    : cfg ? "El atomic_xmr está en marcha, cotiza y se puede llegar a él por Tor." : "Sin el RPC no se puede comprobar la oferta, Tor ni los rendezvous.";
   const c = (d.log && d.log.counts_in_window) || { WARN: 0, ERROR: 0 };
   const q = d.rpc && d.rpc.methods && val(d.rpc.methods.get_current_quote);
   const swaps = tiles.find(t => t.k === "swaps");
@@ -362,10 +362,10 @@ function offerCard(q, lq, live) {
   const be = EUR.btc;
   if (live.err && !price) return `<section class="card offer">
       <h2>${ico("tag")}Tu oferta</h2><span class="pill bad">sin precio</span><div class="detail" style="margin-top:8px">${esc(live.err)}</div>
-      <div class="grow"></div><div class="foot">El ASB no puede cotizar si no le llega el precio de los exchanges. <a href="/config">Fuentes de precio →</a></div></section>`;
+      <div class="grow"></div><div class="foot">El atomic_xmr no puede cotizar si no le llega el precio de los exchanges. <a href="/config">Fuentes de precio →</a></div></section>`;
   return `<section class="card offer"><h2>${ico("tag")}Tu oferta <span class="sub" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500">${lq ? "en vivo" : q ? "del log, " + esc(agoTs(q.timestamp)) : ""}</span></h2>
     <div class="price"><span class="big">${fmtBtc(price)}</span><span class="sub">por 1 XMR</span>
-      ${margin != null ? `<span class="margin ${margin < 0 ? "bad" : margin > 3 ? "warn" : "ok"}" title="Frente al precio de mercado que registra el ASB">${margin > 0 ? "+" : ""}${margin.toFixed(2)} % sobre mercado</span>` : ""}</div>
+      ${margin != null ? `<span class="margin ${margin < 0 ? "bad" : margin > 3 ? "warn" : "ok"}" title="Frente al precio de mercado que registra el atomic_xmr">${margin > 0 ? "+" : ""}${margin.toFixed(2)} % sobre mercado</span>` : ""}</div>
     ${be && price ? `<div class="eur">≈ ${fmtEur(price * be)} por XMR</div>` : ""}
     ${live.err ? `<div class="notice" style="margin:10px 0 0">Ahora no cotiza: ${esc(live.err)}</div>` : ""}
     <div class="kv3">
@@ -373,8 +373,8 @@ function offerCard(q, lq, live) {
       <div><div class="k">Máximo</div><div class="v">${fmtBtc(maxBtc)}</div></div>
       <div><div class="k">XMR libre</div><div class="v">${q && q.unreserved_xmr_balance ? (x => x != null && isFinite(x) ? fmtXmrN(x, 4) : esc(q.unreserved_xmr_balance))(Number(String(q.unreserved_xmr_balance).split(" ")[0])) : "—"}</div></div>
     </div>
-    ${zero ? '<div class="notice" style="margin:12px 0 0">Sin XMR disponible: el ASB no puede ofrecer swaps hasta que deposites Monero (o se desbloquee).</div>' : ""}
-    <div class="grow"></div><div class="foot">${q ? `<span>${ico("clock")} XMR libre según el log, ${esc(agoTs(q.timestamp))}${old ? " (el ASB solo lo apunta cuando un cliente pide precio)" : ""}</span>` : ""}<a href="/mercado">Mercado →</a></div></section>`;
+    ${zero ? '<div class="notice" style="margin:12px 0 0">Sin XMR disponible: el atomic_xmr no puede ofrecer swaps hasta que deposites Monero (o se desbloquee).</div>' : ""}
+    <div class="grow"></div><div class="foot">${q ? `<span>${ico("clock")} XMR libre según el log, ${esc(agoTs(q.timestamp))}${old ? " (el atomic_xmr solo lo apunta cuando un cliente pide precio)" : ""}</span>` : ""}<a href="/mercado">Mercado →</a></div></section>`;
 }
 
 function btcCard(r, internal) {
@@ -389,7 +389,7 @@ function btcCard(r, internal) {
       + `<div class="grow"></div><div class="foot"><span title="${esc(a)}">${ico("wallet")} cobro ${esc(a.slice(0, 6))}…${esc(a.slice(-4))}</span>${!ib.err && isFinite(ib.bal) ? `<span>interna ${f(ib.bal)} BTC</span>` : ""}<a href="/wallets">Wallets →</a></div>`;
   } else {
     big = ib.err ? null : ib.bal / 1e8;
-    extra = ib.err ? `<div class="detail">${esc(ib.err)}</div>` : `<div class="grow"></div><div class="foot"><span>wallet interna del ASB</span><a href="/wallets">Wallets →</a></div>`;
+    extra = ib.err ? `<div class="detail">${esc(ib.err)}</div>` : `<div class="grow"></div><div class="foot"><span>wallet interna del atomic_xmr</span><a href="/wallets">Wallets →</a></div>`;
   }
   return `<section class="card"><h2>${ico("wallet")}Saldo Bitcoin</h2>
     <div class="amt">${COIN.btc}<div><div class="big">${big == null ? "—" : fmtBtc(big)}</div>${big != null && EUR.btc ? `<div class="eur">≈ ${fmtEur(big * EUR.btc)}</div>` : ""}</div></div>${extra}</section>`;
@@ -402,7 +402,7 @@ function xmrCard(r) {
   return `<section class="card"><h2>${ico("wallet")}Saldo Monero</h2>
     <div class="amt">${COIN.xmr}<div><div class="big">${fmtXmrN(tot)}</div>${EUR.xmr ? `<div class="eur">≈ ${fmtEur(tot * EUR.xmr)}</div>` : ""}</div></div>
     ${pct != null && pct < 100 ? `<div class="bar" title="Desbloqueado"><i style="width:${pct.toFixed(1)}%"></i></div><div class="sub" style="margin-top:4px">desbloqueado ${fmtXmrN(unl)} · el resto en unos 20 min (10 confirmaciones)</div>` : ""}
-    <div class="grow"></div><div class="foot"><span>${unl != null && pct === 100 ? "todo desbloqueado" : "wallet del ASB"}</span><a href="/wallets">Wallets →</a></div></section>`;
+    <div class="grow"></div><div class="foot"><span>${unl != null && pct === 100 ? "todo desbloqueado" : "wallet del atomic_xmr"}</span><a href="/wallets">Wallets →</a></div></section>`;
 }
 
 // ---- Identidad: arriba del todo, una tarjeta compacta ----
@@ -420,13 +420,13 @@ function idCard(d) {
   const xmr = addr.err ? null : String(addr.v && addr.v.address || (typeof addr.v === "string" ? addr.v : "")) || null;
   const peer = pid.err ? null : String(pid.v && pid.v.peer_id || (typeof pid.v === "string" ? pid.v : "")) || null;
   const btc = d.btc_redeem && d.btc_redeem.address ? String(d.btc_redeem.address) : null;
-  // La .onion del ASB: la de sus direcciones anunciadas (/onion3/<56 letras>:<puerto>). La web pública va en el puerto 80.
+  // La .onion del atomic_xmr: la de sus direcciones anunciadas (/onion3/<56 letras>:<puerto>). La web pública va en el puerto 80.
   const oh = ((ma.err ? [] : (ma.v && ma.v.multiaddresses) || []).map(x => (/^\/onion3\/([a-z2-7]{56}):\d+/.exec(String(x)) || [])[1]).find(Boolean));
   const onion = oh ? `http://${oh}.onion` : null;
   return `<section class="card wide idcard"><div class="idg">
     ${idRow("key", "Peer ID", peer, { err: pid.err })}
     ${idRow("onion", "Onion", onion, { full: "enlace .onion", href: onion, show: oh && oh + ".onion", err: ma.err || "sin .onion anunciada" })}
-    ${idRow(COIN.xmr, "XMR", xmr, { err: addr.err, full: "dirección XMR del ASB" })}
+    ${idRow(COIN.xmr, "XMR", xmr, { err: addr.err, full: "dirección XMR del atomic_xmr" })}
     ${idRow(COIN.btc, "BTC", btc, { err: "sin dirección externa", full: "dirección BTC de cobro" })}
   </div></section>`;
 }
@@ -451,7 +451,7 @@ function render(d) {
   html += `<div class="sec">Precio</div><section class="card wide"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
       <h2 style="margin:0">${ico("chart")}1 XMR en BTC: tu precio frente al mercado</h2>
       <div class="seg">${["24h", "7d"].map(r => `<button data-range="${r}" class="${r === RANGE ? "on" : ""}">${r === "24h" ? "24 h" : "7 días"}</button>`).join("")}</div></div>
-    <div class="legend"><span><i style="background:var(--s1)"></i>Mercado (media de los exchanges que registra el ASB)</span><span><i style="background:var(--s2)"></i>Tu precio (quote)</span></div>
+    <div class="legend"><span><i style="background:var(--s1)"></i>Mercado (media de los exchanges que registra el atomic_xmr)</span><span><i style="background:var(--s2)"></i>Tu precio (quote)</span></div>
     <div id="pchart">${PRICES ? "" : `<p class="empty">${esc(PRICES_MSG)}</p>`}</div></section>`;
 
   if (cfg) {

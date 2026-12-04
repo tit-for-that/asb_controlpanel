@@ -5,7 +5,7 @@ En **Configuración → Panel** están los ajustes del propio panel. Todos los c
 ## Acceso
 
 - **Pedir contraseña para entrar al panel.** Si lo desactivas, cualquiera que llegue al panel desde tu red local lo ve sin contraseña. El filtro de red (`PANEL_ALLOW`) sigue funcionando.
-- **Pedir contraseña de asb-controller para las acciones normales**: editar la configuración, reiniciar el ASB, nodo, avisos, identidad… Si lo desactivas, esas acciones ya no la piden.
+- **Pedir contraseña de asb-controller para las acciones normales**: editar la configuración, reiniciar el atomic_xmr, nodo, avisos, identidad… Si lo desactivas, esas acciones ya no la piden.
 
 Aunque desactives la segunda, la contraseña de asb-controller se pide **siempre** para:
 - retirar fondos;
@@ -18,29 +18,29 @@ Así nadie puede mover tus fondos sin ella.
 
 ## Carteras
 
-**Sincronizar las carteras Monero en segundo plano** (activado por defecto) mantiene al día el saldo de todas las carteras Monero (la del ASB y las minadas) en **Wallets → Carteras**, con el nodo Monero del ASB, cada 10 minutos. Detalles en [retiradas.md](retiradas.md#todas-las-carteras). El `monero-wallet-rpc` de esta sincronización arranca con la prioridad más baja (`nice 19`) y usa como mucho la mitad de los núcleos: sincronizar una cartera desde una altura antigua deja la CPU al máximo mucho rato y eso frenaba el Tor del ASB hasta que los clientes no llegaban.
+**Sincronizar las carteras Monero en segundo plano** (activado por defecto) mantiene al día el saldo de todas las carteras Monero (la del atomic_xmr y las minadas) en **Wallets → Carteras**, con el nodo Monero del atomic_xmr, cada 10 minutos. Detalles en [retiradas.md](retiradas.md#todas-las-carteras). El `monero-wallet-rpc` de esta sincronización arranca con la prioridad más baja (`nice 19`) y usa como mucho la mitad de los núcleos: sincronizar una cartera desde una altura antigua deja la CPU al máximo mucho rato y eso frenaba el Tor del atomic_xmr hasta que los clientes no llegaban.
 
 ## GPU para el minado
 
 Muestra con qué se mina: la GPU local, si este equipo tiene NVIDIA y el minero compilado; la **GPU remota** enlazada (nombre, si está lista, trabajos en curso); o la CPU. Pega aquí el enlace `asbgpu://…` que da el servidor `asb-gpu-worker` de la máquina con la GPU (ver [gpu.md](gpu.md)). Se puede **probar** y **desvincular**: el enlace anterior se guarda en `panel/backups/`.
 
-Si hay un minado en curso con la CPU y la GPU está lista, avisa. Pasa cuando la GPU no respondía al empezar el minado: cancélalo en Identidad y vuelve a lanzarlo. Un minado con la CPU al máximo frena el ASB, incluido su Tor.
+Si hay un minado en curso con la CPU y la GPU está lista, avisa. Pasa cuando la GPU no respondía al empezar el minado: cancélalo en Identidad y vuelve a lanzarlo. Un minado con la CPU al máximo frena el atomic_xmr, incluido su Tor.
 
 ## Retiradas desde el panel
 
 Las retiradas de **BTC** y de **XMR** se activan por separado. El funcionamiento está en [retiradas.md](retiradas.md).
 
-La página **Wallets** tiene tres pestañas: **General** (las wallets del ASB, el destino del cobro BTC y el QR de depósito), **Carteras** (la tabla con todas las carteras; al elegir una aparece el formulario para retirar) y **Libreta y reglas** (direcciones de confianza, límites e historial).
+La página **Wallets** tiene tres pestañas: **General** (las wallets del atomic_xmr, el destino del cobro BTC y el QR de depósito), **Carteras** (la tabla con todas las carteras; al elegir una aparece el formulario para retirar) y **Libreta y reglas** (direcciones de confianza, límites e historial).
 
 ### Repartir el saldo XMR
 
 En **Wallets → Carteras**, al elegir una cartera Monero hay dos pestañas: **Retirar** y **Repartir (XMR)**. Repartir divide todo el saldo desbloqueado en varias partes iguales (de 2 a 15) que vuelven a la dirección principal de la misma cartera.
 
-Sirve para que el ASB pueda atender varios swaps seguidos. Cuando bloquea XMR en un swap, la salida que gasta y su cambio quedan bloqueados 10 bloques (unos 20 min). Si todo el saldo está en una sola salida, durante ese rato no puede ofrecer más swaps; repartido, solo se bloquea esa parte. Cada parte debería cubrir el swap más grande que aceptes.
+Sirve para que el atomic_xmr pueda atender varios swaps seguidos. Cuando bloquea XMR en un swap, la salida que gasta y su cambio quedan bloqueados 10 bloques (unos 20 min). Si todo el saldo está en una sola salida, durante ese rato no puede ofrecer más swaps; repartido, solo se bloquea esa parte. Cada parte debería cubrir el swap más grande que aceptes.
 
 Va en dos pasos, como una retirada: **Revisar** prepara la transacción sin enviarla (comisión real, salidas antes y después) y **Repartir** la envía, con la contraseña de asb-controller. El destino lo pone la propia cartera, no se puede cambiar. No cuenta para el límite diario ni necesita la libreta, pero sí que las retiradas de XMR estén activadas. Queda en el historial y en `cambios.log`, y se avisa por SimpleX.
 
-Al repartir, **todo el saldo queda bloqueado unos 20 min** y el ASB no puede hacer swaps durante ese rato. Con swaps en curso no deja repartir la wallet del ASB.
+Al repartir, **todo el saldo queda bloqueado unos 20 min** y el atomic_xmr no puede hacer swaps durante ese rato. Con swaps en curso no deja repartir la wallet del atomic_xmr.
 
 ### Bloquear las retiradas
 
@@ -75,30 +75,30 @@ Escribe la actual y la nueva dos veces (mínimo 10 caracteres, distinta de la de
 
 **Generar contraseña nueva** hace esto:
 1. crea una contraseña aleatoria y fuerte;
-2. guarda su verificador en el `rpc-auth` del ASB y la contraseña en `panel/rpc-password`, con copia de los dos anteriores en `panel/backups/`;
-3. reinicia el ASB para que la use.
+2. guarda su verificador en el `rpc-auth` del atomic_xmr y la contraseña en `panel/rpc-password`, con copia de los dos anteriores en `panel/backups/`;
+3. reinicia el atomic_xmr para que la use.
 
 La contraseña nueva se muestra **una sola vez**. Cópiala si usas `asb-controller` en la terminal o la tenías guardada en el navegador.
 
-Si hay swaps en curso, el panel avisa antes de reiniciar. Cuando el ASB vuelve:
+Si hay swaps en curso, el panel avisa antes de reiniciar. Cuando el atomic_xmr vuelve:
 - si acepta la nueva, listo;
 - si la rechaza y sigue aceptando la anterior, el panel **deshace el cambio solo**.
 
-Solo funciona si el ASB arranca con `--rpc-auth-file`, como lo deja `scripts/instalar-asb.sh`. Si no, la página lo indica y la contraseña se cambia volviendo a ejecutar ese script.
+Solo funciona si el atomic_xmr arranca con `--rpc-auth-file`, como lo deja `scripts/instalar-asb.sh`. Si no, la página lo indica y la contraseña se cambia volviendo a ejecutar ese script.
 
 ## Web pública en la .onion
 
-Quien abra la .onion del asb en Tor Browser (`http://<tu-onion>.onion/`) ve una página con el tiempo online acumulado y la disponibilidad de los últimos 30 días, cómo reconocerte en eigenwallet (dirección onion y Peer ID), tu oferta (precio, mínimo y máximo), la versión del asb y, si lo activas, los swaps completados. También hay un formulario de contacto: los mensajes te llegan por el bot de SimpleX y se guardan en `backups/mensajes-web.jsonl`. La página funciona sin JavaScript (Tor Browser en modo «Más seguro»), está en español, inglés, alemán, francés, italiano, portugués, ruso, turco, chino, japonés, coreano, persa, árabe y esperanto (persa y árabe, de derecha a izquierda) (sale en el idioma del navegador y se cambia con el menú de banderas de arriba a la derecha), y no carga nada de fuera. El nombre y la presentación que escribes en el panel se muestran tal cual, sin traducir.
+Quien abra la .onion del atomic_xmr en Tor Browser (`http://<tu-onion>.onion/`) ve una página con el tiempo online acumulado y la disponibilidad de los últimos 30 días, cómo reconocerte en eigenwallet (dirección onion y Peer ID), tu oferta (precio, mínimo y máximo), la versión del atomic_xmr y, si lo activas, los swaps completados. También hay un formulario de contacto: los mensajes te llegan por el bot de SimpleX y se guardan en `backups/mensajes-web.jsonl`. La página funciona sin JavaScript (Tor Browser en modo «Más seguro»), está en español, inglés, alemán, francés, italiano, portugués, ruso, turco, chino, japonés, coreano, persa, árabe y esperanto (persa y árabe, de derecha a izquierda) (sale en el idioma del navegador y se cambia con el menú de banderas de arriba a la derecha), y no carga nada de fuera. El nombre y la presentación que escribes en el panel se muestran tal cual, sin traducir.
 
 Se configura en la tarjeta **Web pública en la .onion**: publicarla o no, un nombre, unas líneas sobre ti y qué datos se enseñan. «Ver cómo queda» abre la vista previa con tu sesión del panel.
 
-Cómo funciona: el asb oficial solo atiende el puerto de libp2p (9939) en su .onion y rechaza el resto. El **asb parcheado con web** reenvía además el puerto 80 a una dirección local, y el panel sirve allí la página. El servidor de la página es aparte del panel: escucha solo en `127.0.0.1:8099` (`PANEL_PUBLIC_PORT`; `0` lo desactiva), no tiene sesiones ni API, y solo pinta la página y recibe mensajes, con un límite de 4 cada 10 minutos y 30 al día. Mientras la web esté desactivada responde «no encontrado».
+Cómo funciona: el `asb` oficial de eigenwallet solo atiende el puerto de libp2p (9939) en su .onion y rechaza el resto. El **asb parcheado con web** reenvía además el puerto 80 a una dirección local, y el panel sirve allí la página. El servidor de la página es aparte del panel: escucha solo en `127.0.0.1:8099` (`PANEL_PUBLIC_PORT`; `0` lo desactiva), no tiene sesiones ni API, y solo pinta la página y recibe mensajes, con un límite de 4 cada 10 minutos y 30 al día. Mientras la web esté desactivada responde «no encontrado».
 
-En la instalación en LXC o Docker (paquete Atomic Market, con Supervisor) no hay que hacer nada: desde v1.0.11 `deploy/asb-start` pone `ASB_ONION_HTTP_FORWARD=127.0.0.1:8099` (o el `PANEL_PUBLIC_PORT` que tenga el contenedor; con `0` no la pone, y si ya viene puesta la respeta). Tras actualizar desde una versión anterior, reinicia el ASB una vez para que la coja.
+En la instalación en LXC o Docker (paquete Atomic Market, con Supervisor) no hay que hacer nada: desde v1.0.11 el lanzador del maker (`deploy/atomic_xmr-start`; hasta v1.0.23, `deploy/asb-start`) pone `ASB_ONION_HTTP_FORWARD=127.0.0.1:8099` (o el `PANEL_PUBLIC_PORT` que tenga el contenedor; con `0` no la pone, y si ya viene puesta la respeta). Tras actualizar desde una versión anterior, reinicia el atomic_xmr una vez para que la coja.
 
-La tarjeta comprueba si el asb que está en marcha tiene el reenvío (mirando su entorno o, si no puede, su log) y solo enseña la indicación cuando falta.
+La tarjeta comprueba si el atomic_xmr que está en marcha tiene el reenvío (mirando su entorno o, si no puede, su log) y solo enseña la indicación cuando falta.
 
-En una instalación manual con systemd, añade la variable al servicio del asb parcheado:
+En una instalación manual con systemd, añade la variable al servicio del atomic_xmr parcheado:
 
 ```
 sudo mkdir -p /etc/systemd/system/asb.service.d
@@ -106,9 +106,9 @@ printf '[Service]\nEnvironment=ASB_ONION_HTTP_FORWARD=127.0.0.1:8099\n' | sudo t
 sudo systemctl daemon-reload && sudo systemctl restart asb
 ```
 
-El asb solo acepta una dirección de loopback (127.0.0.1 o ::1) en esa variable, así que la .onion no puede convertirse en un proxy hacia tu red. Atiende como mucho 32 visitas a la vez, y cada una dura como mucho 2 minutos. Sin la variable, el asb parcheado se comporta igual que el oficial.
+El atomic_xmr solo acepta una dirección de loopback (127.0.0.1 o ::1) en esa variable, así que la .onion no puede convertirse en un proxy hacia tu red. Atiende como mucho 32 visitas a la vez, y cada una dura como mucho 2 minutos. Sin la variable, el atomic_xmr parcheado se comporta igual que el oficial.
 
-El tiempo online lo apunta el panel cada minuto, mirando si el servicio del asb está en marcha. Lo anterior a la primera vez se estima con los logs del asb que haya (minutos con actividad por día), así que el total no empieza de cero.
+El tiempo online lo apunta el panel cada minuto, mirando si el servicio del atomic_xmr está en marcha. Lo anterior a la primera vez se estima con los logs del atomic_xmr que haya (minutos con actividad por día), así que el total no empieza de cero.
 
 ## Certificado HTTPS
 
@@ -120,29 +120,29 @@ La autoridad solo puede firmar para las redes privadas y los nombres que tenía 
 
 Desde la terminal: `panel/tls/generar-certs.sh [--nueva-autoridad] [IP|NOMBRE]...` y reiniciar el panel.
 
-## Configuración del ASB (`config.toml`)
+## Configuración del atomic_xmr (`config.toml`)
 
 La página **Configuración** tiene cuatro pestañas:
 
-- **Configuración**: lo que usa el ASB, con sus valores por defecto. Las credenciales se ocultan.
+- **Configuración**: lo que usa el atomic_xmr, con sus valores por defecto. Las credenciales se ocultan.
 - **Editar configuración**: un formulario para cambiar cualquier parámetro, uno a uno.
 - **Editar config.toml**: el archivo entero en un editor de código (colores, números de línea, `Ctrl+S` / `⌘S` para guardar), comentarios incluidos. Muestra las credenciales tal cual, así que abrirlo pide siempre la contraseña de asb-controller.
 - **Backup**: descargar `config.toml`, subir uno para reemplazar el actual, y descargar o restaurar las copias que guarda el panel en `panel/backups/` (las 30 más recientes).
 
-Al guardar desde el editor o al subir un archivo, el panel comprueba que sea TOML válido (si no, marca la línea del fallo), que no cambien `data.dir`, `bitcoin.network` ni `monero.network` (el ASB se quedaría sin sus wallets) y que el ASB lo acepte (`asb config`). Si otra pestaña cambió el archivo mientras tanto, no se guarda. Antes de escribir se guarda copia del anterior en `panel/backups/config-FECHA.toml`. El cambio queda en `cambios.log` (sin credenciales) y se avisa por SimpleX. Como siempre, se aplica al reiniciar el ASB.
+Al guardar desde el editor o al subir un archivo, el panel comprueba que sea TOML válido (si no, marca la línea del fallo), que no cambien `data.dir`, `bitcoin.network` ni `monero.network` (el atomic_xmr se quedaría sin sus wallets) y que el atomic_xmr lo acepte (`asb config`). Si otra pestaña cambió el archivo mientras tanto, no se guarda. Antes de escribir se guarda copia del anterior en `panel/backups/config-FECHA.toml`. El cambio queda en `cambios.log` (sin credenciales) y se avisa por SimpleX. Como siempre, se aplica al reiniciar el atomic_xmr.
 
 ## Backups
 
-**Descargar backup** crea un archivo `.tar.bz2` con todo lo necesario para dejar el ASB y el panel tal como están, en este equipo o en otro:
+**Descargar backup** crea un archivo `.tar.bz2` con todo lo necesario para dejar el atomic_xmr y el panel tal como están, en este equipo o en otro:
 
-- **ASB**: `config.toml`, `seed.pem` (de ahí salen sus claves), la base de datos de swaps, la wallet BTC, la wallet Monero, las claves del .onion y el verificador de la contraseña de asb-controller (`rpc-auth`).
+- **atomic_xmr**: `config.toml`, `seed.pem` (de ahí salen sus claves), la base de datos de swaps, la wallet BTC, la wallet Monero, las claves del .onion y el verificador de la contraseña de asb-controller (`rpc-auth`).
 - **Panel**: contraseñas, ajustes, libreta y reglas de retirada, avisos, nodo de reserva, minados, certificados HTTPS, historial de cambios y las copias de las wallets Monero sincronizadas.
 - **Carteras minadas**: la colección completa, con sus claves.
 - **SimpleX**: el bot de avisos, para no tener que volver a vincular el móvil.
 - Cómo estaban definidos los servicios, solo para consultarlo.
 - Un `README.md` con qué hay y cómo usarlo, y `importar-btc-macos.sh`: descomprime el backup, ejecuta `./importar-btc-macos.sh` dentro de `asb-backup/` y tendrás todas las direcciones BTC minadas en Bitcoin-Qt (ver [importar-btc-en-bitcoin-core.md](importar-btc-en-bitcoin-core.md)).
 
-No van los logs ni la caché de Tor (se rehacen solos), ni los programas ni el código del panel. Las bases de datos se copian de forma coherente aunque el ASB esté funcionando. Cada archivo lleva su suma sha256 en `manifest.json`.
+No van los logs ni la caché de Tor (se rehacen solos), ni los programas ni el código del panel. Las bases de datos se copian de forma coherente aunque el atomic_xmr esté funcionando. Cada archivo lleva su suma sha256 en `manifest.json`.
 
 Pide la contraseña de asb-controller, queda en `cambios.log` y se avisa por SimpleX.
 
@@ -154,10 +154,10 @@ En **Configuración → Panel → Restaurar backup**, sube un archivo descargado
 
 1. **Subir y revisar** (con la contraseña de asb-controller): el panel comprueba la suma de cada archivo y te enseña qué contiene comparado con lo que hay ahora (equipo, fecha, red, Peer ID, wallet Monero, carteras minadas). Avisa si es de otro equipo o de otra identidad, si es de otra red o si hay swaps en curso. **Todavía no cambia nada.**
 2. Escribe «restaurar» y pulsa **Restaurar** (otra vez con la contraseña).
-   - Se paran el ASB y el bot de SimpleX.
+   - Se paran el atomic_xmr y el bot de SimpleX.
    - Lo que hay ahora se mueve a `~/restaurar-anterior-FECHA/`: no se borra nada.
    - Se pone el backup en su sitio.
-   - El panel arranca el ASB y el bot cuando termina de colocar los archivos y se reinicia. Si falla la sustitución, revierte los cambios antes de arrancarlos. Si también falla la reversión, los mantiene parados e indica dónde están las copias.
+   - El panel arranca el atomic_xmr y el bot cuando termina de colocar los archivos y se reinicia. Si falla la sustitución, revierte los cambios antes de arrancarlos. Si también falla la reversión, los mantiene parados e indica dónde están las copias.
 3. Vuelve a entrar con la **contraseña del panel del backup**. Si el backup venía de otro equipo, el navegador puede avisar del certificado HTTPS (es el del otro equipo).
 
 Con swaps en curso no se restaura (cambia la base de datos de swaps), salvo que marques que quieres hacerlo igualmente.
@@ -166,7 +166,7 @@ La subida desde el panel admite hasta 2 GiB comprimidos. El restaurador admite h
 
 ### Restaurar desde la terminal
 
-En un equipo con el panel y el ASB instalados (`install.sh`):
+En un equipo con el panel y el atomic_xmr instalados (`install.sh`):
 
 ```bash
 scripts/restaurar-backup.sh asb-backup-….tar.bz2
@@ -175,16 +175,16 @@ scripts/restaurar-backup.sh asb-backup-….tar.bz2
 El script:
 1. comprueba el archivo y enseña de qué equipo y fecha es;
 2. pide que escribas «restaurar» para seguir;
-3. para el panel, el ASB y el bot de SimpleX;
+3. para el panel, el atomic_xmr y el bot de SimpleX;
 4. mueve lo que hubiera a `~/restaurar-anterior-FECHA/` (no borra nada) y pone el backup en su sitio;
 5. vuelve a arrancar los servicios.
 
 Si el backup viene de otra carpeta o de otro usuario, ajusta solo la carpeta de datos de `config.toml`. Un archivo con daños o incoherencias con su manifiesto se rechaza antes de sustituir los datos.
 
-Si restauras en otro equipo, **para el ASB del equipo original**: dos ASB a la vez con las mismas claves se pisan (mismo Peer ID y mismo .onion).
+Si restauras en otro equipo, **para el atomic_xmr del equipo original**: dos atomic_xmr a la vez con las mismas claves se pisan (mismo Peer ID y mismo .onion).
 
 
-En Linux, vuelve a ejecutar `install.sh` al actualizar una instalación anterior. Si ya hay un panel instalado, el instalador enseña su configuración y pregunta **«¿Usar la configuración existente?»**: con Intro se conserva todo (puertos, redes, carpeta y servicio del ASB, contraseñas y certificado) y solo se actualiza el servicio del panel. El instalador concede al usuario del panel permiso para ejecutar únicamente las órdenes de parada y arranque de las unidades del ASB y de SimpleX. En macOS, la restauración usa los LaunchAgents del usuario.
+En Linux, vuelve a ejecutar `install.sh` al actualizar una instalación anterior. Si ya hay un panel instalado, el instalador enseña su configuración y pregunta **«¿Usar la configuración existente?»**: con Intro se conserva todo (puertos, redes, carpeta y servicio del atomic_xmr, contraseñas y certificado) y solo se actualiza el servicio del panel. El instalador concede al usuario del panel permiso para ejecutar únicamente las órdenes de parada y arranque de las unidades del atomic_xmr y de SimpleX. En macOS, la restauración usa los LaunchAgents del usuario.
 
 ## Tarjeta «Servicio Tor»
 
@@ -192,14 +192,14 @@ Cuenta las conexiones de clientes que entraron por el .onion en la última hora 
 
 ## Altura de inicio de las carteras Monero minadas
 
-Hasta esta versión, las carteras Monero minadas se guardaban con la altura buena en `keys.json`, pero sus archivos de wallet quedaban con **altura 0**. monero-wallet-cli sin conexión pregunta «Still apply restore height?» cuando la altura es reciente, y al no recibir respuesta la ponía a 0. Esas carteras revisan la cadena entera desde 2014: horas de CPU que frenan el Tor del ASB. En **Identidad** salen con la etiqueta «revisar altura» y el botón **Corregir altura**, que rehace sus archivos con la altura guardada y corta la sincronización que estaba en curso. Las carteras nuevas ya se crean bien.
+Hasta esta versión, las carteras Monero minadas se guardaban con la altura buena en `keys.json`, pero sus archivos de wallet quedaban con **altura 0**. monero-wallet-cli sin conexión pregunta «Still apply restore height?» cuando la altura es reciente, y al no recibir respuesta la ponía a 0. Esas carteras revisan la cadena entera desde 2014: horas de CPU que frenan el Tor del atomic_xmr. En **Identidad** salen con la etiqueta «revisar altura» y el botón **Corregir altura**, que rehace sus archivos con la altura guardada y corta la sincronización que estaba en curso. Las carteras nuevas ya se crean bien.
 
 ## Red → Logs de conexión
 
-La página **Red** (en el menú, a la izquierda de Configuración) tiene dos pestañas: **Conexiones** y **Logs de conexión**. **Logs de conexión** estaba antes en Configuración → Logs, que ahora solo tiene el log del ASB. Cuenta los eventos de conexión que el ASB deja en `tracing-libp2p*.log` y `tracing-tor*.log`, de la última hora, las 3 o las 6 últimas (el ASB guarda unas 6 h):
+La página **Red** (en el menú, a la izquierda de Configuración) tiene dos pestañas: **Conexiones** y **Logs de conexión**. **Logs de conexión** estaba antes en Configuración → Logs, que ahora solo tiene el log del atomic_xmr. Cuenta los eventos de conexión que el atomic_xmr deja en `tracing-libp2p*.log` y `tracing-tor*.log`, de la última hora, las 3 o las 6 últimas (el atomic_xmr guarda unas 6 h):
 
 - **Entrantes completadas y cortadas** y **rendezvous fallidos**: clientes que llegan a tu .onion, si terminan bien o se caen, y en qué fase (negociando el protocolo, en el saludo cifrado, abriendo el circuito).
-- **Salientes a .onion fallidas**: el propio ASB no consigue llegar a otro .onion. Es el mismo error que da la app de eigenwallet (`DescriptorDownload`, `RendezvousCompletionTimeout`).
+- **Salientes a .onion fallidas**: el propio atomic_xmr no consigue llegar a otro .onion. Es el mismo error que da la app de eigenwallet (`DescriptorDownload`, `RendezvousCompletionTimeout`).
 - **Salientes directas fallidas**: puntos de encuentro por internet que no responden (DNS, TLS…).
 - **Circuitos lentos** y **descripciones no descargadas** del registro de arti, **pings sin respuesta** y **cambios de estado del .onion**.
 

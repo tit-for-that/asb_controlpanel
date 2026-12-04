@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Panel · Panel ASB</title>
+<title>Panel · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -42,7 +42,7 @@
 </head>
 <body>
 <header>
-  <h1>Panel <span>ASB</span></h1>
+  <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
   <div class="meta" id="meta">Cargando…</div>
 </header>
@@ -93,19 +93,19 @@ function render() {
       ? "Si lo desactivas, cualquiera que llegue al panel desde tu red local lo verá sin contraseña."
       : "No hay contraseña propia del panel: se entra con la de asb-controller.")}
     ${opt("asb_password", "Pedir contraseña de asb-controller para las acciones normales",
-      "Editar la configuración, reiniciar el ASB, nodo, avisos, identidad… Aunque lo desactives, se pide <b>siempre</b> para retirar fondos, cambiar a dónde va el cobro BTC, cambiar de wallet, ver claves y cambiar esta página.")}
-    ${both ? `<div class="alert">⚠️ Con las dos desactivadas, cualquiera en tu red local puede cambiar la configuración y reiniciar el ASB (mover fondos no: eso sigue pidiendo la contraseña).</div>` : ""}
+      "Editar la configuración, reiniciar el atomic_xmr, nodo, avisos, identidad… Aunque lo desactives, se pide <b>siempre</b> para retirar fondos, cambiar a dónde va el cobro BTC, cambiar de wallet, ver claves y cambiar esta página.")}
+    ${both ? `<div class="alert">⚠️ Con las dos desactivadas, cualquiera en tu red local puede cambiar la configuración y reiniciar el atomic_xmr (mover fondos no: eso sigue pidiendo la contraseña).</div>` : ""}
     <div class="msg" id="m-acc"></div></section>`;
 
   h += `<section class="card"><h2>Retiradas desde el panel</h2>
-    ${opt("withdraw_btc", "Retiradas de BTC", "Enviar BTC de la wallet del ASB desde Wallets, y el envío del asistente de compra en Mercado.", lock)}
-    ${opt("withdraw_xmr", "Retiradas de XMR", "Enviar XMR de la wallet del ASB desde Wallets (necesita monero-wallet-rpc y un nodo Monero tuyo).", lock)}
+    ${opt("withdraw_btc", "Retiradas de BTC", "Enviar BTC de la wallet del atomic_xmr desde Wallets, y el envío del asistente de compra en Mercado.", lock)}
+    ${opt("withdraw_xmr", "Retiradas de XMR", "Enviar XMR de la wallet del atomic_xmr desde Wallets (necesita monero-wallet-rpc y un nodo Monero tuyo).", lock)}
     ${D.withdraw_locked ? `<div class="alert">Bloqueadas con <code>PANEL_WITHDRAW=0</code> en el servicio del panel: quítalo para poder activarlas aquí.</div>` : ""}
     <div class="sub" style="margin-top:6px">Cada envío pide la contraseña de asb-controller y sigue las reglas de la libreta. Activarlas avisa por SimpleX.</div>
     <div class="msg" id="m-wd"></div></section>`;
 
   h += `<section class="card"><h2>Carteras</h2>
-    ${opt("xmr_sync", "Sincronizar las carteras Monero en segundo plano", "Para ver el saldo de todas (la del ASB y las minadas) en Wallets y poder retirar de cualquiera. Usa el nodo Monero del ASB: no descarga la cadena, solo los bloques nuevos de cada wallet, cada 10 minutos.")}
+    ${opt("xmr_sync", "Sincronizar las carteras Monero en segundo plano", "Para ver el saldo de todas (la del atomic_xmr y las minadas) en Wallets y poder retirar de cualquiera. Usa el nodo Monero del atomic_xmr: no descarga la cadena, solo los bloques nuevos de cada wallet, cada 10 minutos.")}
     <div class="msg" id="m-sync"></div></section>`;
 
   h += `<section class="card" id="gpucard"><h2>GPU para el minado</h2>${gpuBox()}</section>`;
@@ -121,20 +121,20 @@ function render() {
     </form><div class="msg" id="m-pp"></div></section>`;
 
   h += `<section class="card"><h2>Contraseña de asb-controller</h2>
-    <div class="sub">La del RPC del ASB. Se genera una nueva, aleatoria y fuerte. El panel la guarda y reinicia el ASB para usarla.
-      Si el ASB no la acepta, se vuelve a la anterior solo.${D.auth_file ? ` Verificador: <code>${esc(D.auth_file)}</code>.` : ""}</div>
+    <div class="sub">La del RPC del atomic_xmr. Se genera una nueva, aleatoria y fuerte. El panel la guarda y reinicia el atomic_xmr para usarla.
+      Si el atomic_xmr no la acepta, se vuelve a la anterior solo.${D.auth_file ? ` Verificador: <code>${esc(D.auth_file)}</code>.` : ""}</div>
     ${NEWPW ? `<div class="newpw"><code id="npw">${esc(NEWPW)}</code><button class="btn" id="copy" type="button">Copiar</button></div>
       <div class="sub">Solo se muestra ahora. Cópiala si usas <code>asb-controller</code> en la terminal o la tenías guardada en el navegador. También está en <code>panel/rpc-password</code>.</div>` : ""}
-    ${!D.auth_file ? `<div class="alert">El ASB no arranca con <code>--rpc-auth-file</code>: aquí no se puede cambiar (usa <code>scripts/instalar-asb.sh</code>).</div>` : ""}
+    ${!D.auth_file ? `<div class="alert">El atomic_xmr no arranca con <code>--rpc-auth-file</code>: aquí no se puede cambiar (usa <code>scripts/instalar-asb.sh</code>).</div>` : ""}
     <div style="margin-top:10px"><button class="btn" id="rotate" type="button" ${!D.auth_file || (D.rotation || {}).state === "esperando" ? "disabled" : ""}>Generar contraseña nueva</button></div>
     ${rotationLine(D.rotation)}<div class="msg" id="m-rot"></div></section>`;
   const general = h;
   const b = D.backup || {}, pr = b.parts || {};
   const mb = (n) => n == null ? "—" : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB";
   h = `<section class="card wide"><h2>Backups</h2>
-    <div class="sub">Un archivo <code>.tar.bz2</code> con todo lo necesario para dejar el ASB y el panel tal como están ahora, en este equipo o en otro.</div>
+    <div class="sub">Un archivo <code>.tar.bz2</code> con todo lo necesario para dejar el atomic_xmr y el panel tal como están ahora, en este equipo o en otro.</div>
     <table class="bk"><tbody>
-      <tr><td>ASB</td><td><code>config.toml</code>, <code>seed.pem</code> (de ahí salen sus claves), base de datos de swaps, wallet BTC, wallet Monero, claves del .onion y el verificador de la contraseña de asb-controller</td><td class="num">${mb(pr.asb)}</td></tr>
+      <tr><td>atomic_xmr</td><td><code>config.toml</code>, <code>seed.pem</code> (de ahí salen sus claves), base de datos de swaps, wallet BTC, wallet Monero, claves del .onion y el verificador de la contraseña de asb-controller</td><td class="num">${mb(pr.asb)}</td></tr>
       <tr><td>Panel</td><td>contraseñas, ajustes, libreta y reglas de retirada, avisos, nodo de reserva, minados, certificados HTTPS, historial de cambios y copias de las wallets Monero sincronizadas</td><td class="num">${mb(pr.panel)}</td></tr>
       <tr><td>Carteras minadas</td><td>la colección completa, con sus claves</td><td class="num">${mb(pr.wallets)}</td></tr>
       <tr><td>SimpleX</td><td>${b.simplex ? "el bot de avisos (no hay que volver a vincular el móvil)" : "no hay bot instalado"}</td><td class="num">${b.simplex ? mb(pr.simplex) : "—"}</td></tr>
@@ -170,7 +170,7 @@ function gpuBox() {
     const cpuWhileGpu = j.engine === "cpu" && g.linked;
     job = `<div class="${cpuWhileGpu ? "alert" : "sub"}" style="margin-top:8px">${cpuWhileGpu ? "⚠️ " : ""}Minado en curso (${esc(j.kind)} «${esc(j.text)}»): ${j.engine === "gpu" ? "con " + esc(j.gpu || "GPU") : "<b>con la CPU</b>"}.
       ${cpuWhileGpu ? `Hay una GPU remota enlazada pero este minado va con la CPU${j.gpu_error ? ` porque al empezar falló: <b>${esc(j.gpu_error)}</b>` : " (la GPU no respondía al empezar)"}.
-        ${g.ok && g.ready ? "Ahora la GPU responde: cancélalo en <a href='/identidad'>Identidad</a> y vuelve a lanzarlo para que la use. La CPU al máximo frena el ASB." : ""}` : ""}</div>`;
+        ${g.ok && g.ready ? "Ahora la GPU responde: cancélalo en <a href='/identidad'>Identidad</a> y vuelve a lanzarlo para que la use. La CPU al máximo frena el atomic_xmr." : ""}` : ""}</div>`;
   }
   return `${st}${job}
     <form class="frm" id="f-gpu" autocomplete="off" style="max-width:none">
@@ -281,16 +281,16 @@ function webBox() {
   const url = w.onion ? `http://${w.onion}.onion/` : null;
   const msgs = (w.messages || []).map(m => `<tr><td class="num">${fmtDate(m.t)}</td><td>${esc(m.message)}${m.contact ? `<div class="sub">Contacto: ${esc(m.contact)}</div>` : ""}</td></tr>`).join("");
   return `<h2>Web pública en la .onion</h2>
-    <div class="sub">Quien abra la .onion del asb en Tor Browser${url ? ` (<code>${esc(url)}</code>)` : ""} ve esta página: tiempo online, cómo reconocerte en eigenwallet, tu oferta y un formulario que te llega por SimpleX.
+    <div class="sub">Quien abra la .onion del atomic_xmr en Tor Browser${url ? ` (<code>${esc(url)}</code>)` : ""} ve esta página: tiempo online, cómo reconocerte en eigenwallet, tu oferta y un formulario que te llega por SimpleX.
       Solo datos públicos: nada de saldos, direcciones ni del panel.</div>
     <div class="opt"><input type="checkbox" id="webon" ${st.enabled ? "checked" : ""}>
       <div><label for="webon">Publicar la web</label><div class="sub">${st.enabled ? "Activada." : "Desactivada: la .onion responde «no encontrado» en el puerto 80."}</div></div></div>
     <div class="tlsrow">Tiempo online acumulado: <b>${fmtDur(up.total_s)}</b>${up.since ? ` · desde ${new Date(up.since * 1000).toLocaleDateString("es-ES")}` : ""}${up.pct_30d != null ? ` · ${up.pct_30d} % en los últimos 30 días` : ""}
-      <span class="sub">(lo anterior a activar esto se estima con los logs del asb)</span></div>
+      <span class="sub">(lo anterior a activar esto se estima con los logs del atomic_xmr)</span></div>
     <div class="frm" style="max-width:none">
       <input class="field" id="webname" maxlength="60" placeholder="Nombre que se muestra (opcional)" value="${esc(WEBF.name || "")}">
       <textarea class="field" id="webabout" maxlength="1200" rows="4" placeholder="Unas líneas sobre ti o tu maker (opcional). Se muestra tal cual, sin HTML.">${esc(WEBF.about || "")}</textarea>
-      <div class="tlsips">${chk("show_price", "Precio")}${chk("show_limits", "Mínimo y máximo")}${chk("show_version", "Versión del asb")}${chk("show_swaps", "Swaps completados")}${chk("contact", "Formulario de contacto")}</div>
+      <div class="tlsips">${chk("show_price", "Precio")}${chk("show_limits", "Mínimo y máximo")}${chk("show_version", "Versión del atomic_xmr")}${chk("show_swaps", "Swaps completados")}${chk("contact", "Formulario de contacto")}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="websave" type="button">Guardar</button>
         <a class="btn" href="/web-publica" target="_blank" rel="noopener">Ver cómo queda</a></div>
     </div>
@@ -299,10 +299,10 @@ function webBox() {
     <div class="msg" id="m-web"></div>`;
 }
 function webForwardHint(w) {
-  if (w.forward === "on") return "✓ El asb reenvía el puerto 80 de la .onion a esta web.";
-  if (w.forward === "off" && w.managed) return "El asb en marcha todavía no reenvía el puerto 80 de la .onion a esta web. <b>Reinicia el ASB</b> para que la coja.";
-  const env = `Necesita el <b>asb parcheado con web</b> y esta línea en su servicio: <code>Environment=${esc(w.forward_env || "")}</code> (ver docs/panel.md).`;
-  return w.forward === "off" ? `El asb en marcha no reenvía el puerto 80 de la .onion a esta web. ${env}` : env;
+  if (w.forward === "on") return "✓ El atomic_xmr reenvía el puerto 80 de la .onion a esta web.";
+  if (w.forward === "off" && w.managed) return "El atomic_xmr en marcha todavía no reenvía el puerto 80 de la .onion a esta web. <b>Reinicia el atomic_xmr</b> para que la coja.";
+  const env = `Necesita el <b>atomic_xmr parcheado con web</b> y esta línea en su servicio: <code>Environment=${esc(w.forward_env || "")}</code> (ver docs/panel.md).`;
+  return w.forward === "off" ? `El atomic_xmr en marcha no reenvía el puerto 80 de la .onion a esta web. ${env}` : env;
 }
 function webRepaint() { const el = $("#webcard"); if (el) el.innerHTML = webBox(); }
 document.addEventListener("input", (e) => {
@@ -324,7 +324,7 @@ document.addEventListener("change", async (e) => {
   if (e.target.dataset.w && WEBF) WEBF[e.target.dataset.w] = e.target.checked;
   if (e.target.id === "webon") {
     const v = e.target.checked;
-    if (v && !confirm("¿Publicar la web en la .onion del asb? Cualquiera que tenga la dirección podrá verla.")) { e.target.checked = false; return; }
+    if (v && !confirm("¿Publicar la web en la .onion del atomic_xmr? Cualquiera que tenga la dirección podrá verla.")) { e.target.checked = false; return; }
     if (!await webSave({ enabled: v }, v ? "Web publicada ✓" : "Web desactivada ✓")) e.target.checked = !v;
   }
 });
@@ -446,7 +446,7 @@ function restoreBox() {
     <div class="sub" style="margin-top:6px">Lo que había antes está en <code>${esc(RS_DONE.previous_dir)}</code> (no se ha borrado nada).
       Entra otra vez con la <b>contraseña del panel del backup</b>. Si el backup venía de otro equipo, el navegador puede avisar del certificado HTTPS.</div>
     <div class="sub" id="rs-wait" style="margin-top:6px">Esperando a que el panel vuelva…</div>`;
-  if (!RS) return `<div class="sub">Sube un archivo descargado en <b>Backups</b> para dejar el ASB y el panel como estaban entonces.
+  if (!RS) return `<div class="sub">Sube un archivo descargado en <b>Backups</b> para dejar el atomic_xmr y el panel como estaban entonces.
       Primero se comprueba y se te enseña qué contiene: nada cambia hasta que confirmes.</div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">
       <input type="file" id="rsfile" accept=".bz2,.tar.bz2,application/x-bzip2" class="field" style="max-width:360px">
@@ -464,18 +464,18 @@ function restoreBox() {
       ${row("Fecha", fmtDate2(RS.created), "—")}
       ${row("Red", `BTC ${esc(RS.btc_network || "?")} · XMR ${esc(RS.xmr_network || "?")}`, `BTC ${esc(c.btc_network)} · XMR ${esc(c.xmr_network)}`, netDiff)}
       ${row("Peer ID", short(RS.peer_id), short(c.peer_id), otherId)}
-      ${row("Wallet Monero del ASB", short(RS.xmr_address), short(c.xmr_address), RS.xmr_address && c.xmr_address && RS.xmr_address !== c.xmr_address)}
+      ${row("Wallet Monero del atomic_xmr", short(RS.xmr_address), short(c.xmr_address), RS.xmr_address && c.xmr_address && RS.xmr_address !== c.xmr_address)}
       ${row("Carteras minadas", `${RS.mined_btc} BTC · ${RS.mined_xmr} XMR`, "—")}
       ${row("SimpleX", RS.has.simplex ? "sí" : "no", "—")}
     </tbody></table>
-    ${otherId || RS.host !== c.host ? `<div class="alert">⚠️ El backup es de <b>otra identidad u otro equipo</b>: este ASB pasará a ser aquel (mismo Peer ID, .onion y wallets). Si el original sigue funcionando, páralo: dos ASB con las mismas claves se pisan.</div>` : ""}
-    ${netDiff ? `<div class="alert">⚠️ El backup es de otra red que la de ahora: el ASB arrancará con la red del backup.</div>` : ""}
+    ${otherId || RS.host !== c.host ? `<div class="alert">⚠️ El backup es de <b>otra identidad u otro equipo</b>: este atomic_xmr pasará a ser aquel (mismo Peer ID, .onion y wallets). Si el original sigue funcionando, páralo: dos atomic_xmr con las mismas claves se pisan.</div>` : ""}
+    ${netDiff ? `<div class="alert">⚠️ El backup es de otra red que la de ahora: el atomic_xmr arrancará con la red del backup.</div>` : ""}
     ${c.swaps ? `<div class="alert">⚠️ Hay ${c.swaps} swap(s) que podrían estar en curso: restaurar cambia la base de datos de swaps y se perderían. Mejor espera a que terminen.</div>` : ""}
     <div class="sub" style="margin-top:8px">Al restaurar:</div>
     <ol class="sub" style="margin:4px 0 0 18px;padding:0">
-      <li>se para el ASB y el bot de SimpleX (sin swaps en curso);</li>
+      <li>se para el atomic_xmr y el bot de SimpleX (sin swaps en curso);</li>
       <li>lo que hay ahora se mueve a <code>~/restaurar-anterior-FECHA/</code> (no se borra nada) y se pone el backup en su sitio;</li>
-      <li>el ASB y el bot vuelven a arrancar solos y el panel se reinicia: entrarás con la contraseña del panel <b>del backup</b>.</li></ol>
+      <li>el atomic_xmr y el bot vuelven a arrancar solos y el panel se reinicia: entrarás con la contraseña del panel <b>del backup</b>.</li></ol>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">
       <input class="field" id="rsconf" placeholder="Escribe «restaurar»" autocomplete="off" style="max-width:200px">
       ${c.swaps || c.swaps == null ? `<label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="rsforce"> Restaurar aunque ${c.swaps == null ? "no se pueda comprobar si hay swaps" : "haya swaps"}</label>` : ""}
@@ -526,7 +526,7 @@ document.addEventListener("click", async (e) => {
   }
   if (e.target.id === "rsgo") {
     if (($("#rsconf")?.value || "").trim().toLowerCase() !== "restaurar") return void ($("#m-rs").innerHTML = '<span class="bad">Escribe «restaurar» para confirmar.</span>');
-    const password = await askRpcPassword("Para RESTAURAR el backup (se para el ASB y se cambian sus archivos).", { always: true });
+    const password = await askRpcPassword("Para RESTAURAR el backup (se para el atomic_xmr y se cambian sus archivos).", { always: true });
     if (!password) return;
     e.target.disabled = true; $("#m-rs").innerHTML = '<span class="sub">Restaurando…</span>';
     try {
@@ -604,7 +604,7 @@ document.addEventListener("click", async (e) => {
     btn.disabled = false;
   }
   if (e.target.id === "rotate") {
-    if (!confirm("¿Generar otra contraseña de asb-controller? El ASB se reiniciará (unos segundos sin servicio) y la actual dejará de valer.")) return;
+    if (!confirm("¿Generar otra contraseña de asb-controller? El atomic_xmr se reiniciará (unos segundos sin servicio) y la actual dejará de valer.")) return;
     e.target.disabled = true;
     const m = $("#m-rot");
     m.textContent = "Generando…";

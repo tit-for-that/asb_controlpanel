@@ -1,6 +1,6 @@
-"""Comprar XMR para el ASB (reponer liquidez) con la herramienta «swap-compra».
+"""Comprar XMR para el atomic_xmr (reponer liquidez) con la herramienta «atomic_btc» (antes «swap-compra»).
 
-«swap-compra» es la línea de comandos `swap` de eigenwallet 5.1.0 con un parche propio (diff en
+«atomic_btc» es la línea de comandos `swap` de eigenwallet 5.1.0 con un parche propio (diff en
 docs/swap-compra-vs-5.1.0.diff): el `swap` oficial ya no puede comprar sin la app de escritorio, porque elegir
 maker lo contesta solo la app. El parche añade `deposit-address`, `list-sellers` y `buy-xmr --seller-peer-id`,
 que acepta solo la oferta de ese maker y con un precio máximo. Se compila sin la parte gráfica.
@@ -40,7 +40,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 BIN_ENV = "ASB_PANEL_SWAP_BIN"
-BIN_NAME = "swap-compra"
+BIN_NAME = "atomic_btc"
+LEGACY_BIN_NAMES = ("swap-compra",)   # nombre de antes de v1.0.24: se acepta mientras quede alguno
 LOGIN_ENV = "MONERO_DAEMON_LOGIN"   # usuario:contraseña del nodo Monero, que la herramienta lee del entorno
 WATCH_IDLE = 1800           # la búsqueda de makers sigue 30 min después de la última vez que se miró la página
 WATCH_RETRY = 120           # si la búsqueda se corta sola, no se vuelve a lanzar antes de 2 min
@@ -94,7 +95,7 @@ class CompraError(Exception):
 
 
 def ensure_bin(here):
-    """El repositorio trae la herramienta comprimida (bin/swap-compra-*.xz + .sha256). Si falta bin/swap-compra o no es
+    """El repositorio trae la herramienta comprimida (bin/atomic_btc-*.xz + .sha256). Si falta bin/atomic_btc o no es
     esa versión, se descomprime y se comprueba su sha256. → ruta o None."""
     import hashlib
     import lzma
@@ -126,9 +127,11 @@ def ensure_bin(here):
 
 
 def find_bin(here):
-    """La herramienta: ASB_PANEL_SWAP_BIN, <repo>/bin/swap-compra, o swap-compra en el PATH."""
-    cands = [os.environ.get(BIN_ENV), str(Path(here).parent / "bin" / BIN_NAME), str(Path.home() / "asb" / BIN_NAME),
-             "/usr/local/bin/" + BIN_NAME]
+    """La herramienta: ASB_PANEL_SWAP_BIN, <repo>/bin/atomic_btc, ~/asb/atomic_btc o /usr/local/bin/atomic_btc; y si no
+    hay ninguna, las mismas con el nombre antiguo (swap-compra)."""
+    cands = [os.environ.get(BIN_ENV)]
+    for name in (BIN_NAME,) + LEGACY_BIN_NAMES:
+        cands += [str(Path(here).parent / "bin" / name), str(Path.home() / "asb" / name), "/usr/local/bin/" + name]
     for c in cands:
         if c and Path(c).is_file() and os.access(c, os.X_OK):
             return c
@@ -251,7 +254,7 @@ def _pid_alive(pid):
             cmd = subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True, timeout=5).stdout
         except (OSError, subprocess.SubprocessError):
             return False
-    return BIN_NAME in cmd
+    return any(name in cmd for name in (BIN_NAME,) + LEGACY_BIN_NAMES)
 
 
 class Compra:
@@ -432,9 +435,9 @@ class Compra:
     def _start(self, kind, args, extra=None):
         b = self.bin()
         if not b:
-            raise CompraError("Falta la herramienta swap-compra en este nodo (ver Swaps → BTC → XMR)")
+            raise CompraError("Falta la herramienta atomic_btc en este nodo (ver Swaps → BTC → XMR)")
         if not self.electrum_urls():
-            raise CompraError("El ASB no tiene servidor Electrum (sin .onion) en config.toml")
+            raise CompraError("El atomic_xmr no tiene servidor Electrum (sin .onion) en config.toml")
         with self.lock:
             self._reap()
             if self.st["job"]:
@@ -885,9 +888,9 @@ class Compra:
                 raise CompraError(f"Ya hay una orden en marcha: {KINDS.get(self.st['job']['kind'], self.st['job']['kind'])}. "
                                   "La búsqueda sigue sola cuando termine.")
             if not self.bin():
-                raise CompraError("Falta la herramienta swap-compra en este nodo (ver Swaps → BTC → XMR)")
+                raise CompraError("Falta la herramienta atomic_btc en este nodo (ver Swaps → BTC → XMR)")
             if not self.electrum_urls():
-                raise CompraError("El ASB no tiene servidor Electrum (sin .onion) en config.toml")
+                raise CompraError("El atomic_xmr no tiene servidor Electrum (sin .onion) en config.toml")
             self.wanted_until = time.time() + WATCH_IDLE
         self._watch_kill()
         with self.lock:
@@ -1013,7 +1016,7 @@ class Compra:
             raise CompraError("Precio máximo no válido (BTC por 1 XMR, p. ej. 0.0069)")
         xmr = self.xmr_address()
         if not xmr:
-            raise CompraError("No se sabe la dirección XMR del ASB (¿RPC sin configurar?)")
+            raise CompraError("No se sabe la dirección XMR del atomic_xmr (¿RPC sin configurar?)")
         args = ["buy-xmr", "--seller-peer-id", peer, "--receive-address", xmr, "--max-price", f"{Decimal(ps) / 100_000_000:.8f}",
                 "--max-offer-difference", "2", "--no-apollo", "--enable-tor"]
         if maddr:

@@ -25,7 +25,7 @@ class Saldo(unittest.TestCase):
         b = self.bot({"balances": lambda: {"btc": 0, "xmr": 10**12}, "btc_redeem": lambda: ext})
         out = b._saldo()
         self.assertIn("dirección de cobro bc1qmo…xyz9: 0.01234 BTC (+0.0005 BTC sin confirmar)", out)
-        self.assertIn("wallet interna del ASB: 0 BTC", out)
+        self.assertIn("wallet interna del atomic_xmr: 0 BTC", out)
         ext.update(confirmed=None, error="Electrum no responde")
         self.assertIn("no disponible (Electrum no responde)", b._saldo())
 

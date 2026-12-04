@@ -98,11 +98,11 @@
     <small>Para entrar en el panel. Al menos 12 caracteres.</small>
   </div>
   <div class="credential">
-    <label class="f" for="rpc">Contraseña para autorizar operaciones del ASB</label>
+    <label class="f" for="rpc">Contraseña para autorizar operaciones del atomic_xmr</label>
     <div class="pw">
       <div class="secret">
         <input class="field" id="rpc" type="password" name="rpc" required minlength="16" maxlength="256" autocomplete="new-password" spellcheck="false">
-        <button type="button" class="eye" aria-controls="rpc" aria-label="Mostrar contraseña del ASB" aria-pressed="false" title="Mostrar u ocultar contraseña"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
+        <button type="button" class="eye" aria-controls="rpc" aria-label="Mostrar contraseña del atomic_xmr" aria-pressed="false" title="Mostrar u ocultar contraseña"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
       </div>
       <button type="button" class="btn generate" aria-controls="rpc">Generar</button>
     </div>
@@ -114,22 +114,22 @@
 <section class="card">
   <h2>Configuración existente</h2>
   <label class="f">Usar un config.toml de Mainnet (opcional)<input class="field" type="file" id="file" accept=".toml"></label>
-  <small>Se conservan los ajustes del archivo y se adapta la carpeta de datos. Un TOML no incluye carteras. Si eliges un archivo, se desactivan la configuración de ASB y la oferta inicial.</small>
+  <small>Se conservan los ajustes del archivo y se adapta la carpeta de datos. Un TOML no incluye carteras. Si eliges un archivo, se desactivan la configuración de atomic_xmr y la oferta inicial.</small>
 </section>
 
-<fieldset id="limits"><legend>Configuración de ASB</legend>
+<fieldset id="limits"><legend>Configuración de atomic_xmr</legend>
 <section class="card">
-  <h2>Configuración de ASB</h2>
+  <h2>Configuración de atomic_xmr</h2>
   <label class="f">Nodo Monero (URL del daemon)<input class="field" name="daemon" placeholder="http://mi-nodo:18089"></label>
-  <small style="margin:-8px 0 12px">Déjalo vacío para usar la selección automática de nodos de ASB. Si el nodo pide usuario y contraseña (<code>--rpc-login</code>): <code>http://usuario:contraseña@mi-nodo:18089</code>.</small>
+  <small style="margin:-8px 0 12px">Déjalo vacío para usar la selección automática de nodos de atomic_xmr. Si el nodo pide usuario y contraseña (<code>--rpc-login</code>): <code>http://usuario:contraseña@mi-nodo:18089</code>.</small>
   <label class="check"><input type="checkbox" name="trusted"> Confío en este daemon Monero</label>
   <label class="f">Servidores Electrum BTC (uno por línea)<textarea class="field" rows="3" name="electrum" placeholder="tcp://mi-nodo:50001"></textarea></label>
   <small>Vacío utiliza la lista Electrum incluida. Admite tcp:// o ssl:// con puerto.</small>
   <details><summary>Confirmaciones, comisiones y red P2P</summary>
     <div class="grid">
       <label class="f">Objetivo de comisión BTC (bloques)<input class="field" type="number" min="1" max="1008" name="target" value="1"></label>
-      <label class="f">Confirmaciones BTC<input class="field" type="number" min="1" max="100" name="btc_conf" placeholder="Predeterminado de ASB"></label>
-      <label class="f">Confirmaciones XMR<input class="field" type="number" min="1" max="1000" name="xmr_conf" placeholder="Predeterminado de ASB"></label>
+      <label class="f">Confirmaciones BTC<input class="field" type="number" min="1" max="100" name="btc_conf" placeholder="Predeterminado de atomic_xmr"></label>
+      <label class="f">Confirmaciones XMR<input class="field" type="number" min="1" max="1000" name="xmr_conf" placeholder="Predeterminado de atomic_xmr"></label>
       <label class="f">Publicar servicio onion<select class="field" name="register_hidden_service"><option value="true">Sí</option><option value="false">No</option></select></label>
       <label class="f">Wormholes<select class="field" name="wormhole_enabled"><option value="true">Activados</option><option value="false">Desactivados</option></select></label>
     </div>
@@ -137,7 +137,7 @@
     <label class="f">Servidores rendezvous (una multiaddr por línea)<textarea class="field" name="rendezvous_point" rows="3" placeholder="Vacío utiliza los servidores incluidos"></textarea></label>
     <div class="grid">
       <label class="f">Puntos de introducción onion<input class="field" name="intro" type="number" min="1" max="20" value="5"></label>
-      <label class="f">Solicitudes rendezvous simultáneas<input class="field" name="rend" type="number" min="1" max="10000" placeholder="Predeterminado de ASB"></label>
+      <label class="f">Solicitudes rendezvous simultáneas<input class="field" name="rend" type="number" min="1" max="10000" placeholder="Predeterminado de atomic_xmr"></label>
       <label class="f">Puntos de introducción por wormhole<input class="field" name="worm_intro" type="number" min="1" max="20"></label>
       <label class="f">Solicitudes simultáneas por wormhole<input class="field" name="worm_rend" type="number" min="1" max="10000"></label>
       <label class="f">Antigüedad máxima del swap para wormhole (horas)<input class="field" name="freshness" type="number" min="1" max="87600"></label>
@@ -185,7 +185,7 @@ for (const button of form.querySelectorAll('.generate, .eye')) {
     if (button.classList.contains('generate')) {
       const other = form.elements[input.name === 'rpc' ? 'password' : 'rpc'];
       do { input.value = generatePassword(); } while (input.value === other.value);
-      say(input.name === 'rpc' ? 'Contraseña del ASB generada.' : 'Contraseña del panel generada.', 'msg-ok');
+      say(input.name === 'rpc' ? 'Contraseña del atomic_xmr generada.' : 'Contraseña del panel generada.', 'msg-ok');
     } else {
       const show = input.type === 'password';
       input.type = show ? 'text' : 'password';

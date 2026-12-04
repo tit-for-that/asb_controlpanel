@@ -18,7 +18,7 @@ def restore(staged, *, services, previous_dir, sources, before_apply, required=(
                 service.set_running(name, False)
                 stopped.append(name)
             elif name in required:
-                raise RestoreError(f"El servicio «{name}» no está en systemd/launchd: no se puede parar el ASB "
+                raise RestoreError(f"El servicio «{name}» no está en systemd/launchd: no se puede parar el atomic_xmr "
                                    "de forma segura, así que no se restaura")
         before_apply()
         backup.apply(staged["man"], staged["root"], sources["asb_home"], sources["auth_file"],

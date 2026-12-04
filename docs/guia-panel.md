@@ -4,33 +4,33 @@
 
 | Página | |
 |---|---|
-| **Estado** | Servicio del ASB, saldos BTC/XMR, precio ofrecido, conexiones, Tor, errores recientes |
+| **Estado** | Servicio del atomic_xmr, saldos BTC/XMR, precio ofrecido, conexiones, Tor, errores recientes |
 | **Swaps** | Lista de swaps con su estado; devolver el depósito anti-spam retenido |
-| **Wallets** | Wallets del ASB, dirección de cobro BTC externa, QR de depósito y una tabla con **todas las carteras** (las del ASB y las minadas) con su saldo, desde la que puedes retirar de cada una si lo activas, con libreta y límite, y **repartir el saldo XMR** en varias partes para atender varios swaps seguidos |
+| **Wallets** | Wallets del atomic_xmr, dirección de cobro BTC externa, QR de depósito y una tabla con **todas las carteras** (las del atomic_xmr y las minadas) con su saldo, desde la que puedes retirar de cada una si lo activas, con libreta y límite, y **repartir el saldo XMR** en varias partes para atender varios swaps seguidos |
 | **Nodo** | Salud del nodo Monero (latencia, sincronización, historial) y cambio a un nodo de reserva |
-| **Red** | Pestaña **Conexiones**: todas las conexiones del ASB y si van por Tor (clientes que llegan al .onion, relés de Tor, nodo Monero, Electrum, fuentes de precio y puntos de encuentro; IP local y de internet). Pestaña **Logs de conexión**: los errores y entradas de conexión del ASB por franjas. Pestaña **Información**: red local del equipo (interfaces, IP, puerta de enlace, DHCP, DNS) y, al pulsar los botones, IP pública, DNS vistos desde fuera y test de conexión. Pestaña **Nym**: cliente NymVPN para todo el servidor (ver más abajo) |
-| **Mercado** | Makers activos con su precio, markup sobre el mercado, mínimo y máximo, como la lista de la app de eigenwallet (registro público), en qué puesto queda tu ASB y un asistente para comprar XMR con el BTC del ASB |
-| **Identidad** | Minado de **Peer ID**, **.onion**, direcciones **Bitcoin** (bc1q) y **Monero** personalizadas, sueltas o **en grupo** (una palabra en las cuatro), y aplicarlas al ASB |
-| **Logs** | Registro del ASB filtrable |
-| **Updates** | Avisa de versiones nuevas del ASB y da los pasos para actualizar (con verificación de firma) |
+| **Red** | Pestaña **Conexiones**: todas las conexiones del atomic_xmr y si van por Tor (clientes que llegan al .onion, relés de Tor, nodo Monero, Electrum, fuentes de precio y puntos de encuentro; IP local y de internet). Pestaña **Logs de conexión**: los errores y entradas de conexión del atomic_xmr por franjas. Pestaña **Información**: red local del equipo (interfaces, IP, puerta de enlace, DHCP, DNS) y, al pulsar los botones, IP pública, DNS vistos desde fuera y test de conexión. Pestaña **Nym**: cliente NymVPN para todo el servidor (ver más abajo) |
+| **Mercado** | Makers activos con su precio, markup sobre el mercado, mínimo y máximo, como la lista de la app de eigenwallet (registro público), en qué puesto queda tu atomic_xmr y un asistente para comprar XMR con el BTC del atomic_xmr |
+| **Identidad** | Minado de **Peer ID**, **.onion**, direcciones **Bitcoin** (bc1q) y **Monero** personalizadas, sueltas o **en grupo** (una palabra en las cuatro), y aplicarlas al atomic_xmr |
+| **Logs** | Registro del atomic_xmr filtrable |
+| **Updates** | Avisa de versiones nuevas del atomic_xmr y da los pasos para actualizar (con verificación de firma) |
 | **Avisos** | Notificaciones en el móvil por **SimpleX** (cifradas de extremo a extremo) |
 | **Configuración** | Edición segura de una lista cerrada de parámetros del `config.toml` |
 | **Panel** | Ajustes del propio panel: activar las retiradas de BTC y XMR, pedir o no las contraseñas, cambiar la del panel, generar otra de `asb-controller` y **descargar un backup completo** y **restaurarlo subiéndolo** (o con `scripts/restaurar-backup.sh`) → [docs/panel.md](panel.md) |
 
 Diseño de seguridad:
-- **Nunca muestra seeds ni claves del ASB.** Las únicas claves que se pueden ver son las de las direcciones que mines tú, con contraseña.
+- **Nunca muestra seeds ni claves del atomic_xmr.** Las únicas claves que se pueden ver son las de las direcciones que mines tú, con contraseña.
 - **Solo lectura por RPC**, salvo acciones concretas (cambiar la dirección de cobro, devolver depósitos), siempre con contraseña.
 - **No mueve fondos**, salvo que actives las retiradas (en **Configuración → Panel**, BTC y XMR por separado): van en dos pasos (revisar y enviar), con contraseña, libreta de direcciones de confianza, límite diario, registro y aviso por SimpleX → [docs/retiradas.md](retiradas.md).
 - **HTTPS** con una autoridad propia limitada a tu red privada, y acceso **solo desde la red local** (configurable).
-- Antes de cualquier cambio en el ASB comprueba que no haya swaps en curso y **guarda copia** de lo anterior.
+- Antes de cualquier cambio en el atomic_xmr comprueba que no haya swaps en curso y **guarda copia** de lo anterior.
 - Casi sin dependencias: la biblioteca estándar de Python, `qrcode` (incluida) y `cryptography` (de la distribución en Linux; en macOS, en un entorno virtual del panel que crea el instalador).
 
 ## Requisitos
 
 - Linux con **systemd** (Debian 12/13 o Ubuntu 22.04+), **Python 3.11+** con `python3-cryptography`, `openssl` y `curl`.
 - O **macOS** (Apple Silicon), con Homebrew: los servicios son LaunchAgents de tu usuario → [docs/macos.md](macos.md).
-- El **ASB de eigenwallet**. Si no lo tienes, **el instalador lo instala y configura por ti** (ver abajo). Si ya lo tienes, debe ser un servicio systemd (por defecto `asb`, con `Restart=always`; en macOS, el LaunchAgent `org.asb-panel.asb`) con el **RPC activado** y su contraseña de `asb-controller`.
-- El panel debe ejecutarse con **el mismo usuario que el ASB**: así puede reiniciarlo y leer sus logs sin ser root.
+- El **atomic_xmr de eigenwallet**. Si no lo tienes, **el instalador lo instala y configura por ti** (ver abajo). Si ya lo tienes, debe ser un servicio systemd (por defecto `asb`, con `Restart=always`; en macOS, el LaunchAgent `org.asb-panel.asb`) con el **RPC activado** y su contraseña de `asb-controller`.
+- El panel debe ejecutarse con **el mismo usuario que el atomic_xmr**: así puede reiniciarlo y leer sus logs sin ser root.
 
 Opcional:
 - **monero-wallet-cli** para crear archivos de wallet de las direcciones Monero minadas. `install.sh` ofrece instalarlo (o más tarde: `scripts/instalar-monero-cli.sh`, que descarga el paquete oficial de getmonero.org y comprueba su firma). Se detecta en el PATH, en `~/monero-cli`, `~/Descargas`, `~/Downloads`, `/opt` y la app Monero GUI de macOS; o fija `MONERO_CLI`. Si una cartera se minó sin él, sus archivos se crean al usarla o aplicarla.
@@ -57,7 +57,7 @@ cd asb_controlpanel
 
 El instalador:
 1. Comprueba los requisitos.
-2. **Si no hay ASB, ofrece instalarlo** (ver «Instalación del ASB»). Si ya lo hay, pregunta su carpeta, su servicio y la contraseña del RPC, y la comprueba.
+2. **Si no hay maker (el `asb` oficial de eigenwallet, que el panel llama atomic_xmr), ofrece instalarlo** (ver «Instalación del maker»). Si ya lo hay, pregunta su carpeta, su servicio y la contraseña del RPC, y la comprueba.
 3. Crea la contraseña para entrar al panel y pregunta qué redes pueden entrar (por defecto, tu red local).
 4. Genera la autoridad y el certificado HTTPS para la IP del equipo.
 5. Crea y arranca el servicio `asb-panel`.
@@ -67,12 +67,12 @@ Después abre `https://IP-DEL-EQUIPO:8443`. El puerto `8090` solo redirige a HTT
 
 Se puede volver a ejecutar `./install.sh` para actualizar o cambiar la configuración: no borra datos. Si ya hay un panel, pregunta **«¿Usar la configuración existente?»**: con Intro lo deja todo igual y solo actualiza el servicio; con «n» vuelve a preguntar cada cosa. Para quitarlo: `./uninstall.sh` (deja los datos en su sitio).
 
-### Instalación del ASB
+### Instalación del maker
 
-Si en el equipo no hay ningún ASB, `install.sh` lo instala con `scripts/instalar-asb.sh`, que también se puede ejecutar por separado. Sin asistente de terminal:
+En una instalación a mano el maker es el `asb` oficial de eigenwallet (en el panel aparece como atomic_xmr; el paquete del LXC y Docker trae su propia versión con ese nombre). Si en el equipo no hay ninguno, `install.sh` lo instala con `scripts/instalar-asb.sh`, que también se puede ejecutar por separado. Sin asistente de terminal:
 1. **Descarga** la última versión estable de `asb` y `asb-controller` de las [releases de eigenwallet](https://github.com/eigenwallet/core/releases). Para fijar una versión: `ASB_VERSION=5.0.6`.
 2. **Verifica la firma GPG** con las claves del proyecto (`scripts/eigenwallet-release-keys.asc`, huellas fijadas en el script). Si no coincide, no instala nada.
-3. **Te hace las mismas preguntas que el asistente del ASB** y escribe `config.toml`:
+3. **Te hace las mismas preguntas que el asistente del `asb`** y escribe `config.toml`:
    - La red: **pruebas** (Bitcoin testnet + Monero stagenet, sin valor real) o **real** (mainnet).
    - El puerto P2P.
    - Los servidores Electrum (públicos o los tuyos).
@@ -80,11 +80,11 @@ Si en el equipo no hay ningún ASB, `install.sh` lo instala con `scripts/instala
    - El servicio oculto de Tor.
    - Los límites de compra, el margen, los puntos de encuentro y la propina a los desarrolladores.
 4. **Genera una contraseña fuerte de `asb-controller`** y su verificador `rpc-auth`. La contraseña se guarda directamente para el panel (`panel/rpc-password`), sin que tengas que escribirla.
-5. **Crea el servicio `asb`** (RPC solo en `127.0.0.1:9944`), lo arranca y espera a que responda. En el primer arranque el ASB crea su **seed** (`~/asb/data/seed.pem`), sus wallets y su dirección .onion.
+5. **Crea el servicio `asb`** (RPC solo en `127.0.0.1:9944`), lo arranca y espera a que responda. En el primer arranque el atomic_xmr crea su **seed** (`~/asb/data/seed.pem`), sus wallets y su dirección .onion.
 
-**Haz copia de seguridad de `~/asb/data`**: ahí están la seed y las wallets del ASB.
+**Haz copia de seguridad de `~/asb/data`**: ahí están la seed y las wallets del atomic_xmr.
 
-> Nunca copies la seed y las wallets de otro ASB que siga funcionando. Dos ASB con la misma identidad a la vez pueden estropear swaps y fondos. Para **migrar** de máquina, para primero el antiguo.
+> Nunca copies la seed y las wallets de otro atomic_xmr que siga funcionando. Dos atomic_xmr con la misma identidad a la vez pueden estropear swaps y fondos. Para **migrar** de máquina, para primero el antiguo.
 
 ### Instalar la autoridad en tus equipos
 
@@ -110,9 +110,9 @@ Con el bot instalado (`scripts/instalar-simplex-bot.sh`, o desde el instalador):
 3. Recibirás avisos de:
    - Minados encontrados.
    - Swaps nuevos, cada cambio de estado (BTC del cliente bloqueado, XMR bloqueado, firma recibida, BTC cobrado…), completados o con problemas. Con un swap en curso se mira cada 15 segundos. Los cambios de estado se pueden desactivar en **Avisos**.
-   - El ASB caído o recuperado.
+   - El atomic_xmr caído o recuperado.
    - El nodo Monero caído o desincronizado.
-   - El ASB más de 15 minutos sin poder dar precio (los clientes no lo ven), con el motivo: nodo Monero o fuentes de precio.
+   - El atomic_xmr más de 15 minutos sin poder dar precio (los clientes no lo ven), con el motivo: nodo Monero o fuentes de precio.
    - Saldo XMR bajo, disco casi lleno y fallos de la GPU.
 4. Puedes escribir al bot `/estado`, `/saldo` (incluye la dirección de cobro BTC externa, si la usas), `/swaps` (los 5 últimos con su estado y las cantidades de BTC y XMR) o `/ayuda`. Son órdenes de solo lectura: nunca mueven fondos ni muestran claves.
 
@@ -121,10 +121,10 @@ La API del bot (`simplex-chat`) escucha solo en `127.0.0.1:5225`. El binario se 
 ## Minado de direcciones e identidades
 
 En **Identidad** puedes buscar un texto en:
-- **Peer ID** (`12D3KooW…`): sale de la seed del ASB. Solo se cambia si la wallet BTC interna está vacía.
+- **Peer ID** (`12D3KooW…`): sale de la seed del atomic_xmr. Solo se cambia si la wallet BTC interna está vacía.
 - **.onion** de Tor.
 - **Bitcoin** (`bc1q…`): para cobrar los swaps en una dirección tuya.
-- **Monero** (`4…`): la wallet del ASB.
+- **Monero** (`4…`): la wallet del atomic_xmr.
 
 Cada tipo tiene su alfabeto (por ejemplo, bech32 no tiene `o`, `i`, `b` ni `1`), así que el panel adapta la palabra y estima el tiempo antes de empezar. Cada resultado se vuelve a calcular en Python antes de guardarlo. Las claves se guardan solo en el equipo, con permisos 600; las de BTC/XMR van a la colección `~/wallets`.
 
@@ -155,17 +155,17 @@ docs/                       configuración, GPU, importar en Bitcoin Core
 
 La pestaña **Nym** conecta **todo el servidor** a la red de Nym con el cliente oficial (`nym-vpnd` + `nym-vpnc`, versión 2026.17.0, Linux x86_64). Desde ella se instala o actualiza el cliente, se conecta y desconecta, se elige el modo (**dVPN**, 2 saltos con WireGuard, o **Mixnet**, 5 saltos), el país o el nodo de entrada y de salida, se inicia sesión con la frase de recuperación y se ven y eliminan los dispositivos de la cuenta.
 
-Valores por defecto: dVPN, entrada y salida al azar, **red local permitida**, **bloqueo sin VPN** activado y **asb fuera de Nym** activado.
+Valores por defecto: dVPN, entrada y salida al azar, **red local permitida**, **bloqueo sin VPN** activado y **atomic_xmr fuera de Nym** activado.
 
 - **Permitir la red local (bypass LAN)**: las redes privadas (10/8, 172.16/12, 192.168/16, enlace local) no pasan por Nym. El panel, Proxmox y los nodos de tu red (Electrum, Monero) siguen accesibles. `nym-vpnd` solo deja fuera del túnel las rutas directas de la tabla `main` (`lookup main suppress_prefixlength 0`), así que la respuesta a un equipo de **otra** subred privada (p. ej. el navegador en 192.168.5.x y el servidor en 192.168.1.x) se iría por el túnel. Por eso el ayudante root marca con `0x14d` (tabla `inet atomic_market_lan`) todo lo que sale hacia redes privadas, salvo lo que va al propio equipo y las rutas concretas de la tabla del túnel (los extremos 10.1.x del túnel de `nym-vpnd`), y añade sus propias reglas de rutas (`ip rule`): las redes privadas van por la tabla `main` (por la puerta de enlace de tu red si no son la tuya) salvo las rutas concretas del túnel. La marca hace que la regla de `nym-vpnd` que mete todo en el túnel (`not fwmark 0x14d lookup 333`) no se aplique y que su cortafuegos lo deje salir, así que funciona sea cual sea el orden de las reglas. Ese orden cambia solo: `nym-vpnd` añade sus reglas sin prioridad y el kernel les da la de la primera regla menos uno, así que en cada reconexión (también al cambiar el DNS de la red local) quedan delante de las nuestras; la vigilancia del panel lo ve en un minuto y el ayudante vuelve a poner las nuestras justo delante (sin quitarlas antes). Están puestas siempre que se permita la red local, también con Nym desconectado (entonces no cambian nada), para que ya estén si `nym-vpnd` conecta solo al arrancar. Antes de conectar, el panel comprueba con `nym-vpnc lan get` que `nym-vpnd` permite la red local; si no puede comprobarlo, no conecta.
 - **DNS de la red local** (opcional): con Nym, los nombres los resuelve el DNS de Nym por el túnel y `nym-vpnd` rechaza cualquier otro DNS, así que los nombres de tu red (p. ej. un nodo en `cryptonode.lan`) no se resuelven. Si escribes aquí la IP del DNS de tu red, `nym-vpnd` lo usa (`nym-vpnc dns custom`) y lo deja salir por la red local (la tabla `inet atomic_market_lan` también lo marca con `0x14d`, como todo lo que va a redes privadas). Tu DNS resolverá también los nombres de internet: quien lo gestione (o tu operador, si tu DNS no los cifra) los verá.
-- **Bloquear sin VPN (kill switch)**: mientras Nym está activado, una tabla de nftables (`inet atomic_market_nym`) solo deja salir a internet el tráfico de los usuarios que no son root (el ASB con su Tor y el panel) por el túnel de Nym. Si el túnel se cae, tarda en conectar o se reinicia el equipo, el ASB se queda sin internet en lugar de salir con la IP del servidor. La red local sigue abierta y los procesos de root (el propio `nym-vpnd`, apt) no se bloquean. El propio `nym-vpnd` también bloquea mientras reconecta. **Desconectar** apaga Nym del todo: quita el bloqueo y el servidor vuelve a salir directamente. Lo que muestra la pestaña (bloqueo, cortafuegos de `nym-vpnd`, reglas de la red local) es lo que el ayudante root ve de verdad en nftables y en `ip rule`, no lo que el panel cree haber pedido. El bloqueo rechaza (no descarta) lo que no puede salir y deja salir siempre las respuestas a quien se conecta al panel. Ojo: mientras conecta, sin conexión o en error, `nym-vpnd` bloquea internet por su cuenta (también a root); eso no es el kill switch y solo se quita desconectando. Las actualizaciones del panel funcionan con el bloqueo puesto: si el panel no llega a GitHub, se lo pregunta al actualizador, que es root.
-- **Vuelta atrás automática**: al conectar o al cambiar la configuración con Nym activado, el ayudante root programa deshacer el cambio a los 150 s (`atomic-market-nym-revert`, con `systemd-run`). El panel lo confirma en cuanto el navegador le sigue llegando después del cambio (y, al conectar, cuando Nym ya está conectado). Si no llega la confirmación, se desconecta Nym, se quita la conexión automática y se quitan el bloqueo, las reglas y «asb fuera de Nym»; si `nym-vpnd` no suelta su cortafuegos, se para el servicio y se borran su tabla y sus reglas de rutas. La pestaña avisa de lo que se deshizo.
-- **asb fuera de Nym (Tor directo)**: el Tor del ASB sale directo por tu conexión y el resto del servidor (panel, compra de XMR, sistema) sigue por Nym. El ASB solo habla con Tor y con la red local, así que las contrapartes siguen sin ver tu IP, y Tor no pierde velocidad ni estabilidad dentro del túnel. Cómo funciona: el ayudante root pasa el proceso del ASB a un cgroup propio (`asb-direct`, hijo del de su servicio) y la tabla `inet atomic_market_asb` marca sus paquetes con `0x14d`, la marca que `nym-vpnd` reserva para el tráfico que va fuera del túnel: sus reglas de enrutado lo mandan por la tabla `main` y su cortafuegos lo deja salir como túnel dividido (también con el bloqueo sin VPN, que acepta esa marca). El DNS no se marca. Se vuelve a aplicar cada vez que arranca el ASB y se quita al desactivarla o al desconectar Nym. Si `nym-vpnd` no tiene su túnel dividido disponible en el equipo (necesita poder crear su cgroup `nym-exclusions` y un kernel 5.13 o posterior), no se marca nada, el ASB sigue dentro de Nym y la pestaña lo indica.
+- **Bloquear sin VPN (kill switch)**: mientras Nym está activado, una tabla de nftables (`inet atomic_market_nym`) solo deja salir a internet el tráfico de los usuarios que no son root (el atomic_xmr con su Tor y el panel) por el túnel de Nym. Si el túnel se cae, tarda en conectar o se reinicia el equipo, el atomic_xmr se queda sin internet en lugar de salir con la IP del servidor. La red local sigue abierta y los procesos de root (el propio `nym-vpnd`, apt) no se bloquean. El propio `nym-vpnd` también bloquea mientras reconecta. **Desconectar** apaga Nym del todo: quita el bloqueo y el servidor vuelve a salir directamente. Lo que muestra la pestaña (bloqueo, cortafuegos de `nym-vpnd`, reglas de la red local) es lo que el ayudante root ve de verdad en nftables y en `ip rule`, no lo que el panel cree haber pedido. El bloqueo rechaza (no descarta) lo que no puede salir y deja salir siempre las respuestas a quien se conecta al panel. Ojo: mientras conecta, sin conexión o en error, `nym-vpnd` bloquea internet por su cuenta (también a root); eso no es el kill switch y solo se quita desconectando. Las actualizaciones del panel funcionan con el bloqueo puesto: si el panel no llega a GitHub, se lo pregunta al actualizador, que es root.
+- **Vuelta atrás automática**: al conectar o al cambiar la configuración con Nym activado, el ayudante root programa deshacer el cambio a los 150 s (`atomic-market-nym-revert`, con `systemd-run`). El panel lo confirma en cuanto el navegador le sigue llegando después del cambio (y, al conectar, cuando Nym ya está conectado). Si no llega la confirmación, se desconecta Nym, se quita la conexión automática y se quitan el bloqueo, las reglas y «atomic_xmr fuera de Nym»; si `nym-vpnd` no suelta su cortafuegos, se para el servicio y se borran su tabla y sus reglas de rutas. La pestaña avisa de lo que se deshizo.
+- **atomic_xmr fuera de Nym (Tor directo)**: el Tor del atomic_xmr sale directo por tu conexión y el resto del servidor (panel, compra de XMR, sistema) sigue por Nym. El atomic_xmr solo habla con Tor y con la red local, así que las contrapartes siguen sin ver tu IP, y Tor no pierde velocidad ni estabilidad dentro del túnel. Cómo funciona: el ayudante root pasa el proceso del atomic_xmr a un cgroup propio (`asb-direct`, hijo del de su servicio) y la tabla `inet atomic_market_asb` marca sus paquetes con `0x14d`, la marca que `nym-vpnd` reserva para el tráfico que va fuera del túnel: sus reglas de enrutado lo mandan por la tabla `main` y su cortafuegos lo deja salir como túnel dividido (también con el bloqueo sin VPN, que acepta esa marca). El DNS no se marca. Se vuelve a aplicar cada vez que arranca el atomic_xmr y se quita al desactivarla o al desconectar Nym. Si `nym-vpnd` no tiene su túnel dividido disponible en el equipo (necesita poder crear su cgroup `nym-exclusions` y un kernel 5.13 o posterior), no se marca nada, el atomic_xmr sigue dentro de Nym y la pestaña lo indica.
 
 ### Cómo se instala
 
-El panel no es root. Un ayudante root (`scripts/nym-helper.py`) atiende sus peticiones mediante `atomic-market-nym.path` y solo sabe hacer estas cosas: instalar o actualizar el cliente, poner o quitar el bloqueo y las reglas de la red local (cada petición trae el estado completo), programar y ejecutar la vuelta atrás automática y sacar el ASB de Nym (`atomic-market-nym-asb.path`). Para instalar, descarga de GitHub el `nym-vpn-core-v2026.17.0_linux_x86_64.tar.gz` fijado, comprueba su SHA-256 (`2312c08b…9238`), copia `nym-vpnd` y `nym-vpnc` a `/usr/local/bin`, crea el grupo `nym-vpn` con el usuario del panel (así `nym-vpnc` habla con el daemon sin root) y arranca `nym-vpnd.service`. Los binarios no se incluyen en el repositorio: pesan más de 90 MB y Nym los publica con su propia suma.
+El panel no es root. Un ayudante root (`scripts/nym-helper.py`) atiende sus peticiones mediante `atomic-market-nym.path` y solo sabe hacer estas cosas: instalar o actualizar el cliente, poner o quitar el bloqueo y las reglas de la red local (cada petición trae el estado completo), programar y ejecutar la vuelta atrás automática y sacar el atomic_xmr de Nym (`atomic-market-nym-asb.path`). Para instalar, descarga de GitHub el `nym-vpn-core-v2026.17.0_linux_x86_64.tar.gz` fijado, comprueba su SHA-256 (`2312c08b…9238`), copia `nym-vpnd` y `nym-vpnc` a `/usr/local/bin`, crea el grupo `nym-vpn` con el usuario del panel (así `nym-vpnc` habla con el daemon sin root) y arranca `nym-vpnd.service`. Los binarios no se incluyen en el repositorio: pesan más de 90 MB y Nym los publica con su propia suma.
 
 - **LXC de Atomic Market**: se prepara solo. El comando de instalación lo hace en un LXC nuevo y, al actualizar desde **Actualizaciones**, el actualizador del panel (que corre como root) lo hace con `scripts/instalar-nym.sh` de la versión instalada. Si al abrir la pestaña aún falta, el panel se lo pide al actualizador y la pestaña muestra el resultado. No se instala ni arranca `nym-vpnd` hasta que pulsas **Instalar cliente**.
 - **Instalación con install.sh**: no tiene actualizador con permisos de root, así que lo prepara el instalador: al volver a ejecutar `./install.sh`, responde que sí a NymVPN (o a mano: `sudo scripts/instalar-nym.sh $USER`). La pestaña avisa si falta.
@@ -191,4 +191,4 @@ Todas las acciones de la pestaña piden la contraseña de asb-controller.
 - **No expongas el panel a internet.** Está pensado para la red local. Para entrar desde fuera, usa una VPN (WireGuard, Tailscale…).
 - Los datos sensibles se quedan en `panel/`, con permisos 600/700: contraseñas, claves HTTPS, claves minadas y copias de identidades. `.gitignore` los excluye. **No subas esa carpeta tal cual si la has usado.**
 - Usa una contraseña del panel distinta de la del RPC.
-- Las copias de identidades anteriores (`panel/backups/`) contienen seeds del ASB. Guárdalas como tales.
+- Las copias de identidades anteriores (`panel/backups/`) contienen seeds del atomic_xmr. Guárdalas como tales.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Swaps · Panel ASB</title>
+<title>Swaps · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -30,11 +30,11 @@
 </head>
 <body>
 <header>
-  <h1>Panel <span>ASB</span></h1>
+  <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
   <div class="meta" id="meta">Cargando…</div>
 </header>
-<nav class="dirtabs" aria-label="Tipo de swap"><a href="/swaps" class="on" aria-current="page">XMR → BTC <small>clientes de tu ASB</small></a><a href="/swaps/comprar">BTC → XMR <small>comprar para tu ASB</small></a></nav>
+<nav class="dirtabs" aria-label="Tipo de swap"><a href="/swaps" class="on" aria-current="page">XMR → BTC <small>clientes de tu atomic_xmr</small></a><a href="/swaps/comprar">BTC → XMR <small>comprar para tu atomic_xmr</small></a></nav>
 <main id="app"></main>
 
 <script>
@@ -137,7 +137,7 @@ function render() {
         f("XMR", amount(pick(s, "xmr_amount"), "XMR", 1e12)),
         f("Precio de 1 XMR", fmtRate(rateBtc(s))),
         f("Tx BTC de bloqueo (cliente)", exLink("btc", "tx", pick(s, "btc_lock_txid"))),
-        f("Tx XMR de bloqueo (tuya)", xmrTx && xmrTx.txid ? exLink("xmr", "tx", xmrTx.txid, xmrTx.sent ? "" : "(construida, puede que aún sin publicar)") : "— <small>(aún no hay, o no se pudo leer la base de datos del asb)</small>"),
+        f("Tx XMR de bloqueo (tuya)", xmrTx && xmrTx.txid ? exLink("xmr", "tx", xmrTx.txid, xmrTx.sent ? "" : "(construida, puede que aún sin publicar)") : "— <small>(aún no hay, o no se pudo leer la base de datos del atomic_xmr)</small>"),
         f("Tx BTC de cobro (redeem)", exLink("btc", "tx", pick(s, "btc_redeem_txid"), redeemed ? "" : "(se conoce de antemano: puede no estar publicada)")),
         f("Dirección de cobro", exLink("btc", "address", pick(s, "btc_redeem_address"))),
         f("Comisión del cobro", typeof fee === "number" ? `${fee.toLocaleString("es-ES")} sats` : "—"),
@@ -151,12 +151,12 @@ function render() {
           <input type="password" class="field" id="pw-${esc(id)}" placeholder="Contraseña de asb-controller" autocomplete="new-password">
           <button class="btn primary" data-mercy="${esc(id)}">Devolver depósito</button><span id="m-${esc(id)}"></span></div>` : "";
       return row + `<tr class="detail"><td colspan="6"><div class="grid-detail">${fields}</div>
-        <details class="raw" data-raw="${esc(id)}"${rawOpen.has(id) ? " open" : ""}><summary>Todos los datos que da el asb</summary><div class="grid-detail">${raw}</div></details>${mercy}</td></tr>`;
+        <details class="raw" data-raw="${esc(id)}"${rawOpen.has(id) ? " open" : ""}><summary>Todos los datos que da el atomic_xmr</summary><div class="grid-detail">${raw}</div></details>${mercy}</td></tr>`;
     }).join("")}</tbody></table></div><p class="sub">Pulsa en un swap para ver todos sus datos.</p>`;
 
   html += `<section class="card wide"><h2>Historial de swaps</h2><div class="filters">${filt}</div>${table}</section>`;
   $("#app").innerHTML = html;
-  const src = { rpc: "del asb", "asb-db": "de la base de datos del asb (el asb no responde)" }[d.source] || "";
+  const src = { rpc: "del atomic_xmr", "asb-db": "de la base de datos del atomic_xmr (el atomic_xmr no responde)" }[d.source] || "";
   $("#meta").textContent = (d.updated ? `Datos guardados en el panel · recogidos ${src} a las ${new Date(d.updated * 1000).toLocaleTimeString("es-ES")}`
     : "Datos guardados en el panel") + (d.warning ? ` · aviso: ${d.warning}` : "") + " · se refresca cada 20 s";
 }

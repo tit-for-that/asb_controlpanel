@@ -55,7 +55,7 @@ Genera las constantes, compila con `nvcc -arch=native`, ejecuta la autoprueba (S
 
 ## Máquina virtual (Proxmox u otro)
 
-Si el ASB corre en una VM, hay que pasarle la GPU por PCI passthrough (IOMMU + vfio-pci en el anfitrión). Algunos consejos:
+Si el atomic_xmr corre en una VM, hay que pasarle la GPU por PCI passthrough (IOMMU + vfio-pci en el anfitrión). Algunos consejos:
 - Activa IOMMU en el anfitrión (en AMD suele bastar con `iommu=pt` en la línea del kernel) y asocia la GPU y su función de audio a `vfio-pci`.
 - En Proxmox, **no marques «GPU primaria»** si la tarjeta no la necesita para mostrar imagen: añade `x-vga`, que algunas tarjetas rechazan y la VM no arranca.
 - Con máquina `i440fx` no marques «PCI-Express».
@@ -77,7 +77,7 @@ cd asb_controlpanel
 scripts/instalar-gpu-worker.sh
 ```
 
-Compila y verifica el minero, crea una clave compartida y un certificado propio, arranca el servicio `asb-gpu-worker` y muestra un **código de enlace**: `asbgpu://IP:8445/HUELLA/CLAVE`. No hace falta ASB ni panel en esa máquina.
+Compila y verifica el minero, crea una clave compartida y un certificado propio, arranca el servicio `asb-gpu-worker` y muestra un **código de enlace**: `asbgpu://IP:8445/HUELLA/CLAVE`. No hace falta atomic_xmr ni panel en esa máquina.
 
 **2. En cada panel**, pega el código en **Configuración → Panel → GPU para el minado** (pide la contraseña de asb-controller). Ahí también ves si la GPU responde, si está lista y si el minado en curso la está usando, y puedes probarla o desvincularla. También se puede enlazar cuando `install.sh` pregunte por una GPU de otra máquina, o desde la terminal:
 

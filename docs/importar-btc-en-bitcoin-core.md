@@ -1,6 +1,6 @@
 # Importar una dirección Bitcoin minada en Bitcoin Core
 
-Guía para meter en Bitcoin Core una dirección `bc1q…` minada en el panel ASB
+Guía para meter en Bitcoin Core una dirección `bc1q…` minada en el panel atomic_xmr
 (**Identidad → Carteras**), con su clave privada, para poder ver y gastar los fondos.
 
 > ⚠️ La clave WIF da control total sobre los fondos. No la pegues en ningún sitio
@@ -155,7 +155,7 @@ Debe salir la dirección con `"purpose": "receive"`. Cierra y vuelve a abrir
     "Activar funciones de control de monedas"** y, al enviar, marca
     **"Dirección de cambio personalizada"** con tu misma `bc1q…`.
 - Bitcoin Core tiene que estar **sincronizado** para ver los fondos que lleguen.
-- Si usas esta dirección como **destino de cobro del ASB** (panel → Identidad → Carteras →
+- Si usas esta dirección como **destino de cobro del atomic_xmr** (panel → Identidad → Carteras →
   "Usar para cobrar"), lo que cobres en los swaps llegará aquí.
 
 ---
