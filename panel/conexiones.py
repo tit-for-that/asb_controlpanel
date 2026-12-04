@@ -138,9 +138,6 @@ def _label(key):
         return "Punto de encuentro (rendezvous)"
     if "bitcoin_rpc" in k or k.startswith("bitcoin."):
         return "Bitcoin"
-    m = re.search(r"price_ticker_\w*?_(kraken|bitfinex|exolix|kucoin|htx|hyperliquid|binance|coinbase)", k)
-    if m:
-        return "Precio · " + m.group(1).capitalize()
     if "price" in k:
         return "Fuente de precio"
     return key.split(".")[-1]
@@ -150,6 +147,8 @@ def config_endpoints(flat):
     """[{label, key, host, port, scheme, onion}] a partir de la configuración efectiva aplanada {clave: valor}."""
     out = []
     for key, val in flat.items():
+        if key.startswith("maker.price_ticker_") and key != "maker.price_ticker_validity_duration_secs":  # Configuraciones antiguas
+            continue
         for v in (val if isinstance(val, list) else [val]):
             if not isinstance(v, str):
                 continue

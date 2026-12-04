@@ -322,9 +322,7 @@ function foot() {
   if (el) el.textContent = `Datos de CoinGecko, pedidos ${d.route ? (d.route.startsWith("Tor") ? "por " + d.route : d.route) : "por Tor si hay"} desde el nodo cada ${d.every / 60} min (las gráficas cada ${d.charts_every / 60} min).`
     + ` XMR/BTC se calcula dividiendo XMR/EUR entre BTC/EUR. Gráfica: ${label}.`
     + (d.since ? ` El panel guarda el historial de precios desde el ${new Date(d.since * 1000).toLocaleDateString("es-ES")}.` : "")
-    + ` Próxima actualización en ${left} s.`
-    + (d.asb_feed && d.asb_feed.reading ? (d.asb_feed.ask ? ` El ASB usa este precio como una de sus fuentes (1 XMR = ${d.asb_feed.ask} BTC).`
-      : ` El ASB tiene este precio como fuente, pero ahora no se le da: ${d.asb_feed.why}.`) : "");
+    + ` Próxima actualización en ${left} s.`;
   PR_META = P_ERR ? `No se pudo cargar del panel: ${P_ERR} (se muestran los últimos datos)`
     : `Precios ${d.updated ? "actualizados a las " + new Date(d.updated * 1000).toLocaleTimeString("es-ES") : "pendientes de la primera consulta"}`;
   if (TAB === "precios") $("#meta").textContent = PR_META;

@@ -197,20 +197,6 @@ fi
 NETFLAG=""; [ "$NET" = testnet ] && NETFLAG="--testnet"
 $BIN_DIR/asb $NETFLAG --config "$CONFIG" config >/dev/null 2>"$TMP/config.err" || { cat "$TMP/config.err"; die "El ASB rechaza la configuración"; }
 ok "El ASB acepta la configuración"
-if [ "$KEEP_CONFIG" = 0 ]; then
-  # KuCoin y HTX ya no funcionan: si esta versión del ASB los conoce, se dejan desactivados ([maker] es la última tabla).
-  OFF="$($BIN_DIR/asb $NETFLAG --config "$CONFIG" config 2>/dev/null | python3 -c '
-import json, re, sys
-t = sys.stdin.read(); m = re.search(r"^\{\s*$", t, re.M)
-mk = json.loads(t[m.start():]).get("maker", {}) if m else {}
-print(" ".join(k for k in mk if re.fullmatch(r"price_ticker_source_(kucoin|htx)_enabled", k)))' || true)"
-  for k in $OFF; do printf '\n%s = false' "$k" >> "$CONFIG"; done
-  if [ -n "$OFF" ]; then
-    $BIN_DIR/asb $NETFLAG --config "$CONFIG" config >/dev/null 2>&1 || die "El ASB rechaza la configuración al desactivar $OFF"
-    ok "Fuentes de precio obsoletas desactivadas: $OFF"
-  fi
-fi
-
 # Contraseña de asb-controller: aleatoria y fuerte (las reglas del ASB: ≥16, mayúscula, minúscula, número y símbolo).
 AUTH="$ASB_HOME/rpc-auth"
 PWFILE="${PANEL_APP:+$PANEL_APP/rpc-password}"; PWFILE="${PWFILE:-$ASB_HOME/rpc-password}"

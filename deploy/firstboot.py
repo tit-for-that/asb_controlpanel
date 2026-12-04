@@ -75,6 +75,8 @@ def configure_network(doc, fields):
             if fields[key] not in ("true", "false"):
                 raise SetupError(f"Valor inválido para {key}.")
             doc[section][key] = fields[key] == "true"
+    if fields.get("get_price_url", "").strip():
+        doc["maker"]["get_price_url"] = endpoint(fields["get_price_url"].strip(), ("http", "https"), "precios")
     address = fields.get("redeem", "").strip()
     if address:
         doc["maker"]["external_bitcoin_redeem_address"] = address
@@ -98,6 +100,10 @@ def configure(fields):
         raise SetupError("La contraseña del ASB necesita entre 16 y 256 caracteres ASCII, con mayúsculas, minúsculas, números y signos, sin espacios.")
     uploaded = fields.get("config")
     doc = tomlkit.parse(uploaded or Path(__file__).with_name("default.toml").read_text())
+    if uploaded:
+        for key in list(doc["maker"]):
+            if key.startswith(("price_ticker_source_", "price_ticker_rest_url_", "price_ticker_ws_url_", "price_ticker_rest_poll_interval_")):
+                del doc["maker"][key]
     if not uploaded:
         configure_network(doc, fields)
         import math

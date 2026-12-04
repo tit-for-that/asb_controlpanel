@@ -706,7 +706,7 @@ def _quote_reason(err):
     if "Monero daemon" in e:
         return "el nodo Monero no responde bien" + (" (corta la conexión: ChannelClosed)" if "ChannelClosed" in e else ": " + e.splitlines()[-1].strip()[:100])
     if "latest rate" in e or "stale" in e:
-        return "las fuentes de precio no dan datos recientes (Kraken, Bitfinex…)"
+        return "no hay una cotización reciente de la fuente configurada"
     if "balance" in e.lower() or "monero" in e.lower():
         return "problema con la wallet Monero: " + e.splitlines()[0][:120]
     return e.splitlines()[0][:160] or "motivo desconocido"
@@ -790,9 +790,8 @@ def config_data():
         cur = {}
     out["editable"] = {k: list(v) for k, v in edit_specs(eff, cur).items()}
     out["readonly"] = sorted(READONLY)
-    out["obsolete_on"] = sorted(obsolete_forced(eff, cur))
     out["pending_restart"] = config_pending_restart()
-    out["coingecko_feed"] = coingecko_feed_config(eff, cur)
+    out["coingecko_feed"] = {**PRECIOS.feed_status(), "web": bool(cur.get("maker", {}).get("get_price_url"))}
     out["can_edit"] = PASSWORD_FILE.exists()
     out["config_backups"] = config_backup_list()
     if PASSWORD_FILE.exists():
@@ -1099,16 +1098,8 @@ def withdraw_action(data):
 # usan el valor por defecto del ASB). Solo quedan fuera la carpeta de datos y las redes: cambiarlas
 # deja al ASB sin sus wallets. Todo cambio pasa antes por `asb config` y se guarda copia.
 READONLY = {"data.dir", "bitcoin.network", "monero.network"}
-# Fuentes de precio que ya no funcionan (KuCoin, HTX): el panel no las muestra y las deja siempre desactivadas.
-OBSOLETE_KEY = re.compile(r"^maker\.price_ticker_(source_(kucoin|htx)_enabled|rest_url_(kucoin|htx))$")
-OBSOLETE_SWITCH = re.compile(r"^maker\.price_ticker_source_(kucoin|htx)_enabled$")
-
-
-def obsolete_forced(eff, cur):
-    """Las fuentes obsoletas que el ASB instalado conoce y que siguen activadas (o sin poner: por defecto, activadas)."""
-    vals = {**flatten(eff), **flatten(cur)}
-    return {k: False for k, v in vals.items() if OBSOLETE_SWITCH.match(k) and v is not False}
-
+# Oculta también las claves de proveedores retirados en archivos antiguos.
+OBSOLETE_KEY = re.compile(r"^maker\.price_ticker_(?:source_|ws_url_|rest_url_|rest_poll_interval_)")
 
 def config_pending_restart():
     """True si config.toml cambió después del último arranque del ASB (los cambios aún no se usan)."""
@@ -1145,8 +1136,7 @@ SCHEMA = {
     "maker.btc_swap_fee_rate_multiplier": ("float", 1, 3),
     "maker.btc_redeem_base_fee_multiplier": ("decstr", 1, 10),
     "maker.price_ticker_validity_duration_secs": ("int", 10, 86400),
-    "maker.price_ticker_rest_poll_interval_exolix_secs": ("int", 1, 3600),
-    "maker.price_ticker_source_exolix_api_key": ("secret", None, None),
+    "maker.get_price_url": ("url", None, None),
     "maker.external_bitcoin_redeem_address": ("btcaddr", None, None),
     "maker.wallet_snapshot_cache_ttl_secs": ("int", 0, 3600),
     "maker.hermes_funding_amount_piconero": ("int", 0, 10**13),
@@ -1432,9 +1422,6 @@ def save_config(changes):
             clean[k] = None if v is None else coerce(k, v, specs[k])
         flat = flatten(cur)
         clean = {k: v for k, v in clean.items() if not (v is None and k not in flat)}  # quitar lo que no está: nada que hacer
-        forced = obsolete_forced(eff, cur)
-        clean.update(forced)
-        specs.update({k: ("bool", None, None) for k in forced})
         if not clean:
             raise EditError("No hay cambios")
 
@@ -1866,7 +1853,7 @@ KRAKEN_URL = "https://api.kraken.com/0/public/Ticker?pair=XMRXBT"
 
 
 def price_loop():
-    """Cada 5 min guarda tu precio (RPC del ASB) y el de mercado (Kraken, ask), para la gráfica."""
+    """Cada 5 min guarda tu precio (RPC del ASB) y el de mercado (antes del margen), para la gráfica."""
     cut = time.time() - LogIndex.KEEP
     try:
         for line in PRICE_HISTORY.read_text().splitlines():
@@ -2407,7 +2394,7 @@ XP.on_refresh = _xmr_refreshed
 # Precios de CoinGecko (pestaña Precios de Mercado), con todo el historial en la base de datos del panel.
 import precios as PR  # noqa: E402
 
-PRECIOS = PR.Prices(DATOS)
+PRECIOS = PR.Prices(DATOS, price_file=CONFIG_FILE.with_name("coingecko-price.json"))
 
 import compra_xmr as CPX  # noqa: E402
 
@@ -2498,29 +2485,6 @@ COMPRA = CPX.Compra(HERE / "compra-xmr", HERE, network=btc_network, electrum_url
                     reserve=lambda key, sats: WD.reserve(key, "btc", sats), release=WD.release,
                     on_deposit=lambda a: _compra_to_book(a),
                     log_change=_log_change, notify=_notify)
-# El ASB puede usar este precio como una fuente más: el panel contesta como Exolix en 127.0.0.1 (0 = no).
-try:
-    FEED_PORT = int(os.environ.get("PANEL_FEED_PORT", "8098"))
-except ValueError:
-    FEED_PORT = -1
-if not 0 <= FEED_PORT <= 65535:
-    print(f"PANEL_FEED_PORT no válido ({os.environ.get('PANEL_FEED_PORT')}): sin precio para el ASB", flush=True)
-    FEED_PORT = 0
-FEED_URL = f"http://127.0.0.1:{FEED_PORT}{PR.FEED_PATH}"
-FEED_URL_KEY = "maker.price_ticker_rest_url_exolix"
-FEED_API_KEY = "maker.price_ticker_source_exolix_api_key"
-
-
-def coingecko_feed_config(eff, cur):
-    """Si config.toml usa el precio de CoinGecko del panel (la fuente Exolix apuntando aquí, con clave)."""
-    vals = {**flatten(eff), **flatten(cur)}
-    key, url = vals.get(FEED_API_KEY), vals.get(FEED_URL_KEY)
-    on = bool(key) and url == FEED_URL
-    return {"available": FEED_PORT > 0, "known": FEED_URL_KEY in vals, "on": on, "other_exolix": bool(key) and not on,
-            "url": FEED_URL, "key": PR.FEED_KEY, "url_key": FEED_URL_KEY, "api_key": FEED_API_KEY,
-            **PRECIOS.feed_status()}
-
-
 def precios_data(qs):
     if qs.get("force", ["0"])[0] == "1":
         PRECIOS.request_refresh()   # se pide en segundo plano; la página vuelve a preguntar en unos segundos
@@ -4924,8 +4888,6 @@ if __name__ == "__main__":
     threading.Thread(target=PRECIOS.loop, daemon=True).start()
     # Vigilante de la compra de XMR: reanuda los swaps sin terminar (tras un reinicio o un corte), con margen al arrancar.
     threading.Thread(target=lambda: (CPX.ensure_bin(HERE), time.sleep(45), COMPRA.supervise()), daemon=True).start()
-    if FEED_PORT:
-        PR.serve_feed(PRECIOS, FEED_PORT)
     threading.Thread(target=btc_loop, daemon=True).start()
     if PUBLIC_PORT:
         threading.Thread(target=public_server, daemon=True).start()

@@ -30,29 +30,50 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
 else
   # El proceso del panel también usa firstboot.py después del alta.
   target=/opt/atomic-market
-  setup_hashes='98205fc15477dfde8144cf54d4faef806040e612786a9bcb6e19f8210dd29136  deploy/setup.html
-d64e55f7767bdfb886812aa7bb2d111b6253a737559b814159fe7d420b4978e0  deploy/firstboot.py
-333ba49e46843af0945947441fdda1c0c163f636cd67e331777e73d1f53e8355  panel/service.py'
+  setup_hashes='8ccbcbf8170532c1c34cf485f898fbee646b4b23a96487659d5ef3f68a818fd3  deploy/setup.html
+5a4977fed9245ba877eee8e8e05e0f17c1dd6e337b5f476db133ea2968da360c  deploy/firstboot.py
+333ba49e46843af0945947441fdda1c0c163f636cd67e331777e73d1f53e8355  panel/service.py
+4c8183c7005745a31cdc1aefb56e4f0e87acbb9dace5510f7de22de12ade9827  panel/config.html
+f630e4175e727b46c3c2210ccae8c9e75fee8553bb1370d28ccb31dd9b9413fb  panel/conexiones.py
+49245796b24ab0abba884f80cd68380aa3119841da775d8481cc21a61c98d333  panel/panel.py
+fd6e86abcf09173d2e5a5b45a9bf80103f8f2b26e6a196dd1102ae2eba4c00a7  panel/precios.py
+0b250d358b8b68900a81dd269ae23cca1344ae3b8537a9af06a900d5985315a9  panel/mercado.html
+3b833f31e54ad6844e9976c60763a6401e1f90372bb2309ba3adbd9228352872  scripts/instalar-asb.sh'
+  files="deploy/setup.html deploy/firstboot.py panel/service.py panel/config.html panel/conexiones.py panel/panel.py panel/precios.py panel/mercado.html scripts/instalar-asb.sh"
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
   if ! (cd "$target" && printf '%s\n' "$setup_hashes" | sha256sum --check --status); then
-    tmp=$(mktemp -d)
-    trap 'rm -rf "$tmp"' EXIT
-    mkdir "$tmp/deploy" "$tmp/panel"
-    for file in deploy/setup.html deploy/firstboot.py panel/service.py; do
-      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.5/$file" -o "$tmp/$file"
+    mkdir "$tmp/deploy" "$tmp/panel" "$tmp/scripts"
+    for file in $files; do
+      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.6/$file" -o "$tmp/$file"
     done
     (cd "$tmp" && printf '%s\n' "$setup_hashes" | sha256sum --check --status)
-    for file in deploy/setup.html deploy/firstboot.py panel/service.py; do
-      install -m 644 "$tmp/$file" "$target/$file.new"
+    for file in $files; do
+      mode=644
+      case "$file" in scripts/*.sh) mode=755;; esac
+      install -m "$mode" "$tmp/$file" "$target/$file.new"
       mv -f "$target/$file.new" "$target/$file"
     done
     refresh_setup=1
   fi
-  live=/var/lib/atomic-market/panel/service.py
-  if ! cmp -s "$target/panel/service.py" "$live"; then
-    runuser -u atomic-market -- install -m 600 "$target/panel/service.py" "$live.new"
-    runuser -u atomic-market -- mv -f "$live.new" "$live"
-    refresh_setup=1
+  for file in service.py config.html conexiones.py panel.py precios.py mercado.html; do
+    live=/var/lib/atomic-market/panel/$file
+    if ! cmp -s "$target/panel/$file" "$live"; then
+      runuser -u atomic-market -- install -m 600 "$target/panel/$file" "$live.new"
+      runuser -u atomic-market -- mv -f "$live.new" "$live"
+      refresh_setup=1
+    fi
+  done
+  asb_hash='881d90b228fb1646b3997654c2a927475e2945b2fc49ebf5f82a6bfe3895796c  asb'
+  if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
+    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.6/bin/asb-amd64.xz" -o "$tmp/asb.xz"
+    xz -dc "$tmp/asb.xz" > "$tmp/asb"
+    (cd "$tmp" && printf '%s\n' "$asb_hash" | sha256sum --check --status)
+    install -m 755 "$tmp/asb" "$target/bin/asb.new"
+    mv -f "$target/bin/asb.new" "$target/bin/asb"
+    echo 'ASB actualizado. Si ya estaba en marcha, aplica el cambio con Reiniciar ASB en el panel.'
   fi
+  printf '%s\n' "$asb_hash" > "$target/bin/asb.sha256"
 fi
 # Under systemd stdout can be a journal socket. Supervisor opens the log by
 # pathname, which works for Docker pipes but fails with ENXIO on that socket.

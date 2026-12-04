@@ -30,3 +30,16 @@ La consola muestra el enlace del asistente. Se puede salir de los logs con Ctrl+
 - [Preparar una versión](docs/distribucion.md)
 
 Proyecto independiente de eigenwallet. [Licencia del panel](LICENSE).
+
+
+### Precio de ASB
+
+El panel consulta CoinGecko cada 20 minutos y escribe `coingecko-price.json` junto a `config.toml`. Tanto el archivo como una URL de precios usan este formato:
+
+```json
+{"sats_per_xmr": 660000, "observed_at": 1800000000}
+```
+
+El primer entero expresa satoshis por un XMR. El segundo es la hora Unix en segundos de la observación original. ASB aplica el margen del maker y admite muestras de hasta una hora por defecto, configurable con `maker.price_ticker_validity_duration_secs`. Si falta un precio válido, deja de emitir cotizaciones nuevas hasta recibirlo.
+
+Para usar un servidor propio, establece `get_price_url = "https://tu-servidor/precio.json"` dentro de `[maker]` y reinicia ASB. ASB consulta esa URL cada 30 segundos. Quita la opción para volver al archivo del panel.

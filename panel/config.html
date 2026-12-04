@@ -107,15 +107,7 @@ const DESC = {
   "network.prometheus_port": "Puerto para métricas Prometheus (sin valor = desactivado).",
   "monero.lock_rebuild_confirmations": "Confirmaciones antes de reconstruir la transacción de bloqueo XMR si hace falta.",
   "monero.lock_construction_cooldown_secs": "Segundos de espera entre intentos de construir el bloqueo XMR.",
-  "maker.price_ticker_ws_url_kraken": "WebSocket de precios de Kraken.",
-  "maker.price_ticker_ws_url_bitfinex": "WebSocket de precios de Bitfinex.",
-  "maker.price_ticker_rest_url_exolix": "API de precios de Exolix.",
-  "maker.price_ticker_source_kraken_enabled": "Usar Kraken como fuente de precio.",
-  "maker.price_ticker_source_bitfinex_enabled": "Usar Bitfinex como fuente de precio.",
-  "maker.price_ticker_source_hyperliquid_enabled": "Usar Hyperliquid como fuente de precio.",
-  "maker.price_ticker_rest_url_hyperliquid": "API de precios de Hyperliquid.",
-  "maker.price_ticker_source_exolix_api_key": "Clave de la API de Exolix (sin valor = no se usa Exolix).",
-  "maker.price_ticker_rest_poll_interval_exolix_secs": "Cada cuántos segundos se consulta Exolix.",
+  "maker.get_price_url": "URL HTTP(S) opcional. Vacía para leer el archivo local de CoinGecko. El JSON contiene sats_per_xmr y observed_at (Unix en segundos).",
   "maker.external_bitcoin_redeem_address": "Dirección BTC externa donde cobrar los swaps (sin valor = wallet interna).",
   "maker.wallet_snapshot_cache_ttl_secs": "Segundos que se reutiliza el estado de las wallets.",
   "maker.hermes_enabled": "Activar Hermes.",
@@ -171,8 +163,8 @@ function editor(full, v) {
 }
 
 function kvTable(prefix, obj) {
-  // KuCoin y HTX ya no funcionan: el panel no los muestra y los deja siempre desactivados.
-  const OBSOLETE = /^maker\.price_ticker_(source_(kucoin|htx)_enabled|rest_url_(kucoin|htx))$/;
+  // Oculta también las claves obsoletas presentes en archivos antiguos.
+  const OBSOLETE = /^maker\.price_ticker_(source_|ws_url_|rest_url_|rest_poll_interval_)/;
   const rows = Object.entries(obj).filter(([k, v]) => !(v && typeof v === "object" && !Array.isArray(v)) && !OBSOLETE.test(prefix + "." + k));
   if (!rows.length) return "";
   return `<div class="scroll"><table class="kv"><tbody>${rows.map(([k, v]) => {
@@ -567,48 +559,15 @@ async function rawAction(id, btn) {
 }
 window.addEventListener("beforeunload", (e) => { if (rawDirty()) { e.preventDefault(); e.returnValue = ""; } });
 
-// CoinGecko como fuente de precio del ASB: la fuente Exolix del ASB apunta al panel (127.0.0.1), que contesta
-// con el precio de CoinGecko que ya trae por Tor. Así, si el nodo pierde la salida directa a los exchanges,
-// el ASB sigue teniendo precio.
 function cgFeedCard(cg) {
-  const ago = cg.read_at ? Math.max(0, Math.round(Date.now() / 1000 - cg.read_at)) : null;
-  const now = cg.ask ? `Ahora mismo se le da 1 XMR = <b>${esc(cg.ask)} BTC</b> (precio de CoinGecko de hace ${Math.round(cg.age / 60)} min).`
-    : `Ahora mismo no se le puede dar precio: ${esc(cg.why || "")}.`;
-  let state;
-  if (cg.error) state = `<div class="alert" style="margin-top:8px">El panel no pudo abrir su puerto para el ASB: ${esc(cg.error)}.</div>`;
-  else if (cg.on) state = `<p><b class="msg-ok">Activado.</b> ${cg.reading ? `El ASB lo está leyendo (última vez hace ${ago} s).`
-      : (ago != null ? `El ASB lo leyó por última vez hace ${Math.round(ago / 60)} min.` : "El ASB todavía no lo ha leído (si acabas de activarlo, reinicia el ASB).")} ${now}</p>`;
-  else if (cg.other_exolix) state = `<p>Ya usas Exolix con tu propia clave de API, así que no se puede usar este hueco para CoinGecko sin perder Exolix.</p>`;
-  else state = `<p>Desactivado. ${now}</p>`;
-  const btn = cg.other_exolix ? "" : `<div class="toolbar" style="margin-top:8px"><button class="${cg.on ? "" : "primary"}" id="cgfeed" data-on="${cg.on ? 0 : 1}">${cg.on ? "Desactivar" : "Activar"}</button>
-    <span class="sub">${cg.on ? "Quita las dos líneas de config.toml (con copia)." : `Pone en <code>[maker]</code> la URL de Exolix a <code>${esc(cg.url)}</code> y una clave cualquiera (con copia).`} Después hay que reiniciar el ASB.</span></div>`;
-  const valid = Number(((DATA.effective || {}).maker || {}).price_ticker_validity_duration_secs) || 600;
-  return `<section class="card wide"><h2>CoinGecko como fuente de precio del ASB</h2>
-    <div class="sub">El ASB saca el precio XMR/BTC de los exchanges (Kraken, Bitfinex, Hyperliquid…) directamente, sin Tor. Si deja de recibirlos durante el tiempo de validez
-    (${valid} s) no puede dar precio y salta
-    «All exchange data is stale beyond the configured validity window». Con esto el panel le da además el precio de CoinGecko, que trae por Tor:
-    se suma a la media de las otras fuentes, y si las otras se caen el ASB sigue con este. El panel pide el precio a CoinGecko cada ${Math.round((cg.every || 1200) / 60)} min
-    y al ASB le da siempre el último que tiene, para que esta fuente no falle nunca. Ojo: el ASB lo cuenta como recién llegado aunque tenga hasta
-    ${Math.round((cg.every || 1200) / 60)} min (o más si CoinGecko no contesta); mientras haya otras fuentes, si se aleja más de un 10 % de ellas el ASB lo detecta.</div>
-    ${state}${btn}</section>`;
+  const text = cg.web ? "ASB consulta la URL configurada en maker.get_price_url." :
+    (cg.ask ? `CoinGecko publicó 1 XMR = ${esc(cg.ask)} BTC hace ${Math.round(cg.age / 60)} min. ASB lee el archivo local.` :
+    "A la espera de una muestra completa de BTC y XMR de CoinGecko.");
+  return `<section class="card wide"><h2>Precio del ASB</h2><p>${text}</p></section>`;
 }
 
 async function onClick(e) {
   const id = e.target.id;
-  if (id === "cgfeed") {
-    const cg = DATA.coingecko_feed, on = e.target.dataset.on === "1";
-    if (!on && !confirm("¿Dejar de usar CoinGecko como fuente de precio del ASB?")) return;
-    const pw = password || await askRpcPassword();
-    if (!pw) return;
-    e.target.disabled = true;
-    try {
-      await post("/api/config", { password: pw, changes: on ? { [cg.url_key]: cg.url, [cg.api_key]: cg.key } : { [cg.url_key]: null, [cg.api_key]: null } });
-      password = pw;
-      DATA = await (await fetch("/api/config", { cache: "no-store" })).json();
-      render(DATA);
-    } catch (err) { if (err.status === 401 && pw === password) password = ""; alert(err.message); e.target.disabled = false; }
-    return;
-  }
   if (e.target.dataset.restart) return doRestart(e.target);
   if (tab === "backup" && await bkClick(e)) return;
   if (id === "rawedit") return rawOpen();
@@ -629,28 +588,7 @@ async function onClick(e) {
       render(DATA);
     } catch (err) { $("#smsg").textContent = err.message; e.target.disabled = false; }
   }
-  if (id === "fixobs" || id === "restart2") {
-    const pw = password || await askRpcPassword();
-    if (!pw) return;
-    e.target.disabled = true;
-    try {
-      if (id === "fixobs") {
-        const saved = await post("/api/config", { password: pw, changes: {} });
-        password = pw;
-        location.hash = "#editar";
-        await enterTab("editar");  // vuelve a leer /api/config
-        lastSaved = saved;
-        render(DATA);
-      } else {
-        if (!confirm("¿Reiniciar el ASB ahora? Estará sin servicio unos segundos.")) { e.target.disabled = false; return; }
-        const r = await post("/api/restart", { password: pw });
-        password = pw;
-        $("#r2msg").innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
-        setTimeout(async () => { DATA = await (await fetch("/api/config", { cache: "no-store" })).json(); if (tab === "ver") render(DATA); }, 15000);
-      }
-    } catch (err) { alert(err.message); e.target.disabled = false; }
-    return;
-  }
+  if (id === "restart2") return doRestart(e.target);
   if (id === "restart") {
     if (!confirm("¿Reiniciar el ASB ahora? Estará sin servicio unos segundos.")) return;
     e.target.disabled = true; $("#rmsg").textContent = "Reiniciando…";
@@ -726,14 +664,11 @@ function render(d) {
 
   if (d.exec_start) html += `<section class="card wide"><h2>Arranque del servicio</h2><div class="addr mono">${esc(d.exec_start)}</div></section>`;
 
-  const notices = editing ? "" : (d.obsolete_on && d.obsolete_on.length && d.can_edit ? `<section class="card wide"><div class="alert" style="margin-top:0">
-      <b>${d.obsolete_on.map(k => /kucoin/.test(k) ? "KuCoin" : "HTX").join(" y ")} ${d.obsolete_on.length > 1 ? "están activados" : "está activado"}</b> como fuente de precio y ya no funciona: solo llena el log de errores.
-      <div class="toolbar" style="margin-top:8px"><button class="primary" id="fixobs">Desactivar</button><span class="sub">Lo pone a <code>false</code> en config.toml (con copia) y luego podrás reiniciar el ASB.</span></div></div></section>` : "")
-    + (d.pending_restart && d.can_edit ? `<section class="card wide"><div class="alert" style="margin-top:0;border-left-color:var(--warn);background:color-mix(in srgb, var(--warn) 9%, transparent)">
+  const notices = editing ? "" : (d.pending_restart && d.can_edit ? `<section class="card wide"><div class="alert" style="margin-top:0;border-left-color:var(--warn);background:color-mix(in srgb, var(--warn) 9%, transparent)">
       <b>Hay cambios guardados en config.toml que el ASB todavía no usa:</b> se guardaron después de su último arranque y no se aplican hasta reiniciarlo.
-      <div class="toolbar" style="margin-top:8px"><button class="primary" id="restart2">Reiniciar ASB ahora</button><span class="sub">Unos segundos sin servicio. No se reinicia si hay swaps en curso.</span><span id="r2msg"></span></div></div></section>` : "");
+      <div class="toolbar" style="margin-top:8px"><button class="primary" id="restart2" data-restart="r2msg">Reiniciar ASB ahora</button><span class="sub">Unos segundos sin servicio. No se reinicia si hay swaps en curso.</span><span id="r2msg"></span></div></div></section>` : "");
   const cg = d.coingecko_feed;
-  const cgCard = !editing && d.can_edit && cg && cg.available && cg.known ? cgFeedCard(cg) : "";
+  const cgCard = !editing && d.can_edit && cg ? cgFeedCard(cg) : "";
   const head = editing ? `<section class="card wide"><div class="sub">Se puede cambiar cualquier parámetro, esté o no en config.toml (salvo la carpeta de datos y las redes).
       El ASB comprueba el cambio antes de guardarlo y se hace una copia del archivo. Para tocar el archivo entero, con sus comentarios, usa «Editar config.toml».</div></section>`
     : notices + cgCard + (d.can_edit ? "" : `<section class="card wide"><span class="sub">Para editar hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span></section>`);

@@ -1,0 +1,3245 @@
+diff --git a/dev-docs/asb/README.md b/dev-docs/asb/README.md
+index 25036ee..f8b3b8c 100644
+--- a/dev-docs/asb/README.md
++++ b/dev-docs/asb/README.md
+@@ -107,8 +107,6 @@ For market making the ASB offers the following parameters in the config:
+ min_buy_btc = 0.0001
+ max_buy_btc = 0.0001
+ ask_spread = 0.02
+-price_ticker_ws_url_kraken = "wss://ws.kraken.com"
+-price_ticker_ws_url_bitfinex = "wss://api-pub.bitfinex.com/ws/2"
+ external_bitcoin_address = "bc1..."
+ developer_tip = 0.02
+ ```
+@@ -143,12 +141,7 @@ Metric labels contain fixed outcome names, never peer or job IDs.
+ `wallet_snapshot_cache_ttl_secs` controls how long wallet state is reused during swap setup. It defaults to `20` seconds. This reduces repeated Bitcoin and Monero health checks, Monero balance calls, and Bitcoin address generation across setup requests.
+ 
+ In order to be able to trade, the ASB must define a price to be able to agree on the amounts to be swapped with a CLI.
+-The `XMR<>BTC` price is the mean of the prices from the enabled price sources.
+-Kraken, Bitfinex, HTX and Hyperliquid are enabled by default.
+-Set `price_ticker_source_kraken_enabled`, `price_ticker_source_bitfinex_enabled`, `price_ticker_source_htx_enabled` or `price_ticker_source_hyperliquid_enabled` to `false` to turn a source off.
+-Upon startup the ASB connects to each enabled source and listens for price updates.
+-You can plug in a different price ticker websocket using the `price_ticker_ws_url_kraken` and `price_ticker_ws_url_bitfinex` configuration options.
+-You will have to make sure that the format returned is the same as the format used by Kraken and Bitfinex.
++ASB reads `coingecko-price.json` alongside its config file. Set `maker.get_price_url` to request the same JSON over HTTP(S). The two integers are `sats_per_xmr` and `observed_at` (Unix seconds). Quotes expire after `price_ticker_validity_duration_secs` (3600 seconds by default).
+ 
+ Currently, we use a spot-price model, i.e. the ASB dictates the price to the CLI.
+ A CLI can connect to the ASB at any time and request a quote for buying XMR.
+diff --git a/docs/content/becoming_a_maker/overview.mdx b/docs/content/becoming_a_maker/overview.mdx
+index eda5a6a..35d199c 100644
+--- a/docs/content/becoming_a_maker/overview.mdx
++++ b/docs/content/becoming_a_maker/overview.mdx
+@@ -124,8 +124,6 @@ This is what a standard maker section looks like:
+ min_buy_btc = 0.001
+ max_buy_btc = 0.1
+ ask_spread = 0.02
+-price_ticker_ws_url_kraken = "wss://ws.kraken.com/"
+-price_ticker_ws_url_bitfinex = "wss://api-pub.bitfinex.com/ws/2"
+ external_bitcoin_address = "bc1..."
+ developer_tip = 0.02
+ 
+@@ -138,9 +136,8 @@ Below an explanation of what each option does:
+ | --- | --- |
+ | `min_buy_btc` | The minimum amount of Bitcoin the asb will buy from takers, in BTC. |
+ | `max_buy_btc` | The maximum amount of Bitcoin the asb will buy from takers, in BTC. |
+-| `ask_spread` | The markup the asb will charge compared to the market price, as a factor. The market price is the arithmetic mean of the enabled price sources. Kraken, Bitfinex, HTX and Hyperliquid are enabled by default. A source that is not available is left out of the mean. Set `price_ticker_source_kraken_enabled`, `price_ticker_source_bitfinex_enabled`, `price_ticker_source_htx_enabled` or `price_ticker_source_hyperliquid_enabled` to `false` to turn a source off. A value of `0.02` means the asb will charge 2% more than the market price. |
+-| `price_ticker_ws_url_kraken` | The URL of a websocket that provides the market price. The default is the Kraken API, but you can build your own websocket server which mimics the Kraken API. |
+-| `price_ticker_ws_url_bitfinex` | The URL of a websocket that provides the market price. The default is the Bitfinex API, but you can build your own websocket server which mimics the Bitfinex API. |
++| `ask_spread` | Markup applied to the panel price, as a fraction. |
++| `get_price_url` | Optional HTTP(S) price snapshot with integer `sats_per_xmr` and Unix timestamp `observed_at`. |
+ | `external_bitcoin_address` | Bitcoin address used by the asb when redeeming or punishing swaps. If omitted, a new internal address is generated for each swap. |
+ | `developer_tip` | Optional donation as a fraction between 0 and 1 (e.g. `0.02` = 2%). Disabled by default. Sent in Monero by adding an extra output to the Monero lock transaction, so no extra transaction and no impact on unlocked UTXOs; privacy preserved. |
+ | `btc_swap_fee_rate_multiplier` | Multiplier for the fee rate Alice proposes for all presigned Bitcoin transactions. Defaults to `1.0` and must be between `1.0` and `3.0`. Takers reject rates above three times their own estimate, so a multiplier close to `3.0` can still fail when your estimate is higher than the taker's. |
+@@ -277,8 +274,6 @@ This is what the default configuration might look like.
+ min_buy_btc = 0.001
+ max_buy_btc = 0.1
+ ask_spread = 0.02
+-price_ticker_ws_url_kraken = "wss://ws.kraken.com/"
+-price_ticker_ws_url_bitfinex = "wss://api-pub.bitfinex.com/ws/2"
+ external_bitcoin_address = "bc1..."
+ 
+ [bitcoin]
+diff --git a/swap-asb/src/main.rs b/swap-asb/src/main.rs
+index 96756a8..fd74a48 100644
+--- a/swap-asb/src/main.rs
++++ b/swap-asb/src/main.rs
+@@ -224,77 +224,12 @@ pub async fn main() -> Result<()> {
+             let bitcoin_balance = bitcoin_wallet.balance().await?;
+             tracing::info!(%bitcoin_balance, "Bitcoin wallet balance");
+ 
+-            // Connect to each enabled price feed. Each source is
+-            // independently toggleable via config; Exolix additionally
+-            // requires an API key.
+-            let kraken_price_updates = if config.maker.price_ticker_source_kraken_enabled {
+-                Some(swap_feed::connect_kraken(
+-                    config.maker.price_ticker_ws_url_kraken.clone(),
+-                )?)
+-            } else {
+-                None
+-            };
+-            let bitfinex_price_updates = if config.maker.price_ticker_source_bitfinex_enabled {
+-                Some(swap_feed::connect_bitfinex(
+-                    config.maker.price_ticker_ws_url_bitfinex.clone(),
+-                )?)
+-            } else {
+-                None
+-            };
+-            let htx_price_updates = if config.maker.price_ticker_source_htx_enabled {
+-                Some(swap_feed::connect_htx(
+-                    config.maker.price_ticker_rest_url_htx.clone(),
+-                    reqwest::Client::new(),
+-                )?)
+-            } else {
+-                None
+-            };
+-            let hyperliquid_price_updates = if config.maker.price_ticker_source_hyperliquid_enabled
+-            {
+-                Some(swap_feed::connect_hyperliquid(
+-                    config.maker.price_ticker_rest_url_hyperliquid.clone(),
+-                    reqwest::Client::new(),
+-                )?)
+-            } else {
+-                None
+-            };
+-            let exolix_poll_interval = std::time::Duration::from_secs(
+-                config.maker.price_ticker_rest_poll_interval_exolix_secs,
+-            );
+-            let exolix_price_updates = config
+-                .maker
+-                .price_ticker_source_exolix_api_key
+-                .as_ref()
+-                .map(|api_key| {
+-                    swap_feed::connect_exolix(
+-                        config.maker.price_ticker_rest_url_exolix.clone(),
+-                        api_key.clone(),
+-                        exolix_poll_interval,
+-                        reqwest::Client::new(),
+-                    )
+-                })
+-                .transpose()?;
+-            tracing::info!(
+-                kraken = kraken_price_updates.is_some(),
+-                bitfinex = bitfinex_price_updates.is_some(),
+-                exolix = exolix_price_updates.is_some(),
+-                htx = htx_price_updates.is_some(),
+-                hyperliquid = hyperliquid_price_updates.is_some(),
+-                "Price feed sources",
+-            );
+-
+-            let price_validity_duration =
+-                std::time::Duration::from_secs(config.maker.price_ticker_validity_duration_secs);
+-            let kraken_rate = ExchangeRate::new(
++            let price_source = ExchangeRate::new(
+                 config.maker.ask_spread,
+-                kraken_price_updates,
+-                bitfinex_price_updates,
+-                exolix_price_updates,
+-                htx_price_updates,
+-                hyperliquid_price_updates,
+-                price_validity_duration,
+-            )
+-            .context("Invalid price feed configuration")?;
++                config_path.with_file_name("coingecko-price.json"),
++                config.maker.get_price_url.clone(),
++                config.maker.price_ticker_validity_duration_secs,
++            )?;
+             let namespace = XmrBtcNamespace::from_is_testnet(testnet);
+ 
+             // Initialize and bootstrap Tor client
+@@ -311,7 +246,7 @@ pub async fn main() -> Result<()> {
+                 &seed,
+                 config.maker.min_buy_btc,
+                 config.maker.max_buy_btc,
+-                kraken_rate.clone(),
++                price_source.clone(),
+                 resume_only,
+                 env_config,
+                 LockInputVerifier::spawn(bitcoin_wallet.clone()),
+@@ -413,7 +348,7 @@ pub async fn main() -> Result<()> {
+                 bitcoin_wallet.clone(),
+                 monero_wallet.clone(),
+                 db.clone(),
+-                kraken_rate.clone(),
++                price_source.clone(),
+                 config.maker.min_buy_btc,
+                 config.maker.max_buy_btc,
+                 config.maker.external_bitcoin_redeem_address,
+@@ -452,7 +387,7 @@ pub async fn main() -> Result<()> {
+ 
+             tokio::spawn(async move {
+                 while let Some(swap) = swap_receiver.recv().await {
+-                    let rate = kraken_rate.clone();
++                    let rate = price_source.clone();
+                     tokio::spawn(async move {
+                         let swap_id = swap.swap_id;
+                         match run(swap, rate).await {
+diff --git a/swap-env/src/config.rs b/swap-env/src/config.rs
+index 3eaab03..031e82f 100644
+--- a/swap-env/src/config.rs
++++ b/swap-env/src/config.rs
+@@ -1,7 +1,4 @@
+-use crate::defaults::{
+-    BITFINEX_PRICE_TICKER_WS_URL, EXOLIX_PRICE_TICKER_REST_URL, GetDefaults,
+-    HTX_PRICE_TICKER_REST_URL, HYPERLIQUID_PRICE_TICKER_REST_URL, KRAKEN_PRICE_TICKER_WS_URL,
+-};
++use crate::defaults::GetDefaults;
+ use crate::env::{Mainnet, Testnet};
+ use crate::prompt;
+ use anyhow::{Context, Result, bail};
+@@ -172,39 +169,9 @@ pub struct Maker {
+     /// What refund conditions to give to takers.
+     #[serde(default)]
+     pub refund_policy: RefundPolicy,
+-    #[serde(default = "default_price_ticker_ws_url_kraken")]
+-    pub price_ticker_ws_url_kraken: Url,
+-    #[serde(default = "default_price_ticker_ws_url_bitfinex")]
+-    pub price_ticker_ws_url_bitfinex: Url,
+-    #[serde(default = "default_price_ticker_rest_url_exolix")]
+-    pub price_ticker_rest_url_exolix: Url,
+-    #[serde(default = "default_price_ticker_rest_url_htx")]
+-    pub price_ticker_rest_url_htx: Url,
+-    #[serde(default = "default_price_ticker_rest_url_hyperliquid")]
+-    pub price_ticker_rest_url_hyperliquid: Url,
+-    /// Whether the Kraken price feed contributes to the XMR/BTC rate.
+-    #[serde(default = "default_price_ticker_source_enabled")]
+-    pub price_ticker_source_kraken_enabled: bool,
+-    /// Whether the Bitfinex price feed contributes to the XMR/BTC rate.
+-    #[serde(default = "default_price_ticker_source_enabled")]
+-    pub price_ticker_source_bitfinex_enabled: bool,
+-    /// Whether the HTX price feed contributes to the XMR/BTC rate.
+-    #[serde(default = "default_price_ticker_source_enabled")]
+-    pub price_ticker_source_htx_enabled: bool,
+-    /// Whether the Hyperliquid price feed contributes to the XMR/BTC rate.
+-    #[serde(default = "default_price_ticker_source_enabled")]
+-    pub price_ticker_source_hyperliquid_enabled: bool,
+-    /// Optional Exolix API key. When set, the Exolix rate endpoint is
+-    /// polled and included in the price average alongside the
+-    /// other enabled sources.
++    /// Optional HTTP(S) price snapshot; defaults to the panel file next to config.toml.
+     #[serde(default)]
+-    pub price_ticker_source_exolix_api_key: Option<String>,
+-    /// How often the Exolix REST rate endpoint is polled, in seconds.
+-    #[serde(default = "default_price_ticker_rest_poll_interval_exolix_secs")]
+-    pub price_ticker_rest_poll_interval_exolix_secs: u64,
+-    /// How long a polled/streamed exchange-rate sample remains usable
+-    /// before it is discarded as stale (in seconds). Applies uniformly
+-    /// to all feeds (Kraken, Bitfinex, Exolix, HTX, Hyperliquid).
++    pub get_price_url: Option<Url>,
+     #[serde(default = "default_price_ticker_validity_duration_secs")]
+     pub price_ticker_validity_duration_secs: u64,
+     /// If specified, Bitcoin received from successful swaps will be sent to this address.
+@@ -270,36 +237,8 @@ impl Default for RefundPolicy {
+     }
+ }
+ 
+-fn default_price_ticker_ws_url_kraken() -> Url {
+-    Url::parse(KRAKEN_PRICE_TICKER_WS_URL).expect("default kraken ws url to be valid")
+-}
+-
+-fn default_price_ticker_ws_url_bitfinex() -> Url {
+-    Url::parse(BITFINEX_PRICE_TICKER_WS_URL).expect("default bitfinex ws url to be valid")
+-}
+-
+-fn default_price_ticker_rest_url_exolix() -> Url {
+-    Url::parse(EXOLIX_PRICE_TICKER_REST_URL).expect("default exolix rest url to be valid")
+-}
+-
+-fn default_price_ticker_rest_url_htx() -> Url {
+-    Url::parse(HTX_PRICE_TICKER_REST_URL).expect("default htx rest url to be valid")
+-}
+-
+-fn default_price_ticker_rest_url_hyperliquid() -> Url {
+-    Url::parse(HYPERLIQUID_PRICE_TICKER_REST_URL).expect("default hyperliquid rest url to be valid")
+-}
+-
+-pub fn default_price_ticker_rest_poll_interval_exolix_secs() -> u64 {
+-    10
+-}
+-
+-pub fn default_price_ticker_source_enabled() -> bool {
+-    true
+-}
+-
+ pub fn default_price_ticker_validity_duration_secs() -> u64 {
+-    10 * 60
++    60 * 60
+ }
+ 
+ fn default_developer_tip() -> Decimal {
+@@ -374,7 +313,30 @@ impl Config {
+ impl TryFrom<config::Config> for Config {
+     type Error = config::ConfigError;
+ 
+-    fn try_from(value: config::Config) -> Result<Self, Self::Error> {
++    fn try_from(mut value: config::Config) -> Result<Self, Self::Error> {
++        // Older maker files can contain retired exchange options. Keep rejecting other unknown keys.
++        if let config::ValueKind::Table(root) = &mut value.cache.kind
++            && let Some(config::ValueKind::Table(maker)) =
++                root.get_mut("maker").map(|v| &mut v.kind)
++        {
++            for retired in [
++                "price_ticker_ws_url_kraken",
++                "price_ticker_ws_url_bitfinex",
++                "price_ticker_rest_url_exolix",
++                "price_ticker_rest_url_hyperliquid",
++                "price_ticker_source_kraken_enabled",
++                "price_ticker_source_bitfinex_enabled",
++                "price_ticker_source_hyperliquid_enabled",
++                "price_ticker_source_exolix_api_key",
++                "price_ticker_rest_poll_interval_exolix_secs",
++                "price_ticker_source_htx_enabled",
++                "price_ticker_rest_url_htx",
++                "price_ticker_source_kucoin_enabled",
++                "price_ticker_rest_url_kucoin",
++            ] {
++                maker.remove(retired);
++            }
++        }
+         value.try_deserialize()
+     }
+ }
+@@ -413,6 +375,11 @@ pub const MIN_BTC_SWAP_FEE_RATE_MULTIPLIER: Decimal = Decimal::ONE;
+ pub const MAX_BTC_SWAP_FEE_RATE_MULTIPLIER: Decimal = Decimal::from_parts(3, 0, 0, false, 0); // 3
+ 
+ pub fn validate_config(config: &Config, env_config: crate::env::Config) -> Result<()> {
++    if let Some(url) = &config.maker.get_price_url
++        && (!matches!(url.scheme(), "http" | "https") || url.host().is_none())
++    {
++        bail!("maker.get_price_url requires HTTP or HTTPS and a host");
++    }
+     if env_config.monero_lock_construction_cooldown.is_zero() {
+         bail!("monero.lock_construction_cooldown_secs must be positive");
+     }
+@@ -544,19 +511,8 @@ pub fn query_user_for_initial_config_with_network(
+             min_buy_btc: min_buy,
+             max_buy_btc: max_buy,
+             ask_spread,
+-            price_ticker_ws_url_kraken: defaults.price_ticker_ws_url_kraken,
+-            price_ticker_ws_url_bitfinex: defaults.price_ticker_ws_url_bitfinex,
+-            price_ticker_rest_url_exolix: defaults.price_ticker_rest_url_exolix,
+-            price_ticker_rest_url_htx: defaults.price_ticker_rest_url_htx,
+-            price_ticker_source_htx_enabled: default_price_ticker_source_enabled(),
+-            price_ticker_rest_url_hyperliquid: defaults.price_ticker_rest_url_hyperliquid,
+-            price_ticker_source_hyperliquid_enabled: default_price_ticker_source_enabled(),
+-            price_ticker_source_exolix_api_key: None,
+-            price_ticker_rest_poll_interval_exolix_secs:
+-                default_price_ticker_rest_poll_interval_exolix_secs(),
++            get_price_url: None,
+             price_ticker_validity_duration_secs: default_price_ticker_validity_duration_secs(),
+-            price_ticker_source_kraken_enabled: default_price_ticker_source_enabled(),
+-            price_ticker_source_bitfinex_enabled: default_price_ticker_source_enabled(),
+             external_bitcoin_redeem_address: None,
+             btc_swap_fee_rate_multiplier: default_btc_swap_fee_rate_multiplier(),
+             btc_redeem_base_fee_multiplier: default_btc_redeem_base_fee_multiplier(),
+diff --git a/swap-env/src/defaults.rs b/swap-env/src/defaults.rs
+index d1b09dc..a6d3d37 100644
+--- a/swap-env/src/defaults.rs
++++ b/swap-env/src/defaults.rs
+@@ -39,11 +39,6 @@ pub const DEFAULT_MIN_BUY_AMOUNT: f64 = 0.002f64;
+ pub const DEFAULT_MAX_BUY_AMOUNT: f64 = 0.02f64;
+ pub const DEFAULT_SPREAD: f64 = 0.02f64;
+ 
+-pub const KRAKEN_PRICE_TICKER_WS_URL: &str = "wss://ws.kraken.com";
+-pub const BITFINEX_PRICE_TICKER_WS_URL: &str = "wss://api-pub.bitfinex.com/ws/2";
+-pub const EXOLIX_PRICE_TICKER_REST_URL: &str = "https://exolix.com/api/v2/rate";
+-pub const HTX_PRICE_TICKER_REST_URL: &str = "https://api.htx.com/market/detail/merged";
+-pub const HYPERLIQUID_PRICE_TICKER_REST_URL: &str = "https://api.hyperliquid.xyz/info";
+ 
+ pub fn default_rendezvous_points() -> Vec<Multiaddr> {
+     vec![
+@@ -104,11 +99,6 @@ pub struct Defaults {
+     pub data_dir: PathBuf,
+     pub listen_address_tcp: Multiaddr,
+     pub electrum_rpc_urls: Vec<Url>,
+-    pub price_ticker_ws_url_kraken: Url,
+-    pub price_ticker_ws_url_bitfinex: Url,
+-    pub price_ticker_rest_url_exolix: Url,
+-    pub price_ticker_rest_url_htx: Url,
+-    pub price_ticker_rest_url_hyperliquid: Url,
+     pub bitcoin_confirmation_target: u16,
+     pub use_mempool_space_fee_estimation: bool,
+     pub developer_tip: Decimal,
+@@ -124,11 +114,6 @@ impl GetDefaults for Mainnet {
+             data_dir: default_asb_data_dir()?.join("mainnet"),
+             listen_address_tcp: Multiaddr::from_str("/ip4/0.0.0.0/tcp/9939")?,
+             electrum_rpc_urls: default_electrum_servers_mainnet(),
+-            price_ticker_ws_url_kraken: Url::parse(KRAKEN_PRICE_TICKER_WS_URL)?,
+-            price_ticker_ws_url_bitfinex: Url::parse(BITFINEX_PRICE_TICKER_WS_URL)?,
+-            price_ticker_rest_url_exolix: Url::parse(EXOLIX_PRICE_TICKER_REST_URL)?,
+-            price_ticker_rest_url_htx: Url::parse(HTX_PRICE_TICKER_REST_URL)?,
+-            price_ticker_rest_url_hyperliquid: Url::parse(HYPERLIQUID_PRICE_TICKER_REST_URL)?,
+             bitcoin_confirmation_target: 1,
+             use_mempool_space_fee_estimation: true,
+             developer_tip: Decimal::ZERO,
+@@ -148,11 +133,6 @@ impl GetDefaults for Testnet {
+             data_dir: default_asb_data_dir()?.join("testnet"),
+             listen_address_tcp: Multiaddr::from_str("/ip4/0.0.0.0/tcp/9839")?,
+             electrum_rpc_urls: default_electrum_servers_testnet(),
+-            price_ticker_ws_url_kraken: Url::parse(KRAKEN_PRICE_TICKER_WS_URL)?,
+-            price_ticker_ws_url_bitfinex: Url::parse(BITFINEX_PRICE_TICKER_WS_URL)?,
+-            price_ticker_rest_url_exolix: Url::parse(EXOLIX_PRICE_TICKER_REST_URL)?,
+-            price_ticker_rest_url_htx: Url::parse(HTX_PRICE_TICKER_REST_URL)?,
+-            price_ticker_rest_url_hyperliquid: Url::parse(HYPERLIQUID_PRICE_TICKER_REST_URL)?,
+             bitcoin_confirmation_target: 1,
+             use_mempool_space_fee_estimation: true,
+             developer_tip: Decimal::ZERO,
+diff --git a/swap-feed/src/bin/bitfinex_ticker.rs b/swap-feed/src/bin/bitfinex_ticker.rs
+deleted file mode 100644
+index 52e25be..0000000
+--- a/swap-feed/src/bin/bitfinex_ticker.rs
++++ /dev/null
+@@ -1,20 +0,0 @@
+-use anyhow::{Context, Result};
+-use url::Url;
+-
+-#[tokio::main]
+-async fn main() -> Result<()> {
+-    tracing::subscriber::set_global_default(
+-        tracing_subscriber::fmt().with_env_filter("debug").finish(),
+-    )?;
+-
+-    let price_ticker_ws_url_bitfinex = Url::parse("wss://api-pub.bitfinex.com/ws/2")?;
+-    let mut ticker = swap_feed::bitfinex::connect(price_ticker_ws_url_bitfinex)
+-        .context("Failed to connect to bitfinex")?;
+-
+-    loop {
+-        match ticker.wait_for_next_update().await? {
+-            Ok(update) => println!("Price update: {}", update.1.ask),
+-            Err(e) => println!("Error: {e:#}"),
+-        }
+-    }
+-}
+diff --git a/swap-feed/src/bin/combo_ticker.rs b/swap-feed/src/bin/combo_ticker.rs
+deleted file mode 100644
+index c204fd5..0000000
+--- a/swap-feed/src/bin/combo_ticker.rs
++++ /dev/null
+@@ -1,43 +0,0 @@
+-use anyhow::{Context, Result};
+-use swap_feed::LatestRate;
+-use url::Url;
+-
+-#[tokio::main]
+-async fn main() -> Result<()> {
+-    tracing::subscriber::set_global_default(
+-        tracing_subscriber::fmt().with_env_filter("debug").finish(),
+-    )?;
+-
+-    let price_ticker_ws_url_kraken = Url::parse("wss://ws.kraken.com")?;
+-    let kraken_ticker = swap_feed::connect_kraken(price_ticker_ws_url_kraken)
+-        .context("Failed to connect to kraken")?;
+-
+-    let price_ticker_ws_url_bitfinex = Url::parse("wss://api-pub.bitfinex.com/ws/2")?;
+-    let bitfinex_ticker = swap_feed::connect_bitfinex(price_ticker_ws_url_bitfinex)
+-        .context("Failed to connect to bitfinex")?;
+-
+-    let mut combo = swap_feed::ExchangeRate::new(
+-        rust_decimal::Decimal::ZERO,
+-        Some(kraken_ticker),
+-        Some(bitfinex_ticker),
+-        None,
+-        None,
+-        None,
+-        std::time::Duration::from_secs(10 * 60),
+-    )?;
+-
+-    let mut timer = tokio::time::interval(std::time::Duration::from_secs(1));
+-    let mut prev_rate = Ok(swap_feed::Rate::ZERO);
+-    loop {
+-        timer.tick().await;
+-        let rate = combo.latest_rate();
+-        if rate.as_ref().map_err(|e| e.to_string())
+-            != prev_rate
+-                .as_ref()
+-                .map_err(|e: &swap_feed::rate::Error| e.to_string())
+-        {
+-            tracing::debug!(?rate);
+-            prev_rate = rate;
+-        }
+-    }
+-}
+diff --git a/swap-feed/src/bin/exolix_ticker.rs b/swap-feed/src/bin/exolix_ticker.rs
+deleted file mode 100644
+index 2a00164..0000000
+--- a/swap-feed/src/bin/exolix_ticker.rs
++++ /dev/null
+@@ -1,34 +0,0 @@
+-use anyhow::{Context, Result};
+-use url::Url;
+-
+-/// Hand-test binary for the Exolix price feed.
+-///
+-/// Usage: `exolix_ticker <API_KEY>`
+-/// Alternatively, set `EXOLIX_API_KEY` in the environment.
+-#[tokio::main]
+-async fn main() -> Result<()> {
+-    tracing::subscriber::set_global_default(
+-        tracing_subscriber::fmt().with_env_filter("debug").finish(),
+-    )?;
+-
+-    let api_key = std::env::args()
+-        .nth(1)
+-        .or_else(|| std::env::var("EXOLIX_API_KEY").ok())
+-        .context("Exolix API key required: pass as first arg or set EXOLIX_API_KEY")?;
+-
+-    let rest_url = Url::parse("https://exolix.com/api/v2/rate")?;
+-    let mut ticker = swap_feed::exolix::connect(
+-        rest_url,
+-        api_key,
+-        std::time::Duration::from_secs(10),
+-        reqwest::Client::new(),
+-    )
+-    .context("Failed to connect to Exolix")?;
+-
+-    loop {
+-        match ticker.wait_for_next_update().await? {
+-            Ok(update) => println!("Price update: {}", update.1.ask),
+-            Err(e) => println!("Error: {e:#}"),
+-        }
+-    }
+-}
+diff --git a/swap-feed/src/bin/htx_ticker.rs b/swap-feed/src/bin/htx_ticker.rs
+deleted file mode 100644
+index 6de1614..0000000
+--- a/swap-feed/src/bin/htx_ticker.rs
++++ /dev/null
+@@ -1,20 +0,0 @@
+-use anyhow::{Context, Result};
+-use url::Url;
+-
+-#[tokio::main]
+-async fn main() -> Result<()> {
+-    tracing::subscriber::set_global_default(
+-        tracing_subscriber::fmt().with_env_filter("debug").finish(),
+-    )?;
+-
+-    let rest_url = Url::parse("https://api.htx.com/market/detail/merged")?;
+-    let mut ticker = swap_feed::htx::connect(rest_url, reqwest::Client::new())
+-        .context("Failed to connect to HTX")?;
+-
+-    loop {
+-        match ticker.wait_for_next_update().await? {
+-            Ok(update) => println!("Price update: {}", update.1.ask),
+-            Err(e) => println!("Error: {e:#}"),
+-        }
+-    }
+-}
+diff --git a/swap-feed/src/bin/hyperliquid_ticker.rs b/swap-feed/src/bin/hyperliquid_ticker.rs
+deleted file mode 100644
+index 8b927b1..0000000
+--- a/swap-feed/src/bin/hyperliquid_ticker.rs
++++ /dev/null
+@@ -1,20 +0,0 @@
+-use anyhow::{Context, Result};
+-use url::Url;
+-
+-#[tokio::main]
+-async fn main() -> Result<()> {
+-    tracing::subscriber::set_global_default(
+-        tracing_subscriber::fmt().with_env_filter("debug").finish(),
+-    )?;
+-
+-    let rest_url = Url::parse("https://api.hyperliquid.xyz/info")?;
+-    let mut ticker = swap_feed::hyperliquid::connect(rest_url, reqwest::Client::new())
+-        .context("Failed to connect to Hyperliquid")?;
+-
+-    loop {
+-        match ticker.wait_for_next_update().await? {
+-            Ok(update) => println!("Price update: {}", update.1.ask),
+-            Err(e) => println!("Error: {e:#}"),
+-        }
+-    }
+-}
+diff --git a/swap-feed/src/bin/kraken_ticker.rs b/swap-feed/src/bin/kraken_ticker.rs
+deleted file mode 100644
+index 83dc955..0000000
+--- a/swap-feed/src/bin/kraken_ticker.rs
++++ /dev/null
+@@ -1,20 +0,0 @@
+-use anyhow::{Context, Result};
+-use url::Url;
+-
+-#[tokio::main]
+-async fn main() -> Result<()> {
+-    tracing::subscriber::set_global_default(
+-        tracing_subscriber::fmt().with_env_filter("debug").finish(),
+-    )?;
+-
+-    let price_ticker_ws_url_kraken = Url::parse("wss://ws.kraken.com")?;
+-    let mut ticker = swap_feed::kraken::connect(price_ticker_ws_url_kraken)
+-        .context("Failed to connect to kraken")?;
+-
+-    loop {
+-        match ticker.wait_for_next_update().await? {
+-            Ok(update) => println!("Price update: {}", update.1.ask),
+-            Err(e) => println!("Error: {e:#?}"),
+-        }
+-    }
+-}
+diff --git a/swap-feed/src/bitfinex.rs b/swap-feed/src/bitfinex.rs
+deleted file mode 100644
+index 2207b4d..0000000
+--- a/swap-feed/src/bitfinex.rs
++++ /dev/null
+@@ -1,347 +0,0 @@
+-use anyhow::{Context, Result};
+-use futures::{SinkExt, StreamExt, TryStreamExt};
+-use serde::de::{self, SeqAccess, Visitor};
+-use serde::{Deserialize, Deserializer};
+-use std::convert::TryFrom;
+-use std::fmt;
+-use url::Url;
+-
+-/// Connect to Bitfinex websocket API for a constant stream of rate updates.
+-///
+-/// If the connection fails, it will automatically be re-established.
+-///
+-/// price_ticker_ws_url_bitfinex must point to a websocket server that follows the bitfinex
+-/// price ticker protocol version 2
+-/// See: https://docs.bitfinex.com/docs/ws-public
+-/// See: https://docs.bitfinex.com/reference/ws-public-ticker
+-pub fn connect(price_ticker_ws_url_bitfinex: Url) -> Result<PriceUpdates> {
+-    crate::ticker::connect("Bitfinex", price_ticker_ws_url_bitfinex, connection::new)
+-}
+-
+-pub type PriceUpdates = crate::ticker::PriceUpdates<wire::PriceUpdate>;
+-pub type PriceUpdate = crate::ticker::PriceUpdate<wire::PriceUpdate>;
+-pub type Error = crate::ticker::Error;
+-
+-/// Bitfinex websocket connection module.
+-///
+-/// Responsible for establishing a connection to the Bitfinex websocket API and
+-/// transforming the received websocket frames into a stream of rate updates.
+-/// The connection may fail in which case it is simply terminated and the stream
+-/// ends.
+-mod connection {
+-    use super::*;
+-    use futures::stream::BoxStream;
+-    use std::sync::Arc;
+-    use tokio_tungstenite::tungstenite;
+-
+-    pub async fn new(
+-        ws_url: Arc<Url>,
+-    ) -> Result<BoxStream<'static, Result<wire::PriceUpdate, Error>>> {
+-        let (mut rate_stream, _) = tokio_tungstenite::connect_async(&*ws_url)
+-            .await
+-            .context("Failed to connect to Bitfinex websocket API")?;
+-
+-        rate_stream
+-            .send(SUBSCRIBE_XMR_BTC_TICKER_PAYLOAD.into())
+-            .await?;
+-
+-        let stream = rate_stream.err_into().try_filter_map(parse_message).boxed();
+-
+-        Ok(stream)
+-    }
+-
+-    /// Parse a websocket message into a [`wire::PriceUpdate`].
+-    ///
+-    /// Messages which are not actually ticker updates are ignored and result in
+-    /// `None` being returned. In the context of a [`TryStream`], these will
+-    /// simply be filtered out.
+-    async fn parse_message(msg: tungstenite::Message) -> Result<Option<wire::PriceUpdate>, Error> {
+-        let msg = match msg {
+-            tungstenite::Message::Text(msg) => msg,
+-            tungstenite::Message::Close(close_frame) => {
+-                if let Some(tungstenite::protocol::CloseFrame { code, reason }) = close_frame {
+-                    tracing::error!(
+-                        "Bitfinex rate stream was closed with code {} and reason: {}",
+-                        code,
+-                        reason
+-                    );
+-                } else {
+-                    tracing::error!("Bitfinex rate stream was closed without code and reason");
+-                }
+-
+-                return Err(Error::ConnectionClosed);
+-            }
+-            msg => {
+-                tracing::trace!(
+-                    "Bitfinex rate stream returned non text message that will be ignored: {}",
+-                    msg
+-                );
+-
+-                return Ok(None);
+-            }
+-        };
+-
+-        let update = match serde_json::from_str::<wire::ObjectEvent>(&msg) {
+-            Ok(wire::ObjectEvent::Info) => {
+-                tracing::debug!("Connected to Bitfinex websocket API");
+-
+-                return Ok(None);
+-            }
+-            Ok(wire::ObjectEvent::Subscribed) => {
+-                tracing::debug!("Subscribed to updates for ticker");
+-
+-                return Ok(None);
+-            }
+-            // if the message is not an object-wrapped event, it is a heartbeat, ticker update, or something unknown
+-            Err(_) => match serde_json::from_str::<wire::HeartbeatEvent>(&msg) {
+-                Ok(_) => {
+-                    return Ok(None);
+-                }
+-                Err(_) => match serde_json::from_str::<wire::PriceUpdate>(&msg) {
+-                    Ok(ticker) => ticker,
+-                    Err(error) => {
+-                        tracing::warn!(%msg, "Failed to deserialize message as ticker update. Error {:#}", error);
+-                        return Ok(None);
+-                    }
+-                },
+-            },
+-        };
+-
+-        Ok(Some(update))
+-    }
+-
+-    #[derive(Debug, thiserror::Error)]
+-    pub enum Error {
+-        #[error("The Bitfinex server closed the websocket connection")]
+-        ConnectionClosed,
+-        #[error("Failed to read message from websocket stream")]
+-        WebSocket(#[from] tungstenite::Error),
+-        #[error("Failed to parse rate from websocket message")]
+-        Parse(#[from] wire::Error),
+-    }
+-
+-    const SUBSCRIBE_XMR_BTC_TICKER_PAYLOAD: &str =
+-        r#"{"event": "subscribe", "channel": "ticker", "symbol": "tXMRBTC"}"#;
+-}
+-
+-/// Bitfinex websocket API wire module.
+-///
+-/// Responsible for parsing websocket text messages to events and rate updates.
+-///
+-/// https://docs.bitfinex.com/reference/ws-public-ticker
+-/// ```shell-session
+-/// $ websocat wss://api-pub.bitfinex.com/ws/2
+-/// {"event":"info","version":2,"serverId":"2307ff06-41db-4d2b-b3ce-220348811755","platform":{"status":1}}
+-/// {"event": "subscribe", "channel": "ticker", "symbol": "tXMRBTC" }
+-/// {"event":"subscribed","channel":"ticker","chanId":225000,"symbol":"tXMRBTC","pair":"XMRBTC"}
+-/// [225000,[0.003744,358.96223856,0.0037548,338.14332753,-0.0000834,-0.02175955,0.0037494,1284.13109312,0.0038328,0.0035223]]
+-/// [225000,"hb"]
+-/// ```
+-/// `[chanId,[BID,BID_SIZE,ASK,ASK_SIZE,DAILY_CHANGE,DAILY_CHANGE_RELATIVE,LAST_PRICE,VOLUME,HIGH,LOW]]`
+-pub mod wire {
+-    use super::*;
+-
+-    #[derive(Debug, Deserialize, PartialEq)]
+-    #[serde(tag = "event")]
+-    pub enum ObjectEvent {
+-        #[serde(rename = "info")]
+-        Info,
+-        #[serde(rename = "subscribed")]
+-        Subscribed,
+-    }
+-
+-    #[derive(Debug, Deserialize, PartialEq)]
+-    pub struct HeartbeatEvent(u64, pub String);
+-
+-    /// Bitfinex may append new fields to the ticker array at any time (often as a trailing
+-    /// `null` placeholder), per their WS spec: "message lengths should never be hardcoded".
+-    /// We read exactly the 10 documented fields and silently discard any trailing elements.
+-    #[derive(Debug, PartialEq)]
+-    pub struct TradingEvent(pub u64, pub [f64; 10]);
+-
+-    impl<'de> Deserialize<'de> for TradingEvent {
+-        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+-            struct TradingEventVisitor;
+-
+-            impl<'de> Visitor<'de> for TradingEventVisitor {
+-                type Value = TradingEvent;
+-
+-                fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+-                    f.write_str("a [chan_id, [..10 floats..]] array with optional trailing fields")
+-                }
+-
+-                fn visit_seq<A: SeqAccess<'de>>(
+-                    self,
+-                    mut seq: A,
+-                ) -> Result<TradingEvent, A::Error> {
+-                    let chan_id: u64 = seq
+-                        .next_element()?
+-                        .ok_or_else(|| de::Error::invalid_length(0, &self))?;
+-                    let values: PriceValues = seq
+-                        .next_element()?
+-                        .ok_or_else(|| de::Error::invalid_length(1, &self))?;
+-                    // drain any extra trailing elements Bitfinex may have appended
+-                    while seq.next_element::<de::IgnoredAny>()?.is_some() {}
+-                    Ok(TradingEvent(chan_id, values.0))
+-                }
+-            }
+-
+-            deserializer.deserialize_seq(TradingEventVisitor)
+-        }
+-    }
+-
+-    /// The 10 documented ticker floats, tolerating (and ignoring) any trailing fields
+-    /// Bitfinex may append in the future.
+-    #[derive(Debug, PartialEq)]
+-    struct PriceValues([f64; 10]);
+-
+-    impl<'de> Deserialize<'de> for PriceValues {
+-        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+-            struct PriceValuesVisitor;
+-
+-            impl<'de> Visitor<'de> for PriceValuesVisitor {
+-                type Value = PriceValues;
+-
+-                fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+-                    f.write_str("an array of at least 10 floats")
+-                }
+-
+-                fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<PriceValues, A::Error> {
+-                    let mut values = [0.0f64; 10];
+-                    for (i, slot) in values.iter_mut().enumerate() {
+-                        *slot = seq
+-                            .next_element()?
+-                            .ok_or_else(|| de::Error::invalid_length(i, &self))?;
+-                    }
+-                    while seq.next_element::<de::IgnoredAny>()?.is_some() {}
+-                    Ok(PriceValues(values))
+-                }
+-            }
+-
+-            deserializer.deserialize_seq(PriceValuesVisitor)
+-        }
+-    }
+-
+-    #[derive(Clone, Debug, Deserialize)]
+-    #[serde(try_from = "TradingEvent")]
+-    pub struct PriceUpdate {
+-        pub ask: bitcoin::Amount,
+-    }
+-
+-    #[derive(Debug, thiserror::Error)]
+-    pub enum Error {
+-        #[error("Failed to parse JSON message")]
+-        JsonParseError(#[from] serde_json::Error),
+-        #[error("Failed to parse Bitcoin amount")]
+-        BitcoinParseAmount(#[from] bitcoin::amount::ParseAmountError),
+-    }
+-
+-    impl TryFrom<TradingEvent> for PriceUpdate {
+-        type Error = Error;
+-
+-        fn try_from(value: TradingEvent) -> Result<Self, Error> {
+-            let [
+-                _bid,
+-                _bid_size,
+-                ask,
+-                _ask_size,
+-                _daily_change,
+-                _daily_change_relative,
+-                _last_price,
+-                _volume,
+-                _high,
+-                _low,
+-            ] = value.1;
+-
+-            let ask = bitcoin::Amount::from_btc(ask)?;
+-
+-            Ok(PriceUpdate { ask })
+-        }
+-    }
+-
+-    #[cfg(test)]
+-    mod tests {
+-        use super::*;
+-
+-        #[test]
+-        fn can_deserialize_system_info_event() {
+-            let event = r#"{"event":"info","version":2,"serverId":"2307ff06-41db-4d2b-b3ce-220348811755","platform":{"status":1}}"#;
+-
+-            let event = serde_json::from_str::<ObjectEvent>(event).unwrap();
+-
+-            assert_eq!(event, ObjectEvent::Info)
+-        }
+-
+-        #[test]
+-        fn can_deserialize_subscribed_event() {
+-            let event = r#"{"event":"subscribed","channel":"ticker","chanId":225000,"symbol":"tXMRBTC","pair":"XMRBTC"}"#;
+-
+-            let event = serde_json::from_str::<ObjectEvent>(event).unwrap();
+-
+-            assert_eq!(event, ObjectEvent::Subscribed)
+-        }
+-
+-        #[test]
+-        fn can_deserialize_heartbeat_event() {
+-            let event = r#"[225000,"hb"]"#;
+-
+-            let event = serde_json::from_str::<HeartbeatEvent>(event).unwrap();
+-
+-            assert_eq!(event, HeartbeatEvent(225000, "hb".to_string()))
+-        }
+-
+-        #[test]
+-        fn can_deserialize_trading_event_with_trailing_null() {
+-            // Bitfinex appended an extra `null` field to the ticker array. Parsing must
+-            // still succeed and the 10 documented values must be preserved.
+-            let message = r#"[1958338,[0.004619,531.52417965,0.0046467,356.07460428,-0.0000349,-0.00749909,0.004619,416.68683558,0.0047546,0.004571,null]]"#;
+-
+-            let event = serde_json::from_str::<TradingEvent>(message).unwrap();
+-
+-            assert_eq!(
+-                event,
+-                TradingEvent(
+-                    1958338,
+-                    [
+-                        0.004619,
+-                        531.52417965,
+-                        0.0046467,
+-                        356.07460428,
+-                        -0.0000349,
+-                        -0.00749909,
+-                        0.004619,
+-                        416.68683558,
+-                        0.0047546,
+-                        0.004571,
+-                    ]
+-                )
+-            );
+-        }
+-
+-        #[test]
+-        fn can_deserialize_trading_event() {
+-            let message = r#"[225000,[0.003744,358.96223856,0.0037548,338.14332753,-0.0000834,-0.02175955,0.0037494,1284.13109312,0.0038328,0.0035223]]"#;
+-
+-            let event = serde_json::from_str::<TradingEvent>(message).unwrap();
+-
+-            assert_eq!(
+-                event,
+-                TradingEvent(
+-                    225000,
+-                    [
+-                        0.003744,
+-                        358.96223856,
+-                        0.0037548,
+-                        338.14332753,
+-                        -0.0000834,
+-                        -0.02175955,
+-                        0.0037494,
+-                        1284.13109312,
+-                        0.0038328,
+-                        0.0035223
+-                    ]
+-                )
+-            )
+-        }
+-    }
+-}
+diff --git a/swap-feed/src/cross_rate.rs b/swap-feed/src/cross_rate.rs
+deleted file mode 100644
+index 924d435..0000000
+--- a/swap-feed/src/cross_rate.rs
++++ /dev/null
+@@ -1,111 +0,0 @@
+-use bitcoin::amount::ParseAmountError;
+-use rust_decimal::{Decimal, RoundingStrategy};
+-
+-const BTC_DECIMAL_PLACES: u32 = 8;
+-
+-#[derive(Debug, thiserror::Error)]
+-pub enum Error {
+-    #[error("Price is not positive: {0}")]
+-    NonPositive(Decimal),
+-    #[error("Cross rate overflowed")]
+-    Overflow,
+-    #[error("Cross rate of {asset_price} and {btc_price} is too small to represent")]
+-    Underflow {
+-        asset_price: Decimal,
+-        btc_price: Decimal,
+-    },
+-    #[error("Failed to parse cross rate {rate} as a Bitcoin amount")]
+-    AmountParse {
+-        rate: Decimal,
+-        #[source]
+-        source: ParseAmountError,
+-    },
+-}
+-
+-/// The price of an asset in BTC, rounded up to whole satoshis.
+-/// Both input prices must be in the same quote currency.
+-pub(crate) fn cross_rate(
+-    asset_price: Decimal,
+-    btc_price: Decimal,
+-) -> Result<bitcoin::Amount, Error> {
+-    for price in [asset_price, btc_price] {
+-        if price <= Decimal::ZERO {
+-            return Err(Error::NonPositive(price));
+-        }
+-    }
+-
+-    let rate = asset_price.checked_div(btc_price).ok_or(Error::Overflow)?;
+-    if rate.is_zero() {
+-        return Err(Error::Underflow {
+-            asset_price,
+-            btc_price,
+-        });
+-    }
+-    let rate =
+-        rate.round_dp_with_strategy(BTC_DECIMAL_PLACES, RoundingStrategy::ToPositiveInfinity);
+-
+-    bitcoin::Amount::from_str_in(&rate.to_string(), bitcoin::Denomination::Bitcoin)
+-        .map_err(|source| Error::AmountParse { rate, source })
+-}
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-    use rust_decimal::Decimal;
+-    use std::str::FromStr;
+-
+-    fn decimal(value: &str) -> Decimal {
+-        Decimal::from_str(value).unwrap()
+-    }
+-
+-    #[test]
+-    fn rounds_up_to_whole_satoshis() {
+-        // 441.13 / 59242.21 = 0.00744621...
+-        let rate = cross_rate(decimal("441.13"), decimal("59242.21")).unwrap();
+-        assert_eq!(rate.to_sat(), 744_622);
+-    }
+-
+-    #[test]
+-    fn keeps_exact_rate() {
+-        let rate = cross_rate(decimal("500"), decimal("50000")).unwrap();
+-        assert_eq!(rate.to_sat(), 1_000_000);
+-    }
+-
+-    #[test]
+-    fn rounds_tiny_rate_up_to_one_satoshi() {
+-        let rate = cross_rate(decimal("0.0000001"), decimal("59242.21")).unwrap();
+-        assert_eq!(rate.to_sat(), 1);
+-    }
+-
+-    #[test]
+-    fn rejects_rate_that_underflows_to_zero() {
+-        assert!(matches!(
+-            cross_rate(decimal("0.0000000000000000000000000001"), decimal("100")),
+-            Err(Error::Underflow { .. })
+-        ));
+-    }
+-
+-    #[test]
+-    fn rejects_zero_asset_price() {
+-        assert!(matches!(
+-            cross_rate(Decimal::ZERO, decimal("59242.21")),
+-            Err(Error::NonPositive(_))
+-        ));
+-    }
+-
+-    #[test]
+-    fn rejects_zero_btc_price() {
+-        assert!(matches!(
+-            cross_rate(decimal("441.13"), Decimal::ZERO),
+-            Err(Error::NonPositive(_))
+-        ));
+-    }
+-
+-    #[test]
+-    fn rejects_negative_price() {
+-        assert!(matches!(
+-            cross_rate(decimal("-441.13"), decimal("59242.21")),
+-            Err(Error::NonPositive(_))
+-        ));
+-    }
+-}
+diff --git a/swap-feed/src/exolix.rs b/swap-feed/src/exolix.rs
+deleted file mode 100644
+index 2861fc7..0000000
+--- a/swap-feed/src/exolix.rs
++++ /dev/null
+@@ -1,275 +0,0 @@
+-use anyhow::Result;
+-use std::time::Duration;
+-use url::Url;
+-
+-/// Connect to the Exolix REST API and poll it for XMR/BTC rate updates.
+-///
+-/// Unlike the websocket-based feeds, Exolix only exposes a REST rate endpoint,
+-/// so we emulate a "stream of updates" by polling on a fixed interval. The
+-/// reconnection/backoff machinery in [`crate::ticker`] transparently reuses
+-/// this stream shape.
+-///
+-/// See: <https://exolix.com/developers>
+-pub fn connect(
+-    rest_url: Url,
+-    api_key: String,
+-    poll_interval: Duration,
+-    client: reqwest::Client,
+-) -> Result<PriceUpdates> {
+-    crate::ticker::connect(
+-        "Exolix",
+-        ExolixParams {
+-            rest_url,
+-            api_key,
+-            poll_interval,
+-            client,
+-        },
+-        connection::new,
+-    )
+-}
+-
+-pub type PriceUpdates = crate::ticker::PriceUpdates<wire::PriceUpdate>;
+-pub type PriceUpdate = crate::ticker::PriceUpdate<wire::PriceUpdate>;
+-pub type Error = crate::ticker::Error;
+-
+-#[derive(Clone)]
+-pub struct ExolixParams {
+-    pub rest_url: Url,
+-    pub api_key: String,
+-    pub poll_interval: Duration,
+-    pub client: reqwest::Client,
+-}
+-
+-pub(crate) mod connection {
+-    use super::{ExolixParams, wire};
+-    use anyhow::Result;
+-    use backoff::{ExponentialBackoff, backoff::Backoff};
+-    use futures::StreamExt;
+-    use futures::stream::{self, BoxStream};
+-    use std::convert::Infallible;
+-    use std::sync::Arc;
+-    use std::time::Duration;
+-
+-    /// Initial retry delay after a failed fetch.
+-    const BACKOFF_INITIAL: Duration = Duration::from_secs(3);
+-    /// Cap on the retry delay after repeated failures.
+-    const BACKOFF_MAX: Duration = Duration::from_secs(60);
+-
+-    fn new_backoff() -> ExponentialBackoff {
+-        ExponentialBackoff {
+-            initial_interval: BACKOFF_INITIAL,
+-            max_interval: BACKOFF_MAX,
+-            max_elapsed_time: None,
+-            ..ExponentialBackoff::default()
+-        }
+-    }
+-
+-    pub async fn new(
+-        params: Arc<ExolixParams>,
+-    ) -> Result<BoxStream<'static, Result<wire::PriceUpdate, Infallible>>> {
+-        tracing::debug!("Connected to Exolix REST API");
+-
+-        // Fetch-then-sleep loop. Per-poll failures are handled locally
+-        // with an exponential backoff (3s → 60s) rather than being
+-        // propagated to the ticker's reconnect machinery — that layer is
+-        // designed for transport loss, not transient REST errors (429,
+-        // 500, decode error). On success the backoff resets.
+-        let stream = stream::unfold(
+-            (params, true, new_backoff()),
+-            |(params, first, mut backoff)| async move {
+-                if !first {
+-                    tokio::time::sleep(params.poll_interval).await;
+-                }
+-                loop {
+-                    match fetch_rate(&params).await {
+-                        Ok(update) => {
+-                            backoff.reset();
+-                            return Some((Ok(update), (params, false, backoff)));
+-                        }
+-                        Err(err) => {
+-                            let delay = backoff.next_backoff().unwrap_or(BACKOFF_MAX);
+-                            tracing::warn!(
+-                                error = %err,
+-                                retry_in_ms = delay.as_millis() as u64,
+-                                "Exolix poll failed, will retry",
+-                            );
+-                            tokio::time::sleep(delay).await;
+-                        }
+-                    }
+-                }
+-            },
+-        )
+-        .boxed();
+-
+-        Ok(stream)
+-    }
+-
+-    async fn fetch_rate(params: &ExolixParams) -> Result<wire::PriceUpdate, FetchError> {
+-        let request_body = wire::RateRequest::btc_to_xmr();
+-
+-        let request = params
+-            .client
+-            .get(params.rest_url.clone())
+-            .query(&request_body)
+-            .header("Accept", "application/json")
+-            .header("api-key", &params.api_key);
+-
+-        let response = request.send().await.map_err(FetchError::Request)?;
+-        let status = response.status();
+-        if !status.is_success() {
+-            let body = response.text().await.map_err(FetchError::BodyRead)?;
+-            return Err(FetchError::Status { status, body });
+-        }
+-
+-        let bytes = response.bytes().await.map_err(FetchError::BodyRead)?;
+-        let body: wire::RateResponse =
+-            serde_json::from_slice(&bytes).map_err(FetchError::Decode)?;
+-        wire::PriceUpdate::try_from(body).map_err(FetchError::Parse)
+-    }
+-
+-    #[derive(Debug, thiserror::Error)]
+-    pub enum FetchError {
+-        #[error("Exolix HTTP request failed")]
+-        Request(#[source] reqwest::Error),
+-        #[error("Failed to read Exolix response body")]
+-        BodyRead(#[source] reqwest::Error),
+-        #[error("Exolix returned non-success status {status}: {body}")]
+-        Status {
+-            status: reqwest::StatusCode,
+-            body: String,
+-        },
+-        #[error("Failed to decode Exolix JSON response")]
+-        Decode(#[source] serde_json::Error),
+-        #[error("Invalid Exolix rate payload")]
+-        Parse(#[from] wire::Error),
+-    }
+-}
+-
+-pub mod wire {
+-    use bitcoin::amount::ParseAmountError;
+-    use rust_decimal::Decimal;
+-    use serde::{Deserialize, Serialize};
+-
+-    /// Query parameters for `GET /api/v2/rate`.
+-    #[derive(Debug, Serialize)]
+-    #[serde(rename_all = "camelCase")]
+-    pub struct RateRequest {
+-        pub coin_from: String,
+-        pub network_from: String,
+-        pub coin_to: String,
+-        pub network_to: String,
+-        pub withdrawal_amount: Decimal,
+-        pub rate_type: RateType,
+-    }
+-
+-    #[derive(Debug, Serialize)]
+-    #[serde(rename_all = "lowercase")]
+-    pub enum RateType {
+-        #[allow(dead_code)]
+-        Float,
+-        Fixed,
+-    }
+-
+-    impl RateRequest {
+-        /// Request the BTC -> XMR fixed rate for a 1 XMR withdrawal amount.
+-        ///
+-        /// We pin the destination side (XMR) at 1 so the response's
+-        /// `fromAmount` is exactly the BTC required to receive 1 XMR.
+-        /// Quoting in the opposite direction (XMR -> BTC with a send
+-        /// amount) yields a different rate because Exolix prices each
+-        /// direction independently.
+-        pub fn btc_to_xmr() -> Self {
+-            Self {
+-                coin_from: "BTC".to_string(),
+-                network_from: "BTC".to_string(),
+-                coin_to: "XMR".to_string(),
+-                network_to: "XMR".to_string(),
+-                withdrawal_amount: Decimal::ONE,
+-                rate_type: RateType::Fixed,
+-            }
+-        }
+-    }
+-
+-    /// Raw response from `GET /api/v2/rate`.
+-    ///
+-    /// Only the fields we care about are captured.
+-    #[derive(Debug, Deserialize)]
+-    #[serde(rename_all = "camelCase")]
+-    pub struct RateResponse {
+-        /// BTC required to receive 1 XMR (we query `withdrawalAmount=1`).
+-        pub from_amount: Decimal,
+-    }
+-
+-    #[derive(Clone, Debug, PartialEq)]
+-    pub struct PriceUpdate {
+-        pub ask: bitcoin::Amount,
+-    }
+-
+-    #[derive(Debug, thiserror::Error)]
+-    pub enum Error {
+-        #[error("Exolix returned a non-positive rate: {0}")]
+-        NonPositive(Decimal),
+-        #[error("Failed to parse Exolix rate {rate} as a Bitcoin amount")]
+-        AmountParse {
+-            rate: Decimal,
+-            #[source]
+-            source: ParseAmountError,
+-        },
+-    }
+-
+-    impl TryFrom<RateResponse> for PriceUpdate {
+-        type Error = Error;
+-
+-        fn try_from(value: RateResponse) -> Result<Self, Error> {
+-            if value.from_amount <= Decimal::ZERO {
+-                return Err(Error::NonPositive(value.from_amount));
+-            }
+-            // Route through the decimal string representation to avoid
+-            // binary-float drift. This matches how kraken parses
+-            // its wire values.
+-            let rendered = value.from_amount.to_string();
+-            let ask = bitcoin::Amount::from_str_in(&rendered, bitcoin::Denomination::Bitcoin)
+-                .map_err(|source| Error::AmountParse {
+-                    rate: value.from_amount,
+-                    source,
+-                })?;
+-            Ok(PriceUpdate { ask })
+-        }
+-    }
+-
+-    #[cfg(test)]
+-    mod tests {
+-        use super::*;
+-
+-        #[test]
+-        fn parses_rate_response() {
+-            let body = r#"{"fromAmount":0.00529839,"toAmount":1,"rate":188.73657847,"message":null,"minAmount":0.00060321,"withdrawMin":0.11384779,"maxAmount":10,"priceImpact":"0","withdrawMax":1887.3657847}"#;
+-            let response: RateResponse = serde_json::from_str(body).unwrap();
+-            let update: PriceUpdate = response.try_into().unwrap();
+-            assert_eq!(update.ask.to_sat(), 529_839);
+-        }
+-
+-        #[test]
+-        fn parses_rate_response_with_high_precision() {
+-            // More than 8 decimal places of BTC would not fit in sats and
+-            // must fail cleanly rather than being silently rounded.
+-            let body = r#"{"fromAmount":0.123456789}"#;
+-            let response: RateResponse = serde_json::from_str(body).unwrap();
+-            assert!(PriceUpdate::try_from(response).is_err());
+-        }
+-
+-        #[test]
+-        fn rejects_zero_rate() {
+-            let body = r#"{"fromAmount":0}"#;
+-            let response: RateResponse = serde_json::from_str(body).unwrap();
+-            assert!(PriceUpdate::try_from(response).is_err());
+-        }
+-
+-        #[test]
+-        fn rejects_negative_rate() {
+-            let body = r#"{"fromAmount":-0.00468629}"#;
+-            let response: RateResponse = serde_json::from_str(body).unwrap();
+-            assert!(PriceUpdate::try_from(response).is_err());
+-        }
+-    }
+-}
+diff --git a/swap-feed/src/htx.rs b/swap-feed/src/htx.rs
+deleted file mode 100644
+index 2ada077..0000000
+--- a/swap-feed/src/htx.rs
++++ /dev/null
+@@ -1,208 +0,0 @@
+-use anyhow::Result;
+-use url::Url;
+-
+-/// Connect to the HTX REST API and poll it for XMR/BTC rate updates.
+-///
+-/// HTX has no XMR/BTC market. The rate is derived from the XMR/USDT and
+-/// BTC/USDT markets.
+-///
+-/// `rest_url` must point to the "latest aggregated ticker" endpoint
+-/// (`/market/detail/merged`).
+-pub fn connect(rest_url: Url, client: reqwest::Client) -> Result<PriceUpdates> {
+-    crate::ticker::connect("HTX", HtxParams { rest_url, client }, connection::new)
+-}
+-
+-pub type PriceUpdates = crate::ticker::PriceUpdates<wire::PriceUpdate>;
+-pub type PriceUpdate = crate::ticker::PriceUpdate<wire::PriceUpdate>;
+-pub type Error = crate::ticker::Error;
+-
+-#[derive(Clone)]
+-pub struct HtxParams {
+-    pub rest_url: Url,
+-    pub client: reqwest::Client,
+-}
+-
+-pub(crate) mod connection {
+-    use super::{HtxParams, wire};
+-    use anyhow::Result;
+-    use futures::stream::BoxStream;
+-    use std::convert::Infallible;
+-    use std::sync::Arc;
+-
+-    const XMR_USDT_SYMBOL: &str = "xmrusdt";
+-    const BTC_USDT_SYMBOL: &str = "btcusdt";
+-
+-    #[derive(Debug, thiserror::Error)]
+-    pub enum PollError {
+-        #[error("Failed to fetch HTX ticker")]
+-        Fetch(#[from] crate::rest::FetchError),
+-        #[error("Invalid HTX ticker payload")]
+-        Parse(#[from] wire::Error),
+-    }
+-
+-    pub async fn new(
+-        params: Arc<HtxParams>,
+-    ) -> Result<BoxStream<'static, Result<wire::PriceUpdate, Infallible>>> {
+-        Ok(crate::rest::poll("HTX", params, fetch_rate))
+-    }
+-
+-    async fn fetch_rate(params: Arc<HtxParams>) -> Result<wire::PriceUpdate, PollError> {
+-        let (xmr_usdt, btc_usdt) = tokio::try_join!(
+-            fetch_ticker(&params, XMR_USDT_SYMBOL),
+-            fetch_ticker(&params, BTC_USDT_SYMBOL)
+-        )?;
+-
+-        Ok(wire::PriceUpdate::from_tickers(&xmr_usdt, &btc_usdt)?)
+-    }
+-
+-    async fn fetch_ticker(params: &HtxParams, symbol: &str) -> Result<wire::Ticker, PollError> {
+-        let request = params
+-            .client
+-            .get(params.rest_url.clone())
+-            .query(&[("symbol", symbol)]);
+-        let response: wire::TickerResponse = crate::rest::fetch_json(request).await?;
+-
+-        Ok(response.into_ticker()?)
+-    }
+-}
+-
+-pub mod wire {
+-    use rust_decimal::Decimal;
+-    use serde::Deserialize;
+-    use serde::de::IgnoredAny;
+-
+-    /// Raw response from `GET /market/detail/merged`.
+-    /// HTX reports a rejected request in the body, with a success HTTP status.
+-    #[derive(Debug, Deserialize)]
+-    pub struct TickerResponse {
+-        pub status: String,
+-        pub tick: Option<Ticker>,
+-        #[serde(rename = "err-code")]
+-        pub err_code: Option<String>,
+-        #[serde(rename = "err-msg")]
+-        pub err_msg: Option<String>,
+-    }
+-
+-    /// Best bid and best ask of one market, each as `[price, size]`.
+-    #[derive(Debug, Deserialize)]
+-    pub struct Ticker {
+-        pub bid: (Decimal, IgnoredAny),
+-        pub ask: (Decimal, IgnoredAny),
+-    }
+-
+-    #[derive(Clone, Debug, PartialEq)]
+-    pub struct PriceUpdate {
+-        pub ask: bitcoin::Amount,
+-    }
+-
+-    #[derive(Debug, thiserror::Error)]
+-    pub enum Error {
+-        #[error(
+-            "HTX rejected the request with status {status}: {} {}",
+-            code.as_deref().unwrap_or_default(),
+-            message.as_deref().unwrap_or_default()
+-        )]
+-        Rejected {
+-            status: String,
+-            code: Option<String>,
+-            message: Option<String>,
+-        },
+-        #[error("HTX sent no ticker")]
+-        TickerMissing,
+-        #[error("Failed to derive the XMR/BTC rate from HTX prices")]
+-        CrossRate(#[from] crate::cross_rate::Error),
+-    }
+-
+-    impl TickerResponse {
+-        const STATUS_OK: &'static str = "ok";
+-
+-        pub fn into_ticker(self) -> Result<Ticker, Error> {
+-            if self.status != Self::STATUS_OK {
+-                return Err(Error::Rejected {
+-                    status: self.status,
+-                    code: self.err_code,
+-                    message: self.err_msg,
+-                });
+-            }
+-
+-            self.tick.ok_or(Error::TickerMissing)
+-        }
+-    }
+-
+-    impl PriceUpdate {
+-        /// The BTC needed to buy 1 XMR through USDT.
+-        /// We sell BTC at the BTC/USDT bid and buy XMR at the XMR/USDT ask.
+-        pub fn from_tickers(xmr_usdt: &Ticker, btc_usdt: &Ticker) -> Result<Self, Error> {
+-            let (xmr_ask, _) = xmr_usdt.ask;
+-            let (btc_bid, _) = btc_usdt.bid;
+-
+-            let ask = crate::cross_rate::cross_rate(xmr_ask, btc_bid)?;
+-
+-            Ok(PriceUpdate { ask })
+-        }
+-    }
+-
+-    #[cfg(test)]
+-    mod tests {
+-        use super::*;
+-
+-        fn response(body: &str) -> TickerResponse {
+-            serde_json::from_str(body).unwrap()
+-        }
+-
+-        #[test]
+-        fn derives_xmr_btc_ask_from_usdt_markets() {
+-            let xmr_usdt = response(
+-                r#"{"ch":"market.xmrusdt.detail.merged","status":"ok","ts":1795870291521,"tick":{"id":215080877940,"version":215080877940,"open":438.35,"close":440.58,"low":396.07,"high":446.67,"amount":50023.81301087708,"vol":2.097931587265573E7,"count":54321,"bid":[440.05,0.01],"ask":[441.13,3.926]}}"#,
+-            )
+-            .into_ticker()
+-            .unwrap();
+-            let btc_usdt = response(
+-                r#"{"ch":"market.btcusdt.detail.merged","status":"ok","ts":1795870292236,"tick":{"id":391908504397,"version":391908504397,"open":61489.07,"close":59236.3,"low":58809.81,"high":61644.4,"amount":3522.7057963658413,"vol":2.1115740693514544E8,"count":16448,"bid":[59242.21,2.181583],"ask":[59242.22,0.689471]}}"#,
+-            )
+-            .into_ticker()
+-            .unwrap();
+-
+-            let update = PriceUpdate::from_tickers(&xmr_usdt, &btc_usdt).unwrap();
+-
+-            // 441.13 / 59242.21 = 0.00744621..., rounded up
+-            assert_eq!(update.ask.to_sat(), 744_622);
+-        }
+-
+-        #[test]
+-        fn reports_rejected_request() {
+-            let body = r#"{"ts":1795870278552,"status":"error","err-code":"invalid-parameter","err-msg":"invalid symbol"}"#;
+-
+-            let Err(Error::Rejected { code, message, .. }) = response(body).into_ticker() else {
+-                panic!("expected a rejected request");
+-            };
+-
+-            assert_eq!(code.as_deref(), Some("invalid-parameter"));
+-            assert_eq!(message.as_deref(), Some("invalid symbol"));
+-        }
+-
+-        #[test]
+-        fn rejects_ok_response_without_ticker() {
+-            assert!(matches!(
+-                response(r#"{"status":"ok"}"#).into_ticker(),
+-                Err(Error::TickerMissing)
+-            ));
+-        }
+-
+-        #[test]
+-        fn rejects_zero_xmr_ask() {
+-            let xmr_usdt = response(r#"{"status":"ok","tick":{"bid":[0,0],"ask":[0,0]}}"#)
+-                .into_ticker()
+-                .unwrap();
+-            let btc_usdt =
+-                response(r#"{"status":"ok","tick":{"bid":[59242.21,2.1],"ask":[59242.22,0.6]}}"#)
+-                    .into_ticker()
+-                    .unwrap();
+-
+-            assert!(matches!(
+-                PriceUpdate::from_tickers(&xmr_usdt, &btc_usdt),
+-                Err(Error::CrossRate(crate::cross_rate::Error::NonPositive(_)))
+-            ));
+-        }
+-    }
+-}
+diff --git a/swap-feed/src/hyperliquid.rs b/swap-feed/src/hyperliquid.rs
+deleted file mode 100644
+index 6df868f..0000000
+--- a/swap-feed/src/hyperliquid.rs
++++ /dev/null
+@@ -1,249 +0,0 @@
+-use anyhow::Result;
+-use url::Url;
+-
+-/// Connect to the Hyperliquid REST API and poll it for XMR/BTC rate updates.
+-///
+-/// Hyperliquid has no XMR/BTC market. The rate is the mark price of the XMR
+-/// perpetual divided by the oracle price of the BTC perpetual.
+-///
+-/// `rest_url` must point to the info endpoint (`/info`).
+-pub fn connect(rest_url: Url, client: reqwest::Client) -> Result<PriceUpdates> {
+-    crate::ticker::connect(
+-        "Hyperliquid",
+-        HyperliquidParams { rest_url, client },
+-        connection::new,
+-    )
+-}
+-
+-pub type PriceUpdates = crate::ticker::PriceUpdates<wire::PriceUpdate>;
+-pub type PriceUpdate = crate::ticker::PriceUpdate<wire::PriceUpdate>;
+-pub type Error = crate::ticker::Error;
+-
+-#[derive(Clone)]
+-pub struct HyperliquidParams {
+-    pub rest_url: Url,
+-    pub client: reqwest::Client,
+-}
+-
+-pub(crate) mod connection {
+-    use super::{HyperliquidParams, wire};
+-    use anyhow::Result;
+-    use futures::stream::BoxStream;
+-    use std::convert::Infallible;
+-    use std::sync::Arc;
+-
+-    #[derive(Debug, thiserror::Error)]
+-    pub enum PollError {
+-        #[error("Failed to fetch Hyperliquid prices")]
+-        Fetch(#[from] crate::rest::FetchError),
+-        #[error("Invalid Hyperliquid price payload")]
+-        Parse(#[from] wire::Error),
+-    }
+-
+-    pub async fn new(
+-        params: Arc<HyperliquidParams>,
+-    ) -> Result<BoxStream<'static, Result<wire::PriceUpdate, Infallible>>> {
+-        Ok(crate::rest::poll("Hyperliquid", params, fetch_rate))
+-    }
+-
+-    async fn fetch_rate(params: Arc<HyperliquidParams>) -> Result<wire::PriceUpdate, PollError> {
+-        let request = params
+-            .client
+-            .post(params.rest_url.clone())
+-            .json(&wire::InfoRequest::meta_and_asset_ctxs());
+-        let response: wire::MetaAndAssetCtxs = crate::rest::fetch_json(request).await?;
+-
+-        Ok(wire::PriceUpdate::try_from(response)?)
+-    }
+-}
+-
+-pub mod wire {
+-    use rust_decimal::Decimal;
+-    use serde::{Deserialize, Serialize};
+-
+-    const XMR_PERPETUAL: &str = "XMR";
+-    const BTC_PERPETUAL: &str = "BTC";
+-
+-    /// Body of `POST /info`.
+-    #[derive(Debug, Serialize)]
+-    pub struct InfoRequest {
+-        r#type: &'static str,
+-    }
+-
+-    impl InfoRequest {
+-        pub fn meta_and_asset_ctxs() -> Self {
+-            Self {
+-                r#type: "metaAndAssetCtxs",
+-            }
+-        }
+-    }
+-
+-    /// Response to the `metaAndAssetCtxs` request.
+-    /// The context at index `i` belongs to the perpetual at index `i` of the universe.
+-    #[derive(Debug, Deserialize)]
+-    pub struct MetaAndAssetCtxs(pub Meta, pub Vec<AssetCtx>);
+-
+-    #[derive(Debug, Deserialize)]
+-    pub struct Meta {
+-        pub universe: Vec<Perpetual>,
+-    }
+-
+-    #[derive(Debug, Deserialize)]
+-    pub struct Perpetual {
+-        pub name: String,
+-    }
+-
+-    /// Hyperliquid sends `null` for a price that a perpetual does not have.
+-    #[derive(Debug, Deserialize)]
+-    #[serde(rename_all = "camelCase")]
+-    pub struct AssetCtx {
+-        pub mark_px: Option<Decimal>,
+-        pub oracle_px: Option<Decimal>,
+-    }
+-
+-    #[derive(Clone, Debug, PartialEq)]
+-    pub struct PriceUpdate {
+-        pub ask: bitcoin::Amount,
+-    }
+-
+-    #[derive(Debug, thiserror::Error)]
+-    pub enum Error {
+-        #[error("Hyperliquid did not list the {0} perpetual")]
+-        PerpetualMissing(&'static str),
+-        #[error("Hyperliquid sent {asset_ctxs} asset contexts for {perpetuals} perpetuals")]
+-        AssetCtxCountMismatch {
+-            perpetuals: usize,
+-            asset_ctxs: usize,
+-        },
+-        #[error("Hyperliquid sent no mark price for the {0} perpetual")]
+-        MarkPriceMissing(&'static str),
+-        #[error("Hyperliquid sent no oracle price for the {0} perpetual")]
+-        OraclePriceMissing(&'static str),
+-        #[error("Failed to derive the XMR/BTC rate from Hyperliquid prices")]
+-        CrossRate(#[from] crate::cross_rate::Error),
+-    }
+-
+-    impl MetaAndAssetCtxs {
+-        fn asset_ctx(&self, name: &'static str) -> Result<&AssetCtx, Error> {
+-            let MetaAndAssetCtxs(meta, asset_ctxs) = self;
+-
+-            if meta.universe.len() != asset_ctxs.len() {
+-                return Err(Error::AssetCtxCountMismatch {
+-                    perpetuals: meta.universe.len(),
+-                    asset_ctxs: asset_ctxs.len(),
+-                });
+-            }
+-
+-            meta.universe
+-                .iter()
+-                .zip(asset_ctxs)
+-                .find(|(perpetual, _)| perpetual.name == name)
+-                .map(|(_, asset_ctx)| asset_ctx)
+-                .ok_or(Error::PerpetualMissing(name))
+-        }
+-    }
+-
+-    impl TryFrom<MetaAndAssetCtxs> for PriceUpdate {
+-        type Error = Error;
+-
+-        fn try_from(value: MetaAndAssetCtxs) -> Result<Self, Error> {
+-            let xmr_mark = value
+-                .asset_ctx(XMR_PERPETUAL)?
+-                .mark_px
+-                .ok_or(Error::MarkPriceMissing(XMR_PERPETUAL))?;
+-            let btc_oracle = value
+-                .asset_ctx(BTC_PERPETUAL)?
+-                .oracle_px
+-                .ok_or(Error::OraclePriceMissing(BTC_PERPETUAL))?;
+-
+-            let ask = crate::cross_rate::cross_rate(xmr_mark, btc_oracle)?;
+-
+-            Ok(PriceUpdate { ask })
+-        }
+-    }
+-
+-    #[cfg(test)]
+-    mod tests {
+-        use super::*;
+-
+-        const RESPONSE: &str = r#"[
+-            {"universe":[
+-                {"szDecimals":5,"name":"BTC","maxLeverage":40,"marginTableId":56},
+-                {"szDecimals":2,"name":"OLD","maxLeverage":3,"isDelisted":true},
+-                {"szDecimals":3,"name":"XMR","maxLeverage":5}
+-            ],"marginTables":[],"collateralToken":0},
+-            [
+-                {"funding":"-0.0000048526","oraclePx":"59221.9","markPx":"59189.9","midPx":"59189.5","impactPxs":["59189.0","59190.0"]},
+-                {"funding":"0.0","oraclePx":"1.0","markPx":null,"midPx":null,"impactPxs":null},
+-                {"funding":"-0.0004540407","oraclePx":"440.321","markPx":"440.35","midPx":"441.11","impactPxs":["440.806","441.329"]}
+-            ]
+-        ]"#;
+-
+-        #[test]
+-        fn derives_xmr_btc_ask_from_xmr_mark_and_btc_oracle() {
+-            let response: MetaAndAssetCtxs = serde_json::from_str(RESPONSE).unwrap();
+-            let update = PriceUpdate::try_from(response).unwrap();
+-
+-            // 440.35 / 59221.9 = 0.00743559..., rounded up
+-            assert_eq!(update.ask.to_sat(), 743_560);
+-        }
+-
+-        #[test]
+-        fn rejects_response_without_xmr_perpetual() {
+-            let response: MetaAndAssetCtxs =
+-                serde_json::from_str(&RESPONSE.replace("\"XMR\"", "\"XRP\"")).unwrap();
+-
+-            assert!(matches!(
+-                PriceUpdate::try_from(response),
+-                Err(Error::PerpetualMissing(XMR_PERPETUAL))
+-            ));
+-        }
+-
+-        #[test]
+-        fn rejects_response_with_fewer_asset_ctxs_than_perpetuals() {
+-            let MetaAndAssetCtxs(meta, mut asset_ctxs) = serde_json::from_str(RESPONSE).unwrap();
+-            asset_ctxs.pop();
+-
+-            assert!(matches!(
+-                PriceUpdate::try_from(MetaAndAssetCtxs(meta, asset_ctxs)),
+-                Err(Error::AssetCtxCountMismatch {
+-                    perpetuals: 3,
+-                    asset_ctxs: 2
+-                })
+-            ));
+-        }
+-
+-        #[test]
+-        fn rejects_missing_xmr_mark_price() {
+-            let response: MetaAndAssetCtxs =
+-                serde_json::from_str(&RESPONSE.replace("\"440.35\"", "null")).unwrap();
+-
+-            assert!(matches!(
+-                PriceUpdate::try_from(response),
+-                Err(Error::MarkPriceMissing(XMR_PERPETUAL))
+-            ));
+-        }
+-
+-        #[test]
+-        fn rejects_missing_btc_oracle_price() {
+-            let response: MetaAndAssetCtxs =
+-                serde_json::from_str(&RESPONSE.replace("\"59221.9\"", "null")).unwrap();
+-
+-            assert!(matches!(
+-                PriceUpdate::try_from(response),
+-                Err(Error::OraclePriceMissing(BTC_PERPETUAL))
+-            ));
+-        }
+-
+-        #[test]
+-        fn rejects_zero_xmr_mark_price() {
+-            let response: MetaAndAssetCtxs =
+-                serde_json::from_str(&RESPONSE.replace("\"440.35\"", "\"0.0\"")).unwrap();
+-
+-            assert!(matches!(
+-                PriceUpdate::try_from(response),
+-                Err(Error::CrossRate(crate::cross_rate::Error::NonPositive(_)))
+-            ));
+-        }
+-    }
+-}
+diff --git a/swap-feed/src/kraken.rs b/swap-feed/src/kraken.rs
+deleted file mode 100644
+index 1c210ba..0000000
+--- a/swap-feed/src/kraken.rs
++++ /dev/null
+@@ -1,245 +0,0 @@
+-use anyhow::{Context, Result};
+-use futures::{SinkExt, StreamExt, TryStreamExt};
+-use serde::Deserialize;
+-use std::convert::TryFrom;
+-use url::Url;
+-
+-/// Connect to Kraken websocket API for a constant stream of rate updates.
+-///
+-/// If the connection fails, it will automatically be re-established.
+-///
+-/// price_ticker_ws_url_kraken must point to a websocket server that follows the kraken
+-/// price ticker protocol
+-/// See: https://docs.kraken.com/websockets/
+-pub fn connect(price_ticker_ws_url_kraken: Url) -> Result<PriceUpdates> {
+-    crate::ticker::connect("Kraken", price_ticker_ws_url_kraken, connection::new)
+-}
+-
+-pub type PriceUpdates = crate::ticker::PriceUpdates<wire::PriceUpdate>;
+-pub type PriceUpdate = crate::ticker::PriceUpdate<wire::PriceUpdate>;
+-pub type Error = crate::ticker::Error;
+-
+-/// Kraken websocket connection module.
+-///
+-/// Responsible for establishing a connection to the Kraken websocket API and
+-/// transforming the received websocket frames into a stream of rate updates.
+-/// The connection may fail in which case it is simply terminated and the stream
+-/// ends.
+-mod connection {
+-    use super::*;
+-    use crate::kraken::wire;
+-    use futures::stream::BoxStream;
+-    use std::sync::Arc;
+-    use tokio_tungstenite::tungstenite;
+-
+-    pub async fn new(
+-        ws_url: Arc<Url>,
+-    ) -> Result<BoxStream<'static, Result<wire::PriceUpdate, Error>>> {
+-        let (mut rate_stream, _) = tokio_tungstenite::connect_async(&*ws_url)
+-            .await
+-            .context("Failed to connect to Kraken websocket API")?;
+-
+-        rate_stream
+-            .send(SUBSCRIBE_XMR_BTC_TICKER_PAYLOAD.into())
+-            .await?;
+-
+-        let stream = rate_stream.err_into().try_filter_map(parse_message).boxed();
+-
+-        Ok(stream)
+-    }
+-
+-    /// Parse a websocket message into a [`wire::PriceUpdate`].
+-    ///
+-    /// Messages which are not actually ticker updates are ignored and result in
+-    /// `None` being returned. In the context of a [`TryStream`], these will
+-    /// simply be filtered out.
+-    async fn parse_message(msg: tungstenite::Message) -> Result<Option<wire::PriceUpdate>, Error> {
+-        let msg = match msg {
+-            tungstenite::Message::Text(msg) => msg,
+-            tungstenite::Message::Close(close_frame) => {
+-                if let Some(tungstenite::protocol::CloseFrame { code, reason }) = close_frame {
+-                    tracing::error!(
+-                        "Kraken rate stream was closed with code {} and reason: {}",
+-                        code,
+-                        reason
+-                    );
+-                } else {
+-                    tracing::error!("Kraken rate stream was closed without code and reason");
+-                }
+-
+-                return Err(Error::ConnectionClosed);
+-            }
+-            msg => {
+-                tracing::trace!(
+-                    "Kraken rate stream returned non text message that will be ignored: {}",
+-                    msg
+-                );
+-
+-                return Ok(None);
+-            }
+-        };
+-
+-        let update = match serde_json::from_str::<wire::Event>(&msg) {
+-            Ok(wire::Event::SystemStatus) => {
+-                tracing::debug!("Connected to Kraken websocket API");
+-
+-                return Ok(None);
+-            }
+-            Ok(wire::Event::SubscriptionStatus) => {
+-                tracing::debug!("Subscribed to updates for ticker");
+-
+-                return Ok(None);
+-            }
+-            Ok(wire::Event::Heartbeat) => {
+-                return Ok(None);
+-            }
+-            // if the message is not an event, it is a ticker update or an unknown event
+-            Err(_) => match serde_json::from_str::<wire::PriceUpdate>(&msg) {
+-                Ok(ticker) => ticker,
+-                Err(error) => {
+-                    tracing::warn!(%msg, "Failed to deserialize message as ticker update. Error {:#}", error);
+-                    return Ok(None);
+-                }
+-            },
+-        };
+-
+-        Ok(Some(update))
+-    }
+-
+-    #[derive(Debug, thiserror::Error)]
+-    pub enum Error {
+-        #[error("The Kraken server closed the websocket connection")]
+-        ConnectionClosed,
+-        #[error("Failed to read message from websocket stream")]
+-        WebSocket(#[from] tungstenite::Error),
+-        #[error("Failed to parse rate from websocket message")]
+-        Parse(#[from] wire::Error),
+-    }
+-
+-    const SUBSCRIBE_XMR_BTC_TICKER_PAYLOAD: &str = r#"
+-    { "event": "subscribe",
+-      "pair": [ "XMR/XBT" ],
+-      "subscription": {
+-        "name": "ticker"
+-      }
+-    }"#;
+-}
+-
+-/// Kraken websocket API wire module.
+-///
+-/// Responsible for parsing websocket text messages to events and rate updates.
+-pub mod wire {
+-    use super::*;
+-    use bitcoin::amount::ParseAmountError;
+-    use serde_json::Value;
+-
+-    #[derive(Debug, Deserialize, PartialEq, Eq)]
+-    #[serde(tag = "event")]
+-    pub enum Event {
+-        #[serde(rename = "systemStatus")]
+-        SystemStatus,
+-        #[serde(rename = "heartbeat")]
+-        Heartbeat,
+-        #[serde(rename = "subscriptionStatus")]
+-        SubscriptionStatus,
+-    }
+-
+-    #[derive(Clone, Debug, thiserror::Error)]
+-    pub enum Error {
+-        #[error("Data field is missing")]
+-        DataFieldMissing,
+-        #[error("Ask Rate Element is of unexpected type")]
+-        UnexpectedAskRateElementType,
+-        #[error("Ask Rate Element is missing")]
+-        MissingAskRateElementType,
+-        #[error("Failed to parse Bitcoin amount")]
+-        BitcoinParseAmount(#[from] ParseAmountError),
+-    }
+-
+-    /// Represents an update within the price ticker.
+-    #[derive(Clone, Debug, Deserialize)]
+-    #[serde(try_from = "TickerUpdate")]
+-    pub struct PriceUpdate {
+-        pub ask: bitcoin::Amount,
+-    }
+-
+-    #[derive(Debug, Deserialize)]
+-    #[serde(transparent)]
+-    pub struct TickerUpdate(Vec<TickerField>);
+-
+-    #[allow(unused)]
+-    #[derive(Debug, Deserialize)]
+-    #[serde(untagged)]
+-    pub enum TickerField {
+-        Data(TickerData),
+-        Metadata(Value),
+-    }
+-
+-    #[derive(Debug, Deserialize)]
+-    pub struct TickerData {
+-        #[serde(rename = "a")]
+-        ask: Vec<RateElement>,
+-    }
+-
+-    #[allow(unused)]
+-    #[derive(Debug, Deserialize)]
+-    #[serde(untagged)]
+-    pub enum RateElement {
+-        Text(String),
+-        Number(u64),
+-    }
+-
+-    impl TryFrom<TickerUpdate> for PriceUpdate {
+-        type Error = Error;
+-
+-        fn try_from(value: TickerUpdate) -> Result<Self, Error> {
+-            let data = value
+-                .0
+-                .iter()
+-                .find_map(|field| match field {
+-                    TickerField::Data(data) => Some(data),
+-                    TickerField::Metadata(_) => None,
+-                })
+-                .ok_or(Error::DataFieldMissing)?;
+-            let ask = data.ask.first().ok_or(Error::MissingAskRateElementType)?;
+-            let ask = match ask {
+-                RateElement::Text(ask) => {
+-                    bitcoin::Amount::from_str_in(ask, ::bitcoin::Denomination::Bitcoin)?
+-                }
+-                _ => return Err(Error::UnexpectedAskRateElementType),
+-            };
+-
+-            Ok(PriceUpdate { ask })
+-        }
+-    }
+-
+-    #[cfg(test)]
+-    mod tests {
+-        use super::*;
+-
+-        #[test]
+-        fn can_deserialize_system_status_event() {
+-            let event = r#"{"connectionID":14859574189081089471,"event":"systemStatus","status":"online","version":"1.8.1"}"#;
+-
+-            let event = serde_json::from_str::<Event>(event).unwrap();
+-
+-            assert_eq!(event, Event::SystemStatus)
+-        }
+-
+-        #[test]
+-        fn can_deserialize_subscription_status_event() {
+-            let event = r#"{"channelID":980,"channelName":"ticker","event":"subscriptionStatus","pair":"XMR/XBT","status":"subscribed","subscription":{"name":"ticker"}}"#;
+-
+-            let event = serde_json::from_str::<Event>(event).unwrap();
+-
+-            assert_eq!(event, Event::SubscriptionStatus)
+-        }
+-
+-        #[test]
+-        fn deserialize_ticker_update() {
+-            let message = r#"[980,{"a":["0.00440700",7,"7.35318535"],"b":["0.00440200",7,"7.57416678"],"c":["0.00440700","0.22579000"],"v":["273.75489000","4049.91233351"],"p":["0.00446205","0.00441699"],"t":[123,1310],"l":["0.00439400","0.00429900"],"h":["0.00450000","0.00450000"],"o":["0.00449100","0.00433700"]},"ticker","XMR/XBT"]"#;
+-
+-            let _ = serde_json::from_str::<TickerUpdate>(message).unwrap();
+-        }
+-    }
+-}
+diff --git a/swap-feed/src/lib.rs b/swap-feed/src/lib.rs
+index a9ba4f8..05cc823 100644
+--- a/swap-feed/src/lib.rs
++++ b/swap-feed/src/lib.rs
+@@ -1,45 +1,5 @@
+-pub mod bitfinex;
+-pub mod exolix;
+-pub mod htx;
+-pub mod hyperliquid;
+-pub mod kraken;
+ pub mod rate;
+ pub mod traits;
+ 
+-// Re-exports for convenience
+-pub use kraken::{Error as KrakenError, PriceUpdates, connect};
+ pub use rate::{ExchangeRate, FixedRate, Rate};
+ pub use traits::LatestRate;
+-
+-mod cross_rate;
+-mod rest;
+-mod ticker;
+-
+-// Core functions
+-pub fn connect_kraken(url: url::Url) -> anyhow::Result<kraken::PriceUpdates> {
+-    kraken::connect(url)
+-}
+-
+-pub fn connect_bitfinex(url: url::Url) -> anyhow::Result<bitfinex::PriceUpdates> {
+-    bitfinex::connect(url)
+-}
+-
+-pub fn connect_exolix(
+-    url: url::Url,
+-    api_key: String,
+-    poll_interval: std::time::Duration,
+-    client: reqwest::Client,
+-) -> anyhow::Result<exolix::PriceUpdates> {
+-    exolix::connect(url, api_key, poll_interval, client)
+-}
+-
+-pub fn connect_htx(url: url::Url, client: reqwest::Client) -> anyhow::Result<htx::PriceUpdates> {
+-    htx::connect(url, client)
+-}
+-
+-pub fn connect_hyperliquid(
+-    url: url::Url,
+-    client: reqwest::Client,
+-) -> anyhow::Result<hyperliquid::PriceUpdates> {
+-    hyperliquid::connect(url, client)
+-}
+diff --git a/swap-feed/src/rate.rs b/swap-feed/src/rate.rs
+index e3f6672..a673e01 100644
+--- a/swap-feed/src/rate.rs
++++ b/swap-feed/src/rate.rs
+@@ -3,7 +3,7 @@ use rust_decimal::Decimal;
+ use rust_decimal::prelude::ToPrimitive;
+ use std::convert::Infallible;
+ use std::fmt::{Debug, Display, Formatter};
+-use std::time::{Duration, Instant};
++use std::time::{Duration, SystemTime, UNIX_EPOCH};
+ 
+ /// Represents the rate at which we are willing to trade 1 XMR.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -109,199 +109,126 @@ impl crate::traits::LatestRate for FixedRate {
+     }
+ }
+ 
+-/// Produces [`Rate`]s based on [`PriceUpdate`]s from any combination of
+-/// kraken, bitfinex, exolix, htx, and hyperliquid feeds plus a configured spread.
+-///
+-/// Each feed is optional; at least one must be enabled (enforced at
+-/// construction).
+-#[derive(Debug, Clone)]
++use std::io::Read;
++use std::path::PathBuf;
++use std::sync::{Arc, RwLock};
++
++#[derive(Clone, Copy, Debug, serde::Deserialize)]
++struct Snapshot {
++    sats_per_xmr: u64,
++    observed_at: u64,
++}
++
++#[derive(Clone, Debug)]
++enum Source {
++    File(PathBuf),
++    Web(Arc<RwLock<Option<Snapshot>>>),
++}
++
++#[derive(Clone, Debug)]
+ pub struct ExchangeRate {
+-    ask_spread: Decimal,
+-    kraken_price_updates: Option<crate::kraken::PriceUpdates>,
+-    bitfinex_price_updates: Option<crate::bitfinex::PriceUpdates>,
+-    exolix_price_updates: Option<crate::exolix::PriceUpdates>,
+-    htx_price_updates: Option<crate::htx::PriceUpdates>,
+-    hyperliquid_price_updates: Option<crate::hyperliquid::PriceUpdates>,
+-    validity_duration: Duration,
++    source: Source,
++    spread: Decimal,
++    validity_secs: u64,
+ }
+ 
+-#[derive(Debug, thiserror::Error)]
+-#[error("At least one price feed must be enabled")]
+-pub struct NoPriceFeedEnabled;
++const MAX_BYTES: usize = 4096;
+ 
+ impl ExchangeRate {
+     pub fn new(
+-        ask_spread: Decimal,
+-        kraken_price_updates: Option<crate::kraken::PriceUpdates>,
+-        bitfinex_price_updates: Option<crate::bitfinex::PriceUpdates>,
+-        exolix_price_updates: Option<crate::exolix::PriceUpdates>,
+-        htx_price_updates: Option<crate::htx::PriceUpdates>,
+-        hyperliquid_price_updates: Option<crate::hyperliquid::PriceUpdates>,
+-        validity_duration: Duration,
+-    ) -> Result<Self, NoPriceFeedEnabled> {
+-        if kraken_price_updates.is_none()
+-            && bitfinex_price_updates.is_none()
+-            && exolix_price_updates.is_none()
+-            && htx_price_updates.is_none()
+-            && hyperliquid_price_updates.is_none()
+-        {
+-            return Err(NoPriceFeedEnabled);
+-        }
++        spread: Decimal,
++        file: PathBuf,
++        url: Option<url::Url>,
++        validity_secs: u64,
++    ) -> Result<Self> {
++        let source = if let Some(url) = url {
++            let client = reqwest::Client::builder()
++                .timeout(Duration::from_secs(10))
++                .redirect(reqwest::redirect::Policy::none())
++                .build()?;
++            let cache = Arc::new(RwLock::new(None));
++            let publisher = Arc::clone(&cache);
++            tokio::spawn(async move {
++                loop {
++                    match fetch_price(&client, &url).await {
++                        Ok(price) => {
++                            *publisher.write().expect("price cache poisoned") = Some(price)
++                        }
++                        Err(_) => tracing::warn!("Failed to read get_price_url"),
++                    }
++                    tokio::time::sleep(Duration::from_secs(30)).await;
++                }
++            });
++            Source::Web(cache)
++        } else {
++            Source::File(file)
++        };
+         Ok(Self {
+-            ask_spread,
+-            kraken_price_updates,
+-            bitfinex_price_updates,
+-            exolix_price_updates,
+-            htx_price_updates,
+-            hyperliquid_price_updates,
+-            validity_duration,
++            source,
++            spread,
++            validity_secs,
+         })
+     }
+ }
+ 
+-#[derive(PartialEq, Clone, Debug, thiserror::Error)]
+-pub enum Error {
+-    #[error(
+-        "All enabled exchanges failed (Kraken: {}, Bitfinex: {}, Exolix: {}, HTX: {}, Hyperliquid: {})",
+-        format_feed_error(kraken),
+-        format_feed_error(bitfinex),
+-        format_feed_error(exolix),
+-        format_feed_error(htx),
+-        format_feed_error(hyperliquid)
+-    )]
+-    AllExchanges {
+-        kraken: Option<crate::kraken::Error>,
+-        bitfinex: Option<crate::bitfinex::Error>,
+-        exolix: Option<crate::exolix::Error>,
+-        htx: Option<crate::htx::Error>,
+-        hyperliquid: Option<crate::hyperliquid::Error>,
+-    },
+-    #[error("All exchange data is stale beyond the configured validity window")]
+-    AllStaleData,
+-    #[error("Exchanges disagree by more than 10%")]
+-    SpreadTooWide,
+-}
+-
+-fn format_feed_error<E: std::fmt::Display>(err: &Option<E>) -> String {
+-    match err {
+-        Some(e) => e.to_string(),
+-        None => "disabled".to_string(),
++async fn fetch_price(client: &reqwest::Client, url: &url::Url) -> Result<Snapshot> {
++    let mut response = client.get(url.clone()).send().await?;
++    anyhow::ensure!(
++        response.status().is_success(),
++        "Price endpoint returned an error"
++    );
++    let mut body = Vec::new();
++    while let Some(chunk) = response.chunk().await? {
++        anyhow::ensure!(
++            body.len() + chunk.len() <= MAX_BYTES,
++            "Price response too large"
++        );
++        body.extend_from_slice(&chunk);
+     }
++    Ok(serde_json::from_slice(&body)?)
+ }
+ 
+-const MAX_INTEREXCHANGE_SPREAD: Decimal = Decimal::from_parts(1, 0, 0, false, 1); // 10%
++#[derive(Debug, thiserror::Error)]
++#[error("No valid price snapshot available: {0}")]
++pub struct PriceError(String);
+ 
+ impl crate::traits::LatestRate for ExchangeRate {
+-    type Error = Error;
+-
+-    fn latest_rate(&mut self) -> Result<Rate, Self::Error> {
+-        let kraken_update = self
+-            .kraken_price_updates
+-            .as_mut()
+-            .map(|feed| feed.latest_update());
+-        let bitfinex_update = self
+-            .bitfinex_price_updates
+-            .as_mut()
+-            .map(|feed| feed.latest_update());
+-        let exolix_update = self
+-            .exolix_price_updates
+-            .as_mut()
+-            .map(|feed| feed.latest_update());
+-        let htx_update = self
+-            .htx_price_updates
+-            .as_mut()
+-            .map(|feed| feed.latest_update());
+-        let hyperliquid_update = self
+-            .hyperliquid_price_updates
+-            .as_mut()
+-            .map(|feed| feed.latest_update());
+-        average_ask(
+-            kraken_update,
+-            bitfinex_update,
+-            exolix_update,
+-            htx_update,
+-            hyperliquid_update,
+-            self.validity_duration,
+-        )
+-        .map(|average_ask| Rate::new(average_ask, self.ask_spread))
+-    }
+-}
+-
+-fn average_ask(
+-    kraken_update: Option<crate::kraken::PriceUpdate>,
+-    bitfinex_update: Option<crate::bitfinex::PriceUpdate>,
+-    exolix_update: Option<crate::exolix::PriceUpdate>,
+-    htx_update: Option<crate::htx::PriceUpdate>,
+-    hyperliquid_update: Option<crate::hyperliquid::PriceUpdate>,
+-    validity_duration: Duration,
+-) -> Result<bitcoin::Amount, Error> {
+-    let enabled_sources = usize::from(kraken_update.is_some())
+-        + usize::from(bitfinex_update.is_some())
+-        + usize::from(exolix_update.is_some())
+-        + usize::from(htx_update.is_some())
+-        + usize::from(hyperliquid_update.is_some());
+-
+-    fn feed_failed<T, E>(u: &Option<Result<T, E>>) -> bool {
+-        u.as_ref().map(|r| r.is_err()).unwrap_or(true)
+-    }
+-    let all_failed = feed_failed(&kraken_update)
+-        && feed_failed(&bitfinex_update)
+-        && feed_failed(&exolix_update)
+-        && feed_failed(&htx_update)
+-        && feed_failed(&hyperliquid_update);
+-    if all_failed {
+-        return Err(Error::AllExchanges {
+-            kraken: kraken_update.map(|u| u.unwrap_err()),
+-            bitfinex: bitfinex_update.map(|u| u.unwrap_err()),
+-            exolix: exolix_update.map(|u| u.unwrap_err()),
+-            htx: htx_update.map(|u| u.unwrap_err()),
+-            hyperliquid: hyperliquid_update.map(|u| u.unwrap_err()),
+-        });
+-    }
+-
+-    let now = Instant::now();
+-    let kraken_update = kraken_update.map(|u| u.map(|(ts, u)| (now - ts, u.ask)));
+-    let bitfinex_update = bitfinex_update.map(|u| u.map(|(ts, u)| (now - ts, u.ask)));
+-    let exolix_update = exolix_update.map(|u| u.map(|(ts, u)| (now - ts, u.ask)));
+-    let htx_update = htx_update.map(|u| u.map(|(ts, u)| (now - ts, u.ask)));
+-    let hyperliquid_update = hyperliquid_update.map(|u| u.map(|(ts, u)| (now - ts, u.ask)));
+-    let asks: Vec<_> = [
+-        kraken_update.as_ref().and_then(|u| u.as_ref().ok()),
+-        bitfinex_update.as_ref().and_then(|u| u.as_ref().ok()),
+-        exolix_update.as_ref().and_then(|u| u.as_ref().ok()),
+-        htx_update.as_ref().and_then(|u| u.as_ref().ok()),
+-        hyperliquid_update.as_ref().and_then(|u| u.as_ref().ok()),
+-    ]
+-    .into_iter()
+-    .flatten()
+-    .filter(|(age, _)| *age <= validity_duration)
+-    .map(|(_, ask)| ask)
+-    .copied()
+-    .collect();
+-    if asks.is_empty() {
+-        return Err(Error::AllStaleData);
+-    }
+-    let degraded = asks.len() < enabled_sources;
+-
+-    let average_ask = asks.iter().copied().sum::<bitcoin::Amount>() / (asks.len() as u64);
+-    let min_ask = asks.iter().min().expect(">0 asks");
+-    let max_ask = asks.iter().max().expect(">0 asks");
+-    assert!(*max_ask >= *min_ask, "bitcoin::Amount violates Ord");
+-
+-    let spread = *max_ask - *min_ask;
+-    if degraded {
+-        tracing::warn!(?kraken_update, ?bitfinex_update, ?exolix_update, ?htx_update, ?hyperliquid_update, %average_ask, %spread, %degraded, "Computing latest XMR/BTC rate");
+-    } else {
+-        tracing::debug!(?kraken_update, ?bitfinex_update, ?exolix_update, ?htx_update, ?hyperliquid_update, %average_ask, %spread, %degraded, "Computing latest XMR/BTC rate");
+-    }
+-
+-    if Decimal::from(spread.to_sat())
+-        > Decimal::from(average_ask.to_sat()) * MAX_INTEREXCHANGE_SPREAD
+-    {
+-        return Err(Error::SpreadTooWide);
++    type Error = PriceError;
++
++    fn latest_rate(&mut self) -> Result<Rate, PriceError> {
++        let sample = match &self.source {
++            Source::File(path) => {
++                let file = std::fs::File::open(path).map_err(|e| PriceError(e.to_string()))?;
++                let mut bytes = Vec::new();
++                file.take(MAX_BYTES as u64 + 1)
++                    .read_to_end(&mut bytes)
++                    .map_err(|e| PriceError(e.to_string()))?;
++                if bytes.len() > MAX_BYTES {
++                    return Err(PriceError("file too large".into()));
++                }
++                serde_json::from_slice(&bytes).map_err(|e| PriceError(e.to_string()))?
++            }
++            Source::Web(cache) => cache
++                .read()
++                .expect("price cache poisoned")
++                .ok_or_else(|| PriceError("waiting for web price".into()))?,
++        };
++        let now = SystemTime::now()
++            .duration_since(UNIX_EPOCH)
++            .map_err(|e| PriceError(e.to_string()))?
++            .as_secs();
++        if sample.observed_at == 0
++            || now
++                .checked_sub(sample.observed_at)
++                .is_none_or(|age| age > self.validity_secs)
++            || !(1..100_000_000).contains(&sample.sats_per_xmr)
++        {
++            return Err(PriceError("expired or invalid sample".into()));
++        }
++        let ask = bitcoin::Amount::from_sat(sample.sats_per_xmr);
++        tracing::debug!(average_ask = %ask, "Read XMR/BTC price");
++        Ok(Rate::new(ask, self.spread))
+     }
+-
+-    Ok(average_ask)
+ }
+ 
+ #[cfg(test)]
+@@ -310,7 +237,6 @@ mod tests {
+ 
+     const TWO_PERCENT: Decimal = Decimal::from_parts(2, 0, 0, false, 2);
+     const ONE: Decimal = Decimal::from_parts(1, 0, 0, false, 0);
+-    const TEST_VALIDITY: Duration = Duration::from_secs(10 * 60);
+ 
+     #[test]
+     fn sell_quote() {
+@@ -358,458 +284,72 @@ mod tests {
+         // to two percent
+     }
+ 
+-    mod average_ask {
+-        use super::*;
+-
+-        #[test]
+-        fn normal() {
+-            let now = Instant::now();
+-            let kraken_update = Ok((
+-                now,
+-                crate::kraken::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(0.95).unwrap(),
+-                },
+-            ));
+-            let bitfinex_update = Ok((
+-                now,
+-                crate::bitfinex::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(1.05).unwrap(),
+-                },
+-            ));
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    None,
+-                    None,
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Ok(bitcoin::Amount::ONE_BTC)
+-            );
+-        }
+-
+-        #[test]
+-        fn err1() {
+-            let now = Instant::now();
+-            let kraken_update = Ok((
+-                now,
+-                crate::kraken::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(1.00).unwrap(),
+-                },
+-            ));
+-            let bitfinex_update = Err(crate::bitfinex::Error::NotYetAvailable);
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    None,
+-                    None,
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Ok(bitcoin::Amount::ONE_BTC)
+-            );
+-        }
+-
+-        #[test]
+-        fn err2() {
+-            let now = Instant::now();
+-            let kraken_update = Err(crate::kraken::Error::NotYetAvailable);
+-            let bitfinex_update = Ok((
+-                now,
+-                crate::bitfinex::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(1.00).unwrap(),
+-                },
+-            ));
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    None,
+-                    None,
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Ok(bitcoin::Amount::ONE_BTC)
+-            );
+-        }
+-
+-        #[test]
+-        fn err3() {
+-            let kraken_update = Err(crate::kraken::Error::NotYetAvailable);
+-            let bitfinex_update = Err(crate::bitfinex::Error::NotYetAvailable);
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    None,
+-                    None,
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Err(Error::AllExchanges {
+-                    kraken: Some(crate::kraken::Error::NotYetAvailable),
+-                    bitfinex: Some(crate::bitfinex::Error::NotYetAvailable),
+-                    exolix: None,
+-                    htx: None,
+-                    hyperliquid: None,
+-                })
+-            );
+-        }
+-
+-        #[test]
+-        fn spread_too_wide() {
+-            let now = Instant::now();
+-            let kraken_update = Ok((
+-                now,
+-                crate::kraken::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(0.85).unwrap(),
+-                },
+-            ));
+-            let bitfinex_update = Ok((
+-                now,
+-                crate::bitfinex::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(1.00).unwrap(),
+-                },
+-            ));
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    None,
+-                    None,
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Err(Error::SpreadTooWide)
+-            );
+-        }
+-
+-        #[test]
+-        fn old() {
+-            let now = Instant::now();
+-            let old = Instant::now() - TEST_VALIDITY - Duration::from_secs(1);
+-            let kraken_update = Ok((
+-                now,
+-                crate::kraken::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(1.00).unwrap(),
+-                },
+-            ));
+-            let bitfinex_update = Ok((
+-                old,
+-                crate::bitfinex::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(200.00).unwrap(),
+-                },
+-            ));
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    None,
+-                    None,
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Ok(bitcoin::Amount::ONE_BTC)
+-            );
+-        }
+-
+-        #[test]
+-        fn old_err() {
+-            let now = Instant::now();
+-            let old = Instant::now() - TEST_VALIDITY - Duration::from_secs(1);
+-            let kraken_update = Err(crate::kraken::Error::NotYetAvailable);
+-            let bitfinex_update = Ok((
+-                old,
+-                crate::bitfinex::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(200.00).unwrap(),
+-                },
+-            ));
+-            let exolix_update = Ok((
+-                now,
+-                crate::exolix::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(1.00).unwrap(),
+-                },
+-            ));
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    Some(exolix_update),
+-                    None,
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Ok(bitcoin::Amount::ONE_BTC)
+-            );
+-        }
+-
+-        #[test]
+-        fn with_exolix() {
+-            let now = Instant::now();
+-            let kraken_update = Ok((
+-                now,
+-                crate::kraken::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(0.95).unwrap(),
+-                },
+-            ));
+-            let bitfinex_update = Ok((
+-                now,
+-                crate::bitfinex::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(1.00).unwrap(),
+-                },
+-            ));
+-            let exolix_update = Some(Ok((
+-                now,
+-                crate::exolix::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(1.05).unwrap(),
+-                },
+-            )));
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    exolix_update,
+-                    None,
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Ok(bitcoin::Amount::ONE_BTC)
+-            );
+-        }
+-
+-        #[test]
+-        fn with_exolix_configured_but_failing() {
+-            let now = Instant::now();
+-            let kraken_update = Ok((
+-                now,
+-                crate::kraken::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(0.95).unwrap(),
+-                },
+-            ));
+-            let bitfinex_update = Ok((
+-                now,
+-                crate::bitfinex::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(1.05).unwrap(),
+-                },
+-            ));
+-            // Exolix is configured but currently unavailable. We should
+-            // still produce the average of the working feeds rather than
+-            // erroring out.
+-            let exolix_update = Some(Err(crate::exolix::Error::NotYetAvailable));
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    exolix_update,
+-                    None,
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Ok(bitcoin::Amount::ONE_BTC)
+-            );
+-        }
+-
+-        #[test]
+-        fn all_three_sources_failing_includes_exolix_in_error() {
+-            let kraken_update = Err(crate::kraken::Error::NotYetAvailable);
+-            let bitfinex_update = Err(crate::bitfinex::Error::NotYetAvailable);
+-            let exolix_update = Some(Err(crate::exolix::Error::NotYetAvailable));
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    exolix_update,
+-                    None,
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Err(Error::AllExchanges {
+-                    kraken: Some(crate::kraken::Error::NotYetAvailable),
+-                    bitfinex: Some(crate::bitfinex::Error::NotYetAvailable),
+-                    exolix: Some(crate::exolix::Error::NotYetAvailable),
+-                    htx: None,
+-                    hyperliquid: None,
+-                })
+-            );
+-        }
+-
+-        #[test]
+-        fn with_htx() {
+-            let now = Instant::now();
+-            let kraken_update = Ok((
+-                now,
+-                crate::kraken::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(0.95).unwrap(),
+-                },
+-            ));
+-            let htx_update = Ok((
+-                now,
+-                crate::htx::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(1.05).unwrap(),
+-                },
+-            ));
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    None,
+-                    None,
+-                    Some(htx_update),
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Ok(bitcoin::Amount::ONE_BTC)
+-            );
+-        }
+-
+-        #[test]
+-        fn with_hyperliquid() {
+-            let now = Instant::now();
+-            let kraken_update = Ok((
+-                now,
+-                crate::kraken::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(0.95).unwrap(),
+-                },
+-            ));
+-            let hyperliquid_update = Ok((
+-                now,
+-                crate::hyperliquid::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(1.05).unwrap(),
+-                },
+-            ));
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    None,
+-                    None,
+-                    None,
+-                    Some(hyperliquid_update),
+-                    TEST_VALIDITY
+-                ),
+-                Ok(bitcoin::Amount::ONE_BTC)
+-            );
+-        }
+-
+-        #[test]
+-        fn htx_only_all_others_failed() {
+-            let now = Instant::now();
+-            let kraken_update = Err(crate::kraken::Error::NotYetAvailable);
+-            let bitfinex_update = Err(crate::bitfinex::Error::NotYetAvailable);
+-            let htx_update = Ok((
+-                now,
+-                crate::htx::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::ONE_BTC,
+-                },
+-            ));
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    None,
+-                    Some(htx_update),
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Ok(bitcoin::Amount::ONE_BTC)
+-            );
+-        }
+-
+-        #[test]
+-        fn hyperliquid_only_all_others_failed() {
+-            let now = Instant::now();
+-            let kraken_update = Err(crate::kraken::Error::NotYetAvailable);
+-            let bitfinex_update = Err(crate::bitfinex::Error::NotYetAvailable);
+-            let hyperliquid_update = Ok((
+-                now,
+-                crate::hyperliquid::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::ONE_BTC,
+-                },
+-            ));
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    None,
+-                    None,
+-                    Some(hyperliquid_update),
+-                    TEST_VALIDITY
+-                ),
+-                Ok(bitcoin::Amount::ONE_BTC)
+-            );
+-        }
+-
+-        #[test]
+-        fn all_five_sources_failing_are_all_in_error() {
+-            assert_eq!(
+-                average_ask(
+-                    Some(Err(crate::kraken::Error::NotYetAvailable)),
+-                    Some(Err(crate::bitfinex::Error::NotYetAvailable)),
+-                    Some(Err(crate::exolix::Error::NotYetAvailable)),
+-                    Some(Err(crate::htx::Error::NotYetAvailable)),
+-                    Some(Err(crate::hyperliquid::Error::NotYetAvailable)),
+-                    TEST_VALIDITY
+-                ),
+-                Err(Error::AllExchanges {
+-                    kraken: Some(crate::kraken::Error::NotYetAvailable),
+-                    bitfinex: Some(crate::bitfinex::Error::NotYetAvailable),
+-                    exolix: Some(crate::exolix::Error::NotYetAvailable),
+-                    htx: Some(crate::htx::Error::NotYetAvailable),
+-                    hyperliquid: Some(crate::hyperliquid::Error::NotYetAvailable),
+-                })
+-            );
+-        }
+-
+-        #[test]
+-        fn exolix_only_all_others_failed() {
+-            let now = Instant::now();
+-            let kraken_update = Err(crate::kraken::Error::NotYetAvailable);
+-            let bitfinex_update = Err(crate::bitfinex::Error::NotYetAvailable);
+-            let exolix_update = Some(Ok((
+-                now,
+-                crate::exolix::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::ONE_BTC,
+-                },
+-            )));
++    #[test]
++    fn quotes_require_a_fresh_local_sample() {
++        use crate::LatestRate;
++        let file = std::env::temp_dir().join(format!("asb-price-test-{}", std::process::id()));
++        let mut rate = ExchangeRate::new(TWO_PERCENT, file.clone(), None, 60).unwrap();
++        let now = SystemTime::now()
++            .duration_since(UNIX_EPOCH)
++            .unwrap()
++            .as_secs();
++        for (ts, sats, expected) in [
++            (now, 100, Some(102)),
++            (now - 61, 100, None),
++            (now + 3600, 100, None),
++            (now, 0, None),
++        ] {
++            std::fs::write(
++                &file,
++                serde_json::json!({"observed_at": ts, "sats_per_xmr": sats}).to_string(),
++            )
++            .unwrap();
+             assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    exolix_update,
+-                    None,
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Ok(bitcoin::Amount::ONE_BTC)
++                rate.latest_rate().ok().map(|r| r.ask().unwrap().to_sat()),
++                expected
+             );
+         }
++        std::fs::remove_file(file).unwrap();
++        assert!(rate.latest_rate().is_err());
++    }
+ 
+-        #[test]
+-        fn old_and_dry() {
+-            let old = Instant::now() - TEST_VALIDITY - Duration::from_secs(1);
+-            let kraken_update = Ok((
+-                old,
+-                crate::kraken::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(0.95).unwrap(),
+-                },
+-            ));
+-            let bitfinex_update = Ok((
+-                old,
+-                crate::bitfinex::wire::PriceUpdate {
+-                    ask: bitcoin::Amount::from_btc(1.00).unwrap(),
+-                },
+-            ));
+-            assert_eq!(
+-                average_ask(
+-                    Some(kraken_update),
+-                    Some(bitfinex_update),
+-                    None,
+-                    None,
+-                    None,
+-                    TEST_VALIDITY
+-                ),
+-                Err(Error::AllStaleData)
+-            );
+-        }
++    #[tokio::test]
++    async fn web_override_works_without_a_file() {
++        use crate::LatestRate;
++        use std::io::Write;
++        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
++        let url = format!("http://{}/price", listener.local_addr().unwrap())
++            .parse()
++            .unwrap();
++        let server = std::thread::spawn(move || {
++            let (mut socket, _) = listener.accept().unwrap();
++            let mut request = [0u8; 1024];
++            socket.read(&mut request).unwrap();
++            let ts = SystemTime::now()
++                .duration_since(UNIX_EPOCH)
++                .unwrap()
++                .as_secs();
++            let body = serde_json::json!({"observed_at": ts, "sats_per_xmr": 12345}).to_string();
++            write!(
++                socket,
++                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
++                body.len(),
++                body
++            )
++            .unwrap();
++        });
++        let mut rate = ExchangeRate::new(ZERO_SPREAD, PathBuf::new(), Some(url), 60).unwrap();
++        tokio::time::timeout(Duration::from_secs(5), async {
++            loop {
++                if let Ok(r) = rate.latest_rate() {
++                    assert_eq!(r.ask().unwrap().to_sat(), 12345);
++                    break;
++                }
++                tokio::time::sleep(Duration::from_millis(10)).await;
++            }
++        })
++        .await
++        .unwrap();
++        server.join().unwrap();
+     }
+ }
+diff --git a/swap-feed/src/rest.rs b/swap-feed/src/rest.rs
+deleted file mode 100644
+index 40d9126..0000000
+--- a/swap-feed/src/rest.rs
++++ /dev/null
+@@ -1,135 +0,0 @@
+-//! Shared parts of the price sources that poll a REST API.
+-
+-use futures::StreamExt;
+-use futures::stream::{self, BoxStream};
+-use serde::de::DeserializeOwned;
+-use std::convert::Infallible;
+-use std::future::Future;
+-use std::sync::Arc;
+-use std::time::Duration;
+-
+-const POLL_INTERVAL: Duration = Duration::from_secs(10);
+-const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+-
+-const RETRY_DELAY_INITIAL: Duration = Duration::from_secs(3);
+-const RETRY_DELAY_MAX: Duration = Duration::from_secs(60);
+-
+-const MAX_BODY_BYTES: usize = 1024 * 1024;
+-const MAX_ERROR_BODY_CHARS: usize = 256;
+-
+-#[derive(Debug, thiserror::Error)]
+-pub enum FetchError {
+-    #[error("HTTP request failed")]
+-    Request(#[source] reqwest::Error),
+-    #[error("Failed to read the response body")]
+-    BodyRead(#[source] reqwest::Error),
+-    #[error("Response body is larger than {MAX_BODY_BYTES} bytes")]
+-    BodyTooLarge,
+-    #[error("Server returned non-success status {status}: {body}")]
+-    Status {
+-        status: reqwest::StatusCode,
+-        body: String,
+-    },
+-    #[error("Failed to decode the JSON response")]
+-    Decode(#[source] serde_json::Error),
+-}
+-
+-/// Call `fetch` on a fixed interval and yield each update.
+-///
+-/// A failed poll is retried here and never ends the stream.
+-/// The backoff of [`crate::ticker::connect`] does not reset after an update,
+-/// so a stream error would delay the next poll more and more.
+-/// Until a retry succeeds, subscribers keep the last update and its timestamp.
+-pub(crate) fn poll<Params, Update, Error, FetchRet>(
+-    source: &'static str,
+-    params: Arc<Params>,
+-    fetch: fn(Arc<Params>) -> FetchRet,
+-) -> BoxStream<'static, Result<Update, Infallible>>
+-where
+-    Params: Send + Sync + 'static,
+-    Update: Send + 'static,
+-    Error: std::error::Error + Send + Sync + 'static,
+-    FetchRet: Future<Output = Result<Update, Error>> + Send + 'static,
+-{
+-    stream::unfold((params, true), move |(params, first)| async move {
+-        if !first {
+-            tokio::time::sleep(POLL_INTERVAL).await;
+-        }
+-
+-        let update = fetch_until_success(source, &params, fetch).await;
+-
+-        Some((Ok(update), (params, false)))
+-    })
+-    .boxed()
+-}
+-
+-async fn fetch_until_success<Params, Update, Error, FetchRet>(
+-    source: &'static str,
+-    params: &Arc<Params>,
+-    fetch: fn(Arc<Params>) -> FetchRet,
+-) -> Update
+-where
+-    Error: std::error::Error + Send + Sync + 'static,
+-    FetchRet: Future<Output = Result<Update, Error>>,
+-{
+-    let mut attempt: u64 = 1;
+-    let mut retry_delay = RETRY_DELAY_INITIAL;
+-
+-    loop {
+-        let error = match fetch(params.clone()).await {
+-            Ok(update) => return update,
+-            Err(error) => error,
+-        };
+-
+-        tracing::warn!(
+-            source,
+-            attempt,
+-            retry_in_secs = retry_delay.as_secs(),
+-            error = %format!("{:#}", anyhow::Error::from(error)),
+-            "Failed to poll price source. Retrying",
+-        );
+-
+-        tokio::time::sleep(retry_delay).await;
+-        attempt += 1;
+-        retry_delay = (retry_delay * 2).min(RETRY_DELAY_MAX);
+-    }
+-}
+-
+-/// Send the request and decode the JSON response.
+-/// The request has a timeout and the response body a size limit.
+-pub(crate) async fn fetch_json<T: DeserializeOwned>(
+-    request: reqwest::RequestBuilder,
+-) -> Result<T, FetchError> {
+-    let mut response = request
+-        .timeout(REQUEST_TIMEOUT)
+-        .header("Accept", "application/json")
+-        .send()
+-        .await
+-        .map_err(FetchError::Request)?;
+-
+-    let status = response.status();
+-    let body = read_body(&mut response).await?;
+-
+-    if !status.is_success() {
+-        let body = String::from_utf8_lossy(&body)
+-            .chars()
+-            .take(MAX_ERROR_BODY_CHARS)
+-            .collect();
+-        return Err(FetchError::Status { status, body });
+-    }
+-
+-    serde_json::from_slice(&body).map_err(FetchError::Decode)
+-}
+-
+-async fn read_body(response: &mut reqwest::Response) -> Result<Vec<u8>, FetchError> {
+-    let mut body = Vec::new();
+-
+-    while let Some(chunk) = response.chunk().await.map_err(FetchError::BodyRead)? {
+-        if body.len() + chunk.len() > MAX_BODY_BYTES {
+-            return Err(FetchError::BodyTooLarge);
+-        }
+-        body.extend_from_slice(&chunk);
+-    }
+-
+-    Ok(body)
+-}
+diff --git a/swap-feed/src/ticker.rs b/swap-feed/src/ticker.rs
+deleted file mode 100644
+index 706eec2..0000000
+--- a/swap-feed/src/ticker.rs
++++ /dev/null
+@@ -1,120 +0,0 @@
+-use anyhow::{Result, anyhow};
+-use futures::TryStreamExt;
+-use futures::stream::BoxStream;
+-use std::convert::Infallible;
+-use std::future::Future;
+-use std::sync::Arc;
+-use std::time::{Duration, Instant};
+-use tokio::sync::watch;
+-
+-pub fn connect<Params, ConnectionNewRet, ConnectionNewError, WirePriceUpdate>(
+-    label: &'static str,
+-    params: Params,
+-    connection_new: fn(Arc<Params>) -> ConnectionNewRet,
+-) -> Result<PriceUpdates<WirePriceUpdate>>
+-where
+-    Params: Sync + Send + 'static,
+-    ConnectionNewRet: Future<Output = Result<BoxStream<'static, Result<WirePriceUpdate, ConnectionNewError>>>>
+-        + Send
+-        + 'static,
+-    ConnectionNewError: std::error::Error + Send + Sync + 'static,
+-    WirePriceUpdate: Clone + Send + Sync + 'static,
+-{
+-    let (price_update, price_update_receiver) = watch::channel(Err(Error::NotYetAvailable));
+-    let price_update = Arc::new(price_update);
+-    let params = Arc::new(params);
+-
+-    tokio::spawn(async move {
+-        // The default backoff config is fine for us apart from one thing:
+-        // `max_elapsed_time`. If we don't get an error within this timeframe,
+-        // backoff won't actually retry the operation.
+-        let backoff = backoff::ExponentialBackoff {
+-            max_elapsed_time: None,
+-            ..backoff::ExponentialBackoff::default()
+-        };
+-
+-        let result = backoff::future::retry_notify::<Infallible, anyhow::Error, _, _, _, _>(
+-            backoff,
+-            || {
+-                let price_update = price_update.clone();
+-                let params = params.clone();
+-                async move {
+-                    let mut stream = connection_new(params).await?;
+-
+-                    while let Some(update) = stream
+-                        .try_next()
+-                        .await
+-                        .map_err(anyhow::Error::from)
+-                        .map_err(backoff::Error::transient)?
+-                    {
+-                        let send_result = price_update.send(Ok((Instant::now(), update)));
+-
+-                        if send_result.is_err() {
+-                            return Err(backoff::Error::Permanent(anyhow!(
+-                                "receiver disconnected"
+-                            )));
+-                        }
+-                    }
+-
+-                    Err(backoff::Error::transient(anyhow!("stream ended")))
+-                }
+-            },
+-            |error, next: Duration| {
+-                tracing::debug!(
+-                    "{} websocket connection failed, retrying in {}ms. Error {:#}",
+-                    label,
+-                    next.as_millis(),
+-                    error
+-                );
+-                // we shouldn't be using this price while restarting
+-                let _ = price_update.send(Err(Error::TemporaryFailure(Arc::new(error))));
+-            },
+-        )
+-        .await;
+-
+-        let Err(err) = result;
+-        tracing::warn!("Rate updates incurred an unrecoverable error: {:#}", err);
+-
+-        // in case the retries fail permanently, let the subscribers know
+-        price_update.send(Err(Error::PermanentFailure(err.into())))
+-    });
+-
+-    Ok(PriceUpdates {
+-        inner: price_update_receiver,
+-    })
+-}
+-
+-#[derive(Clone, Debug)]
+-pub struct PriceUpdates<WirePriceUpdate: Clone + Send + 'static> {
+-    inner: watch::Receiver<PriceUpdate<WirePriceUpdate>>,
+-}
+-
+-impl<WirePriceUpdate: Clone + Send + 'static> PriceUpdates<WirePriceUpdate> {
+-    pub async fn wait_for_next_update(&mut self) -> Result<PriceUpdate<WirePriceUpdate>> {
+-        self.inner.changed().await?;
+-
+-        Ok(self.inner.borrow().clone())
+-    }
+-
+-    pub fn latest_update(&mut self) -> PriceUpdate<WirePriceUpdate> {
+-        self.inner.borrow().clone()
+-    }
+-}
+-
+-#[derive(Clone, Debug, thiserror::Error)]
+-pub enum Error {
+-    #[error("Rate is not yet available")]
+-    NotYetAvailable,
+-    #[error("Connection with exchange failed, will retry")]
+-    TemporaryFailure(Arc<anyhow::Error>),
+-    #[error("Permanently failed to retrieve rate from exchange")]
+-    PermanentFailure(Arc<anyhow::Error>),
+-}
+-
+-impl PartialEq for Error {
+-    fn eq(&self, other: &Error) -> bool {
+-        self.to_string() == other.to_string()
+-    }
+-}
+-
+-pub type PriceUpdate<WirePriceUpdate> = Result<(Instant, WirePriceUpdate), Error>;
+diff --git a/swap-orchestrator/src/main.rs b/swap-orchestrator/src/main.rs
+index fa2f558..dc99d41 100644
+--- a/swap-orchestrator/src/main.rs
++++ b/swap-orchestrator/src/main.rs
+@@ -18,7 +18,6 @@ use std::path::PathBuf;
+ use std::str::FromStr;
+ use swap_env::config::{
+     Bitcoin, Config, ConfigNotInitialized, Data, Maker, Monero, Network, TorConf,
+-    default_price_ticker_rest_poll_interval_exolix_secs, default_price_ticker_source_enabled,
+     default_price_ticker_validity_duration_secs,
+ };
+ use swap_env::prompt as config_prompt;
+@@ -386,19 +385,8 @@ fn main() {
+                     swap_env::config::default_hermes_funding_amount_piconero(),
+                 hermes_enabled: swap_env::config::default_hermes_enabled(),
+                 hermes_min_swap_amount: swap_env::config::default_hermes_min_swap_amount(),
+-                price_ticker_ws_url_kraken: defaults.price_ticker_ws_url_kraken,
+-                price_ticker_ws_url_bitfinex: defaults.price_ticker_ws_url_bitfinex,
+-                price_ticker_rest_url_exolix: defaults.price_ticker_rest_url_exolix,
+-                price_ticker_rest_url_htx: defaults.price_ticker_rest_url_htx,
+-                price_ticker_source_htx_enabled: default_price_ticker_source_enabled(),
+-                price_ticker_rest_url_hyperliquid: defaults.price_ticker_rest_url_hyperliquid,
+-                price_ticker_source_hyperliquid_enabled: default_price_ticker_source_enabled(),
+-                price_ticker_source_exolix_api_key: None,
+-                price_ticker_rest_poll_interval_exolix_secs:
+-                    default_price_ticker_rest_poll_interval_exolix_secs(),
++                get_price_url: None,
+                 price_ticker_validity_duration_secs: default_price_ticker_validity_duration_secs(),
+-                price_ticker_source_kraken_enabled: default_price_ticker_source_enabled(),
+-                price_ticker_source_bitfinex_enabled: default_price_ticker_source_enabled(),
+                 external_bitcoin_redeem_address: None,
+                 btc_redeem_base_fee_multiplier:
+                     swap_env::config::default_btc_redeem_base_fee_multiplier(),

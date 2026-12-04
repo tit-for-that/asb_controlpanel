@@ -5,16 +5,11 @@
   máximo histórico) y cada 6 h la gráfica de 7 días. La primera vez, además, un año de historial diario.
 - Todo se guarda en la base de datos del panel (tabla prices): el historial no se pierde y crece sin límite.
 - XMR/BTC no lo da CoinGecko directamente: es XMR/EUR ÷ BTC/EUR.
-- Fuente de precio para el ASB: un servidor solo en 127.0.0.1 que contesta como la API de Exolix
-  (GET /api/v2/rate → {"fromAmount": BTC por 1 XMR}). El ASB lo usa si en config.toml su URL de Exolix
-  apunta aquí y tiene una clave puesta. Siempre se le da el último precio que trajo el panel (decisión de
-  ismael, 2026-12-03: que esta fuente no falle nunca), aunque tenga hasta 20 min o más si CoinGecko no contesta.
-  El ASB pone la hora al recibirlo, así que lo cuenta como nuevo; con otras fuentes vivas, su control de
-  diferencia entre fuentes (10 %) lo frena si se desvía mucho. Solo se contesta con error si nunca hubo precio.
+- Para ASB se publica el último par completo en un archivo privado junto al config.toml.
 """
 import calendar
 import http.client
-import ipaddress
+import tempfile
 import json
 import math
 import os
@@ -24,8 +19,6 @@ import struct
 import threading
 import time
 from decimal import ROUND_HALF_EVEN, Decimal
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
 
 API_HOST = "api.coingecko.com"
 COINS = {"btc": "bitcoin", "xmr": "monero"}
@@ -37,9 +30,6 @@ FORCE_MIN = 30               # «Actualizar» no pide a CoinGecko más de una ve
 RANGES = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "1y": 365 * 86400, "all": None}
 MAX_POINTS = 400             # puntos por serie que se mandan a la página
 UA = "Mozilla/5.0"           # genérico: no se manda nada que identifique el nodo
-FEED_PATH = "/api/v2/rate"   # la ruta de la API de Exolix, que es lo que pide el ASB
-FEED_KEY = "coingecko-panel"  # la «clave» que se pone en config.toml: el ASB no usa Exolix sin una
-FEED_ACTIVE = 120            # «lo está leyendo»: el ASB preguntó en los últimos 2 min (lo hace cada 10 s)
 SAT = Decimal("0.00000001")
 
 
@@ -143,29 +133,30 @@ def _ts(iso):
 
 
 class Prices:
-    def __init__(self, store, proxy=tor_proxy, fetch=get_json):
+    def __init__(self, store, proxy=tor_proxy, fetch=get_json, price_file=None):
         self.store, self.proxy, self.fetch = store, proxy, fetch
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.force_pending = False
         self.fill_days = None        # días de historial que faltan (se mira una vez al arrancar)
         self.st = {"markets_at": 0, "charts_at": 0, "retry_at": 0, "error": None, "route": None}
-        self.feed = None             # último precio de BTC y XMR que llegó junto: {at, src_at, btc, xmr}
-        self.feed_read_at = 0        # última vez que el ASB pidió el precio
-        self.feed_error = None       # si no se pudo abrir el puerto del servidor para el ASB
-        self.feed = self._saved_feed()
+        self.price_file = price_file
+        self.feed = self.store.meta("coingecko_pair") or None
 
-    def _saved_feed(self):
-        """Al arrancar, el último precio guardado: así un reinicio del panel no deja al ASB sin precio."""
+    def publish_price(self):
+        if self.price_file is None:
+            return
+        ask, _ = self.feed_ask()
+        snapshot = {"sats_per_xmr": int(Decimal(ask) / SAT), "observed_at": self.feed["src_at"]}
+        tmp = None
         try:
-            m = self.store.meta("precios_markets") or {}
-            b, x = m.get("btc") or {}, m.get("xmr") or {}
-            if not all(_num(c.get("price")) and _num(c.get("price")) > 0 and _num(c.get("updated")) for c in (b, x)):
-                return None
-            src = int(min(_num(b["updated"]), _num(x["updated"])))
-            return {"at": src, "src_at": src, "btc": _num(b["price"]), "xmr": _num(x["price"])}
-        except Exception:  # noqa: BLE001
-            return None
+            with tempfile.NamedTemporaryFile(mode="w", dir=self.price_file.parent, delete=False) as f:
+                tmp = f.name
+                json.dump(snapshot, f)
+            os.replace(tmp, self.price_file)
+        finally:
+            if tmp and os.path.exists(tmp):
+                os.unlink(tmp)
 
     def request_refresh(self):
         """El botón «Actualizar»: en la próxima vuelta se piden ya los datos de mercado."""
@@ -209,15 +200,16 @@ class Prices:
                 "high24": _num(x.get("high_24h")), "low24": _num(x.get("low_24h")),
                 "market_cap": _num(x.get("market_cap")), "rank": x.get("market_cap_rank") if isinstance(x.get("market_cap_rank"), int) else None,
                 "volume": _num(x.get("total_volume")), "ath": _num(x.get("ath")), "ath_date": _ts(x.get("ath_date")),
-                "updated": _ts(x.get("last_updated")) or now,
+                "updated": _ts(x.get("last_updated")),
             }
             self.store.save_prices(coin, [(now, out[coin]["price"], out[coin]["market_cap"], out[coin]["volume"])])
         if not out:
             raise FetchError("CoinGecko no dio precios de BTC ni de XMR")
-        if "btc" in out and "xmr" in out and out["btc"]["price"] > 0 and out["xmr"]["price"] > 0:
-            # La hora del precio es la más antigua de las dos según CoinGecko (nunca posterior a ahora).
-            src = min(min(out[c]["updated"], now) for c in ("btc", "xmr"))
-            self.feed = {"at": now, "src_at": src, "btc": out["btc"]["price"], "xmr": out["xmr"]["price"]}
+        if all(c in out and out[c]["price"] > 0 and 0 < (out[c]["updated"] or 0) <= now for c in ("btc", "xmr")):
+            src = min(out[c]["updated"] for c in ("btc", "xmr"))
+            self.feed = {"src_at": src, "btc": out["btc"]["price"], "xmr": out["xmr"]["price"]}
+            self.publish_price()
+            self.store.set_meta("coingecko_pair", self.feed)
         self.store.set_meta("precios_markets", {**(self.store.meta("precios_markets") or {}), **out})
         self.st["markets_at"] = now
 
@@ -330,8 +322,7 @@ class Prices:
 
     def feed_status(self, now=None):
         now = now or time.time()
-        out = {"read_at": int(self.feed_read_at) or None, "reading": now - self.feed_read_at < FEED_ACTIVE,
-               "every": MARKETS_EVERY, "ask": None, "age": None, "why": None, "error": self.feed_error}
+        out = {"every": MARKETS_EVERY, "ask": None, "age": None, "why": None}
         try:
             out["ask"], out["age"] = self.feed_ask(now)
         except FeedStale as e:
@@ -341,66 +332,3 @@ class Prices:
 
 class FeedStale(Exception):
     pass
-
-
-def _loopback(ip):
-    try:
-        return ipaddress.ip_address(ip.split("%")[0]).is_loopback
-    except ValueError:
-        return False
-
-
-def feed_handler(prices):
-    class FeedHandler(BaseHTTPRequestHandler):
-        server_version = "panel"
-        sys_version = ""
-
-        def log_message(self, *a):
-            pass
-
-        def _out(self, code, obj):
-            body = (obj if isinstance(obj, str) else json.dumps(obj)).encode()
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def do_GET(self):
-            if not _loopback(self.client_address[0]):
-                return self._out(403, {"message": "solo desde este equipo"})
-            u = urlsplit(self.path)
-            if u.path.rstrip("/") != FEED_PATH:
-                return self._out(404, {"message": "not found"})
-            q = parse_qs(u.query)
-            try:
-                amount = Decimal(q.get("withdrawalAmount", ["1"])[0])
-            except ArithmeticError:
-                amount = None
-            if (q.get("coinFrom", ["BTC"])[0].upper(), q.get("coinTo", ["XMR"])[0].upper()) != ("BTC", "XMR") or amount != 1:
-                return self._out(400, {"message": "solo BTC → 1 XMR"})
-            prices.feed_read_at = time.time()
-            try:
-                ask, _ = prices.feed_ask()
-            except FeedStale as e:
-                return self._out(503, {"message": str(e)})
-            return self._out(200, f'{{"fromAmount":{ask},"toAmount":1,"source":"coingecko"}}')
-
-        def do_POST(self):
-            self._out(405, {"message": "solo GET"})
-
-    return FeedHandler
-
-
-def serve_feed(prices, port, host="127.0.0.1"):
-    """El servidor para el ASB, solo en 127.0.0.1 (no se ve desde la red ni desde la .onion)."""
-    try:
-        httpd = ThreadingHTTPServer((host, port), feed_handler(prices))
-    except (OSError, OverflowError) as e:
-        prices.feed_error = f"no se pudo abrir {host}:{port}: {getattr(e, 'strerror', None) or e}"
-        print(f"Precio para el ASB: {prices.feed_error}", flush=True)
-        return None
-    httpd.daemon_threads = True
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    return httpd

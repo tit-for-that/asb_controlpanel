@@ -1,9 +1,6 @@
-"""CoinGecko como fuente de precio del ASB: el panel contesta en 127.0.0.1 como la API de Exolix."""
-import http.client
 import json
 import sys
 import tempfile
-import time
 import unittest
 from decimal import Decimal
 from pathlib import Path
@@ -12,10 +9,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "panel"))
 import datos as DB  # noqa: E402
 import precios as PR  # noqa: E402
 
-# Lo que manda el ASB 5.1 (swap-feed/src/exolix.rs, RateRequest::btc_to_xmr serializado como query).
-ASB_QUERY = PR.FEED_PATH + "?coinFrom=BTC&networkFrom=BTC&coinTo=XMR&networkTo=XMR&withdrawalAmount=1&rateType=fixed"
-
-
 def markets(btc=50000.0, xmr=330.0, updated="2027-01-15T08:00:00.000Z"):
     return [{"id": "bitcoin", "current_price": btc, "last_updated": updated},
             {"id": "monero", "current_price": xmr, "last_updated": updated}]
@@ -23,10 +16,12 @@ def markets(btc=50000.0, xmr=330.0, updated="2027-01-15T08:00:00.000Z"):
 
 class FeedTest(unittest.TestCase):
     def setUp(self):
-        self.store = DB.Store(Path(self.enterContext(tempfile.TemporaryDirectory())) / "d.sqlite")
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.store = DB.Store(self.root / "d.sqlite")
         self.addCleanup(self.store.close)
         self.reply = markets()
-        self.p = PR.Prices(self.store, proxy=lambda: None, fetch=lambda path, proxy=None: self.reply)
+        self.file = self.root / "coingecko-price.json"
+        self.p = PR.Prices(self.store, proxy=lambda: None, fetch=lambda path, proxy=None: self.reply, price_file=self.file)
         self.now = 1_800_000_000  # = 2027-01-15T08:00:00Z
 
     def test_restart_keeps_last_price(self):
@@ -62,7 +57,6 @@ class FeedTest(unittest.TestCase):
 
     def test_coingecko_every_20_min(self):
         self.assertEqual(self.p.markets_every(self.now), 1200)
-        self.p.feed_read_at = self.now - 10                                   # aunque el ASB lo esté leyendo
         self.assertEqual(self.p.markets_every(self.now), 1200)
 
     def test_needs_both_coins_from_the_same_answer(self):
@@ -70,103 +64,11 @@ class FeedTest(unittest.TestCase):
         self.p.fetch_markets(self.now)
         self.assertRaises(PR.FeedStale, self.p.feed_ask, self.now)
 
-    def test_http_server_answers_like_exolix(self):
-        httpd = PR.serve_feed(self.p, 0)
-        self.addCleanup(httpd.shutdown)
-        self.addCleanup(httpd.server_close)
-        port = httpd.server_address[1]
-
-        def get(path):
-            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            c.request("GET", path, headers={"api-key": PR.FEED_KEY, "Accept": "application/json"})
-            r = c.getresponse()
-            body = r.read().decode()
-            c.close()
-            return r.status, body
-
-        st, body = get(ASB_QUERY)
-        self.assertEqual(st, 503)                       # sin precio: error, el ASB no lo cuenta
-        self.assertGreater(self.p.feed_read_at, 0)
-        self.reply = markets(updated=time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()))
-        self.p.fetch_markets(time.time())
-        st, body = get(ASB_QUERY)
-        self.assertEqual(st, 200)
-        self.assertRegex(body, r'"fromAmount":0\.\d{8}[,}]')   # número sin exponente, como lo lee rust_decimal
-        self.assertEqual(json.loads(body)["fromAmount"], 0.0066)
-        self.assertEqual(get(ASB_QUERY.replace("coinTo=XMR", "coinTo=ETH"))[0], 400)
-        self.assertEqual(get(ASB_QUERY.replace("withdrawalAmount=1", "withdrawalAmount=2"))[0], 400)
-        self.assertEqual(get("/otra")[0], 404)
-        self.assertTrue(self.p.feed_status()["reading"])
-
-    def test_port_in_use_is_reported(self):
-        a = PR.serve_feed(self.p, 0)
-        self.addCleanup(a.shutdown)
-        self.addCleanup(a.server_close)
-        p2 = PR.Prices(self.store, proxy=lambda: None, fetch=lambda *a, **k: [])
-        self.assertIsNone(PR.serve_feed(p2, a.server_address[1]))
-        self.assertIn("no se pudo abrir", p2.feed_status()["error"])
-
-    def test_loopback_check(self):
-        self.assertTrue(PR._loopback("127.0.0.1"))
-        self.assertTrue(PR._loopback("::1"))
-        self.assertFalse(PR._loopback("192.168.1.10"))
-
-
-class PanelConfigTest(unittest.TestCase):
-    """El botón de Configuración guarda las dos claves con save_config, y se reconoce si está activado."""
-    CONFIG = """[data]
-dir = "/home/atomic/asb/data"
-
-[bitcoin]
-network = "Mainnet"
-
-[monero]
-network = "Mainnet"
-
-[maker]
-min_buy_btc = 0.001
-max_buy_btc = 0.05
-"""
-    # `asb config` saca también las opcionales sin valor (null), como la clave de Exolix.
-    EFF = {"maker": {"price_ticker_rest_url_exolix": "https://exolix.com/api/v2/rate", "price_ticker_source_exolix_api_key": None,
-                     "price_ticker_rest_poll_interval_exolix_secs": 10, "price_ticker_validity_duration_secs": 600}}
-
-    def setUp(self):
-        from unittest.mock import patch
-        import panel as app
-        self.app = app
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.cfg = self.root / "config.toml"
-        self.cfg.write_text(self.CONFIG)
-        self.enterContext(patch.object(app, "CONFIG_FILE", self.cfg))
-        self.enterContext(patch.object(app, "HERE", self.root))
-        self.enterContext(patch.object(app, "asb_validate"))
-        self.enterContext(patch.object(app, "effective_config", return_value=self.EFF))
-
-    def state(self):
-        import tomllib
-        return self.app.coingecko_feed_config(self.EFF, tomllib.loads(self.cfg.read_text()))
-
-    def test_enable_and_disable(self):
-        app = self.app
-        st = self.state()
-        self.assertTrue(st["known"] and st["available"])
-        self.assertFalse(st["on"] or st["other_exolix"])
-        app.save_config({st["url_key"]: st["url"], st["api_key"]: st["key"]})
-        text = self.cfg.read_text()
-        self.assertIn(f'price_ticker_rest_url_exolix = "{app.FEED_URL}"', text)
-        self.assertIn('price_ticker_source_exolix_api_key = "coingecko-panel"', text)
-        self.assertTrue(self.state()["on"])
-        app.save_config({st["url_key"]: None, st["api_key"]: None})
-        self.assertNotIn("exolix", self.cfg.read_text())
-        self.assertFalse(self.state()["on"])
-
-    def test_own_exolix_key_is_not_taken_over(self):
-        self.cfg.write_text(self.CONFIG + 'price_ticker_source_exolix_api_key = "mi-clave"\n')
-        st = self.state()
-        self.assertFalse(st["on"])
-        self.assertTrue(st["other_exolix"])
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_private_file_preserves_observation_time(self):
+        self.p.fetch_markets(self.now)
+        self.assertEqual(json.loads(self.file.read_text()), {"sats_per_xmr": 660000, "observed_at": self.now})
+        self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
+        for response in ([markets()[0]], markets(updated=""), markets(updated="2099-01-01T00:00:00Z")):
+            self.reply = response
+            self.p.fetch_markets(self.now + 30)
+            self.assertEqual(json.loads(self.file.read_text())["observed_at"], self.now)
