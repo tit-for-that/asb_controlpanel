@@ -1,5 +1,5 @@
 import os,time,ssl,urllib.request,urllib.error,json,pathlib
-from urllib.parse import urlsplit
+import tomllib
 home=pathlib.Path.home()
 ctx=ssl._create_unverified_context()
 opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=ctx))
@@ -11,6 +11,9 @@ token=(home/'setup-token').read_text().strip()
 assert b'Configurar Atomic Market' in opener.open(url).read()
 data={'password':'LocalPanel-Test2026','rpc':'Operation-Rpc-2026!','minimum':'.001','maximum':'.02','spread':'1','config':''}
 if os.environ.get('TEST_IMPORT'): data['config']=pathlib.Path('/opt/atomic-market/deploy/default.toml').read_text()
+else:
+    data.update(daemon="http://node.test:18089", electrum="tcp://node.test:50001\nssl://node.test:50002",
+                trusted="on", target="2", btc_conf="1", xmr_conf="10", use_mempool_space_fee_estimation="false")
 def post(tok):
     req=urllib.request.Request(url+'setup',json.dumps(data).encode(),headers={'X-Setup':tok})
     return opener.open(req)
@@ -18,6 +21,12 @@ try: post('invalid')
 except urllib.error.HTTPError as e: assert e.code == 403
 else: raise AssertionError('Token not checked')
 assert post(token).status == 200
+cfg=tomllib.loads((home/'asb/config.toml').read_text())
+if not os.environ.get('TEST_IMPORT'):
+    assert cfg['monero']['daemon_url']==data['daemon'] and cfg['monero']['trusted_daemon']
+    assert cfg['bitcoin']['electrum_rpc_urls']==data['electrum'].split()
+    assert cfg['bitcoin']['target_block']==2 and cfg['monero']['finality_confirmations']==10
+    assert cfg['bitcoin']['use_mempool_space_fee_estimation'] is False
 for _ in range(60):
     try:
         if 'login' in opener.open(url).geturl(): break

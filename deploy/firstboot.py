@@ -11,6 +11,7 @@ import sys
 import tempfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import tomlkit
 
@@ -30,6 +31,59 @@ class SetupError(ValueError):
     pass
 
 
+def endpoint(value, schemes, label):
+    try:
+        url = urlsplit(value)
+        if (url.scheme in schemes and url.hostname and not any(c.isspace() for c in value)
+                and (url.port is not None or url.scheme in ("http", "https"))):
+            return value
+    except ValueError:
+        pass
+    raise SetupError(f"Revisa la dirección de {label}.")
+
+
+def configure_network(doc, fields):
+    electrum = fields.get("electrum", "").split()
+    if electrum:
+        doc["bitcoin"]["electrum_rpc_urls"] = [endpoint(v, ("tcp", "ssl"), "Electrum") for v in electrum]
+    daemon = fields.get("daemon", "").strip()
+    if daemon:
+        doc["monero"]["daemon_url"] = endpoint(daemon, ("http", "https"), "Monero")
+    if fields.get("trusted") and not daemon:
+        raise SetupError("Introduce la URL de tu nodo Monero para marcarlo como de confianza.")
+    doc["monero"]["trusted_daemon"] = fields.get("trusted") == "on"
+    for section, key, field, maximum in (
+        ("bitcoin", "target_block", "target", 1008),
+        ("bitcoin", "finality_confirmations", "btc_conf", 100),
+        ("monero", "finality_confirmations", "xmr_conf", 1000),
+        ("tor", "hidden_service_num_intro_points", "intro", 20),
+        ("tor", "max_concurrent_rend_requests", "rend", 10000),
+        ("tor", "wormhole_num_intro_points", "worm_intro", 20),
+        ("tor", "wormhole_max_concurrent_rend_requests", "worm_rend", 10000),
+        ("tor", "wormhole_swap_freshness_hours", "freshness", 87600),
+    ):
+        if fields.get(field):
+            n = int(fields[field])
+            if not 1 <= n <= maximum:
+                raise SetupError(f"{section}.{key} debe estar entre 1 y {maximum}.")
+            doc[section][key] = n
+    for key in ("listen", "rendezvous_point"):
+        if fields.get(key, "").strip():
+            doc["network"][key] = fields[key].split()
+    for section, key in (("bitcoin", "use_mempool_space_fee_estimation"), ("tor", "register_hidden_service"), ("tor", "wormhole_enabled")):
+        if key in fields:
+            if fields[key] not in ("true", "false"):
+                raise SetupError(f"Valor inválido para {key}.")
+            doc[section][key] = fields[key] == "true"
+    address = fields.get("redeem", "").strip()
+    if address:
+        doc["maker"]["external_bitcoin_redeem_address"] = address
+    tip = float(fields.get("tip", 0))
+    if not 0 <= tip <= 100:
+        raise SetupError("La propina debe estar entre 0 y 100 por ciento.")
+    doc["maker"]["developer_tip"] = tip / 100
+
+
 def configure(fields):
     pw = fields["password"]
     rpc = fields["rpc"]
@@ -45,6 +99,7 @@ def configure(fields):
     uploaded = fields.get("config")
     doc = tomlkit.parse(uploaded or Path(__file__).with_name("default.toml").read_text())
     if not uploaded:
+        configure_network(doc, fields)
         import math
         minimum, maximum, spread = (float(fields[k]) for k in ("minimum", "maximum", "spread"))
         if not (0 < minimum <= maximum <= 100 and 0 <= spread <= 100 and math.isfinite(maximum)):

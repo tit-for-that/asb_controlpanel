@@ -120,7 +120,7 @@ def status(name):
     i = info(name)
     if i.get("error"):
         return {"error": i["error"]}
-    return {"active": i["active"], "sub": i["sub"], "restarts": i["restarts"], "since": i["since"],
+    return {"active": i["active"], "sub": i.get("sub"), "restarts": i.get("restarts"), "since": i.get("since"),
             "started": i.get("started"), "memory": memory_kb(i["pid"]) if i["pid"] else None}
 
 

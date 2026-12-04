@@ -29,20 +29,28 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   systemctl daemon-reload
 else
   # El proceso del panel también usa firstboot.py después del alta.
-  target=/opt/atomic-market/deploy
-  setup_hashes='e436fed35534f4d076d30e8af6c7ad3cfcfad526193f3147be68c3f9e4de4d27  setup.html
-d95944d18aa2053bc6cdbc5bfdfe597104d4c5fa749b9b3dfb7b04cc1f6c87f6  firstboot.py'
+  target=/opt/atomic-market
+  setup_hashes='98205fc15477dfde8144cf54d4faef806040e612786a9bcb6e19f8210dd29136  deploy/setup.html
+d64e55f7767bdfb886812aa7bb2d111b6253a737559b814159fe7d420b4978e0  deploy/firstboot.py
+333ba49e46843af0945947441fdda1c0c163f636cd67e331777e73d1f53e8355  panel/service.py'
   if ! (cd "$target" && printf '%s\n' "$setup_hashes" | sha256sum --check --status); then
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    for file in setup.html firstboot.py; do
-      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.4/deploy/$file" -o "$tmp/$file"
+    mkdir "$tmp/deploy" "$tmp/panel"
+    for file in deploy/setup.html deploy/firstboot.py panel/service.py; do
+      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.5/$file" -o "$tmp/$file"
     done
     (cd "$tmp" && printf '%s\n' "$setup_hashes" | sha256sum --check --status)
-    for file in setup.html firstboot.py; do
+    for file in deploy/setup.html deploy/firstboot.py panel/service.py; do
       install -m 644 "$tmp/$file" "$target/$file.new"
       mv -f "$target/$file.new" "$target/$file"
     done
+    refresh_setup=1
+  fi
+  live=/var/lib/atomic-market/panel/service.py
+  if ! cmp -s "$target/panel/service.py" "$live"; then
+    runuser -u atomic-market -- install -m 600 "$target/panel/service.py" "$live.new"
+    runuser -u atomic-market -- mv -f "$live.new" "$live"
     refresh_setup=1
   fi
 fi

@@ -1,5 +1,5 @@
 <!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Configurar Atomic Market</title><style>body{font:17px system-ui;background:#10151a;color:#edf1f4;max-width:38rem;margin:5vh auto;padding:1rem}label{display:block;margin:1rem 0}input,button{display:block;box-sizing:border-box;width:100%;padding:.7rem;margin-top:.3rem;font:inherit}button{background:#ff974a;border:0;border-radius:.3rem;cursor:pointer}small{color:#becad3}
+<title>Configurar Atomic Market</title><style>body{font:17px system-ui;background:#10151a;color:#edf1f4;max-width:38rem;margin:5vh auto;padding:1rem}label{display:block;margin:1rem 0}input,button,select,textarea{display:block;box-sizing:border-box;width:100%;padding:.7rem;margin-top:.3rem;font:inherit}button{background:#ff974a;border:0;border-radius:.3rem;cursor:pointer}small{color:#becad3}
 .secret{position:relative}.secret input{padding-right:3.3rem}
 .eye{position:absolute;right:0;top:0;bottom:0;width:3rem;margin:0;background:transparent;color:#222}
 .eye svg{width:1.35rem;height:1.35rem;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8}
@@ -28,7 +28,30 @@
 <small>Guarda ambas contraseñas. Deben ser distintas. La de operaciones necesita 16 caracteres ASCII con mayúsculas, minúsculas, números y signos, sin espacios.</small>
 <label>Usar una configuración existente (.toml)<input type="file" id="file" accept=".toml"></label>
 <small>Se conservan los ajustes del archivo y se adapta la carpeta de datos. Una configuración TOML no incluye carteras.</small>
-<fieldset id="limits"><legend>Oferta inicial</legend>
+<fieldset id="limits"><legend>Configuración de ASB</legend>
+<label>Nodo Monero (URL del daemon)<input name="daemon" placeholder="http://mi-nodo:18089"></label>
+<small>Déjalo vacío para usar la selección automática de nodos de ASB.</small>
+<label><input style="width:auto;display:inline" type="checkbox" name="trusted"> Confío en este daemon Monero</label>
+<label>Servidores Electrum BTC (uno por línea)<textarea rows="3" name="electrum" placeholder="tcp://mi-nodo:50001"></textarea></label>
+<small>Vacío utiliza la lista Electrum incluida. Admite tcp:// o ssl:// con puerto.</small>
+<details><summary>Confirmaciones, comisiones y red P2P</summary>
+<label>Objetivo de comisión BTC (bloques)<input type="number" min="1" max="1008" name="target" value="1"></label>
+<label>Confirmaciones BTC<input type="number" min="1" max="100" name="btc_conf" placeholder="Predeterminado de ASB"></label>
+<label>Confirmaciones XMR<input type="number" min="1" max="1000" name="xmr_conf" placeholder="Predeterminado de ASB"></label>
+<label>Estimar comisiones con mempool.space<select name="use_mempool_space_fee_estimation"><option value="true">Sí</option><option value="false">No</option></select></label>
+<label>Publicar servicio onion<select name="register_hidden_service"><option value="true">Sí</option><option value="false">No</option></select></label>
+<label>Direcciones de escucha P2P (una por línea)<textarea name="listen" rows="2">/ip4/0.0.0.0/tcp/9939</textarea></label>
+<label>Servidores rendezvous (una multiaddr por línea)<textarea name="rendezvous_point" rows="3" placeholder="Vacío utiliza los servidores incluidos"></textarea></label>
+<label>Puntos de introducción onion<input name="intro" type="number" min="1" max="20" value="5"></label>
+<label>Solicitudes rendezvous simultáneas<input name="rend" type="number" min="1" max="10000" placeholder="Predeterminado de ASB"></label>
+<label>Wormholes<select name="wormhole_enabled"><option value="true">Activados</option><option value="false">Desactivados</option></select></label>
+<label>Puntos de introducción por wormhole<input name="worm_intro" type="number" min="1" max="20"></label>
+<label>Solicitudes simultáneas por wormhole<input name="worm_rend" type="number" min="1" max="10000"></label>
+<label>Antigüedad máxima del swap para wormhole (horas)<input name="freshness" type="number" min="1" max="87600"></label>
+<label>Dirección BTC externa para cobros (opcional)<input name="redeem" autocomplete="off"></label>
+<label>Propina a desarrolladores (%)<input name="tip" type="number" min="0" max="100" step="any" value="0"></label>
+</details>
+<h2>Oferta inicial</h2>
 <label>Mínimo en BTC<input name="minimum" type="number" step="any" value="0.001" required></label>
 <label>Máximo en BTC<input name="maximum" type="number" step="any" value="0.01" required></label>
 <label>Margen (%)<input name="spread" type="number" step="any" value="1" required></label></fieldset>
