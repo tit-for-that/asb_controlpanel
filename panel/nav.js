@@ -13,7 +13,7 @@
   if (nav) {
     const link = ([h, t], cls) => `<a href="${h}" class="${cls}${h === here ? " active" : ""}"${h === here ? ' aria-current="page"' : ""}>${t}</a>`;
     nav.innerHTML = groups.map((g, i) => {
-      const on = [g.main, ...g.items].some(([h]) => h === here);
+      const on = [g.main, ...g.items].some(([h]) => h === here || (h !== "/" && here.startsWith(h + "/")));
       if (!g.items.length) return `<div class="ng${on ? " active" : ""}">${link(g.main, "ng-main")}</div>`;
       return `<div class="ng${on ? " active" : ""}">
         ${link(g.main, "ng-main")}<button type="button" class="ng-tog" aria-expanded="false" aria-controls="ngm${i}" aria-label="Más páginas de ${g.main[1]}">▾</button>

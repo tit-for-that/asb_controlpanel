@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comprar XMR · Panel ASB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<style>
+  main.cpx { grid-template-columns: 210px minmax(0, 1fr); }
+  .side { position: sticky; top: 12px; display: grid; gap: 4px; padding: 8px; }
+  .side a { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 8px; color: var(--muted);
+            text-decoration: none; font-weight: 600; font-size: 13px; white-space: nowrap; }
+  .side a:hover { color: var(--text); background: var(--bg); }
+  .side a.on { color: var(--text); background: var(--bg); box-shadow: inset 3px 0 0 var(--accent); }
+  .side small { font-weight: 500; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .side .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  #cp { display: grid; gap: 16px; min-width: 0; }
+  @media (max-width: 760px) {
+    main.cpx { grid-template-columns: minmax(0, 1fr); }
+    .side { position: static; display: flex; overflow-x: auto; padding: 4px; }
+    .side a { padding: 8px 10px; } .side a.on { box-shadow: inset 0 -2px 0 var(--accent); } .side small { display: none; }
+  }
+  .note { font-size: 12px; color: var(--muted); }
+  .row2 { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+  .row2 .field { flex: 1 1 220px; min-width: 0; }
+  .copyrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+  .addrbox { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; flex: 1 1 300px; min-width: 0; }
+  .wdconf { border: 2px solid var(--warn); border-radius: 10px; padding: 14px; margin-top: 10px; background: color-mix(in srgb, var(--warn) 6%, var(--bg)); }
+  .wdconf .big { font-size: 22px; font-weight: 750; }
+  .chunks { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; overflow-wrap: anywhere; line-height: 1.7; }
+  .chunks b { color: var(--accent); }
+  .wdok { border: 1px solid var(--ok); border-radius: 8px; padding: 12px; margin-top: 10px; }
+  .kp { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .kp .big { font-size: 22px; overflow-wrap: anywhere; } .kp .big small { font-size: 13px; color: var(--muted); font-weight: 500; }
+  .rows { display: grid; gap: 6px; font-size: 13px; margin-top: 4px; }
+  .rows div { display: flex; justify-content: space-between; gap: 10px; }
+  .rows span:first-child { color: var(--muted); }
+  .rows span:last-child { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+  .rows small { color: var(--muted); font-weight: 400; }
+  .ctable { display: grid; gap: 4px; margin-top: 8px; }
+  .crow, .crow2 { display: grid; grid-template-columns: auto minmax(0, 1.4fr) auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+  .crow2 { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .crow { cursor: pointer; } .crow.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .crow .mono, .crow2 .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 600px) { .crow { grid-template-columns: auto 1fr auto; } .crow > :nth-child(5) { display: none; } .crow > :nth-child(4) { grid-column: 2 / -1; }
+    .crow2 { grid-template-columns: auto 1fr; } .crow2 > :nth-child(3) { display: none; } .crow2 > :last-child { grid-column: 1 / -1; } }
+  .clog { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px; max-height: 300px; overflow: auto; display: grid; gap: 2px; }
+  .clog div { overflow-wrap: anywhere; } .clog span { color: var(--muted); } .clog .w { color: var(--warn); }
+  .tx { width: 100%; overflow-x: auto; } .tx table td.n { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+  .tx td .mono { overflow-wrap: anywhere; }
+  .set { display: grid; gap: 14px; max-width: 560px; }
+  .set label { display: grid; gap: 4px; font-size: 13px; }
+  .set label.chk { display: flex; gap: 8px; align-items: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>ASB</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<nav class="dirtabs" aria-label="Tipo de swap"><a href="/swaps">XMR → BTC <small>clientes de tu ASB</small></a><a href="/swaps/comprar" class="on" aria-current="page">BTC → XMR <small>comprar para tu ASB</small></a></nav>
+<main id="app" class="cpx">
+  <section class="card side" id="side" aria-label="Secciones"></section>
+  <div id="cp"><p class="empty">Cargando…</p></div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const s8 = (v) => v == null ? "—" : (v / 1e8).toFixed(8);
+const x4 = (v) => v == null ? "—" : (v / 1e12).toFixed(4);
+const hhmm = (t) => t ? new Date(typeof t === "number" ? t * 1000 : t).toLocaleTimeString("es-ES") : "";
+const dt = (t) => t ? new Date(typeof t === "number" ? t * 1000 : t).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "—";
+const mins = (s) => s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`;
+const chunks = (a) => { const g = a.match(/.{1,4}/g) || []; return g.map((c, i) => i < 2 || i >= g.length - 2 ? `<b>${esc(c)}</b>` : esc(c)).join(" "); };
+const copyBtn = (v) => `<button class="btn" data-copy="${esc(v)}">Copiar</button>`;
+const SECTIONS = [["xmr", "Cartera XMR"], ["btc", "Cartera BTC"], ["swaps", "Swaps"], ["tx", "Transacciones"], ["ajustes", "Ajustes"]];
+const secOf = () => SECTIONS.some(([k]) => k === location.hash.slice(1)) ? location.hash.slice(1) : "swaps";
+const SWAP_STATE = { Started: "empezado", ExecutionSetupDone: "acordado con el maker", BtcLockReadyToPublish: "BTC listo para bloquear",
+  BtcLocked: "BTC bloqueado", XmrLockProofReceived: "el maker dice que bloqueó el XMR", XmrLockTransactionSeen: "XMR del maker visto",
+  XmrLocked: "XMR bloqueado", EncSigReadyToBeSent: "firmando", EncSigSent: "firma enviada", BtcRedeemed: "el maker cobró: recogiendo el XMR",
+  XmrRedeemConstructed: "recogiendo el XMR", XmrRedeemPublished: "XMR enviado a tu ASB", XmrRedeemed: "terminado: XMR recibido ✓",
+  WaitingForCancelTimelockExpiration: "esperando al plazo para cancelar", CancelTimelockExpired: "plazo vencido: se puede reembolsar",
+  BtcCancelPublished: "cancelación publicada", BtcCancelled: "cancelado", BtcRefundPublished: "reembolso publicado", BtcRefunded: "reembolsado ✓",
+  BtcEarlyRefundPublished: "reembolso anticipado publicado", BtcEarlyRefunded: "reembolsado ✓", BtcPartialRefundPublished: "reembolso parcial publicado",
+  BtcPartiallyRefunded: "reembolsado en parte", WaitingForReclaimTimelockExpiration: "esperando para recuperar el depósito",
+  ReclaimTimelockExpired: "se puede recuperar el depósito", BtcReclaimPublished: "recuperando el depósito", BtcReclaimConfirmed: "depósito recuperado ✓",
+  BtcWithholdPublished: "el maker retiene el depósito", BtcWithheld: "depósito retenido", BtcMercyPublished: "el maker devuelve el depósito",
+  BtcMercyConfirmed: "depósito devuelto ✓", BtcPunished: "penalizado", SafelyAborted: "abortado sin riesgo" };
+
+let C = null, SEC = secOf(), CSEL = null, CMAX = "", CRA = "", CRM = "", CDST = "", CTIMER = null, CSAT = undefined;
+let TP = null, TR = null, TAMT = "", TSRC = null, SDRAFT = null;   // SDRAFT: ajustes sin guardar
+
+async function compraPost(body, why) {
+  const password = await askRpcPassword(why);
+  if (!password) return null;
+  const r = await fetch("/api/compra", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ ...body, password }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const m = $("#cmsg"); if (m) m.innerHTML = `<span class="msg-bad">${esc(j.error || "HTTP " + r.status)}</span>`; return null; }
+  await load();
+  return j;
+}
+
+async function buyPost(body, msgSel, why) {
+  const password = await askRpcPassword(why);
+  if (!password) return null;
+  const r = await fetch("/api/withdraw", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ ...body, password }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { if ($(msgSel)) $(msgSel).innerHTML = `<span class="msg-bad">${esc(j.error || "HTTP " + r.status)}</span>`; return null; }
+  return j;
+}
+
+function compraLog(lines) {
+  if (!lines || !lines.length) return '<p class="note">Sin mensajes todavía.</p>';
+  return `<div class="clog">${lines.slice(-14).map(l => `<div class="${l.level === "ERROR" ? "msg-bad" : l.level === "WARN" ? "w" : ""}"><span>${esc(hhmm(l.t))}</span> ${esc(l.msg)}</div>`).join("")}</div>`;
+}
+
+// ------------------------------------------------------------ secciones ---
+function secXmr(c) {
+  const x = c.xmr || {};
+  const done = (c.swaps || []).filter(s => s.state === "XmrRedeemed").length;
+  return `<section class="card"><h2>Cartera XMR · destino de lo que compras</h2>
+    <div class="note">Todo el XMR que compras aquí va directamente a la wallet Monero de tu ASB, la misma que usa para vender. No hace falta moverlo después.</div>
+    <div class="kp" style="margin-top:12px">
+      <div><div class="sub">Saldo</div><div class="big">${x4(x.balance)} <small>XMR</small></div></div>
+      <div><div class="sub">Desbloqueado</div><div class="big">${x4(x.unlocked)} <small>XMR</small></div></div>
+      <div><div class="sub">Compras terminadas</div><div class="big">${done}</div></div>
+    </div>
+    <div class="note" style="margin-top:12px">Dirección de la wallet del ASB:</div>
+    <div class="copyrow">${x.address ? `<div class="addrbox">${esc(x.address)}</div>${copyBtn(x.address)}` : '<span class="note">no disponible (¿RPC sin configurar?)</span>'}</div>
+    <div class="note" style="margin-top:10px">El XMR recibido se desbloquea a los 10 bloques (unos 20 min) y desde entonces tu ASB ya puede venderlo. Más detalle en <a href="/wallets">Wallets</a>.</div>
+  </section>`;
+}
+
+function sendBlock(c) {
+  const b = c.rules || {};
+  if (!b.enabled) return `<div class="note">Para pasar BTC desde las carteras del panel hay que activar las retiradas de BTC (en <a href="/panel">Configuración → Panel</a>). También puedes enviar a esta dirección desde cualquier otro monedero.</div>`;
+  if (TR) return `<div class="wdok"><b class="msg-ok">BTC enviado ✓</b> ${esc(TR.amount)} BTC${TR.fee ? ` (comisión ${esc(TR.fee)})` : ""} · <span class="mono" style="overflow-wrap:anywhere">${esc(TR.txid || "")}</span>
+      <div class="note">Cuando tenga 1 confirmación, pulsa «Leer saldo».</div><div style="margin-top:8px"><button class="btn" data-buy="tdone">Cerrar</button></div></div>`;
+  const all = c.sources || [], src = all.filter(x => x.can_send);
+  if (!src.length) return `<div class="note">No hay carteras BTC del panel desde las que enviar (Wallets → Carteras). Puedes enviar a esta dirección desde cualquier otro monedero.</div>`;
+  if (!src.some(x => x.key === TSRC)) TSRC = (src.find(x => (x.available || 0) > 0) || src[0]).key;
+  let h = `<div class="row2"><select class="field" id="tsrc" style="flex:1 1 260px">${src.map(x => `<option value="${esc(x.key)}" ${x.key === TSRC ? "selected" : ""}>${esc(x.label)} · ${x.available == null ? "saldo —" : s8(x.available) + " BTC"}</option>`).join("")}</select>
+      <input class="field" id="tamt" inputmode="decimal" placeholder="BTC (vacío = todo)" value="${esc(TAMT)}" autocomplete="off" style="flex:0 1 170px">
+      <button class="btn" data-buy="tpreview">Revisar envío</button><span id="tmsg"></span></div>
+    <div class="note">Con las reglas de las retiradas${b.daily_limit_btc != null ? ` (límite ${b.daily_limit_btc} BTC/24 h, usado ${esc(b.used_24h_btc)})` : ""}. La dirección de la herramienta se añade sola a la libreta.${all.some(x => !x.can_send) ? " No salen las carteras sin clave guardada." : ""}</div>`;
+  if (TP) {
+    const left = Math.max(0, Math.round((TP.until - Date.now()) / 1000));
+    h += `<div class="wdconf"><div class="note">Vas a enviar desde ${esc(TP.srcLabel)}</div><div class="big">${TP.amount ? esc(TP.amount) + " BTC" : "Todo el saldo"}</div>
+      <div class="note" style="margin-top:6px">al monedero de la herramienta de compra:</div><div class="chunks">${chunks(TP.address)}</div>
+      <div class="note">${TP.fee ? `Comisión ${esc(TP.fee)} BTC. ` : ""}Saldo después ≈ ${esc(TP.after)} BTC. ${esc(TP.fee_note || "")}</div>
+      <div class="row2"><button class="btn primary" data-buy="tsend" ${left ? "" : "disabled"}>Enviar${left ? ` (${left} s)` : ": caducado"}</button>
+        <button class="btn" data-buy="tcancel">Cancelar</button><span id="tmsg2"></span></div></div>`;
+  }
+  return h;
+}
+
+function secBtc(c, busy) {
+  const bal = c.balance, r = c.rules || {};
+  const dests = [...(c.sources || []).filter(x => x.address).map(x => [x.address, `${x.label} (cartera del panel)`]),
+                 ...(r.book || []).filter(a => a !== c.deposit && !(c.sources || []).some(x => x.address === a)).map(a => [a, "de la libreta"])];
+  if (CDST !== "__otra" && !dests.some(([a]) => a === CDST)) CDST = dests.length ? dests[0][0] : "";   // la elegida ya no está: la primera
+  const other = CDST === "__otra" || !dests.length;
+  let h = `<section class="card"><h2>Cartera BTC · monedero de la herramienta</h2>
+    <div class="note">En un atomic swap es la herramienta la que firma el bloqueo del BTC y, si algo falla, el reembolso, así que el BTC tiene que estar en su monedero: no puede gastarlo directamente de las carteras del panel. Lo pasas desde la cartera que elijas y lo que sobre se devuelve abajo.</div>
+    <div class="kp" style="margin-top:12px">
+      <div><div class="sub">Saldo disponible</div><div class="big">${bal == null ? "—" : s8(bal)} <small>BTC</small></div><div class="sub">${c.balance_at ? "leído " + hhmm(c.balance_at) : "sin leer"}</div></div>
+      ${c.balance_total != null && c.balance_total !== bal ? `<div><div class="sub">Total</div><div class="big">${s8(c.balance_total)} <small>BTC</small></div><div class="sub">el resto sin confirmar o reservado</div></div>` : ""}
+    </div>
+    <div class="row2"><button class="btn" data-cp="saldo" ${busy ? "disabled" : ""}>Leer saldo</button>${c.deposit ? "" : `<button class="btn primary" data-cp="direccion" ${busy ? "disabled" : ""}>Pedir dirección de depósito</button>`}</div>
+    ${c.deposit ? `<div class="note" style="margin-top:12px">Dirección de depósito:</div><div class="copyrow"><div class="addrbox">${esc(c.deposit)}</div>${copyBtn(c.deposit)}</div>` : ""}
+    ${busy && ["saldo", "direccion", "retirar"].includes(c.job.kind) ? `<div class="note" style="margin-top:10px">En marcha: ${esc(c.job.title)}…</div>${compraLog(c.job.log)}` : ""}
+    ${!busy && c.last && !c.last.ok && ["saldo", "direccion", "retirar"].includes(c.last.kind) ? `<div class="notice" style="margin-top:10px">«${esc(c.last.title)}» falló (${esc(hhmm(c.last.ended))}): ${esc(c.last.error || "sin mensaje")}</div>${compraLog(c.last.log)}` : ""}
+  </section>`;
+  if (c.deposit) h += `<section class="card"><h2>Pasar BTC desde una cartera del panel</h2>${sendBlock(c)}</section>`;
+  h += `<section class="card"><h2>Sacar BTC de la herramienta</h2>`;
+  if (!c.withdraw) return h + `<div class="note">Para sacar BTC de la herramienta hay que activar las retiradas de BTC (en <a href="/panel">Configuración → Panel</a>).</div></section>`;
+  h += `${dests.length ? `<div class="row2"><select class="field" id="cdst">${dests.map(([a, l]) => `<option value="${esc(a)}" ${a === CDST ? "selected" : ""}>${esc(l)} · ${esc(a.slice(0, 10))}…${esc(a.slice(-6))}</option>`).join("")}
+        <option value="__otra" ${CDST === "__otra" ? "selected" : ""}>Otra dirección…</option></select></div>` : ""}
+    <div class="row2">${other ? `<input class="field mono" id="cra" placeholder="Dirección BTC de destino" value="${esc(CRA)}" autocomplete="off" spellcheck="false">` : ""}
+      <input class="field" id="crm" placeholder="Cantidad (vacío = todo)" value="${esc(CRM)}" inputmode="decimal" style="flex:0 1 180px">
+      <button class="btn" data-cp="retirar" ${busy ? "disabled" : ""}>Retirar</button></div>
+    <div class="note">Con las reglas de las retiradas del panel (libreta y límite en 24 h). Para sacarlo todo, lee antes el saldo.</div></section>`;
+  return h;
+}
+
+function secSwaps(c, busy) {
+  const job = c.job;
+  const sellers = (c.sellers || []).filter(x => x.max > 0 && x.peer_id !== c.mine).sort((x, y) => x.price - y.price);
+  const sel = sellers.find(x => x.peer_id === CSEL) || null;
+  if (c.sellers_at !== CSAT) { if (CSAT !== undefined) CMAX = ""; CSAT = c.sellers_at; }
+  const margin = (c.settings || {}).margin_pct ?? 0.5;
+  if (sel && !CMAX) CMAX = (Math.ceil(sel.price * (1 + margin / 100)) / 1e8).toFixed(8);
+  const bal = c.balance;
+  const canBuy = !busy && sel && c.xmr_address && bal != null && bal >= sel.min && Number(CMAX) > 0;
+  let h = "";
+  if (job) {
+    h += `<section class="card"><h2>En marcha: ${esc(job.title)}</h2>
+      <div class="note">Desde las ${esc(hhmm(job.started))} (${mins(Date.now() / 1000 - job.started)})${job.swap_id ? ` · swap ${esc(job.swap_id)}` : ""}${job.auto ? " · lanzada por el panel" : ""}</div>
+      ${compraLog(job.log)}<div class="row2"><button class="btn" data-cp="detener">Detener</button>
+      <span class="note">${job.kind === "compra" || job.kind === "reanudar" ? "Si ya se bloqueó el BTC, detener no lo pierde: luego hay que reanudar o reembolsar." : ""}</span></div></section>`;
+  } else if (c.order && c.order.fails) {
+    const o = c.order;
+    h += `<section class="card"><h2>Compra pendiente</h2>
+      <div class="note">La compra al maker ${esc(o.peer_id.slice(0, 16))}… (máximo ${s8(o.max_price)} BTC/XMR) se cortó antes de empezar el swap.
+      El panel la vuelve a lanzar sola (intento ${o.fails + 1}; lo deja tras 8 fallos seguidos).</div>
+      <div class="row2"><button class="btn" data-cp="detener">Cancelar la compra</button></div></section>`;
+  }
+  if (!job && c.last && ["compra", "reanudar", "reembolso"].includes(c.last.kind)) {
+    const l = c.last;
+    h += `<section class="card"><h2>Última orden: ${esc(l.title)} ${l.ok ? '<span class="msg-ok">✓</span>' : l.stopped ? "(detenida)" : '<span class="msg-bad">✗</span>'}</h2>
+      <div class="note">${esc(hhmm(l.started))} → ${esc(hhmm(l.ended))}${l.code != null ? ` · código ${l.code}` : " · el proceso se cortó"}${l.swap_id ? ` · swap ${esc(l.swap_id)}` : ""}</div>
+      ${l.error ? `<div class="notice">${esc(l.error)}</div>` : ""}${compraLog(l.log)}</section>`;
+  }
+  h += `<section class="card"><h2>1 · Elegir maker</h2>
+    <div class="row2"><button class="btn" data-cp="makers" ${busy ? "disabled" : ""}>Buscar makers</button>
+      <span class="note">${c.sellers_at ? `Lista de las ${hhmm(c.sellers_at)} · ` : ""}la búsqueda va por Tor y tarda unos ${Math.round(((c.settings || {}).sellers_wait || 120) / 60) + 1} min</span></div>
+    ${c.sellers_error ? `<div class="notice">${esc(c.sellers_error)}</div>` : ""}
+    ${sellers.length ? `<div class="ctable">${sellers.map(x => `<label class="crow ${x.peer_id === CSEL ? "on" : ""}"><input type="radio" name="cpsel" value="${esc(x.peer_id)}" ${x.peer_id === CSEL ? "checked" : ""}>
+        <span class="mono">${esc(x.peer_id.slice(0, 16))}…</span><span class="mono">${s8(x.price)}</span><span class="note">${s8(x.min)} – ${s8(x.max)} BTC</span><span class="note">${esc(x.version || "")}</span></label>`).join("")}</div>
+      <div class="note">Precio en BTC por 1 XMR (más bajo, mejor). Mínimo y máximo de BTC que acepta cada maker.</div>`
+      : (c.sellers ? '<p class="note">Ningún maker con liquidez en la última búsqueda.</p>' : "")}
+  </section>`;
+  h += `<section class="card"><h2>2 · Comprar</h2>
+    ${sel ? `<div class="rows"><div><span>Maker</span><span>${esc(sel.peer_id.slice(0, 20))}…</span></div>
+      <div><span>Precio ofrecido</span><span>${s8(sel.price)} BTC/XMR</span></div>
+      <div><span>Se gasta</span><span>${bal == null ? 'lee el saldo en <a href="#btc">Cartera BTC</a>' : `${s8(Math.min(bal, sel.max))} BTC`} <small>(menos la comisión de red)</small></span></div>
+      <div><span>XMR estimado</span><span>${bal == null ? "—" : `≈ ${(Math.min(bal, sel.max) / sel.price).toFixed(4)} XMR`}</span></div>
+      <div><span>Destino del XMR</span><span>tu ASB ${esc((c.xmr_address || "—").slice(0, 10))}…</span></div></div>
+      <div class="row2"><label class="note">Precio máximo (BTC/XMR) <input class="field mono" id="cmax" value="${esc(CMAX)}" inputmode="decimal" style="max-width:160px"></label></div>
+      ${Number(CMAX) > 0 && Math.round(Number(CMAX) * 1e8) < sel.price ? `<div class="notice">El máximo está por debajo del precio de este maker: la orden esperará hasta que lo baje.</div>` : ""}
+      ${bal != null && bal < sel.min ? `<div class="notice">El saldo no llega al mínimo de este maker (${s8(sel.min)} BTC).</div>` : ""}`
+      : '<p class="note">Elige un maker en el paso 1.</p>'}
+    <div class="row2"><button class="btn primary" data-cp="compra" ${canBuy ? "" : "disabled"}>Comprar XMR</button></div>
+    <div class="note">Gasta el saldo del monedero de compra (hasta el máximo del maker). Si el maker pide más que el máximo, la orden se queda esperando (sin gastar nada) hasta que el precio encaje o pulses «Detener». Un swap tarda de 20 a 60 min. Si el panel se reinicia o la conexión se corta a mitad, el panel lo reanuda solo.</div>
+  </section>`;
+  if ((c.swaps || []).length) {
+    h += `<section class="card"><h2>Swaps de compra</h2><div class="ctable">${c.swaps.map(sw => `<div class="crow2">
+      <span class="mono">${esc(sw.swap_id.slice(0, 8))}</span><span>${esc(SWAP_STATE[sw.state] || sw.state || "—")}</span><span class="note">${esc(String(sw.started).slice(0, 16))}</span>
+      <span>${sw.done ? "" : `${sw.paused ? '<span class="note">detenido: no se reanuda solo</span> ' : sw.retries ? `<span class="note">${sw.retries} reintento${sw.retries > 1 ? "s" : ""}</span> ` : ""}<button class="btn" data-cp="reanudar" data-id="${esc(sw.swap_id)}" ${busy ? "disabled" : ""}>Reanudar</button>
+        <button class="btn" data-cp="reembolso" data-id="${esc(sw.swap_id)}" ${busy ? "disabled" : ""}>Reembolsar</button>`}</span></div>`).join("")}</div>
+      <div class="note">El panel reanuda solo los swaps sin terminar, salvo los que detengas${(c.settings || {}).auto_resume === false ? " (ahora desactivado en Ajustes)" : ""}. «Reembolsar» solo funciona cuando ha vencido el plazo del swap; antes, «Reanudar» lo continúa.</div></section>`;
+  }
+  return h;
+}
+
+function secTx(c) {
+  const KIND = { compra: "Compra", reanudar: "Reanudación", reembolso: "Reembolso", retirar: "Retirada", direccion: "Dirección", saldo: "Saldo", makers: "Búsqueda" };
+  const rows = [
+    ...(c.transfers || []).filter(t => t.dir === "entra").map(t => ({ t: t.t, what: "BTC entra", amt: t.sats != null ? `+${s8(t.sats)} BTC` : "", ok: t.ok,
+      det: `desde ${!t.from || t.from === "btc:asb" ? "la wallet del ASB" : esc(((c.sources || []).find(x => x.key === t.from) || {}).label || t.from.replace(/^btc:/, ""))}${t.txid ? ` · tx <span class="mono">${esc(t.txid)}</span>` : ""}`, err: t.error })),
+    ...(c.history || []).filter(h => ["compra", "reanudar", "reembolso", "retirar"].includes(h.kind)).map(h => ({ t: h.ended, what: KIND[h.kind] + (h.auto ? " (auto)" : ""),
+      amt: h.kind === "retirar" && h.sats ? `−${s8(h.sats)} BTC` : h.kind === "compra" && h.max_price ? `máx. ${s8(h.max_price)} BTC/XMR` : "",
+      ok: h.ok, stopped: h.stopped, det: [h.peer_id ? `maker <span class="mono">${esc(h.peer_id.slice(0, 16))}…</span>` : "", h.swap_id ? `swap <span class="mono">${esc(h.swap_id.slice(0, 8))}</span>` : "",
+        h.address ? `a <span class="mono">${esc(h.address)}</span>` : ""].filter(Boolean).join(" · "), err: h.error })),
+  ].sort((a, b) => (b.t || 0) - (a.t || 0));
+  return `<section class="card"><h2>Transacciones</h2>
+    ${rows.length ? `<div class="tx"><table><thead><tr><th>Fecha</th><th>Qué</th><th class="n">Cantidad</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td style="white-space:nowrap">${esc(dt(r.t))}</td><td>${esc(r.what)}</td><td class="n">${esc(r.amt)}</td>
+        <td>${r.ok ? '<span class="msg-ok">bien</span>' : r.stopped ? "detenida" : '<span class="msg-bad">error</span>'}</td>
+        <td>${r.det}${r.err ? `<div class="note msg-bad">${esc(r.err)}</div>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+      : '<p class="empty">Todavía no hay movimientos.</p>'}
+    <div class="note" style="margin-top:8px">Los envíos de BTC a la herramienta desde las carteras del panel, las compras, los reembolsos y las retiradas. Las entradas y retiradas cuentan también en el registro de retiradas de Wallets.</div>
+  </section>`;
+}
+
+function secAjustes(c) {
+  const s = SDRAFT || c.settings || {};
+  return `<section class="card"><h2>Ajustes</h2><div class="set">
+      <label class="chk"><input type="checkbox" id="sauto" ${s.auto_resume !== false ? "checked" : ""}> Reanudar solos los swaps cortados y volver a lanzar una compra que no llegó a empezar</label>
+      <label>Margen del precio máximo sobre el precio del maker (%)<input class="field" id="smargin" inputmode="decimal" value="${esc(s.margin_pct ?? 0.5)}" style="max-width:120px"></label>
+      <label>Tiempo de búsqueda de makers (segundos)<input class="field" id="swait" inputmode="numeric" value="${esc(s.sellers_wait ?? 120)}" style="max-width:120px"></label>
+      <div><button class="btn primary" data-cp="ajustes">Guardar</button></div>
+    </div></section>
+    <section class="card"><h2>Conexión y datos</h2><div class="rows">
+      <div><span>Red</span><span>${esc(c.network)}</span></div>
+      <div><span>Electrum</span><span>${(c.electrum_urls || []).map(esc).join("<br>") || "ninguno sin .onion en config.toml"}</span></div>
+      <div><span>Nodo Monero</span><span>${esc(c.monero_node || "los de la herramienta")}</span></div>
+      <div><span>Herramienta</span><span>${esc(c.bin || "—")}</span></div>
+      <div><span>Datos</span><span>${esc(c.data_dir || "—")}</span></div>
+    </div><div class="note" style="margin-top:8px">Electrum y nodo se toman de la configuración del ASB. La herramienta es la línea de comandos de eigenwallet 5.1.0 con un parche para comprar sin la app; viene con el panel.</div></section>
+    <section class="card"><h2>Otra forma</h2><div class="note">También puedes comprar con la app de escritorio de eigenwallet y enviar el BTC desde la wallet del ASB: lo tienes en <a href="/mercado">Mercado → Makers</a>.</div></section>`;
+}
+
+function render(force) {
+  if (!C) return;
+  const ae = document.activeElement, el = $("#cp");
+  const typing = el.contains(ae) && ((ae.tagName === "INPUT" && ae.type !== "radio" && ae.type !== "checkbox") || ae.tagName === "SELECT");
+  const c = C, busy = !!c.job;
+  $("#side").innerHTML = SECTIONS.map(([k, t]) => {
+    const extra = k === "btc" && c.balance != null ? `<small>${s8(c.balance)}</small>` : k === "swaps" && busy ? '<span class="dot" title="Orden en marcha"></span>'
+      : k === "xmr" && c.xmr && c.xmr.balance != null ? `<small>${x4(c.xmr.balance)}</small>` : "";
+    return `<a href="#${k}" class="${k === SEC ? "on" : ""}">${t}${extra}</a>`;
+  }).join("");
+  if (!force && typing) return;   // no pisar lo que se escribe
+  if (!c.available) {
+    el.innerHTML = `<section class="card"><h2>Comprar XMR para tu ASB</h2><div class="notice">Falta la herramienta <b>swap-compra</b> (la línea de comandos de eigenwallet 5.1.0 con un parche para comprar sin la app).
+      Viene con el panel en <code>bin/</code> y se instala sola al arrancar el panel; si no está, actualiza el panel y reinícialo.</div></section>`;
+    return;
+  }
+  const body = { xmr: secXmr, btc: secBtc, swaps: secSwaps, tx: secTx, ajustes: secAjustes }[SEC](c, busy);
+  el.innerHTML = `<div id="cmsg"></div>` + body;
+  $("#meta").textContent = busy ? `En marcha: ${c.job.title}` : `Comprar XMR · red ${c.network}`;
+}
+
+async function load() {
+  try {
+    const r = await fetch("/api/compra", { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    C = await r.json(); render();
+  } catch (e) { $("#meta").textContent = "Error al cargar: " + e.message; }
+  clearTimeout(CTIMER);
+  CTIMER = setTimeout(() => { if (!document.hidden) load(); else CTIMER = null; }, C && C.job ? 5000 : 30000);
+}
+
+window.addEventListener("hashchange", () => { SEC = secOf(); SDRAFT = null; $("#cmsg") && ($("#cmsg").innerHTML = ""); render(true); window.scrollTo({ top: 0 }); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+document.addEventListener("input", e => {
+  const id = e.target.id;
+  if (id === "cmax") CMAX = e.target.value;
+  if (id === "cra") CRA = e.target.value;
+  if (id === "crm") CRM = e.target.value;
+  if (id === "tamt") TAMT = e.target.value;
+  if (["smargin", "swait"].includes(id)) draft();
+});
+function draft() { SDRAFT = { auto_resume: $("#sauto").checked, margin_pct: $("#smargin").value, sellers_wait: $("#swait").value }; }
+document.addEventListener("change", e => {
+  if (e.target.name === "cpsel") { CSEL = e.target.value; CMAX = ""; render(true); }
+  if (e.target.id === "tsrc") { TSRC = e.target.value; TP = null; render(true); }
+  if (e.target.id === "cdst") { CDST = e.target.value; render(true); }
+  if (e.target.id === "sauto") draft();
+});
+document.addEventListener("click", async e => {
+  const cp = e.target.dataset?.copy;
+  if (cp) { try { await navigator.clipboard.writeText(cp); } catch { const ta = document.createElement("textarea"); ta.value = cp; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+    const o = e.target.textContent; e.target.textContent = "Copiado ✓"; setTimeout(() => e.target.textContent = o, 1500); return; }
+  const a = e.target.dataset?.cp, ba = e.target.dataset?.buy;
+  if (ba === "tpreview") {
+    const srcRow = (C.sources || []).find(x => x.key === TSRC);
+    if (!srcRow) return;
+    const j = await buyPost({ action: "preview", wallet: TSRC, address: C.deposit, amount: TAMT.trim() }, "#tmsg", "Para revisar el envío de BTC al monedero de compra (todavía no se envía nada).");
+    if (!j) return;
+    TP = { ...j, srcKey: TSRC, srcLabel: srcRow.label, amountIn: TAMT.trim(), until: Date.now() + j.expires_in * 1000 }; render(true);
+    const tick = setInterval(() => { if (!TP) return clearInterval(tick); const btn = document.querySelector('[data-buy="tsend"]'); if (!btn) return;
+      const l = Math.max(0, Math.round((TP.until - Date.now()) / 1000)); btn.textContent = l ? `Enviar (${l} s)` : "Enviar: caducado"; btn.disabled = !l; }, 1000);
+    return;
+  }
+  if (ba === "tsend" && TP) {
+    if (!confirm(`¿Enviar ${TP.amount ? TP.amount + " BTC" : "todo el saldo"} desde ${TP.srcLabel} al monedero de compra?\n${TP.address}\n\nNo se puede deshacer.`)) return;
+    e.target.disabled = true;
+    const j = await buyPost({ action: "send", wallet: TP.srcKey, address: TP.address, amount: TP.amountIn, token: TP.token }, "#tmsg2", "Para ENVIAR el BTC al monedero de compra.");
+    if (!j) { e.target.disabled = false; return; }
+    TP = null; TR = j; render(true); return;
+  }
+  if (ba === "tcancel") { TP = null; render(true); return; }
+  if (ba === "tdone") { TR = null; TAMT = ""; load(); return; }
+  if (!a) return;
+  if (a === "direccion") return void compraPost({ action: "direccion" }, "Para crear el monedero de la herramienta de compra y pedir su dirección.");
+  if (a === "saldo") return void compraPost({ action: "saldo" }, "Para leer el saldo del monedero de compra.");
+  if (a === "makers") return void compraPost({ action: "makers" }, "Para buscar makers por Tor.");
+  if (a === "detener") { if (!confirm(C && !C.job ? "¿Cancelar la compra pendiente?" : "¿Detener la orden en marcha?")) return; return void compraPost({ action: "detener" }, "Para detener la orden en marcha."); }
+  if (a === "reanudar") return void compraPost({ action: "reanudar", swap_id: e.target.dataset.id }, "Para reanudar el swap.");
+  if (a === "reembolso") {
+    if (!confirm("¿Cancelar el swap y pedir el reembolso del BTC? Solo funciona si ya venció el plazo.")) return;
+    return void compraPost({ action: "reembolso", swap_id: e.target.dataset.id }, "Para cancelar el swap y reembolsar el BTC.");
+  }
+  if (a === "retirar") {
+    const dst = (!CDST || CDST === "__otra" || !$("#cdst")) ? CRA.trim() : CDST;
+    if (!dst) return void ($("#cmsg").innerHTML = '<span class="msg-bad">Falta la dirección de destino.</span>');
+    if (!confirm(`¿Sacar ${CRM.trim() ? CRM.trim() + " BTC" : "TODO el saldo"} del monedero de compra a\n${dst}?\n\nNo se puede deshacer.`)) return;
+    return void compraPost({ action: "retirar", address: dst, amount: CRM.trim() }, "Para sacar BTC del monedero de compra.");
+  }
+  if (a === "ajustes") {
+    const r = await compraPost({ action: "ajustes", auto_resume: $("#sauto").checked, margin_pct: $("#smargin").value.trim(), sellers_wait: $("#swait").value.trim() }, "Para guardar los ajustes de la compra de XMR.");
+    if (r) { SDRAFT = null; CMAX = ""; render(true); $("#cmsg").innerHTML = '<span class="msg-ok">Ajustes guardados ✓</span>'; }
+    return;
+  }
+  if (a === "compra") {
+    const sel = (C.sellers || []).find(x => x.peer_id === CSEL);
+    if (!sel) return;
+    if (!confirm(`¿Comprar XMR al maker ${sel.peer_id.slice(0, 20)}… con el saldo del monedero de compra (hasta ${s8(sel.max)} BTC), a ${CMAX} BTC/XMR como mucho?\nEl XMR irá a tu ASB.\n\nSi el maker pide más, la orden espera hasta que el precio encaje o pulses «Detener».\nUna vez bloqueado el BTC no se puede deshacer: el swap termina o se reembolsa.`)) return;
+    return void compraPost({ action: "compra", peer_id: sel.peer_id, multiaddr: sel.multiaddr, max_price: CMAX }, "Para COMPRAR XMR con el BTC del monedero de compra.");
+  }
+});
+load();
+</script>
+</body>
+</html>

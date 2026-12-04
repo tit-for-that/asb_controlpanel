@@ -43,6 +43,7 @@ LONG = ("compra", "reanudar")          # órdenes que llevan un swap en marcha
 TIMEOUTS = {"direccion": 120, "saldo": 180, "makers": SELLERS_WAIT + 300, "retirar": 600}
 RESUME_BACKOFF = (60, 300, 900, 1800)   # esperas entre reanudaciones automáticas fallidas del mismo swap
 BALANCE_FRESH = 120                      # «retirar todo» exige un saldo leído hace menos de 2 min
+SETTINGS = {"auto_resume": True, "margin_pct": 0.5, "sellers_wait": SELLERS_WAIT}   # Ajustes de la pestaña
 ORDER_MAX_FAILS = 8                      # una compra que no llega a empezar se deja tras 8 fallos seguidos (~3 h)
 BALANCE_RE = re.compile(r"total:\s*([0-9]+)\s*SAT.*?spendable:\s*([0-9]+)\s*SAT", re.I | re.S)
 
@@ -207,7 +208,8 @@ class Compra:
         self.st = {"job": None, "last": None, "deposit": None, "deposit_at": None, "balance_sat": None,
                    "balance_at": None, "sellers": None, "sellers_at": None, "sellers_error": None,
                    "stopped": [], "retries": {},   # swaps detenidos a propósito; {swap_id: [intentos, último]}
-                   "order": None, "net": None}     # compra pendiente de volver a lanzar; red de deposit/saldo/makers
+                   "order": None, "net": None,     # compra pendiente de volver a lanzar; red de deposit/saldo/makers
+                   "history": [], "settings": {}}  # órdenes terminadas (las últimas 100); ajustes
         try:
             self.st.update(json.loads((self.dir / "estado.json").read_text()))
         except (OSError, ValueError):
@@ -302,6 +304,8 @@ class Compra:
                     "sellers": self.st["sellers"], "sellers_at": self.st["sellers_at"], "sellers_error": self.st["sellers_error"],
                     "job": job, "last": last, "xmr_address": self.xmr_address(), "electrum": bool(self.electrum_urls()),
                     "withdraw": bool(self.withdraw_enabled()), "order": self.st["order"],
+                    "history": self.st["history"][-100:][::-1], "settings": self.settings(),
+                    "data_dir": str(self.dir / "datos"), "monero_node": (self._xmr_opts() or [None, None])[1],
                     "swaps": [dict(x, paused=x["swap_id"] in self.st["stopped"],
                                    retries=self.st["retries"].get(x["swap_id"], [0])[0]) for x in self.swaps()]}
 
@@ -309,7 +313,7 @@ class Compra:
     def _start(self, kind, args, extra=None):
         b = self.bin()
         if not b:
-            raise CompraError("Falta la herramienta swap-compra en este nodo (ver Mercado → Comprar XMR)")
+            raise CompraError("Falta la herramienta swap-compra en este nodo (ver Swaps → BTC → XMR)")
         if kind in ("saldo", "compra", "reanudar", "reembolso", "retirar", "makers", "direccion") and not self.electrum_urls():
             raise CompraError("El ASB no tiene servidor Electrum (sin .onion) en config.toml")
         with self.lock:
@@ -337,7 +341,7 @@ class Compra:
             return {"ok": True, "job": kind}
 
     def _wait(self, proc, kind, out_f):
-        limit = TIMEOUTS.get(kind)
+        limit = self.settings()["sellers_wait"] + 300 if kind == "makers" else TIMEOUTS.get(kind)
         t0 = time.time()
         log_f = Path(out_f).with_suffix(".log")
         tick = 0
@@ -487,6 +491,8 @@ class Compra:
             o = self.st.get("order")
             if code == 0 or res["stopped"] or in_db or not o:
                 self.st["order"] = None
+            elif not self.settings()["auto_resume"]:   # reanudar solo, desactivado en Ajustes: no se relanza
+                self.st["order"], relaunch = None, "manual"
             else:
                 o["fails"], o["last"] = o.get("fails", 0) + 1, int(time.time())
                 if o["fails"] >= ORDER_MAX_FAILS:
@@ -494,6 +500,8 @@ class Compra:
                 else:
                     relaunch = o["fails"]
         self.st["stopped"] = self.st["stopped"][-200:]
+        self.st["history"] = (self.st["history"] + [{**{k2: res.get(k2) for k2 in ("kind", "title", "started", "ended", "ok", "stopped", "swap_id", "error")},
+                                                    **{k2: j.get(k2) for k2 in ("address", "sats", "peer_id", "max_price", "auto") if j.get(k2) is not None}}])[-100:]
         self.st["last"], self.st["job"] = res, None
         self._save()
         if k in ("compra", "reanudar", "reembolso", "retirar"):
@@ -504,10 +512,14 @@ class Compra:
                     self.notify(f"Compra de XMR: el swap {swap_id[:8]} terminó ({s['state']}).")
                 elif code != 0 and in_db and self.st["retries"].get(swap_id, [0])[0] in (1, 4):
                     self.notify(f"Compra de XMR: la orden «{res['title']}» se cortó ({err or 'sin mensaje'}). "
-                                "El panel la reanuda solo; revísalo en Mercado → Comprar XMR.")
+                                + ("El panel la reanuda solo; revísalo en Swaps → BTC → XMR." if self.settings()["auto_resume"]
+                                   else "Reanudar solo está desactivado: pulsa «Reanudar» en Swaps → BTC → XMR."))
+                elif relaunch == "manual":
+                    self.notify(f"Compra de XMR: la compra se cortó antes de empezar el swap ({err or 'sin mensaje'}). "
+                                "Reanudar solo está desactivado: vuelve a lanzarla en Swaps → BTC → XMR.")
                 elif relaunch == "gave_up":
                     self.notify(f"Compra de XMR: la compra no llegó a empezar tras {ORDER_MAX_FAILS} intentos ({err or 'sin mensaje'}). "
-                                "El panel la deja; vuelve a lanzarla en Mercado → Comprar XMR.")
+                                "El panel la deja; vuelve a lanzarla en Swaps → BTC → XMR.")
                 elif relaunch in (1, 4):
                     self.notify(f"Compra de XMR: la compra se cortó antes de empezar el swap ({err or 'sin mensaje'}). "
                                 "El panel la vuelve a lanzar sola con el mismo maker y precio máximo.")
@@ -530,7 +542,7 @@ class Compra:
         sid = order = None
         with self.lock:
             self._reap()
-            if self.st["job"]:
+            if self.st["job"] or not self.settings()["auto_resume"]:
                 return None
             self._check_net()
             for sw in sorted(self.swaps(50), key=lambda x: x["started"]):
@@ -567,7 +579,9 @@ class Compra:
         if a == "saldo":
             return self._start("saldo", ["balance"] + self._btc_opts())
         if a == "makers":
-            return self._start("makers", ["list-sellers", "--enable-tor", "--wait-secs", str(SELLERS_WAIT)] + self._btc_opts())
+            return self._start("makers", ["list-sellers", "--enable-tor", "--wait-secs", str(self.settings()["sellers_wait"])] + self._btc_opts())
+        if a == "ajustes":
+            return self.set_settings(data)
         if a == "compra":
             return self._buy(data)
         if a in ("reanudar", "reembolso"):
@@ -641,6 +655,32 @@ class Compra:
         if not auto:
             self.log_change({"compra_xmr": {"kind": "compra", "maker": peer, "precio_max_sat": ps, "destino": xmr}})
         return r
+
+    def settings(self):
+        return {**SETTINGS, **(self.st.get("settings") or {})}
+
+    def set_settings(self, data):
+        s = self.settings()
+        if "auto_resume" in data:
+            s["auto_resume"] = bool(data["auto_resume"])
+        try:
+            if "margin_pct" in data:
+                v = float(str(data["margin_pct"]).replace(",", "."))
+                if not 0 <= v <= 20:
+                    raise ValueError
+                s["margin_pct"] = round(v, 2)
+            if "sellers_wait" in data:
+                v = int(data["sellers_wait"])
+                if not 30 <= v <= 600:
+                    raise ValueError
+                s["sellers_wait"] = v
+        except (TypeError, ValueError):
+            raise CompraError("Ajuste no válido (margen de 0 a 20 %, búsqueda de 30 a 600 s)") from None
+        with self.lock:
+            self.st["settings"] = s
+            self._save()
+        self.log_change({"compra_xmr_ajustes": s})
+        return {"ok": True, "settings": s}
 
     def stop(self):
         with self.lock:

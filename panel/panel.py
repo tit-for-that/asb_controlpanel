@@ -2463,6 +2463,19 @@ _cbook = {"done": None}
 
 def _compra_state():
     st = COMPRA.state()
+    m = ((status().get("rpc") or {}).get("methods") or {})
+    res = lambda k: (m.get(k) or {}).get("result")  # noqa: E731
+    xb = res("monero_balance")
+    s = WD.settings()
+    st["rules"] = {"enabled": PS.get()["withdraw_btc"], "allowlist_only": s["allowlist_only"], "daily_limit_btc": s["daily_limit_btc"],
+                   "used_24h_btc": RT.fmt_btc(WD.used_24h("btc")), "book": [a["address"] for a in s["addresses"] if a.get("kind") == "btc"]}
+    st["mine"] = (res("peer_id") or {}).get("peer_id")
+    st["xmr"] = {"address": st.get("xmr_address"), "balance": xb.get("balance") if isinstance(xb, dict) else xb,
+                 "unlocked": ((XP.snapshot().get("wallets") or {}).get("asb") or {}).get("unlocked")}
+    dep = st.get("deposit")
+    st["transfers"] = [dict(e, dir="sale") if e.get("from") == "compra-xmr" else dict(e, dir="entra") for e in WD.history(300)
+                       if e.get("kind") == "btc" and (e.get("from") == "compra-xmr" or (dep and e.get("address") == dep))][:100]
+    st["electrum_urls"] = _compra_electrum()
     if st.get("deposit") and _cbook["done"] != st["deposit"]:   # depósitos pedidos antes de que se añadieran solos
         try:
             _compra_to_book(st["deposit"])
@@ -4277,7 +4290,7 @@ PUBLIC = {"/login", "/style.css", "/favicon.ico", "/favicon.svg", "/ca.crt"}
 PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html", "/panel": "panel.html", "/wallets": "wallets.html",
          "/swaps": "swaps.html", "/nodo": "node.html", "/logs": "logs.html", "/login": "login.html",
          "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html",
-         "/conexiones": "conexiones.html", "/mercado": "mercado.html"}
+         "/conexiones": "conexiones.html", "/mercado": "mercado.html", "/swaps/comprar": "compra.html"}
 
 
 # --------------------------------------------------- web pública (.onion) ---

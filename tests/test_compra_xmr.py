@@ -278,6 +278,27 @@ class CompraTest(unittest.TestCase):
         self.assertIsNone(self.c.resume_pending(time.time() + 99999))
 
 
+    def test_settings_and_history(self):
+        self.assertEqual(self.c.state()["settings"], CX.SETTINGS)
+        for bad in ({"margin_pct": "50"}, {"margin_pct": "x"}, {"sellers_wait": "5"}):
+            with self.subTest(bad=bad), self.assertRaises(CX.CompraError):
+                self.c.act({"action": "ajustes", **bad})
+        self.c.act({"action": "ajustes", "auto_resume": False, "margin_pct": "1,5", "sellers_wait": "60"})
+        self.assertEqual(self.new().state()["settings"], {"auto_resume": False, "margin_pct": 1.5, "sellers_wait": 60})
+        self.c.act({"action": "makers"})
+        self.wait()
+        a = self.last_args()
+        self.assertEqual(a[a.index("--wait-secs") + 1], "60")
+        os.environ["FAKE_FAIL"] = "1"
+        self._db({"Bob": {"BtcLocked": {}}})
+        self.c.act({"action": "compra", "peer_id": PEER, "max_price": "0.0069"})
+        self.wait()
+        self.assertIsNone(self.c.resume_pending(time.time() + 99999))     # reanudar solo: desactivado
+        h = self.c.state()["history"]
+        self.assertEqual([x["kind"] for x in h], ["compra", "makers"])     # lo más reciente primero
+        self.assertEqual((h[0]["ok"], h[0]["peer_id"], h[0]["max_price"]), (False, PEER, 690000))
+
+
 class BinTest(unittest.TestCase):
     def test_unpacks_and_checks_sha256(self):
         import hashlib
