@@ -44,7 +44,6 @@
   .makers { display: grid; gap: 10px; margin-top: 10px; }
   .mbar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 12px; }
   .mbar select { padding: 4px 6px; margin-left: 6px; }
-  .pager { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
   .mk { display: grid; grid-template-columns: auto 44px 1fr auto; gap: 14px; align-items: start; padding: 14px 16px; cursor: pointer; background: var(--bg); }
   .mk:hover { border-color: var(--muted); }
   .mk.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
@@ -321,9 +320,7 @@ function secSwaps(c, busy) {
     ${sellers.length ? `<div class="mbar"><div class="seg" role="group" aria-label="Ordenar">${MSORTS.map(([k, t]) => `<button data-msort="${k}" class="${MSORT === k ? "on" : ""}">${t}</button>`).join("")}</div>
         <label class="note">Por página <select class="field" id="mper">${[5, 10, 25].map(n => `<option ${n === MPER ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
       <div class="makers">${shown.map((x, i) => makerCard(x, MPAGE * MPER + i, c.market)).join("")}</div>
-      ${pages > 1 ? `<div class="pager"><button class="btn" data-mpage="${MPAGE - 1}" ${MPAGE ? "" : "disabled"}>‹ Anterior</button>
-        <span class="note">Página ${MPAGE + 1} de ${pages} · ${sellers.length} makers</span>
-        <button class="btn" data-mpage="${MPAGE + 1}" ${MPAGE < pages - 1 ? "" : "disabled"}>Siguiente ›</button></div>` : `<div class="note" style="margin-top:6px">${sellers.length} maker${sellers.length > 1 ? "s" : ""}</div>`}
+      ${pages > 1 ? pagerHtml(MPAGE, pages, { attr: "mpage", label: "Páginas de makers", note: `${sellers.length} makers` }) : `<div class="note" style="margin-top:6px">${sellers.length} maker${sellers.length > 1 ? "s" : ""}</div>`}
       <div class="note" style="margin-top:8px">Precio en BTC por cada XMR (más bajo, mejor para comprar); «Máximo» pone primero a los que aceptan más BTC y «Mínimo» a los que piden menos. Markup frente al precio de mercado que usa tu ASB; mínimo y máximo de BTC que acepta cada maker. Toca uno para elegirlo.</div>`
       : (w.running ? '<p class="note">Todavía ninguno: los primeros suelen tardar uno o dos minutos (arrancar Tor y preguntar a los puntos de encuentro).</p>'
         : c.sellers ? '<p class="note">Ningún maker con liquidez.</p>' : "")}

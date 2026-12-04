@@ -112,3 +112,13 @@
   .dirtabs a small { font-weight: 500; font-size: 12px; margin-left: 4px; }
   .dirtabs a.on { color: var(--text); border-bottom-color: var(--accent); }
   @media (max-width: 560px) { .dirtabs { padding: 4px 12px 0; } .dirtabs a { padding: 8px 10px; } .dirtabs a small { display: none; } }
+  /* Paginación numerada (pagerHtml en nav.js) */
+  .pager { display: flex; gap: 4px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
+  .pager button { font: inherit; font-size: 13px; font-weight: 600; min-width: 32px; height: 32px; padding: 0 8px; border-radius: 6px; cursor: pointer;
+                  border: 1px solid var(--accent); background: transparent; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .pager button:hover:not(:disabled):not(.on) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .pager button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+  .pager button.on { background: var(--accent); color: #fff; cursor: default; }
+  .pager button:disabled { opacity: .4; cursor: default; }
+  .pager .gap { min-width: 20px; text-align: center; color: var(--muted); }
+  .pager .pager-note { margin-left: 8px; color: var(--muted); font-size: 12px; }

@@ -45,8 +45,8 @@
   #v-onion .meter { height: 8px; border-radius: 4px; background: var(--accent); min-width: 2px; }
   #v-onion .three { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; grid-column: 1 / -1; }
   #v-onion a.vis { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; cursor: pointer; }
-  #v-onion .pager { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-  #v-onion .pager .sub { margin-right: auto; }
+  #v-onion .pgrow { display: flex; gap: 8px 12px; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-top: 10px; }
+  #v-onion .pgrow .pager { margin: 0 auto 0 0; }
   /* Pestaña «Información»: red local, IP pública, DNS vistos desde fuera y test de conexión */
   #v-info .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
   #v-info .ckpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top: 4px; }
@@ -314,10 +314,9 @@ function renderOnion() {
     <div class="three">${topCard("Navegadores", st.browser)}${topCard("Sistemas", st.os)}${topCard("Idiomas de la página", st.lang)}</div>
     <section class="card wide"><h2>Registro de visitas${d.visitor ? ` · visitante <span class="mono">${esc(d.visitor.slice(0, 8))}</span> <a href="#onion" id="wv-all" class="sub">(ver todos)</a>` : ""}</h2>
       ${rows ? `<div class="scroll"><table class="log"><thead><tr><th>Hora</th><th>Visitante</th><th>Petición</th><th>Respuesta</th><th>Idioma</th><th>Navegador</th><th>Sistema</th><th class="num">Tiempo</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="empty">Ninguna petición en el periodo.</p>'}
-      <div class="pager"><span class="sub">Página ${d.page + 1} de ${pages} · ${nf(d.total)} peticiones</span>
-        <select class="field" id="wv-per" aria-label="Filas por página">${[25, 50, 100].map(n => `<option value="${n}"${n === d.per ? " selected" : ""}>${n} por página</option>`).join("")}</select>
-        <button class="btn" data-wpage="${d.page - 1}"${d.page ? "" : " disabled"}>Anterior</button>
-        <button class="btn" data-wpage="${d.page + 1}"${d.page + 1 < pages ? "" : " disabled"}>Siguiente</button></div>
+      <div class="pgrow">${pagerHtml(d.page, pages, { attr: "wpage", label: "Páginas del registro" })}
+        <span class="sub">${nf(d.total)} peticiones</span>
+        <select class="field" id="wv-per" aria-label="Filas por página">${[25, 50, 100].map(n => `<option value="${n}"${n === d.per ? " selected" : ""}>${n} por página</option>`).join("")}</select></div>
       <p class="note">Por Tor no llega ninguna IP: todas las visitas entran por el asb desde 127.0.0.1. Cada navegador se reconoce por una cookie con un número al azar; Tor Browser la borra al cerrarse o con «Nueva identidad», así que cada sesión cuenta como un visitante. Pasa el ratón por el navegador para ver el User-Agent completo. Con la web desactivada también se apunta quien entra (respuesta «web desactivada») y cuenta como visita. Se guarda todo en <code>web-visitas.sqlite</code> del panel (hasta 200.000 peticiones; después se borran las más antiguas). No entra en las copias de seguridad.</p></section>`;
   if (view() === "onion") $("#meta").textContent = `Onion website · actualizado ${new Date().toLocaleTimeString("es-ES")} (cada 30 s)`;
 }

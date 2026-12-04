@@ -143,3 +143,34 @@
     return r;
   };
 })();
+
+// Paginación numerada común. `page` empieza en 0; se muestran hasta 5 números alrededor de la
+// página actual (pegados a los extremos), siempre la primera y la última, y «…» solo si se salta alguna.
+// pagerWindow(4, 12726) → [0, null, 2, 3, 4, 5, 6, null, 12725]  (null = «…»)
+function pagerWindow(page, pages) {
+  if (!(pages > 1)) return [];
+  page = Math.min(Math.max(0, page | 0), pages - 1);
+  const start = Math.max(0, Math.min(page - 2, pages - 5)), end = Math.min(pages - 1, start + 4), out = [];
+  if (start > 0) out.push(0);
+  if (start > 1) out.push(null);
+  for (let i = start; i <= end; i++) out.push(i);
+  if (end < pages - 2) out.push(null);
+  if (end < pages - 1) out.push(pages - 1);
+  return out;
+}
+// Botones con data-<attr>="índice de página" (opts.attr, por defecto "page"); opts.note: texto al lado
+// (p. ej. «19 makers», ya escapado). Con una sola página no devuelve nada.
+function pagerHtml(page, pages, opts = {}) {
+  if (!(pages > 1)) return "";
+  const attr = opts.attr || "page", nf = n => String(n + 1);
+  page = Math.min(Math.max(0, page | 0), pages - 1);
+  const btn = (p, text, label, dis) => `<button type="button" data-${attr}="${p}" aria-label="${label}"${dis ? " disabled" : ""}>${text}</button>`;
+  return `<nav class="pager" aria-label="${opts.label || "Páginas"}">`
+    + btn(page - 1, "« anterior", "Página anterior", page === 0)
+    + pagerWindow(page, pages).map(p => p == null ? '<span class="gap" aria-hidden="true">…</span>'
+      : p === page ? `<button type="button" class="on" data-${attr}="${p}" aria-current="page" aria-label="Página ${nf(p)}, actual">${nf(p)}</button>`
+      : btn(p, nf(p), "Página " + nf(p)))
+    .join("")
+    + btn(page + 1, "siguiente »", "Página siguiente", page === pages - 1)
+    + (opts.note ? `<span class="pager-note">${opts.note}</span>` : "") + "</nav>";
+}
