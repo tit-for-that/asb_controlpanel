@@ -27,16 +27,16 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   install -d -m 700 -o atomic-market /var/lib/atomic-market
   install -m 644 /opt/atomic-market/deploy/atomic-market.service /etc/systemd/system/
   systemctl daemon-reload
-elif [ ! -e /var/lib/atomic-market/configured ]; then
-  # Actualiza solo el asistente de una instalación que aún no ha terminado el alta.
+else
+  # El proceso del panel también usa firstboot.py después del alta.
   target=/opt/atomic-market/deploy
   setup_hashes='e436fed35534f4d076d30e8af6c7ad3cfcfad526193f3147be68c3f9e4de4d27  setup.html
-5753ee2b466a66d3405f4376b8486816acb70a204c2eb3c27d1c3bb318a5f19e  firstboot.py'
+d95944d18aa2053bc6cdbc5bfdfe597104d4c5fa749b9b3dfb7b04cc1f6c87f6  firstboot.py'
   if ! (cd "$target" && printf '%s\n' "$setup_hashes" | sha256sum --check --status); then
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     for file in setup.html firstboot.py; do
-      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.3/deploy/$file" -o "$tmp/$file"
+      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.4/deploy/$file" -o "$tmp/$file"
     done
     (cd "$tmp" && printf '%s\n' "$setup_hashes" | sha256sum --check --status)
     for file in setup.html firstboot.py; do

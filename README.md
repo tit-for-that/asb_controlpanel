@@ -12,7 +12,7 @@ En un LXC dedicado **Debian 13 amd64**, con systemd, una IPv4 privada y acceso a
 curl -fsSL https://raw.githubusercontent.com/tit-for-that/asb_controlpanel/main/deploy/install.sh | sh
 ```
 
-El instalador imprime un enlace HTTPS con la IP del LXC, el puerto 8443 y una clave de alta de un solo uso. Ábrelo completo desde la misma subred. El asistente permite definir las dos contraseñas y los límites y margen del maker, o importar un `config.toml` de Mainnet. El enlace de alta deja de funcionar al terminar. El certificado lo emite la autoridad local del panel. La semilla y las carteras se crean durante el arranque de ASB.
+El instalador imprime un enlace HTTPS con la IP del LXC, el puerto 8443 y una clave de alta de un solo uso. Ábrelo completo desde la subred del LXC o desde cualquier dirección 192.168.x.x que tenga ruta hasta él. Este permiso también se aplica al panel tras el alta. El asistente permite definir las dos contraseñas y los límites y margen del maker, o importar un `config.toml` de Mainnet. El enlace de alta deja de funcionar al terminar. El certificado lo emite la autoridad local del panel. La semilla y las carteras se crean durante el arranque de ASB.
 
 ### Docker en Linux amd64
 

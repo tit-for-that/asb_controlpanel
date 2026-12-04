@@ -112,11 +112,16 @@ def main():
     host = os.environ["PANEL_BIND"]
     port = int(os.environ["PANEL_TLS_PORT"])
     url = f"https://{host}:{port}/"
+    # El asistente y el panel que lo reemplaza comparten el mismo filtro de origen.
+    networks = os.environ["PANEL_ALLOW"].split(",")
+    if "192.168.0.0/16" not in networks:
+        networks.append("192.168.0.0/16")
+    os.environ["PANEL_ALLOW"] = ",".join(networks)
     token_path = HOME / "setup-token"
     if not READY.is_file():
         if not token_path.exists():
             store(token_path, secrets.token_urlsafe(32))
-        nets = [ipaddress.ip_network(n) for n in os.environ["PANEL_ALLOW"].split(",")]
+        nets = [ipaddress.ip_network(n) for n in networks]
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(APP / "tls/server.crt", APP / "tls/server.key")
 
