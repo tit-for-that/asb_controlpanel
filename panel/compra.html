@@ -42,6 +42,9 @@
   .ctable { display: grid; gap: 4px; margin-top: 8px; }
   /* Makers: el mismo diseño que Mercado → Makers */
   .makers { display: grid; gap: 10px; margin-top: 10px; }
+  .mbar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 12px; }
+  .mbar select { padding: 4px 6px; margin-left: 6px; }
+  .pager { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
   .mk { display: grid; grid-template-columns: auto 44px 1fr auto; gap: 14px; align-items: start; padding: 14px 16px; cursor: pointer; background: var(--bg); }
   .mk:hover { border-color: var(--muted); }
   .mk.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
@@ -141,7 +144,11 @@ const SWAP_STATE = { Started: "empezado", ExecutionSetupDone: "acordado con el m
   BtcMercyConfirmed: "depósito devuelto ✓", BtcPunished: "penalizado", SafelyAborted: "abortado sin riesgo" };
 
 let C = null, SEC = secOf(), CSEL = null, CMAX = "", CRA = "", CRM = "", CDST = "", CTIMER = null, CSAT = undefined;
-let TP = null, TR = null, TAMT = "", TSRC = null, SDRAFT = null;   // SDRAFT: ajustes sin guardar
+let TP = null, TR = null, TAMT = "", TSRC = null, SDRAFT = null;
+const LS = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
+const LSset = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
+let MSORT = LS("cp_sort", "price"), MPER = Number(LS("cp_per", "10")) || 10, MPAGE = 0;
+const MSORTS = [["price", "Precio", x => x.price], ["max", "Máximo", x => -x.max], ["min", "Mínimo", x => x.min]];   // SDRAFT: ajustes sin guardar
 
 async function compraPost(body, why) {
   const password = await askRpcPassword(why);
@@ -238,7 +245,11 @@ function secBtc(c, busy) {
 
 function secSwaps(c, busy) {
   const job = c.job;
-  const sellers = (c.sellers || []).filter(x => x.max > 0 && x.peer_id !== c.mine).sort((x, y) => x.price - y.price);
+  const key = (MSORTS.find(m => m[0] === MSORT) || MSORTS[0])[2];
+  const sellers = (c.sellers || []).filter(x => x.max > 0 && x.peer_id !== c.mine).sort((x, y) => key(x) - key(y) || x.price - y.price);
+  const pages = Math.max(1, Math.ceil(sellers.length / MPER));
+  MPAGE = Math.min(MPAGE, pages - 1);
+  const shown = sellers.slice(MPAGE * MPER, MPAGE * MPER + MPER);
   const sel = sellers.find(x => x.peer_id === CSEL) || null;
   if (c.sellers_at !== CSAT) { if (CSAT !== undefined) CMAX = ""; CSAT = c.sellers_at; }
   const margin = (c.settings || {}).margin_pct ?? 0.5;
@@ -268,8 +279,13 @@ function secSwaps(c, busy) {
     <div class="row2"><button class="btn" data-cp="makers" ${busy ? "disabled" : ""}>Buscar makers</button>
       <span class="note">${c.sellers_at ? `Lista de las ${hhmm(c.sellers_at)} · ` : ""}la búsqueda va por Tor y tarda unos ${Math.round(((c.settings || {}).sellers_wait || 120) / 60) + 1} min</span></div>
     ${c.sellers_error ? `<div class="notice">${esc(c.sellers_error)}</div>` : ""}
-    ${sellers.length ? `<div class="makers">${sellers.map((x, i) => makerCard(x, i, c.market)).join("")}</div>
-      <div class="note" style="margin-top:8px">Ordenados por precio, en BTC por cada XMR (más bajo, mejor para comprar). Markup frente al precio de mercado que usa tu ASB; mínimo y máximo de BTC que acepta cada maker. Toca uno para elegirlo.</div>`
+    ${sellers.length ? `<div class="mbar"><div class="seg" role="group" aria-label="Ordenar">${MSORTS.map(([k, t]) => `<button data-msort="${k}" class="${MSORT === k ? "on" : ""}">${t}</button>`).join("")}</div>
+        <label class="note">Por página <select class="field" id="mper">${[5, 10, 25].map(n => `<option ${n === MPER ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
+      <div class="makers">${shown.map((x, i) => makerCard(x, MPAGE * MPER + i, c.market)).join("")}</div>
+      ${pages > 1 ? `<div class="pager"><button class="btn" data-mpage="${MPAGE - 1}" ${MPAGE ? "" : "disabled"}>‹ Anterior</button>
+        <span class="note">Página ${MPAGE + 1} de ${pages} · ${sellers.length} makers</span>
+        <button class="btn" data-mpage="${MPAGE + 1}" ${MPAGE < pages - 1 ? "" : "disabled"}>Siguiente ›</button></div>` : `<div class="note" style="margin-top:6px">${sellers.length} maker${sellers.length > 1 ? "s" : ""}</div>`}
+      <div class="note" style="margin-top:8px">Precio en BTC por cada XMR (más bajo, mejor para comprar); «Máximo» pone primero a los que aceptan más BTC y «Mínimo» a los que piden menos. Markup frente al precio de mercado que usa tu ASB; mínimo y máximo de BTC que acepta cada maker. Toca uno para elegirlo.</div>`
       : (c.sellers ? '<p class="note">Ningún maker con liquidez en la última búsqueda.</p>' : "")}
   </section>`;
   h += `<section class="card"><h2>2 · Comprar</h2>
@@ -379,12 +395,16 @@ document.addEventListener("change", e => {
   if (e.target.name === "cpsel") { CSEL = e.target.value; CMAX = ""; render(true); }
   if (e.target.id === "tsrc") { TSRC = e.target.value; TP = null; render(true); }
   if (e.target.id === "cdst") { CDST = e.target.value; render(true); }
+  if (e.target.id === "mper") { MPER = Number(e.target.value) || 10; LSset("cp_per", String(MPER)); MPAGE = 0; render(true); }
   if (e.target.id === "sauto") draft();
 });
 document.addEventListener("click", async e => {
   const cp = e.target.dataset?.copy;
   if (cp) { try { await navigator.clipboard.writeText(cp); } catch { const ta = document.createElement("textarea"); ta.value = cp; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
     const o = e.target.textContent; e.target.textContent = "Copiado ✓"; setTimeout(() => e.target.textContent = o, 1500); return; }
+  const ms = e.target.closest?.("[data-msort]");
+  if (ms) { MSORT = ms.dataset.msort; LSset("cp_sort", MSORT); MPAGE = 0; return void render(true); }
+  if (e.target.dataset?.mpage != null) { MPAGE = Math.max(0, Number(e.target.dataset.mpage) || 0); return void render(true); }
   const a = e.target.dataset?.cp, ba = e.target.dataset?.buy;
   if (ba === "tpreview") {
     const srcRow = (C.sources || []).find(x => x.key === TSRC);
