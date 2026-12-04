@@ -350,3 +350,108 @@ def xmr_transfers(result):
                         "height": t.get("height") or None, "time": t.get("timestamp") or None, "status": status,
                         "address": t.get("address") if d == "in" else None})
     return out
+
+
+# ----------------------------------------------------- web de la .onion ---
+# Cada petición a la web pública (Red → Onion website). Va en su propio archivo (panel/web-visitas.sqlite) y con su
+# propio candado: lo escribe cualquiera desde Tor, así que si alguien inunda la web no frena ni engorda datos.sqlite
+# (ni las copias de seguridad). Por Tor no llega ninguna IP: todo viene del asb por 127.0.0.1.
+VISITS_SCHEMA = """
+create table if not exists web_visits (
+    id integer primary key autoincrement, at integer not null, visitor text, new integer, method text, path text,
+    status integer, bytes integer, ms integer, lang text, browser text, os text, ua text, accept_language text, note text);
+create index if not exists web_visits_at on web_visits(at);
+create index if not exists web_visits_visitor on web_visits(visitor, at);
+"""
+VISIT_FIELDS = ("at", "visitor", "new", "method", "path", "status", "bytes", "ms", "lang", "browser", "os", "ua",
+                "accept_language", "note")
+VISIT_LIMITS = {"ua": 300, "path": 200, "accept_language": 100}   # el resto lo pone el panel y es corto
+VISITS_MAX = 200_000     # tope de filas (unos 100 MB como mucho): si se pasa, se borran las más antiguas
+VISIT_VIEW = "method = 'GET' and status = 200"   # una visita = la página servida (sin errores, envíos ni HEAD)
+
+
+class Visits:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+        self._db = None
+
+    def db(self):
+        if self._db is None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            if not self.path.exists():
+                os.close(os.open(self.path, os.O_WRONLY | os.O_CREAT, 0o600))
+            c = sqlite3.connect(self.path, timeout=10, check_same_thread=False)
+            c.row_factory = sqlite3.Row
+            c.execute("pragma journal_mode=wal")
+            c.executescript(VISITS_SCHEMA)
+            c.commit()
+            self._db = c
+        return self._db
+
+    def _read(self):
+        """Conexión de solo lectura para cada consulta: con WAL lee mientras se escribe, sin coger el candado
+        (así un resumen lento de muchas filas no hace esperar a la web)."""
+        with self.lock:
+            self.db()   # que exista el archivo con su tabla
+        c = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=10)
+        c.row_factory = sqlite3.Row
+        return c
+
+    def close(self):
+        with self.lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
+
+    def save(self, v):
+        """Apunta una petición. v: dict con los campos de VISIT_FIELDS (los textos se recortan)."""
+        row = [int(v.get("at") or time.time())]
+        for k in VISIT_FIELDS[1:]:
+            x = v.get(k)
+            row.append(_int(x) if k in ("new", "status", "bytes", "ms") else _txt(x, VISIT_LIMITS.get(k, 60)))
+        with self.lock:
+            c = self.db()
+            cur = c.execute(f"insert into web_visits ({', '.join(VISIT_FIELDS)}) values ({', '.join('?' * len(VISIT_FIELDS))})", row)
+            if cur.lastrowid % 1000 == 0:
+                c.execute("delete from web_visits where id <= ?", (cur.lastrowid - VISITS_MAX,))
+            c.commit()
+
+    def stats(self, since=0, top=8):
+        """Resumen desde `since`: visitas, visitantes únicos, nuevos, mensajes, por día, navegadores, sistemas e idiomas."""
+        since = int(since)
+        c = self._read()
+        try:
+            q = lambda sql, *a: c.execute(sql, (since, *a))  # noqa: E731
+            t = q("select count(*), sum(" + VISIT_VIEW + "), count(distinct case when " + VISIT_VIEW + " then visitor end), "
+                  "count(distinct case when " + VISIT_VIEW + " and new = 1 then visitor end), "
+                  "sum(note = 'contact_sent'), sum(status >= 400), sum(" + VISIT_VIEW + " and browser like 'Bot%') "
+                  "from web_visits where at >= ?").fetchone()
+            daily = q("select date(at, 'unixepoch', 'localtime') as d, count(*), count(distinct visitor) from web_visits "
+                      "where at >= ? and " + VISIT_VIEW + " group by d order by d").fetchall()
+            tops = {}
+            for col in ("browser", "os", "lang"):
+                tops[col] = [[r[0] or "—", r[1], r[2]] for r in q(
+                    f"select {col}, count(*), count(distinct visitor) from web_visits where at >= ? and " + VISIT_VIEW +
+                    f" group by {col} order by 2 desc limit ?", top)]
+            first = c.execute("select at from web_visits order by id limit 1").fetchone()
+        finally:
+            c.close()
+        return {"requests": t[0] or 0, "views": t[1] or 0, "uniques": t[2] or 0, "new": t[3] or 0, "messages": t[4] or 0,
+                "errors": t[5] or 0, "bots": t[6] or 0, "first_ever": first[0] if first else None,
+                "daily": [[r[0], r[1], r[2]] for r in daily], **tops}
+
+    def rows(self, since=0, visitor=None, limit=50, offset=0):
+        """Registro de peticiones (más recientes primero) → (filas, total)."""
+        where, args = "at >= ?", [int(since)]
+        if visitor:
+            where += " and visitor = ?"
+            args.append(visitor)
+        c = self._read()
+        try:
+            total = c.execute(f"select count(*) from web_visits where {where}", args).fetchone()[0]
+            rows = c.execute(f"select id, {', '.join(VISIT_FIELDS)} from web_visits where {where} "
+                             "order by id desc limit ? offset ?", (*args, int(limit), int(offset))).fetchall()
+        finally:
+            c.close()
+        return [dict(r) for r in rows], total

@@ -34,6 +34,55 @@ CONTACT_MAX = 200
 RATE = ((600, 4), (86400, 30))
 
 
+# ------------------------------------------------------------- visitantes ---
+# Por Tor no llega la IP de nadie: el asb trae todas las conexiones desde 127.0.0.1. Para contar visitantes
+# únicos, la web pone una cookie con un número al azar (sin datos de nadie). Tor Browser borra las cookies al
+# cerrarse o con «Nueva identidad», así que cada sesión del navegador cuenta como un visitante.
+COOKIE = "v"
+COOKIE_MAX_AGE = 365 * 86400
+_COOKIE_RE = re.compile(r"(?:^|;)\s*" + COOKIE + r"=([0-9a-f]{32})\s*(?:;|$)")
+
+
+def visitor(cookie_header):
+    """→ (id, nuevo). Si la petición no trae una cookie válida, se da un id nuevo."""
+    m = _COOKIE_RE.search(cookie_header or "")
+    return (m.group(1), False) if m else (os.urandom(16).hex(), True)
+
+
+def visitor_cookie(vid):
+    return f"{COOKIE}={vid}; Max-Age={COOKIE_MAX_AGE}; Path=/; HttpOnly; SameSite=Lax"
+
+
+_BOT_RE = re.compile(r"bot|crawl|spider|slurp|archiver|ahmia|scan|curl|wget|python|go-http|httpx|java/|libwww|okhttp|"
+                     r"node-fetch|axios|headless|scrapy", re.I)
+# Tor Browser (y Mullvad Browser) dicen ser Firefox ESR en Windows (o en Android en el móvil), con la versión
+# redondeada: todos los usuarios llevan el mismo, así que no se puede saber más.
+_TOR_UA = re.compile(r"^Mozilla/5\.0 \((?:Windows NT 10\.0|Android 10; Mobile); rv:(\d+)\.0\) Gecko/(?:20100101|\1\.0) Firefox/\1\.0$")
+
+
+def browser_info(ua):
+    """User-Agent → (navegador, sistema), en textos cortos para la tabla."""
+    ua = (ua or "").strip()
+    if not ua:
+        return "Desconocido", "—"
+    if _BOT_RE.search(ua):
+        name = re.search(r"([A-Za-z][\w.\-]*(?:bot|crawler|spider)|curl|Wget|python-requests|python-urllib|Go-http-client|"
+                         r"HeadlessChrome|Scrapy|ahmia)", ua, re.I)
+        return f"Bot ({name.group(1) if name else 'otro'})", "—"
+    m = _TOR_UA.match(ua)
+    if m:
+        return f"Tor Browser (Firefox {m.group(1)})", "Android" if "Android" in ua else "oculto por Tor Browser"
+    osname = ("Android" if "Android" in ua else "iOS" if re.search(r"iPhone|iPad|iPod", ua) else "Windows" if "Windows" in ua
+              else "macOS" if "Mac OS X" in ua or "Macintosh" in ua else "Linux" if "Linux" in ua or "X11" in ua else "—")
+    for pat, name in ((r"Edg(?:e|A|iOS)?/(\d+)", "Edge"), (r"OPR/(\d+)", "Opera"), (r"Brave/(\d+)", "Brave"),
+                      (r"Firefox/(\d+)", "Firefox"), (r"FxiOS/(\d+)", "Firefox"), (r"CriOS/(\d+)", "Chrome"),
+                      (r"Chrome/(\d+)", "Chrome"), (r"Version/(\d+)[.\d]* (?:Mobile/\S+ )?Safari/", "Safari")):
+        m = re.search(pat, ua)
+        if m:
+            return f"{name} {m.group(1)}", osname
+    return "Otro", osname
+
+
 # ------------------------------------------------------------------ ajustes ---
 class Settings:
     def __init__(self, path):

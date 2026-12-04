@@ -4254,6 +4254,7 @@ WP_SETTINGS = WP.Settings(HERE / "web-publica.json")
 WP_UPTIME = WP.Uptime(HERE / "uptime.json")
 WP_INBOX = WP.Inbox(HERE / "backups" / "mensajes-web.jsonl", lambda text: _notify(text))
 WP_CAPTCHA = CAP.Captchas()   # captcha de imagen del formulario de contacto (en memoria)
+VISITAS = DB.Visits(HERE / "web-visitas.sqlite")   # Red → Onion website: cada petición a la web pública
 _wp_cache = {"t": 0, "data": None, "ident_t": 0, "ident": {}}
 _wp_lock = threading.Lock()
 NOTICES = ("sent", "short", "long", "busy")
@@ -4348,6 +4349,33 @@ def web_admin_data():
             "onion": (_wp_cache["ident"] or {}).get("onion")}
 
 
+VISIT_PERIODS = (86400, 7 * 86400, 30 * 86400, 0)
+
+
+def web_visits_data(qs):
+    """Red → Onion website: estadísticas y registro de la web pública (web-visitas.sqlite)."""
+    enabled = WP_SETTINGS.get()["enabled"]
+    if qs.get("solo", [""])[0] == "estado":   # solo para saber si se enseña la pestaña
+        return {"enabled": enabled}
+    def num(k, default):
+        try:
+            return int(qs.get(k, [default])[0])
+        except (TypeError, ValueError):
+            return int(default)
+    period = num("period", 7 * 86400)
+    period = period if period in VISIT_PERIODS else 7 * 86400
+    per = num("per", 50)
+    per = per if per in (25, 50, 100) else 50
+    page = max(0, num("page", 0))
+    who = qs.get("visitor", [""])[0]
+    who = who if re.fullmatch(r"[0-9a-f]{32}", who) else None
+    now = time.time()
+    since = now - period if period else 0
+    rows, total = VISITAS.rows(since, who, per, page * per)
+    return {"enabled": enabled, "period": period, "per": per, "page": page, "visitor": who,
+            "stats": VISITAS.stats(since), "rows": rows, "total": total, "generated_at": now}
+
+
 def web_set(changes):
     before = WP_SETTINGS.get()
     try:
@@ -4380,7 +4408,19 @@ class PublicHandler(BaseHTTPRequestHandler):
         except ValueError:
             self.loopback = False
 
+    def parse_request(self):
+        self._t0, self._note, self._lang = time.monotonic(), None, None
+        return super().parse_request()
+
     def _out(self, code, body, ctype="text/html; charset=utf-8", extra=None):
+        # Con la web activada, cada petición se apunta (Red → Onion website). El visitante va por una cookie al azar.
+        track = self.loopback and WP_SETTINGS.get()["enabled"]
+        if track:
+            vid, new = WP.visitor(self.headers.get("Cookie"))
+            if new:
+                extra = {**(extra or {}), "Set-Cookie": WP.visitor_cookie(vid)}
+        if track:   # antes de enviar nada: así cuenta aunque el cliente corte a mitad
+            self._record(vid, new, code, len(body))
         self.send_response(code)
         for k, v in {"Content-Type": ctype, "Content-Length": str(len(body)), "Cache-Control": "no-store",
                      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; "
@@ -4392,6 +4432,35 @@ class PublicHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def send_error(self, code, message=None, explain=None):
+        # Lo que responde la propia librería (método no admitido, petición mal formada, URL larguísima…) también se apunta.
+        try:
+            if self.loopback and WP_SETTINGS.get()["enabled"]:
+                h = getattr(self, "headers", None)
+                vid, new = WP.visitor(h.get("Cookie") if h else None)
+                self._record(vid, new, code, 0)
+        except Exception as e:  # noqa: BLE001
+            print("web pública, registro:", e, flush=True)
+        super().send_error(code, message, explain)
+
+    def _record(self, vid, new, code, size):
+        """Apunta la petición en web-visitas.sqlite. Nunca rompe la página: si falla, se pierde ese registro y ya está."""
+        try:
+            h = getattr(self, "headers", None)
+            get = h.get if h else (lambda _k: None)
+            ua = get("User-Agent") or ""
+            br, osname = WP.browser_info(ua)
+            t0 = getattr(self, "_t0", None)
+            note = getattr(self, "_note", None)
+            VISITAS.save({"at": time.time(), "visitor": vid, "new": int(new),
+                          "method": getattr(self, "command", None) or "?", "path": getattr(self, "path", None) or "",
+                          "status": code, "bytes": size, "ms": int((time.monotonic() - t0) * 1000) if t0 else None,
+                          "lang": getattr(self, "_lang", None), "browser": br, "os": osname, "ua": ua,
+                          "accept_language": get("Accept-Language"),
+                          "note": note or ("not_found" if code == 404 else None)})
+        except Exception as e:  # noqa: BLE001
+            print("web pública, registro:", e, flush=True)
+
     def _page(self, notice=None, form=None):
         st = WP_SETTINGS.get()
         if not self.loopback or not st["enabled"]:
@@ -4400,6 +4469,7 @@ class PublicHandler(BaseHTTPRequestHandler):
         lang = WP.pick_lang(q.get("lang", [""])[0], self.headers.get("Accept-Language"))
         n = q.get("n", [""])[0]
         notice = notice or (n if n in NOTICES else None)
+        self._lang, self._note = lang, self._note or notice
         cap = WP_CAPTCHA.new() if st["contact"] else None
         return self._out(200, WP.render(public_data(), st, lang, notice, captcha=cap, form=form).encode())
 
@@ -4428,11 +4498,18 @@ class PublicHandler(BaseHTTPRequestHandler):
         if not (form.get("website") or "").strip():
             res = WP_CAPTCHA.check(form.get("c"), form.get("answer"))
             if res == CAP.AGAIN:      # doble clic: el primer envío ya llegó
+                self._note = "contact_repeat"
                 return self._out(303, b"", "text/plain", {"Location": f"/?lang={self._post_lang(q)}&n=sent#contact"})
             if res != CAP.OK:
+                self._note = "captcha_bad"
                 return self._page("captcha_bad", {"message": WP.clean_text(form.get("message"), WP.MSG_MAX),
                                                   "contact": WP.clean_text(form.get("contact"), WP.CONTACT_MAX)})
+        else:
+            self._note = "honeypot"
         ok, code = WP_INBOX.submit(form)
+        if self._note != "honeypot":
+            self._note = f"contact_{code}"
+        self._lang = self._post_lang(q)
         # Redirige (POST → GET) para que recargar la página no reenvíe el mensaje.
         return self._out(303, b"", "text/plain", {"Location": f"/?lang={self._post_lang(q)}&n={code}#contact"})
 
@@ -4658,6 +4735,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                                                                 qs.get("pos", ["start"])[0], qs.get("icase", ["0"])[0] == "1"),
             "/api/logs": lambda: logs_data(qs),
             "/api/logs/conexiones": lambda: conn_logs_data(qs),
+            "/api/web-visitas": lambda: web_visits_data(qs),
             "/api/prices": lambda: LOGIDX.prices(*({"7d": (7 * 86400, 3600)}.get(qs.get("range", ["24h"])[0], (86400, 600)))),
         }
         if path in routes:

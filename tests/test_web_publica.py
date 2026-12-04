@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 import panel as app  # noqa: E402
 import web_publica as WP  # noqa: E402
 import captcha as CAP  # noqa: E402
+import datos as DB  # noqa: E402
 
 DAY = 86400
 T0 = 1_796_000_000  # 2026-11-29 UTC
@@ -181,6 +182,10 @@ class ServerTest(unittest.TestCase):
         self.settings = WP.Settings(d / "w.json")
         self.sent = []
         self.enterContext(patch.object(app, "WP_SETTINGS", self.settings))
+        # Las visitas se apuntan en web-visitas.sqlite: en una temporal, no en la del panel.
+        db = DB.Visits(d / "v.sqlite")
+        self.addCleanup(db.close)
+        self.enterContext(patch.object(app, "VISITAS", db))
         self.enterContext(patch.object(app, "WP_INBOX", WP.Inbox(d / "m.jsonl", self.sent.append)))
         self.enterContext(patch.object(app, "public_data", return_value=RenderTest.DATA))
         self.enterContext(patch.object(app, "WP_CAPTCHA", CAP.Captchas()))

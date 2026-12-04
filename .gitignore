@@ -21,6 +21,9 @@ panel/price-history.jsonl
 panel/datos.sqlite
 panel/datos.sqlite-wal
 panel/datos.sqlite-shm
+panel/web-visitas.sqlite
+panel/web-visitas.sqlite-wal
+panel/web-visitas.sqlite-shm
 panel/updates-cache.json
 panel/node-backup.json
 *.tmp

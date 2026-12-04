@@ -34,6 +34,19 @@
   #v-logs .grid td.hb { color: var(--bad); font-weight: 650; } #v-logs .grid td.hw { color: var(--warn); font-weight: 600; } #v-logs .grid td.z { color: var(--muted); opacity: .5; }
   #v-logs .grid th { font-size: 11px; color: var(--muted); font-weight: 600; max-width: 90px; white-space: normal; vertical-align: bottom; }
   #v-logs .verdict { font-size: 14px; } #v-logs .verdict p { margin: 4px 0; }
+  /* Pestaña «Onion website»: visitas a la web pública de la .onion */
+  #v-onion .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  #v-onion .ckpis { grid-column: 1 / -1; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  #v-onion .kpi .big { font-size: 26px; }
+  #v-onion .log td { vertical-align: top; }
+  #v-onion .log td.t { white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+  #v-onion .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #v-onion .days { max-height: 380px; overflow: auto; }
+  #v-onion .meter { height: 8px; border-radius: 4px; background: var(--accent); min-width: 2px; }
+  #v-onion .three { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; grid-column: 1 / -1; }
+  #v-onion a.vis { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; cursor: pointer; }
+  #v-onion .pager { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  #v-onion .pager .sub { margin-right: auto; }
 </style>
 </head>
 <body>
@@ -43,9 +56,10 @@
   <div class="meta" id="meta">Cargando…</div>
 </header>
 <main>
-  <nav class="tabs"><a href="#conexiones" id="t-cx">Conexiones</a><a href="#logs" id="t-logs">Logs de conexión</a></nav>
+  <nav class="tabs"><a href="#conexiones" id="t-cx">Conexiones</a><a href="#logs" id="t-logs">Logs de conexión</a><a href="#onion" id="t-onion" hidden>Onion website</a></nav>
   <div class="pane" id="app"></div>
   <div class="pane" id="v-logs" hidden></div>
+  <div class="pane" id="v-onion" hidden></div>
 </main>
 
 <script>
@@ -173,7 +187,7 @@ document.addEventListener("click", e => {
   if (e.target.dataset.act === "pub") { e.target.disabled = true; e.target.textContent = "Consultando…"; load(true); }
 });
 // Pestañas: «Conexiones» (por defecto) y «Logs de conexión» (#logs). Solo se refresca la que está a la vista.
-const view = () => location.hash === "#logs" ? "logs" : "cx";
+const view = () => location.hash === "#logs" ? "logs" : location.hash === "#onion" ? "onion" : "cx";
 let netTimer = null;
 // ------------------------------------------------------- Logs de conexión ---
 // Cuenta los errores de conexión que deja el ASB en tracing-libp2p*.log y tracing-tor*.log.
@@ -241,16 +255,102 @@ $("#v-logs").addEventListener("click", (e) => {
   const k = e.target.closest("[data-cat]"); if (k) { cxCat = cxCat === k.dataset.cat ? "" : k.dataset.cat; renderCx(); }
 });
 
+// ------------------------------------------------------------ Onion website ---
+// Visitas a la web pública de la .onion (la guarda el panel en datos.sqlite). La pestaña sale si la web está activada.
+const LS = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (_) { return d; } };
+const LSset = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
+const OP = { period: Number(LS("wv_period", "604800")), per: Number(LS("wv_per", "50")), page: 0, visitor: null };
+let OD = null, onTimer = null;
+const PERIODS = [[86400, "24 h"], [604800, "7 días"], [2592000, "30 días"], [0, "Todo"]];
+const NOTES = { contact_sent: "mensaje enviado", contact_short: "mensaje demasiado corto", contact_long: "mensaje demasiado largo",
+  contact_busy: "límite de mensajes alcanzado", contact_repeat: "envío repetido", captcha_bad: "captcha incorrecto",
+  honeypot: "spam (campo trampa)", not_found: "no existe", sent: "vio «mensaje enviado»", short: "vio «mensaje corto»",
+  long: "vio «mensaje largo»", busy: "vio «límite de mensajes»" };
+const dt = (t) => new Date(t * 1000).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const day = (d) => { const [y, m, dd] = d.split("-"); return `${dd}/${m}/${y}`; };
+
+function topCard(title, rows) {
+  const max = Math.max(1, ...rows.map(r => r[1]));
+  return `<section class="card"><h2>${title}</h2>${rows.length ? `<table><thead><tr><th></th><th class="num">Visitas</th><th class="num">Visitantes</th></tr></thead><tbody>
+    ${rows.map(([k, n, u]) => `<tr><td>${esc(k)}<div class="meter" style="width:${Math.round(100 * n / max)}%"></div></td><td class="num">${nf(n)}</td><td class="num">${nf(u)}</td></tr>`).join("")}
+    </tbody></table>` : '<p class="empty">Sin visitas en el periodo.</p>'}</section>`;
+}
+
+function renderOnion() {
+  const d = OD; if (!d) return;
+  const st = d.stats, pages = Math.max(1, Math.ceil(d.total / d.per));
+  const off = d.enabled ? "" : `<section class="card wide notice">La web pública está desactivada: no se apuntan visitas nuevas. Se activa en <a href="/panel">Configuración → Panel</a>, pestaña «Web pública».</section>`;
+  const kp = [["Visitas", st.views, "páginas servidas"], ["Visitantes únicos", st.uniques, "navegadores distintos (cookie)"],
+    ["Visitantes nuevos", st.new, "llegaron por primera vez"], ["Mensajes de contacto", st.messages, "enviados por el formulario"],
+    ["Peticiones", st.requests, `${nf(st.errors)} con error · ${nf(st.bots)} visitas de bots`]]
+    .map(([h, n, sub]) => `<section class="card kpi"><h2>${h}</h2><div class="big">${nf(n)}</div><div class="sub">${sub}</div></section>`).join("");
+  const maxd = Math.max(1, ...st.daily.map(r => r[1]));
+  const days = st.daily.slice().reverse().map(([dd, n, u]) => `<tr><td class="t">${day(dd)}</td><td class="num">${nf(n)}</td><td class="num">${nf(u)}</td>
+    <td style="width:50%"><div class="meter" style="width:${Math.round(100 * n / maxd)}%"></div></td></tr>`).join("");
+  const rows = d.rows.map(r => `<tr><td class="t">${esc(dt(r.at))}</td>
+    <td><a class="vis" data-vis="${esc(r.visitor)}" title="Ver solo este visitante">${esc((r.visitor || "").slice(0, 8))}</a>${r.new ? ' <span class="tag">nuevo</span>' : ""}</td>
+    <td class="mono">${esc(r.method)} ${esc(r.path)}</td>
+    <td><span class="pill ${r.status >= 400 ? "bad" : r.status >= 300 ? "warn" : "ok"}">${esc(r.status)}</span>${r.note && NOTES[r.note] ? `<div class="sub">${esc(NOTES[r.note])}</div>` : ""}</td>
+    <td>${esc(r.lang || "—")}${r.accept_language ? `<div class="sub mono" title="Accept-Language">${esc(r.accept_language)}</div>` : ""}</td>
+    <td title="${esc(r.ua || "sin User-Agent")}">${esc(r.browser || "—")}</td><td>${esc(r.os || "—")}</td>
+    <td class="num">${r.ms != null ? nf(r.ms) + " ms" : "—"}</td></tr>`).join("");
+  $("#v-onion").innerHTML = off + `
+    <section class="card wide"><div class="bar"><span class="sub">Periodo:</span>
+      ${PERIODS.map(([p, t]) => `<button class="btn${p === d.period ? " primary" : ""}" data-period="${p}">${t}</button>`).join("")}
+      <span class="sub" style="margin-left:auto">${st.first_ever ? `Registro desde ${esc(dt(st.first_ever))}` : "Aún no hay visitas registradas"}</span></div></section>
+    <div class="ckpis">${kp}</div>
+    <section class="card wide"><h2>Por día</h2>${days ? `<div class="days"><table><thead><tr><th>Día</th><th class="num">Visitas</th><th class="num">Visitantes</th><th></th></tr></thead><tbody>${days}</tbody></table></div>` : '<p class="empty">Sin visitas en el periodo.</p>'}</section>
+    <div class="three">${topCard("Navegadores", st.browser)}${topCard("Sistemas", st.os)}${topCard("Idiomas de la página", st.lang)}</div>
+    <section class="card wide"><h2>Registro de visitas${d.visitor ? ` · visitante <span class="mono">${esc(d.visitor.slice(0, 8))}</span> <a href="#onion" id="wv-all" class="sub">(ver todos)</a>` : ""}</h2>
+      ${rows ? `<div class="scroll"><table class="log"><thead><tr><th>Hora</th><th>Visitante</th><th>Petición</th><th>Respuesta</th><th>Idioma</th><th>Navegador</th><th>Sistema</th><th class="num">Tiempo</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="empty">Ninguna petición en el periodo.</p>'}
+      <div class="pager"><span class="sub">Página ${d.page + 1} de ${pages} · ${nf(d.total)} peticiones</span>
+        <select class="field" id="wv-per" aria-label="Filas por página">${[25, 50, 100].map(n => `<option value="${n}"${n === d.per ? " selected" : ""}>${n} por página</option>`).join("")}</select>
+        <button class="btn" data-wpage="${d.page - 1}"${d.page ? "" : " disabled"}>Anterior</button>
+        <button class="btn" data-wpage="${d.page + 1}"${d.page + 1 < pages ? "" : " disabled"}>Siguiente</button></div>
+      <p class="note">Por Tor no llega ninguna IP: todas las visitas entran por el asb desde 127.0.0.1. Cada navegador se reconoce por una cookie con un número al azar; Tor Browser la borra al cerrarse o con «Nueva identidad», así que cada sesión cuenta como un visitante. Pasa el ratón por el navegador para ver el User-Agent completo. Se guarda todo en <code>web-visitas.sqlite</code> del panel (hasta 200.000 peticiones; después se borran las más antiguas). No entra en las copias de seguridad.</p></section>`;
+  if (view() === "onion") $("#meta").textContent = `Onion website · actualizado ${new Date().toLocaleTimeString("es-ES")} (cada 30 s)`;
+}
+
+async function loadOnion() {
+  try {
+    const q = new URLSearchParams({ period: OP.period, per: OP.per, page: OP.page });
+    if (OP.visitor) q.set("visitor", OP.visitor);
+    const r = await fetch("/api/web-visitas?" + q, { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    OD = await r.json();
+    $("#t-onion").hidden = !OD.enabled;
+    if (OD.page > 0 && OD.page * OD.per >= OD.total) { OP.page = Math.max(0, Math.ceil(OD.total / OD.per) - 1); return loadOnion(); }
+    renderOnion();
+  } catch (e) { if (view() === "onion") $("#meta").textContent = "No se pudo cargar: " + e.message; }
+}
+
+$("#v-onion").addEventListener("click", (e) => {
+  const p = e.target.closest("[data-period]");
+  if (p) { OP.period = Number(p.dataset.period); OP.page = 0; LSset("wv_period", OP.period); loadOnion(); return; }
+  const g = e.target.closest("[data-wpage]");
+  if (g && !g.disabled) { OP.page = Math.max(0, Number(g.dataset.wpage)); loadOnion(); return; }
+  const v = e.target.closest("[data-vis]");
+  if (v) { OP.visitor = v.dataset.vis || null; OP.page = 0; loadOnion(); return; }
+  if (e.target.id === "wv-all") { e.preventDefault(); OP.visitor = null; OP.page = 0; loadOnion(); }
+});
+$("#v-onion").addEventListener("change", (e) => {
+  if (e.target.id === "wv-per") { OP.per = Number(e.target.value); OP.page = 0; LSset("wv_per", OP.per); loadOnion(); }
+});
+
 function show() {
   const v = view();
-  $("#t-cx").classList.toggle("on", v === "cx"); $("#t-logs").classList.toggle("on", v === "logs");
-  $("#app").hidden = v !== "cx"; $("#v-logs").hidden = v !== "logs";
-  clearInterval(netTimer); clearInterval(cxTimer);
+  $("#t-cx").classList.toggle("on", v === "cx"); $("#t-logs").classList.toggle("on", v === "logs"); $("#t-onion").classList.toggle("on", v === "onion");
+  $("#app").hidden = v !== "cx"; $("#v-logs").hidden = v !== "logs"; $("#v-onion").hidden = v !== "onion";
+  clearInterval(netTimer); clearInterval(cxTimer); clearInterval(onTimer);
   if (v === "logs") { $("#meta").textContent = "Cargando…"; loadCx(); cxTimer = setInterval(loadCx, 30000); }
+  else if (v === "onion") { $("#meta").textContent = "Cargando…"; if (OD) renderOnion(); loadOnion(); onTimer = setInterval(loadOnion, 30000); }
   else { if (D) render(); load(); netTimer = setInterval(() => load(false), 30000); }
 }
 window.addEventListener("hashchange", show);
 show();
+// La pestaña «Onion website» solo sale con la web pública activada.
+if (view() !== "onion") fetch("/api/web-visitas?solo=estado", { cache: "no-store" })
+  .then(r => r.ok ? r.json() : null).then(d => { if (d) $("#t-onion").hidden = !d.enabled; }).catch(() => {});
 </script>
 </body>
 </html>
