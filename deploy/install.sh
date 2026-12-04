@@ -10,7 +10,7 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   apt-get install -y --no-install-recommends curl ca-certificates openssl iproute2 python3 python3-tomlkit python3-cryptography supervisor xz-utils procps </dev/null
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  base="https://github.com/$repo/releases/download/v1.0.7"
+  base="https://github.com/$repo/releases/download/v1.0.8"
   if [ "$#" -eq 1 ]; then
     cp "$1" "$tmp/atomic-market-amd64.tar.gz"
     cp "$1.sha256" "$tmp/atomic-market-amd64.tar.gz.sha256"
@@ -30,28 +30,31 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
 else
   # El proceso del panel también usa firstboot.py después del alta.
   target=/opt/atomic-market
-  setup_hashes='8ccbcbf8170532c1c34cf485f898fbee646b4b23a96487659d5ef3f68a818fd3  deploy/setup.html
+  setup_hashes='ac7adc720571c76d2e11f37e20de6414ecc53b2ecfa5d2738d681ffbebc35805  deploy/setup.html
 5a4977fed9245ba877eee8e8e05e0f17c1dd6e337b5f476db133ea2968da360c  deploy/firstboot.py
 333ba49e46843af0945947441fdda1c0c163f636cd67e331777e73d1f53e8355  panel/service.py
 4c8183c7005745a31cdc1aefb56e4f0e87acbb9dace5510f7de22de12ade9827  panel/config.html
 f630e4175e727b46c3c2210ccae8c9e75fee8553bb1370d28ccb31dd9b9413fb  panel/conexiones.py
-451f8973bca980286eae08d680ed4c042ccf3b450b405fada3afda7f6d0991eb  panel/panel.py
+8c46dcab2231231150952d74573853675783810e31c8c99f0d70c77504a400d9  panel/panel.py
 fd6e86abcf09173d2e5a5b45a9bf80103f8f2b26e6a196dd1102ae2eba4c00a7  panel/precios.py
 0b250d358b8b68900a81dd269ae23cca1344ae3b8537a9af06a900d5985315a9  panel/mercado.html
 3b833f31e54ad6844e9976c60763a6401e1f90372bb2309ba3adbd9228352872  scripts/instalar-asb.sh
 49f9ce6c6e43204b1d2e8ebaf18f9b764cf37f29a74df83551d4adf8de736036  panel/updates.html
-6ed834e0589b1c1a2a90a0064a19b2ad9e4f1da474cb864eb120ace1ee6bcf3b  panel/nav.js
-cc5e332c7c29133db3c97f81740a55b6ec7e9826d1b856b13a21b71ff37c09fa  deploy/VERSION
+8cd3a84cc958a3acc48b5e6811b58722b40ea27a56b1cec369a1658a4c7c6b4a  panel/nav.js
+2fb01f29d77eb95f263160914a52bdbf69f9b883e8e09b0dc7aea21c7aa1243b  panel/conexiones.html
+3822ab446a5f7534ebb00303dd43c50bb469a6aa6540a1196cdccb5ab0abcb36  panel/logs.html
+02c6bbfb6d395bcf0495a53c19afe1988deff4ccd74ee08663fbf5a808e50d12  panel/index.html
+2df15ec869e9b7c372208ed467932105881e11c47dc5203b3c8a4888b8d08900  deploy/VERSION
 8379f31a758f44a4d02cc7e140fc068c6dde7c5e9e8baf87265d04568cb8bbdd  deploy/update.py
 1b184f475e3b9fef812bee899571cc9197bf693c30105d8000462abddc7c5b34  deploy/atomic-market-update.path
 5fbc06fde9ea85020508b76a1a384924bee7bb97401da6001f76448cd3254cf0  deploy/atomic-market-update.service'
-  files="deploy/setup.html deploy/firstboot.py panel/service.py panel/config.html panel/conexiones.py panel/panel.py panel/precios.py panel/mercado.html scripts/instalar-asb.sh panel/updates.html panel/nav.js deploy/VERSION deploy/update.py deploy/atomic-market-update.path deploy/atomic-market-update.service"
+  files="deploy/setup.html deploy/firstboot.py panel/service.py panel/config.html panel/conexiones.py panel/panel.py panel/precios.py panel/mercado.html scripts/instalar-asb.sh panel/updates.html panel/nav.js panel/conexiones.html panel/logs.html panel/index.html deploy/VERSION deploy/update.py deploy/atomic-market-update.path deploy/atomic-market-update.service"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   if ! (cd "$target" && printf '%s\n' "$setup_hashes" | sha256sum --check --status); then
     mkdir "$tmp/deploy" "$tmp/panel" "$tmp/scripts"
     for file in $files; do
-      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.7/$file" -o "$tmp/$file"
+      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.8/$file" -o "$tmp/$file"
     done
     (cd "$tmp" && printf '%s\n' "$setup_hashes" | sha256sum --check --status)
     for file in $files; do
@@ -62,7 +65,7 @@ cc5e332c7c29133db3c97f81740a55b6ec7e9826d1b856b13a21b71ff37c09fa  deploy/VERSION
     done
     refresh_setup=1
   fi
-  for file in service.py config.html conexiones.py panel.py precios.py mercado.html updates.html nav.js; do
+  for file in service.py config.html conexiones.py panel.py precios.py mercado.html updates.html nav.js conexiones.html logs.html index.html; do
     live=/var/lib/atomic-market/panel/$file
     if ! cmp -s "$target/panel/$file" "$live"; then
       runuser -u atomic-market -- install -m 600 "$target/panel/$file" "$live.new"
@@ -72,7 +75,7 @@ cc5e332c7c29133db3c97f81740a55b6ec7e9826d1b856b13a21b71ff37c09fa  deploy/VERSION
   done
   asb_hash='881d90b228fb1646b3997654c2a927475e2945b2fc49ebf5f82a6bfe3895796c  asb'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
-    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.7/bin/asb-amd64.xz" -o "$tmp/asb.xz"
+    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.8/bin/asb-amd64.xz" -o "$tmp/asb.xz"
     xz -dc "$tmp/asb.xz" > "$tmp/asb"
     (cd "$tmp" && printf '%s\n' "$asb_hash" | sha256sum --check --status)
     install -m 755 "$tmp/asb" "$target/bin/asb.new"
