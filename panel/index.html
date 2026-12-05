@@ -119,6 +119,19 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// El motivo del atomic_xmr cuando no tiene precio (viene en inglés, tras «Failed to get latest rate»), en castellano.
+const priceWhy = (err) => {
+  const e = String(err || "");
+  if (!/latest rate/.test(e)) return e;
+  let m;
+  const why = (m = e.match(/is (\d+) s old, more than [\w.]+ = (\d+)/)) ? `el precio tiene ${Math.round(m[1] / 60)} min y acepta como mucho ${Math.round(m[2] / 60)} min`
+    : /cannot (open|read)/.test(e) ? "no puede abrir coingecko-price.json"
+    : /in the future/.test(e) ? "la fecha del precio está en el futuro (¿reloj del sistema?)"
+    : /invalid JSON/.test(e) ? "coingecko-price.json no es JSON válido"
+    : /out of range|larger than/.test(e) ? "coingecko-price.json trae un precio imposible"
+    : "";
+  return "el atomic_xmr no ha podido leer el precio del panel" + (why ? `: ${why}` : "") + ` (${e})`;
+};
 const fmtTime = (ts) => { if (!ts) return "—"; const d = new Date(ts); return isNaN(d) ? esc(ts) : d.toLocaleString("es-ES"); };
 
 // ---- Iconos (trazos propios, 24×24, del color del texto) ----
@@ -361,13 +374,13 @@ function offerCard(q, lq, live) {
   const zero = lq ? Number(lq.max_quantity) === 0 || /^0(\.0+)? /.test(String(lq.max_quantity)) : /^0(\.0+)? /.test((q && q.unreserved_xmr_balance) || "");
   const be = EUR.btc;
   if (live.err && !price) return `<section class="card offer">
-      <h2>${ico("tag")}Tu oferta</h2><span class="pill bad">sin precio</span><div class="detail" style="margin-top:8px">${esc(live.err)}</div>
-      <div class="grow"></div><div class="foot">El atomic_xmr no puede cotizar si no le llega el precio de los exchanges. <a href="/config">Fuentes de precio →</a></div></section>`;
+      <h2>${ico("tag")}Tu oferta</h2><span class="pill bad">sin precio</span><div class="detail" style="margin-top:8px">${esc(priceWhy(live.err))}</div>
+      <div class="grow"></div><div class="foot">El atomic_xmr no puede cotizar sin el precio que le escribe el panel. <a href="/precios">Fuentes de precio →</a></div></section>`;
   return `<section class="card offer"><h2>${ico("tag")}Tu oferta <span class="sub" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500">${lq ? "en vivo" : q ? "del log, " + esc(agoTs(q.timestamp)) : ""}</span></h2>
     <div class="price"><span class="big">${fmtBtc(price)}</span><span class="sub">por 1 XMR</span>
       ${margin != null ? `<span class="margin ${margin < 0 ? "bad" : margin > 3 ? "warn" : "ok"}" title="Frente al precio de mercado que registra el atomic_xmr">${margin > 0 ? "+" : ""}${margin.toFixed(2)} % sobre mercado</span>` : ""}</div>
     ${be && price ? `<div class="eur">≈ ${fmtEur(price * be)} por XMR</div>` : ""}
-    ${live.err ? `<div class="notice" style="margin:10px 0 0">Ahora no cotiza: ${esc(live.err)}</div>` : ""}
+    ${live.err ? `<div class="notice" style="margin:10px 0 0">Ahora no cotiza: ${esc(priceWhy(live.err))}${/latest rate/.test(live.err) ? ' <a href="/precios">Estado → Precios</a>' : ""}</div>` : ""}
     <div class="kv3">
       <div><div class="k">Mínimo</div><div class="v">${minBtc != null ? fmtBtc(minBtc) : "—"}</div></div>
       <div><div class="k">Máximo</div><div class="v">${fmtBtc(maxBtc)}</div></div>
