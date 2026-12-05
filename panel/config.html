@@ -114,7 +114,7 @@ const DESC = {
   "maker.min_buy_btc": "Cantidad mínima de BTC por swap.",
   "maker.max_buy_btc": "Cantidad máxima de BTC por swap.",
   "maker.ask_spread": "Margen sobre el precio de mercado (0.02 = 2 %).",
-  "maker.price_ticker_validity_duration_secs": "Antigüedad máxima del precio, en segundos (por defecto 3600 = 1 h). Si la última muestra es más vieja, el atomic_xmr deja de cotizar hasta tener otra. El precio lo publica el panel (CoinGecko o la URL de «Precio del atomic_xmr»).",
+  "maker.price_ticker_validity_duration_secs": "Antigüedad máxima del precio, en segundos (por defecto 3600 = 1 h). Si la última muestra es más vieja, el atomic_xmr deja de cotizar hasta tener otra. El precio lo publica el panel con las fuentes de Estado → Precios, donde también se puede cambiar este valor.",
   "maker.btc_swap_fee_rate_multiplier": "Multiplicador sobre la comisión estimada en las transacciones BTC del swap.",
   "maker.btc_redeem_base_fee_multiplier": "Multiplicador de la comisión al cobrar (redeem) el BTC.",
   "maker.developer_tip": "Propina a los desarrolladores (fracción, 0.01 = 1 %).",
@@ -162,7 +162,7 @@ function editor(full, v) {
 
 function kvTable(prefix, obj) {
   // Opciones retiradas: proveedores de precio (Kraken, Bitfinex, HTX…: todo maker.price_ticker_* menos la
-  // antigüedad máxima), la URL de precio (ahora la consulta el panel: «Precio del atomic_xmr») y mempool.space.
+  // antigüedad máxima), la URL de precio (ahora la consulta el panel: Estado → Precios) y mempool.space.
   const OBSOLETE = /^(?:maker\.price_ticker_(?!validity_duration_secs$)|maker\.get_price_url$|maker\.time_interval_price$|bitcoin\.use_mempool_space_fee_estimation$)/;
   const rows = Object.entries(obj).filter(([k, v]) => !(v && typeof v === "object" && !Array.isArray(v)) && !OBSOLETE.test(prefix + "." + k));
   if (!rows.length) return "";
@@ -558,24 +558,6 @@ async function rawAction(id, btn) {
 }
 window.addEventListener("beforeunload", (e) => { if (rawDirty()) { e.preventDefault(); e.returnValue = ""; } });
 
-const fmtEvery = (n) => n % 60 ? n + " s" : n % 3600 ? n / 60 + " min" : n / 3600 + " h";
-function cgFeedCard(cg) {
-  const pu = DATA.price_url || { url: "", every: 900, min: 10, max: 86400, default: 900 };
-  const age = cg.age != null ? ` hace ${cg.age < 120 ? cg.age + " s" : Math.round(cg.age / 60) + " min"}` : "";
-  const text = cg.web
-    ? (cg.ask ? `La URL configurada (${esc(cg.source)}) dio 1 XMR = ${esc(cg.ask)} BTC${age}.` : `Esperando el primer precio de la URL configurada (${esc(cg.source)}).`)
-      + ` El panel la consulta cada ${fmtEvery(pu.every)}${cg.url_route ? " " + esc(cg.url_route) : ""} y el atomic_xmr lee ese precio.`
-      + (cg.url_error ? ` <span class="msg-bad">Último intento: ${esc(cg.url_error)} (se reintenta a los 30 s).</span>` : "")
-    : (cg.ask ? `CoinGecko publicó 1 XMR = ${esc(cg.ask)} BTC${age}. El panel lo deja en el archivo que lee el atomic_xmr.` :
-      "A la espera de una muestra completa de BTC y XMR de CoinGecko.");
-  return `<section class="card wide"><h2>Precio del atomic_xmr</h2><p>${text}</p>
-    <div class="toolbar" style="flex-wrap:wrap;gap:8px;align-items:flex-end">
-      <label style="flex:1;min-width:260px">URL de precio propia (opcional)<br><input class="edit wide" id="purl" type="url" spellcheck="false" placeholder="Vacía: CoinGecko" value="${esc(pu.url)}"></label>
-      <label>Cada (segundos)<br><input class="edit" id="pevery" inputmode="numeric" value="${esc(pu.every)}" title="Entre ${pu.min} y ${pu.max}"></label>
-      <button id="psave">Guardar</button><span id="pmsg"></span></div>
-    <div class="sub">La URL la consulta el panel (por Tor si está en marcha; directa si es de tu red local), no el atomic_xmr. Tiene que devolver el JSON <code>{"sats_per_xmr": 660000, "observed_at": 1767225600}</code> (enteros: satoshis por 1 XMR y fecha Unix en segundos), como mucho 4 KB y sin redirecciones. Intervalo entre ${pu.min} y ${pu.max} s (por defecto ${pu.default} = 15 min); tras un fallo se reintenta a los 30 s. Conviene que sea bastante menor que maker.price_ticker_validity_duration_secs.</div></section>`;
-}
-
 async function onClick(e) {
   const id = e.target.id;
   if (e.target.dataset.restart) return doRestart(e.target);
@@ -597,19 +579,6 @@ async function onClick(e) {
       DATA = await (await fetch("/api/config", { cache: "no-store" })).json();
       render(DATA);
     } catch (err) { $("#smsg").textContent = err.message; e.target.disabled = false; }
-  }
-  if (id === "psave") {
-    const pw = password || await askRpcPassword();
-    if (!pw) return;
-    e.target.disabled = true; $("#pmsg").textContent = "Guardando…";
-    try {
-      const r = await post("/api/precio-url", { password: pw, url: $("#purl").value.trim(), every: Number($("#pevery").value) });
-      password = pw;
-      DATA = await (await fetch("/api/config", { cache: "no-store" })).json();
-      render(DATA);
-      $("#pmsg").innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
-    } catch (err) { $("#pmsg").innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; e.target.disabled = false; }
-    return;
   }
   if (id === "restart2") return doRestart(e.target);
   if (id === "restart") {
@@ -690,11 +659,9 @@ function render(d) {
   const notices = editing ? "" : (d.pending_restart && d.can_edit ? `<section class="card wide"><div class="alert" style="margin-top:0;border-left-color:var(--warn);background:color-mix(in srgb, var(--warn) 9%, transparent)">
       <b>Hay cambios guardados en config.toml que el atomic_xmr todavía no usa:</b> se guardaron después de su último arranque y no se aplican hasta reiniciarlo.
       <div class="toolbar" style="margin-top:8px"><button class="primary" id="restart2" data-restart="r2msg">Reiniciar atomic_xmr ahora</button><span class="sub">Unos segundos sin servicio. No se reinicia si hay swaps en curso.</span><span id="r2msg"></span></div></div></section>` : "");
-  const cg = d.coingecko_feed;
-  const cgCard = !editing && d.can_edit && cg ? cgFeedCard(cg) : "";
   const head = editing ? `<section class="card wide"><div class="sub">Se puede cambiar cualquier parámetro, esté o no en config.toml (salvo la carpeta de datos y las redes).
       El atomic_xmr comprueba el cambio antes de guardarlo y se hace una copia del archivo. Para tocar el archivo entero, con sus comentarios, usa «Editar config.toml».</div></section>`
-    : notices + cgCard + (d.can_edit ? "" : `<section class="card wide"><span class="sub">Para editar hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span></section>`);
+    : notices + (d.can_edit ? "" : `<section class="card wide"><span class="sub">Para editar hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span></section>`);
   html = head + html + (editing ? `<section class="savebar" id="savebar"></section>` : "");
 
   const y = window.scrollY;

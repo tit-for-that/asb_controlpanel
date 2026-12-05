@@ -7,7 +7,7 @@
 - XMR/BTC no lo da CoinGecko directamente: es XMR/EUR ÷ BTC/EUR.
 - Para ASB se publica el último par completo en un archivo privado junto al config.toml (coingecko-price.json:
   sats_per_xmr, observed_at y source). El ASB no pide precios: solo lee ese archivo.
-- URL de precio propia (Configuración → Precio del ASB; antes maker.get_price_url del ASB): si está puesta, el panel
+- URL de precio propia (Estado → Precios; antes maker.get_price_url del ASB): si está puesta, el panel
   la consulta cada «every» segundos (900 por defecto; 30 s después de un fallo) y publica lo que da en vez de
   CoinGecko. Devuelve el mismo JSON que antes aceptaba el ASB: {"sats_per_xmr": N, "observed_at": unix}, como mucho
   4 KB, sin redirecciones. Va por Tor si está en marcha (directa a la red local y a localhost); las .onion, solo por Tor.
@@ -558,8 +558,7 @@ class Prices:
             elif k == "url":
                 st = {"error": self.url_st["error"], "route": self.url_st["route"], "at": self.url_st["at"] or None,
                       "every": url["every"]}
-                note = (f"{url_label(url['url'])} · se cambia en Configuración → Precio del atomic_xmr" if url["url"]
-                        else "sin URL puesta (Configuración → Precio del atomic_xmr)")
+                note = url_label(url["url"]) if url["url"] else "sin URL"
             else:
                 s = self.src_st[k]
                 st = {"error": s["error"], "route": s["route"], "at": s["at"] or None, "every": SOURCE_EVERY}

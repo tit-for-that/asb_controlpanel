@@ -172,6 +172,53 @@ class PriceUrlMigrationTest(CleanTest.__mro__[0]):
                 app.price_url_action(bad)
 
 
+    def test_price_settings_live_in_precios(self):
+        """Estado → Precios trae la URL propia y la antigüedad máxima (editable si el ASB la conoce)."""
+        self.prices.set_url_conf("https://precio.example/p.json", 120)
+        with patch.object(app, "effective_config", lambda: NEW_EFF):
+            d = app.precio_fuentes_data()
+        self.assertEqual(d["price_url"]["url"], "https://precio.example/p.json")
+        self.assertEqual((d["price_url"]["every"], d["price_url"]["min"], d["price_url"]["max"]), (120, 10, 86400))
+        self.assertEqual(d["validity_edit"]["in_file"], 1800)
+        self.assertTrue(d["validity_edit"]["editable"])
+        self.assertEqual((d["validity_edit"]["min"], d["validity_edit"]["max"]), (10, 86400))
+        url_row = next(r for r in d["sources"] if r["id"] == "url")
+        self.assertEqual(url_row["note"], "https://precio.example")
+        self.assertNotIn("Configuración", json.dumps(d, ensure_ascii=False))
+        # la respuesta de guardar la URL es la misma página, ya actualizada
+        with patch.object(app, "effective_config", lambda: NEW_EFF):
+            r = app.price_url_action({"url": "", "every": 900})
+        self.assertIn("CoinGecko", r["message"])
+        self.assertEqual(next(x for x in r["sources"] if x["id"] == "url")["note"], "sin URL")
+        self.assertFalse(next(x for x in r["sources"] if x["id"] == "url")["available"])
+        # sin `asb config` ni la clave en el archivo no se puede editar ahí (la página lleva al editor)
+        self.cfg.write_text(OLD.replace("price_ticker_validity_duration_secs = 1800\n", ""))
+        with patch.object(app, "effective_config", lambda: None):
+            v = app.precio_fuentes_data()["validity_edit"]
+        self.assertEqual((v["editable"], v["in_file"]), (False, None))
+
+    def test_validity_saves_with_the_config_rules(self):
+        with patch.object(app, "effective_config", lambda: NEW_EFF):
+            app.save_config({"maker.price_ticker_validity_duration_secs": 600})
+            self.assertIn("price_ticker_validity_duration_secs = 600", self.cfg.read_text())
+            for bad in (5, 90000, "x"):
+                with self.subTest(bad=bad), self.assertRaises(app.EditError):
+                    app.save_config({"maker.price_ticker_validity_duration_secs": bad})
+
+    def test_configuracion_has_no_price_card(self):
+        root = Path(app.__file__).parent
+        cfg = (root / "config.html").read_text()
+        for gone in ("Precio del atomic_xmr", "/api/precio-url", 'id="purl"', "cgFeedCard"):
+            self.assertNotIn(gone, cfg)
+        pre = (root / "precios.html").read_text()
+        for here in ("/api/precio-url", 'id="purl"', 'id="pevery"', "Añadir URL", "maker.price_ticker_validity_duration_secs",
+                     '"/api/config"', "askRpcPassword"):
+            self.assertIn(here, pre)
+        self.assertNotIn("Configuración → Precio", pre)
+        self.assertNotIn("Configuración → Precio", (root.parent / "docs" / "guia-panel.md").read_text())
+        self.assertNotIn("Configuración → Precio", (root.parent / "README.md").read_text())
+
+
 class MarketTest(unittest.TestCase):
     def test_price_loop_has_no_kraken(self):
         src = (Path(app.__file__)).read_text()

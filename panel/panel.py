@@ -791,8 +791,6 @@ def config_data():
     out["pending_restart"] = config_pending_restart()
     conf = PRECIOS.url_conf()
     out["coingecko_feed"] = {**PRECIOS.feed_status(), "web": bool(conf["url"])}
-    out["price_url"] = {"url": conf["url"], "every": conf["every"], "min": PR.URL_EVERY_MIN, "max": PR.URL_EVERY_MAX,
-                        "default": PR.URL_EVERY}
     fe, flat_eff = out["coingecko_feed"], flatten(eff)
     validity = flat_eff.get("maker.price_ticker_validity_duration_secs") or 3600
     if (eff and fe["ask"] and fe["age"] is not None and fe["age"] <= validity
@@ -1573,8 +1571,35 @@ def migrate_price_url():
     return conf
 
 
+VALIDITY_KEY = "maker.price_ticker_validity_duration_secs"
+
+
+def precio_fuentes_data():
+    """Estado → Precios: las fuentes (PRECIOS.sources_data) y los ajustes de precio que se cambian en esa página:
+    la URL propia con su intervalo y la antigüedad máxima que acepta el ASB (maker.price_ticker_validity_duration_secs
+    de config.toml, con la misma API y las mismas reglas que el editor de Configuración)."""
+    import tomllib
+    out = PRECIOS.sources_data()
+    conf = PRECIOS.url_conf()
+    out["price_url"] = {"url": conf["url"], "every": conf["every"], "min": PR.URL_EVERY_MIN, "max": PR.URL_EVERY_MAX,
+                        "default": PR.URL_EVERY}
+    out["can_edit"] = PASSWORD_FILE.exists()
+    try:
+        cur = tomllib.loads(CONFIG_FILE.read_text())
+    except Exception:  # noqa: BLE001
+        cur = {}
+    try:
+        spec = edit_specs(effective_config(), cur).get(VALIDITY_KEY)
+    except Exception:  # noqa: BLE001
+        spec = None
+    out["validity_edit"] = {"editable": bool(spec), "in_file": flatten(cur).get(VALIDITY_KEY),
+                            "min": spec[1] if spec else None, "max": spec[2] if spec else None,
+                            "pending_restart": config_pending_restart()}
+    return out
+
+
 def price_url_action(data):
-    """Configuración → Precio del ASB: URL propia (vacía = CoinGecko) e intervalo."""
+    """Estado → Precios: URL propia (vacía = CoinGecko) e intervalo."""
     before = PRECIOS.url_conf()
     try:
         conf = PRECIOS.set_url_conf(data.get("url", ""), data.get("every", PR.URL_EVERY))
@@ -1587,7 +1612,7 @@ def price_url_action(data):
                                               "cada": conf["every"]}}})
     msg = (f"Guardado: el panel consultará la URL cada {conf['every']} s y el atomic_xmr usará ese precio."
            if conf["url"] else "Guardado: el precio del atomic_xmr vuelve a ser el de CoinGecko.")
-    return {"ok": True, "message": msg, "price_url": {"url": conf["url"], "every": conf["every"]}}
+    return {**precio_fuentes_data(), "ok": True, "message": msg}
 
 
 def price_sources_action(data):
@@ -1602,7 +1627,7 @@ def price_sources_action(data):
         _log_change({"precio_fuentes": {"antes": names(before), "ahora": names(conf)}})
     first = next((k for k in conf["order"] if k not in conf["off"] and (k != "url" or PRECIOS.url_conf()["url"])), None)
     return {"ok": True, "message": f"Guardado: el atomic_xmr usará {PR.LABELS[first]} y, si falla o se queda viejo, "
-                                   "la siguiente fuente de la lista.", **PRECIOS.sources_data()}
+                                   "la siguiente fuente de la lista.", **precio_fuentes_data()}
 
 
 def retired_keys_loop():
@@ -5027,7 +5052,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/swaps": swaps_data,
             "/api/movimientos": lambda: movimientos_data(qs),
             "/api/precios": lambda: precios_data(qs),
-            "/api/precio-fuentes": PRECIOS.sources_data,
+            "/api/precio-fuentes": lambda: precio_fuentes_data(),
             "/api/node": node_data,
             "/api/conexiones": lambda: conexiones_data(qs.get("publica", ["0"])[0] == "1"),
             "/api/red/info": RI.local_info,
