@@ -2,7 +2,7 @@
 (function () {
   // Grupos: la página principal de cada uno es el enlace; la flecha abre el resto. Sin items, enlace suelto.
   const groups = [
-    { main: ["/", "Estado"], items: [["/nodo", "Nodo"], ["/identidad", "Identidad"]] },
+    { main: ["/", "Estado"], items: [["/nodo", "Nodo"], ["/precios", "Precios"], ["/identidad", "Identidad"]] },
     { main: ["/swaps", "Swaps"], items: [] },
     { main: ["/mercado", "Mercado"], items: [] },
     { main: ["/wallets", "Wallets"], items: [] },

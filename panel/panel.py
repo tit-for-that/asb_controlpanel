@@ -1590,6 +1590,21 @@ def price_url_action(data):
     return {"ok": True, "message": msg, "price_url": {"url": conf["url"], "every": conf["every"]}}
 
 
+def price_sources_action(data):
+    """Estado → Precios: orden de las fuentes (la primera con precio reciente es la del atomic_xmr) y cuáles se piden."""
+    before = PRECIOS.sources_conf()
+    try:
+        conf = PRECIOS.set_sources_conf(data.get("order"), data.get("off"))
+    except PR.SourcesError as e:
+        raise EditError(str(e)) from None
+    if conf != before:
+        names = lambda c: [PR.LABELS[k] + (" (desactivada)" if k in c["off"] else "") for k in c["order"]]  # noqa: E731
+        _log_change({"precio_fuentes": {"antes": names(before), "ahora": names(conf)}})
+    first = next((k for k in conf["order"] if k not in conf["off"] and (k != "url" or PRECIOS.url_conf()["url"])), None)
+    return {"ok": True, "message": f"Guardado: el atomic_xmr usará {PR.LABELS[first]} y, si falla o se queda viejo, "
+                                   "la siguiente fuente de la lista.", **PRECIOS.sources_data()}
+
+
 def retired_keys_loop():
     """Mira cada 10 min (y al arrancar) si quedan claves retiradas: el ASB nuevo puede instalarse con el panel en marcha."""
     while True:
@@ -2524,7 +2539,25 @@ XP.on_refresh = _xmr_refreshed
 # Precios de CoinGecko (pestaña Precios de Mercado), con todo el historial en la base de datos del panel.
 import precios as PR  # noqa: E402
 
-PRECIOS = PR.Prices(DATOS, price_file=CONFIG_FILE.with_name("coingecko-price.json"))
+def asb_price_validity():
+    """maker.price_ticker_validity_duration_secs de config.toml (3600 si no está): lo más viejo que acepta el atomic_xmr."""
+    import tomllib
+    try:
+        v = (tomllib.loads(CONFIG_FILE.read_text()).get("maker") or {}).get("price_ticker_validity_duration_secs")
+    except (OSError, ValueError):
+        v = None
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 3600
+
+
+def price_direct_label():
+    try:
+        return "por el túnel de Nym" if NYM.settings().get("enabled") else "directamente"
+    except Exception:  # noqa: BLE001
+        return "directamente"
+
+
+PRECIOS = PR.Prices(DATOS, price_file=CONFIG_FILE.with_name("coingecko-price.json"), validity=asb_price_validity,
+                    direct_label=price_direct_label)
 
 import compra_xmr as CPX  # noqa: E402
 
@@ -4460,7 +4493,8 @@ PUBLIC = {"/login", "/style.css", "/favicon.ico", "/favicon.svg", "/ca.crt"}
 PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html", "/panel": "panel.html", "/wallets": "wallets.html",
          "/swaps": "swaps.html", "/nodo": "node.html", "/logs": "logs.html", "/login": "login.html",
          "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html",
-         "/red": "conexiones.html", "/mercado": "mercado.html", "/swaps/comprar": "compra.html"}
+         "/red": "conexiones.html", "/mercado": "mercado.html", "/swaps/comprar": "compra.html",
+         "/precios": "precios.html"}
 # Direcciones antiguas: Estado → Conexiones es ahora Red (/red).
 MOVED = {"/conexiones": "/red"}
 
@@ -4993,6 +5027,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/swaps": swaps_data,
             "/api/movimientos": lambda: movimientos_data(qs),
             "/api/precios": lambda: precios_data(qs),
+            "/api/precio-fuentes": PRECIOS.sources_data,
             "/api/node": node_data,
             "/api/conexiones": lambda: conexiones_data(qs.get("publica", ["0"])[0] == "1"),
             "/api/red/info": RI.local_info,
@@ -5155,6 +5190,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, config_raw_action(data))
             if path == "/api/precio-url":
                 return self._json(200, price_url_action(data))
+            if path == "/api/precio-fuentes":
+                return self._json(200, price_sources_action(data))
             if path == "/api/withdraw":
                 return self._json(200, withdraw_action(data))
             if path == "/api/compra":

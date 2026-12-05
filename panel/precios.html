@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Precios · Panel atomic_xmr</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .kpis { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.off td { opacity: .55; }
+  .mv { padding: 0 6px; min-width: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>atomic_xmr</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtAge = (s) => s == null ? "—" : s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400)} días`;
+const fmtSats = (n) => n == null ? "—" : Number(n).toLocaleString("es-ES");
+const fmtDev = (v) => v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)} %`;
+let D = null, order = null, off = null, dirty = false;
+
+function status(r) {
+  if (!r.available) return '<span class="pill warn">sin URL</span>';
+  if (!r.enabled) return '<span class="tag">desactivada</span>';
+  if (r.error && r.sats_per_xmr == null) return '<span class="pill bad">falla</span>';
+  if (r.sats_per_xmr == null) return '<span class="pill warn">sin precio aún</span>';
+  if (r.stale) return '<span class="pill warn">viejo</span>';
+  if (r.error) return '<span class="pill warn">último intento falló</span>';
+  return '<span class="pill ok">al día</span>';
+}
+
+function render() {
+  const d = D, rows = order.map(k => d.sources.find(r => r.id === k)).filter(Boolean);
+  const ch = d.sources.find(r => r.chosen);
+  const tile = (t, v, s = "") => `<section class="card"><h2>${t}</h2><div class="big">${v}</div><div class="sub">${s}</div></section>`;
+  let html = `<div class="kpis">
+    ${tile("Precio del atomic_xmr", ch ? fmtSats(ch.sats_per_xmr) + ' <span class="sub">sats/XMR</span>' : "—",
+           ch ? `${esc(ch.label)} · ${esc(ch.btc_per_xmr)} BTC por XMR · hace ${fmtAge(ch.age)}` : esc(d.why || ""))}
+    ${tile("Mediana de las fuentes", d.median_sats ? fmtSats(Math.round(d.median_sats)) + ' <span class="sub">sats/XMR</span>' : "—",
+           "solo las activadas con precio reciente")}
+    ${tile("Lo más viejo que acepta", fmtAge(d.validity), "<code>maker.price_ticker_validity_duration_secs</code>")}
+  </div>`;
+  if (d.warning) html += `<div class="wide notice">${esc(d.warning)}</div>`;
+  if (d.why) html += `<div class="wide notice">${esc(d.why)}</div>`;
+  const firstOn = order.find(k => !off.includes(k) && (d.sources.find(r => r.id === k) || {}).available);
+  html += `<section class="card wide"><h2>Fuentes de precio XMR/BTC</h2>
+    <div class="form" style="margin:0 0 12px"><label for="sel">Fuente del precio del atomic_xmr</label>
+      <select id="sel" class="field">${rows.filter(r => r.available).map(r => `<option value="${r.id}"${r.id === firstOn ? " selected" : ""}>${esc(r.label)}</option>`).join("")}</select>
+      <span class="sub">si falla o su precio se queda viejo, se usa la siguiente de la lista</span></div>
+    <div class="scroll"><table>
+    <thead><tr><th>#</th><th>Fuente</th><th class="num">sats / XMR</th><th class="num">BTC / XMR</th><th class="num">vs mediana</th>
+      <th class="num">Edad</th><th>Estado</th><th>Cómo se pide</th><th>Activada</th><th></th></tr></thead><tbody>
+    ${rows.map((r, i) => `<tr class="${off.includes(r.id) || !r.available ? "off" : ""}">
+      <td>${i + 1}</td>
+      <td><b>${esc(r.label)}</b> ${r.chosen ? '<span class="tag">en uso</span>' : ""}<div class="sub">${esc(r.note)}</div></td>
+      <td class="num">${fmtSats(r.sats_per_xmr)}</td><td class="num">${esc(r.btc_per_xmr || "—")}</td>
+      <td class="num">${r.deviation != null && Math.abs(r.deviation) > d.spread_warn ? `<span class="lvl-WARN">${fmtDev(r.deviation)}</span>` : fmtDev(r.deviation)}</td>
+      <td class="num">${fmtAge(r.age)}</td>
+      <td>${status(r)}${r.error ? `<div class="sub">${esc(r.error)}</div>` : ""}</td>
+      <td class="sub">${esc(r.route || "—")}<div>cada ${fmtAge(r.every)}</div></td>
+      <td><input type="checkbox" data-on="${r.id}" ${off.includes(r.id) ? "" : "checked"} ${r.id === "coingecko" ? 'disabled title="CoinGecko también da los datos de Mercado"' : ""}></td>
+      <td style="white-space:nowrap"><button class="btn mv" data-up="${i}" ${i ? "" : "disabled"} aria-label="Subir ${esc(r.label)}">↑</button><button class="btn mv" data-down="${i}" ${i < rows.length - 1 ? "" : "disabled"} aria-label="Bajar ${esc(r.label)}">↓</button></td>
+    </tr>`).join("")}
+    </tbody></table></div>
+    <div class="form"><button class="btn primary" id="save" ${dirty ? "" : "disabled"}>Guardar orden</button><span id="msg"></span></div>
+    <p class="sub">El atomic_xmr no pide precios: lee el archivo <code>coingecko-price.json</code> que escribe el panel con la primera fuente
+      de la lista que tenga un precio reciente (como mucho 30 min, o dos veces su intervalo, y nunca más de lo que acepta el atomic_xmr).
+      Las fuentes extra se piden cada ${fmtAge(d.every)} mientras estén activadas, por Tor si está en marcha, como CoinGecko. Ninguna pide clave.
+      Wagyu y ChangeNOW dan lo que darían por 1 XMR en un swap, ya con su comisión: suelen salir algo por debajo del mercado.
+      Se avisa si la fuente en uso se separa más de un ${d.spread_warn} % de la mediana. La URL propia se pone en Configuración → Precio del atomic_xmr.</p>
+  </section>`;
+  $("#app").innerHTML = html;
+  $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")} · se refresca cada 30 s`;
+}
+
+document.addEventListener("click", async (e) => {
+  const t = e.target;
+  if (t.dataset.up || t.dataset.down) {
+    const i = Number(t.dataset.up ?? t.dataset.down), j = t.dataset.up ? i - 1 : i + 1;
+    [order[i], order[j]] = [order[j], order[i]]; dirty = true; render(); return;
+  }
+  if (t.id !== "save") return;
+  const pw = await askRpcPassword();
+  if (!pw) return;
+  t.disabled = true; $("#msg").innerHTML = "…";
+  try {
+    const r = await fetch("/api/precio-fuentes", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
+                                                    body: JSON.stringify({ password: pw, order, off }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error);
+    D = j; order = [...j.order]; off = [...j.off]; dirty = false; render();
+    $("#msg").innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`;
+  } catch (err) { $("#msg").innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; t.disabled = false; }
+});
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.dataset.on) { off = t.checked ? off.filter(k => k !== t.dataset.on) : [...off, t.dataset.on]; dirty = true; render(); }
+  if (t.id === "sel") { order = [t.value, ...order.filter(k => k !== t.value)]; off = off.filter(k => k !== t.value); dirty = true; render(); }
+});
+
+async function load() {
+  if (dirty) return;   // no se pisan los cambios sin guardar
+  try {
+    D = await (await fetch("/api/precio-fuentes", { cache: "no-store" })).json();
+    order = [...D.order]; off = [...D.off]; render();
+  } catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
+}
+load(); setInterval(load, 30000);
+</script>
+</body>
+</html>

@@ -11,6 +11,10 @@
   la consulta cada «every» segundos (900 por defecto; 30 s después de un fallo) y publica lo que da en vez de
   CoinGecko. Devuelve el mismo JSON que antes aceptaba el ASB: {"sats_per_xmr": N, "observed_at": unix}, como mucho
   4 KB, sin redirecciones. Va por Tor si está en marcha (directa a la red local y a localhost); las .onion, solo por Tor.
+- Estado → Precios: más fuentes de XMR/BTC (Kraken, Wagyu, ChangeNOW; ninguna pide clave), cada 5 min mientras estén
+  activadas y por la misma ruta que CoinGecko. El atomic_xmr usa la primera fuente de la lista (la URL propia, si la hay,
+  y luego CoinGecko, por defecto) que tenga un precio reciente; si falla o se queda vieja, la siguiente. El archivo se
+  sigue llamando coingecko-price.json; su «source» dice de qué fuente es.
 """
 import base64
 import ipaddress
@@ -129,6 +133,130 @@ def get_json(path, proxy=None, timeout=40):
         raise FetchError("CoinGecko devolvió algo que no es JSON (¿bloqueo a la salida de Tor?)", retry_after=120) from None
 
 
+def https_json(host, path, proxy=None, method="GET", body=None, timeout=30, max_bytes=65536, name=None):
+    """JSON de https://host/path (por Tor si hay proxy). Sin redirecciones; como mucho max_bytes."""
+    name = name or host
+    ctx = ssl.create_default_context()
+    raw = socks5_connect(proxy, host, 443, timeout) if proxy else socket.create_connection((host, 443), timeout=timeout)
+    try:
+        conn = http.client.HTTPSConnection(host, 443, timeout=timeout, context=ctx)
+        conn.sock = ctx.wrap_socket(raw, server_hostname=host)
+        headers = {"Accept": "application/json", "User-Agent": UA}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        conn.request(method, path, body=data, headers=headers)
+        r = conn.getresponse()
+        raw_body = r.read(max_bytes + 1)
+    finally:
+        raw.close()
+    if r.status == 429:
+        raise FetchError(f"{name} pide esperar (demasiadas peticiones)")
+    if r.status != 200:
+        raise FetchError(f"{name} respondió {r.status}")
+    if len(raw_body) > max_bytes:
+        raise FetchError(f"La respuesta de {name} es demasiado grande")
+    try:
+        return json.loads(raw_body)
+    except ValueError:
+        raise FetchError(f"{name} devolvió algo que no es JSON (¿bloqueo a la salida de Tor?)") from None
+
+
+def _sats(btc_per_xmr, name):
+    """BTC por 1 XMR (texto o número) → satoshis por XMR, entero y en un rango posible."""
+    try:
+        v = Decimal(str(btc_per_xmr))
+    except (ArithmeticError, ValueError):
+        raise FetchError(f"{name} no dio un precio numérico") from None
+    if not v.is_finite():
+        raise FetchError(f"{name} no dio un precio numérico")
+    sats = int((v / SAT).to_integral_value(rounding=ROUND_HALF_EVEN))
+    if not 1 <= sats < 100_000_000:
+        raise FetchError(f"Precio de {name} fuera de rango ({v} BTC por XMR)")
+    return sats
+
+
+def parse_kraken(d):
+    """Ticker público de Kraken, par XMR/BTC: el último precio negociado («c»)."""
+    if not isinstance(d, dict):
+        raise FetchError("Respuesta inesperada de Kraken")
+    if d.get("error"):
+        raise FetchError("Kraken: " + "; ".join(str(e) for e in d["error"])[:150])
+    res = d.get("result")
+    if not isinstance(res, dict) or not res:
+        raise FetchError("Kraken no devolvió el par XMR/BTC (¿no disponible en esta región?)")
+    t = next(iter(res.values()))
+    try:
+        last = t["c"][0]
+    except (TypeError, KeyError, IndexError):
+        raise FetchError("Kraken no trae el último precio del par XMR/BTC") from None
+    return _sats(last, "Kraken")
+
+
+def parse_wagyu(d):
+    """Cotización de Wagyu para cambiar 1 XMR a BTC: toAmount en satoshis (ya con su comisión)."""
+    if not isinstance(d, dict):
+        raise FetchError("Respuesta inesperada de Wagyu")
+    if d.get("error") or d.get("code"):
+        raise FetchError(f"Wagyu: {str(d.get('error') or d.get('code'))[:150]}")
+    if d.get("fromSymbol") not in (None, "XMR") or d.get("toSymbol") not in (None, "BTC") \
+            or str(d.get("fromAmount")) != str(WAGYU_ONE_XMR):
+        raise FetchError("Wagyu cotizó otro par u otra cantidad")
+    to = d.get("toAmount")
+    if not isinstance(to, (str, int)) or not str(to).isdigit():
+        raise FetchError("Wagyu no trae toAmount")
+    return _sats(Decimal(int(to)) * SAT, "Wagyu")
+
+
+def parse_changenow(d):
+    """Estimación de ChangeNOW para cambiar 1 XMR a BTC (estimatedAmount en BTC, ya con su comisión)."""
+    if not isinstance(d, dict):
+        raise FetchError("Respuesta inesperada de ChangeNOW")
+    if d.get("error"):
+        raise FetchError(f"ChangeNOW: {str(d.get('message') or d.get('error'))[:150]}")
+    v = d.get("estimatedAmount")
+    if not isinstance(v, (int, float, str)) or isinstance(v, bool):
+        raise FetchError("ChangeNOW no trae estimatedAmount")
+    return _sats(v, "ChangeNOW")
+
+
+WAGYU_ONE_XMR = 10 ** 12   # 1 XMR en piconeros
+# name → (nombre visible, petición, lector, nota). Ninguna pide clave de API.
+SOURCES = {
+    "kraken": ("Kraken", ("api.kraken.com", "/0/public/Ticker?pair=XMRXBT", "GET", None), parse_kraken,
+               "último precio negociado del par XMR/BTC (mercado)"),
+    "wagyu": ("Wagyu", ("api.wagyu.xyz", "/v2/swaps/quote", "POST",
+                        {"fromChainId": 0, "toChainId": 20000000000001, "fromToken": "XMR", "toToken": "bitcoin",
+                         "fromAmount": str(WAGYU_ONE_XMR)}), parse_wagyu,
+              "cotización de swap de 1 XMR a BTC: ya lleva su comisión"),
+    "changenow": ("ChangeNOW", ("api.changenow.io", "/v1/exchange-amount/1/xmr_btc", "GET", None), parse_changenow,
+                  "estimación de cambio de 1 XMR a BTC: ya lleva su comisión"),
+}
+ALL_SOURCES = ["url", "coingecko", *SOURCES]
+LABELS = {"url": "URL propia", "coingecko": "CoinGecko", **{k: v[0] for k, v in SOURCES.items()}}
+SOURCE_EVERY = 300         # cada fuente extra, cada 5 min mientras esté activada
+SOURCE_RETRY = 120         # tras un fallo
+STALE_AFTER = 1800         # un precio de más de 30 min no se elige si otra fuente lo tiene más reciente
+SPREAD_WARN = 3.0          # % de diferencia con la mediana a partir del que se avisa
+
+
+def fetch_source(name, proxy=None):
+    """Satoshis por 1 XMR de una de las fuentes extra."""
+    label, (host, path, method, body), parse, _ = SOURCES[name]
+    return parse(https_json(host, path, proxy, method, body, name=label))
+
+
+def _median(xs):
+    xs = sorted(xs)
+    n = len(xs)
+    return None if not n else xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
+
+
+class SourcesError(ValueError):
+    pass
+
+
 class PriceUrlError(ValueError):
     pass
 
@@ -231,8 +359,13 @@ def _ts(iso):
 
 
 class Prices:
-    def __init__(self, store, proxy=tor_proxy, fetch=get_json, price_file=None, fetch_url=get_price_url):
+    def __init__(self, store, proxy=tor_proxy, fetch=get_json, price_file=None, fetch_url=get_price_url,
+                 fetch_source=fetch_source, validity=lambda: 3600, direct_label=lambda: "directamente"):
         self.store, self.proxy, self.fetch, self.fetch_url = store, proxy, fetch, fetch_url
+        self.fetch_source, self.validity, self.direct_label = fetch_source, validity, direct_label
+        self.samples = {k: v for k, v in (self.store.meta("precio_fuentes_muestras") or {}).items() if k in SOURCES}
+        self.src_st = {k: {"next": 0, "at": 0, "error": None, "route": None} for k in SOURCES}
+        self.published = None
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.force_pending = False
@@ -260,11 +393,10 @@ class Prices:
             self.url_sample = None
             self.store.set_meta("precio_url_sample", None)
             self.url_st.update(next=0, at=0, error=None)
-            if not url and self.feed:
-                try:
-                    self.publish_price()   # vuelta a CoinGecko: el archivo del ASB, ya con su precio
-                except (OSError, FeedStale):
-                    pass
+            try:
+                self.publish_price()   # p. ej. vuelta a CoinGecko: el archivo del ASB, ya con su precio
+            except OSError:
+                pass
         elif every != old["every"]:
             self.url_st["next"] = min(self.url_st["next"], self.url_st["at"] + every) if self.url_st["at"] else 0
         self.wake.set()
@@ -294,20 +426,165 @@ class Prices:
                     return 0
                 self.url_sample = {"sats_per_xmr": sample["sats_per_xmr"], "observed_at": sample["observed_at"]}
                 self.store.set_meta("precio_url_sample", self.url_sample)
-                self.write_snapshot({**self.url_sample, "source": url_label(conf["url"])})
+                self.publish_price(now)
                 self.url_st.update(at=int(now), error=None, next=now + conf["every"])
             except Exception as e:  # noqa: BLE001
                 self.url_st.update(error=str(e)[:200], next=now + URL_RETRY)
         return max(0, self.url_st["next"] - now)
 
-    def publish_price(self):
+    # ------------------------------------------------ fuentes y respaldo ---
+    def sources_conf(self):
+        """{"order": todas las fuentes en el orden elegido, "off": las desactivadas}."""
+        c = self.store.meta("precio_fuentes") or {}
+        order = [k for k in c.get("order") or [] if k in ALL_SOURCES]
+        order += [k for k in ALL_SOURCES if k not in order]
+        off = sorted(k for k in c.get("off") or [] if k in ALL_SOURCES and k != "coingecko")
+        return {"order": order, "off": off}
+
+    def set_sources_conf(self, order=None, off=None):
+        cur = self.sources_conf()
+        order = cur["order"] if order is None else order
+        off = cur["off"] if off is None else off
+        if not isinstance(order, list) or sorted(order) != sorted(ALL_SOURCES):
+            raise SourcesError("El orden tiene que tener cada fuente una vez.")
+        if not isinstance(off, list) or any(k not in ALL_SOURCES for k in off):
+            raise SourcesError("Fuente desconocida.")
+        if "coingecko" in off:
+            raise SourcesError("CoinGecko no se puede desactivar: también da los datos de Mercado.")
+        self.store.set_meta("precio_fuentes", {"order": order, "off": sorted(set(off))})
+        for k in SOURCES:
+            if k not in off and k in cur["off"]:
+                self.src_st[k]["next"] = 0   # recién activada: se pide ya
+        self.wake.set()
+        try:
+            self.publish_price()
+        except OSError:
+            pass
+        return self.sources_conf()
+
+    def sample(self, name):
+        """{"sats", "at"} del último precio de una fuente, o None."""
+        if name == "coingecko":
+            try:
+                ask, _ = self.coingecko_ask()
+            except FeedStale:
+                return None
+            return {"sats": int(Decimal(ask) / SAT), "at": int(self.feed["src_at"])}
+        if name == "url":
+            u = self.url_sample if self.url_conf()["url"] else None
+            return {"sats": u["sats_per_xmr"], "at": int(u["observed_at"])} if u else None
+        return self.samples.get(name)
+
+    def stale_after(self, name):
+        """Edad a partir de la que el precio de una fuente se da por viejo: el que tenga más margen entre 30 min y
+        dos veces su intervalo, pero nunca más que lo que admite el atomic_xmr."""
+        every = {"url": self.url_conf()["every"], "coingecko": MARKETS_EVERY}.get(name, SOURCE_EVERY)
+        return max(60, min(max(STALE_AFTER, 2 * every), int(self.validity() or 3600)))
+
+    def candidates(self):
+        """Fuentes activas y con precio, en el orden elegido (la URL propia, solo si está puesta)."""
+        conf = self.sources_conf()
+        return [k for k in conf["order"] if k not in conf["off"] and self.sample(k)]
+
+    def choose(self, now=None):
+        """(fuente, muestra, motivo): la primera de la lista con precio reciente; si ninguna lo tiene, la primera
+        con algún precio (el ASB decide por la fecha). (None, None, motivo) si no hay ninguno."""
+        now = now or time.time()
+        cands = self.candidates()
+        if not cands:
+            return None, None, "ninguna fuente activada tiene precio todavía"
+        for k in cands:
+            smp = self.sample(k)
+            if now - smp["at"] <= self.stale_after(k):
+                return k, smp, None
+        k = cands[0]
+        return k, self.sample(k), "ninguna fuente tiene un precio reciente: se deja el último de " + LABELS[k]
+
+    def publish_price(self, now=None):
         if self.price_file is None:
             return
-        if self.url_conf()["url"]:
-            return   # el ASB lee lo que da la URL configurada
-        ask, _ = self.coingecko_ask()
-        self.write_snapshot({"sats_per_xmr": int(Decimal(ask) / SAT), "observed_at": self.feed["src_at"],
-                             "source": "coingecko"})
+        name, smp, _ = self.choose(now)
+        if not smp:
+            return
+        source = url_label(self.url_conf()["url"]) if name == "url" else name
+        snapshot = {"sats_per_xmr": smp["sats"], "observed_at": smp["at"], "source": source}
+        if snapshot != self.published or not self.price_file.exists():
+            self.write_snapshot(snapshot)
+            self.published = snapshot
+
+    def sources_round(self, now=None):
+        """Pide a las fuentes extra activadas a las que les toque. → segundos hasta la próxima (None si ninguna)."""
+        now = now or time.time()
+        off = self.sources_conf()["off"]
+        waits = []
+        for k in SOURCES:
+            if k in off:
+                continue
+            st = self.src_st[k]
+            if now >= st["next"]:
+                proxy = self.proxy()
+                if proxy and tor_up(proxy):
+                    st["route"] = f"Tor ({proxy[0]}:{proxy[1]})"
+                else:
+                    st["route"] = self.direct_label() + " (no hay Tor en " + (
+                        f"{proxy[0]}:{proxy[1]}" if proxy else "este nodo") + ")"
+                    proxy = None
+                try:
+                    sats = self.fetch_source(k, proxy)
+                    self.samples[k] = {"sats": int(sats), "at": int(now)}
+                    self.store.set_meta("precio_fuentes_muestras", self.samples)
+                    st.update(at=int(now), error=None, next=now + SOURCE_EVERY)
+                    self.publish_price(now)
+                except Exception as e:  # noqa: BLE001
+                    st.update(error=str(e)[:200], next=now + SOURCE_RETRY)
+            waits.append(max(0, st["next"] - now))
+        return min(waits) if waits else None
+
+    def sources_data(self, now=None):
+        """Estado → Precios: cada fuente con su precio, edad, estado y ruta; la elegida y la diferencia con la mediana."""
+        now = int(now or time.time())
+        conf = self.sources_conf()
+        url = self.url_conf()
+        chosen, _, why = self.choose(now)
+        fresh = {}
+        rows = []
+        for k in conf["order"]:
+            smp = self.sample(k)
+            age = max(0, int(now - smp["at"])) if smp else None
+            if k == "coingecko":
+                st = {"error": self.st["error"], "route": self.st["route"], "at": self.st["markets_at"] or None,
+                      "every": MARKETS_EVERY}
+                note = "XMR/EUR ÷ BTC/EUR (media de mercados); cada 20 min, también para Mercado"
+            elif k == "url":
+                st = {"error": self.url_st["error"], "route": self.url_st["route"], "at": self.url_st["at"] or None,
+                      "every": url["every"]}
+                note = (f"{url_label(url['url'])} · se cambia en Configuración → Precio del atomic_xmr" if url["url"]
+                        else "sin URL puesta (Configuración → Precio del atomic_xmr)")
+            else:
+                s = self.src_st[k]
+                st = {"error": s["error"], "route": s["route"], "at": s["at"] or None, "every": SOURCE_EVERY}
+                note = SOURCES[k][3]
+            on = k not in conf["off"] and (k != "url" or bool(url["url"]))
+            stale = smp is not None and age > self.stale_after(k)
+            if on and smp and not stale:
+                fresh[k] = smp["sats"]
+            rows.append({"id": k, "label": LABELS[k], "enabled": k not in conf["off"], "available": k != "url" or bool(url["url"]),
+                         "sats_per_xmr": smp["sats"] if smp else None,
+                         "btc_per_xmr": format((Decimal(smp["sats"]) * SAT).quantize(SAT), "f") if smp else None,
+                         "observed_at": smp["at"] if smp else None, "age": age, "stale": stale,
+                         "stale_after": self.stale_after(k), "note": note, "chosen": k == chosen, **st})
+        med = _median(list(fresh.values()))
+        for r in rows:
+            r["deviation"] = (round((r["sats_per_xmr"] / med - 1) * 100, 2)
+                              if med and r["sats_per_xmr"] and r["id"] in fresh else None)
+        dev = next((r["deviation"] for r in rows if r["chosen"]), None)
+        warn = None
+        if dev is not None and len(fresh) >= 2 and abs(dev) > SPREAD_WARN:
+            warn = (f"El precio que usa el atomic_xmr ({LABELS[chosen]}) se separa un {abs(dev):.1f} % de la mediana "
+                    f"de las fuentes (más de {SPREAD_WARN:g} %).")
+        return {"sources": rows, "order": conf["order"], "off": conf["off"], "chosen": chosen, "why": why,
+                "median_sats": med, "warning": warn, "published": self.published, "validity": int(self.validity() or 3600),
+                "every": SOURCE_EVERY, "spread_warn": SPREAD_WARN, "now": now}
 
     def write_snapshot(self, snapshot):
         if self.price_file is None:
@@ -372,7 +649,7 @@ class Prices:
         if all(c in out and out[c]["price"] > 0 and 0 < (out[c]["updated"] or 0) <= now for c in ("btc", "xmr")):
             src = min(out[c]["updated"] for c in ("btc", "xmr"))
             self.feed = {"src_at": src, "btc": out["btc"]["price"], "xmr": out["xmr"]["price"]}
-            self.publish_price()
+            self.publish_price(now)
             self.store.set_meta("coingecko_pair", self.feed)
         self.store.set_meta("precios_markets", {**(self.store.meta("precios_markets") or {}), **out})
         self.st["markets_at"] = now
@@ -428,16 +705,21 @@ class Prices:
         return did
 
     def loop(self):
+        try:   # al arrancar: el archivo del atomic_xmr con el mejor precio guardado, sin esperar a la primera consulta
+            self.publish_price()
+        except Exception:  # noqa: BLE001
+            pass
         time.sleep(10)
         while True:
             force, self.force_pending = self.force_pending, False
             wait = 30
-            try:
-                nxt = self.url_round()
-                if nxt is not None:
-                    wait = max(1, min(wait, nxt))
-            except Exception:  # noqa: BLE001
-                pass
+            for rnd in (self.url_round, self.sources_round):
+                try:
+                    nxt = rnd()
+                    if nxt is not None:
+                        wait = max(1, min(wait, nxt))
+                except Exception:  # noqa: BLE001
+                    pass
             try:
                 self.round(force=force)
             except Exception:  # noqa: BLE001
@@ -478,17 +760,17 @@ class Prices:
 
     # ------------------------------------------------ fuente para el ASB ---
     def feed_ask(self, now=None):
-        """BTC por 1 XMR, con 8 decimales, para el ASB: el último que hay, sea de cuando sea. → (texto, edad en s).
-        Es el de la URL configurada si la hay; si no, el de CoinGecko.
-        FeedStale solo si nunca hubo precio (o sale uno imposible)."""
+        """BTC por 1 XMR, con 8 decimales, para el ASB: el de la fuente que se publica (la primera de la lista con
+        precio reciente; si ninguna, el último que hay, sea de cuando sea). → (texto, edad en s).
+        FeedStale solo si no hay ningún precio (o sale uno imposible)."""
         now = now or time.time()
-        if self.url_conf()["url"]:
-            u = self.url_sample
-            if not u:
+        name, smp, _ = self.choose(now)
+        if not smp:
+            if self.url_conf()["url"] and "url" not in self.sources_conf()["off"]:
                 err = self.url_st.get("error")
                 raise FeedStale("todavía no hay precio de la URL configurada" + (f" (último error: {err})" if err else ""))
-            return format((Decimal(u["sats_per_xmr"]) * SAT).quantize(SAT), "f"), max(0, int(now - u["observed_at"]))
-        return self.coingecko_ask(now)
+            return self.coingecko_ask(now)
+        return format((Decimal(smp["sats"]) * SAT).quantize(SAT), "f"), max(0, int(now - smp["at"]))
 
     def coingecko_ask(self, now=None):
         now = now or time.time()
@@ -505,8 +787,11 @@ class Prices:
     def feed_status(self, now=None):
         now = now or time.time()
         conf = self.url_conf()
-        out = {"every": conf["every"] if conf["url"] else MARKETS_EVERY, "ask": None, "age": None, "why": None,
-               "source": url_label(conf["url"]) if conf["url"] else "coingecko",
+        name, _, _ = self.choose(now)
+        name = name or ("url" if conf["url"] else "coingecko")
+        out = {"every": conf["every"] if name == "url" else MARKETS_EVERY if name == "coingecko" else SOURCE_EVERY,
+               "ask": None, "age": None, "why": None,
+               "source": url_label(conf["url"]) if name == "url" else name, "label": LABELS[name],
                "url_every": conf["every"], "url_error": self.url_st["error"] if conf["url"] else None,
                "url_at": self.url_st["at"] or None, "url_route": self.url_st["route"] if conf["url"] else None}
         try:
