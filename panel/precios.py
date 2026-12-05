@@ -1,18 +1,18 @@
 """Precios de BTC y XMR en euros (CoinGecko) para la pestaña Precios de Mercado.
 
 - Se piden por Tor (SOCKS5 en 127.0.0.1:9050, o ASB_PANEL_TOR) si está en marcha; si no, directamente.
-- Cada 20 min los datos de mercado (precio, cambio 24 h / 7 d, máximo y mínimo 24 h, capitalización, volumen,
+- Cada 20 min (por defecto; se cambia en Estado → Precios → Configuración, mínimo 1 min) los datos de mercado (precio, cambio 24 h / 7 d, máximo y mínimo 24 h, capitalización, volumen,
   máximo histórico) y cada 6 h la gráfica de 7 días. La primera vez, además, un año de historial diario.
 - Todo se guarda en la base de datos del panel (tabla prices): el historial no se pierde y crece sin límite.
 - XMR/BTC no lo da CoinGecko directamente: es XMR/EUR ÷ BTC/EUR.
 - Para ASB se publica el último par completo en un archivo privado junto al config.toml (coingecko-price.json:
   sats_per_xmr, observed_at y source). El ASB no pide precios: solo lee ese archivo.
-- URL de precio propia (Estado → Precios; antes maker.get_price_url del ASB): si está puesta, el panel
+- URL de precio propia (Estado → Precios → Configuración; antes maker.get_price_url del ASB): si está puesta, el panel
   la consulta cada «every» segundos (900 por defecto; 30 s después de un fallo) y publica lo que da en vez de
   CoinGecko. Devuelve el mismo JSON que antes aceptaba el ASB: {"sats_per_xmr": N, "observed_at": unix}, como mucho
   4 KB, sin redirecciones. Va por Tor si está en marcha (directa a la red local y a localhost); las .onion, solo por Tor.
-- Estado → Precios: más fuentes de XMR/BTC (Kraken, Wagyu, ChangeNOW; ninguna pide clave), cada 5 min mientras estén
-  activadas y por la misma ruta que CoinGecko. El atomic_xmr usa la primera fuente de la lista (la URL propia, si la hay,
+- Estado → Precios: más fuentes de XMR/BTC (Kraken, Wagyu, ChangeNOW; ninguna pide clave), cada 5 min por defecto
+  (intervalo de cada una en INTERVALS) mientras estén activadas y por la misma ruta que CoinGecko. El atomic_xmr usa la primera fuente de la lista (la URL propia, si la hay,
   y luego CoinGecko, por defecto) que tenga un precio reciente; si falla o se queda vieja, la siguiente. El archivo se
   sigue llamando coingecko-price.json; su «source» dice de qué fuente es.
 """
@@ -239,6 +239,16 @@ SOURCE_EVERY = 300         # cada fuente extra, cada 5 min mientras esté activa
 SOURCE_RETRY = 120         # tras un fallo
 STALE_AFTER = 1800         # un precio de más de 30 min no se elige si otra fuente lo tiene más reciente
 SPREAD_WARN = 3.0          # % de diferencia con la mediana a partir del que se avisa
+# Cada cuánto se pide cada fuente (Estado → Precios → Configuración): (mínimo, máximo, por defecto) en segundos.
+# Los mínimos respetan los límites de las API públicas (y por Tor la salida la comparten muchos): CoinGecko corta
+# con pocas peticiones por minuto; a Kraken le sobra con 30 s; Wagyu y ChangeNOW piden una cotización cada vez.
+INTERVALS = {
+    "url": (URL_EVERY_MIN, URL_EVERY_MAX, URL_EVERY),
+    "coingecko": (60, 86400, MARKETS_EVERY),
+    "kraken": (30, 86400, SOURCE_EVERY),
+    "wagyu": (60, 86400, SOURCE_EVERY),
+    "changenow": (60, 86400, SOURCE_EVERY),
+}
 
 
 def fetch_source(name, proxy=None):
@@ -259,6 +269,30 @@ class SourcesError(ValueError):
 
 class PriceUrlError(ValueError):
     pass
+
+
+def check_intervals(intervals):
+    """{fuente: segundos} válido (enteros dentro de INTERVALS) o SourcesError."""
+    if not isinstance(intervals, dict):
+        raise SourcesError("Los intervalos tienen que ir por fuente.")
+    out = {}
+    for k, v in intervals.items():
+        if k not in INTERVALS:
+            raise SourcesError(f"Fuente desconocida: {k}")
+        lo, hi, _ = INTERVALS[k]
+        if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+            raise SourcesError(f"{LABELS[k]}: el intervalo tiene que ser un número de segundos.")
+        try:
+            n = float(str(v).strip())
+        except ValueError:
+            raise SourcesError(f"{LABELS[k]}: el intervalo tiene que ser un número de segundos.") from None
+        if not math.isfinite(n) or n != int(n):
+            raise SourcesError(f"{LABELS[k]}: el intervalo tiene que ser un número entero de segundos.")
+        n = int(n)
+        if not lo <= n <= hi:
+            raise SourcesError(f"{LABELS[k]}: el intervalo tiene que estar entre {lo} y {hi} segundos.")
+        out[k] = n
+    return out
 
 
 def check_url_conf(url, every):
@@ -462,6 +496,36 @@ class Prices:
             pass
         return self.sources_conf()
 
+    def every(self, name):
+        """Cada cuánto se pide una fuente (segundos): lo guardado en el panel o el valor por defecto."""
+        if name == "url":
+            return self.url_conf()["every"]
+        lo, hi, default = INTERVALS[name]
+        v = (self.store.meta("precio_intervalos") or {}).get(name)
+        return v if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi else default
+
+    def intervals(self):
+        return {k: self.every(k) for k in INTERVALS}
+
+    def set_intervals(self, intervals):
+        """Guarda los intervalos que vengan ({fuente: segundos}); el de la URL propia va con su URL."""
+        new = check_intervals(intervals)
+        cur = self.intervals()
+        if "url" in new and new["url"] != cur["url"]:
+            c = self.url_conf()
+            self.set_url_conf(c["url"], new["url"], migrated=c["migrated"])
+        stored = dict(self.store.meta("precio_intervalos") or {})
+        for k, v in new.items():
+            if k == "url" or v == cur[k]:
+                continue
+            stored[k] = v
+            if k in SOURCES:   # si ya toca con el intervalo nuevo, se pide en la próxima vuelta
+                st = self.src_st[k]
+                st["next"] = min(st["next"], st["at"] + v) if st["at"] else 0
+        self.store.set_meta("precio_intervalos", {k: v for k, v in stored.items() if k in INTERVALS and k != "url"})
+        self.wake.set()
+        return self.intervals()
+
     def sample(self, name):
         """{"sats", "at"} del último precio de una fuente, o None."""
         if name == "coingecko":
@@ -478,7 +542,7 @@ class Prices:
     def stale_after(self, name):
         """Edad a partir de la que el precio de una fuente se da por viejo: el que tenga más margen entre 30 min y
         dos veces su intervalo, pero nunca más que lo que admite el atomic_xmr."""
-        every = {"url": self.url_conf()["every"], "coingecko": MARKETS_EVERY}.get(name, SOURCE_EVERY)
+        every = self.every(name)
         return max(60, min(max(STALE_AFTER, 2 * every), int(self.validity() or 3600)))
 
     def candidates(self):
@@ -533,7 +597,7 @@ class Prices:
                     sats = self.fetch_source(k, proxy)
                     self.samples[k] = {"sats": int(sats), "at": int(now)}
                     self.store.set_meta("precio_fuentes_muestras", self.samples)
-                    st.update(at=int(now), error=None, next=now + SOURCE_EVERY)
+                    st.update(at=int(now), error=None, next=now + self.every(k))
                     self.publish_price(now)
                 except Exception as e:  # noqa: BLE001
                     st.update(error=str(e)[:200], next=now + SOURCE_RETRY)
@@ -553,15 +617,15 @@ class Prices:
             age = max(0, int(now - smp["at"])) if smp else None
             if k == "coingecko":
                 st = {"error": self.st["error"], "route": self.st["route"], "at": self.st["markets_at"] or None,
-                      "every": MARKETS_EVERY}
-                note = "XMR/EUR ÷ BTC/EUR (media de mercados); cada 20 min, también para Mercado"
+                      "every": self.every(k)}
+                note = "XMR/EUR ÷ BTC/EUR (media de mercados); también da los datos de Mercado"
             elif k == "url":
                 st = {"error": self.url_st["error"], "route": self.url_st["route"], "at": self.url_st["at"] or None,
                       "every": url["every"]}
                 note = url_label(url["url"]) if url["url"] else "sin URL"
             else:
                 s = self.src_st[k]
-                st = {"error": s["error"], "route": s["route"], "at": s["at"] or None, "every": SOURCE_EVERY}
+                st = {"error": s["error"], "route": s["route"], "at": s["at"] or None, "every": self.every(k)}
                 note = SOURCES[k][3]
             on = k not in conf["off"] and (k != "url" or bool(url["url"]))
             stale = smp is not None and age > self.stale_after(k)
@@ -583,7 +647,9 @@ class Prices:
                     f"de las fuentes (más de {SPREAD_WARN:g} %).")
         return {"sources": rows, "order": conf["order"], "off": conf["off"], "chosen": chosen, "why": why,
                 "median_sats": med, "warning": warn, "published": self.published, "validity": int(self.validity() or 3600),
-                "every": SOURCE_EVERY, "spread_warn": SPREAD_WARN, "now": now}
+                "every": SOURCE_EVERY, "spread_warn": SPREAD_WARN, "now": now,
+                "intervals": {k: {"every": self.every(k), "min": lo, "max": hi, "default": d}
+                              for k, (lo, hi, d) in INTERVALS.items()}}
 
     def write_snapshot(self, snapshot):
         if self.price_file is None:
@@ -669,7 +735,7 @@ class Prices:
 
     def markets_every(self, now=None):
         """Cada cuánto se piden los datos de mercado (igual lea o no el ASB el precio)."""
-        return MARKETS_EVERY
+        return self.every("coingecko")
 
     def round(self, force=False, now=None):
         """Lo que toque pedir ahora. → True si se pidió algo."""
@@ -788,7 +854,7 @@ class Prices:
         conf = self.url_conf()
         name, _, _ = self.choose(now)
         name = name or ("url" if conf["url"] else "coingecko")
-        out = {"every": conf["every"] if name == "url" else MARKETS_EVERY if name == "coingecko" else SOURCE_EVERY,
+        out = {"every": self.every(name),
                "ask": None, "age": None, "why": None,
                "source": url_label(conf["url"]) if name == "url" else name, "label": LABELS[name],
                "url_every": conf["every"], "url_error": self.url_st["error"] if conf["url"] else None,

@@ -1223,6 +1223,19 @@ class EditError(Exception):
     pass
 
 
+BTC_AMOUNT_KEYS = {"maker.min_buy_btc", "maker.max_buy_btc"}
+
+
+def btc_8_decimals(v):
+    """True si la cantidad de BTC no pasa de 8 decimales (el ASB la lee como bitcoin::Amount)."""
+    from decimal import Decimal, InvalidOperation
+    try:
+        d = Decimal(str(v).strip().replace(",", "."))
+    except (InvalidOperation, ValueError):
+        return False
+    return d.is_finite() and d == d.quantize(Decimal("0.00000001"))
+
+
 def check_password(pw):
     """La contraseña de edición es la misma del RPC (la de asb-controller)."""
     if not pw or not PASSWORD_FILE.exists():
@@ -1436,6 +1449,9 @@ def save_config(changes):
             if k not in specs:
                 raise EditError(f"{k} no se puede editar desde el panel")
             clean[k] = None if v is None else coerce(k, v, specs[k])
+        for k in BTC_AMOUNT_KEYS & clean.keys():
+            if clean[k] is not None and not btc_8_decimals(changes[k]):
+                raise EditError(f"{k}: como mucho 8 decimales (1 satoshi)")
         flat = flatten(cur)
         clean = {k: v for k, v in clean.items() if not (v is None and k not in flat)}  # quitar lo que no está: nada que hacer
         if not clean:
@@ -1592,9 +1608,119 @@ def precio_fuentes_data():
         spec = edit_specs(effective_config(), cur).get(VALIDITY_KEY)
     except Exception:  # noqa: BLE001
         spec = None
+    pending = config_pending_restart()
     out["validity_edit"] = {"editable": bool(spec), "in_file": flatten(cur).get(VALIDITY_KEY),
                             "min": spec[1] if spec else None, "max": spec[2] if spec else None,
-                            "pending_restart": config_pending_restart()}
+                            "pending_restart": pending}
+    out["pending_restart"] = pending
+    eff = effective_config()
+    try:
+        specs = edit_specs(eff, cur)
+    except Exception:  # noqa: BLE001
+        specs = {}
+    fc, fe = flatten(cur), flatten(eff)
+    out["asb_edit"] = {k: {"editable": k in specs, "in_file": fc.get(k), "effective": fe.get(k),
+                           "min": specs[k][1] if k in specs else None, "max": specs[k][2] if k in specs else None}
+                       for k in PRICE_ASB_KEYS}
+    out["offer"] = offer_data(out, {**fe, **fc}, pending)
+    return out
+
+
+# Lo que se cambia en Estado → Precios → Configuración con /api/config (y sus reglas): comisión, cantidades por swap
+# y antigüedad máxima del precio.
+PRICE_ASB_KEYS = ("maker.ask_spread", "maker.min_buy_btc", "maker.max_buy_btc", VALIDITY_KEY)
+
+def _dec(v):
+    from decimal import Decimal, InvalidOperation
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        d = Decimal(str(v).strip())
+    except (InvalidOperation, ValueError):
+        return None
+    return d if d.is_finite() else None
+
+
+def _btc_text(sats):
+    from decimal import Decimal
+    return None if sats is None else format((Decimal(int(sats)) / Decimal(100_000_000)).quantize(Decimal("0.00000001")), "f")
+
+
+def _to_sats(btc):
+    from decimal import Decimal, ROUND_HALF_EVEN
+    d = _dec(btc)
+    return None if d is None else int((d * 100_000_000).to_integral_value(rounding=ROUND_HALF_EVEN))
+
+
+def offer_sats(market_sats, spread):
+    """Lo que pide el atomic_xmr por 1 XMR, como swap-feed Rate::ask(): precio + (precio × ask_spread) truncado a
+    satoshis enteros (Decimal → u64)."""
+    from decimal import Decimal, ROUND_DOWN
+    extra = (Decimal(int(market_sats)) * Decimal(spread)).to_integral_value(rounding=ROUND_DOWN)
+    return int(market_sats) + int(extra)
+
+
+def live_quote():
+    """get_current_quote del RPC del ASB: {"price", "min_quantity", "max_quantity"} en satoshis, {"error"} o None."""
+    if not PASSWORD_FILE.exists():
+        return None
+    q = rpc_call("get_current_quote", PASSWORD_FILE.read_text().strip())
+    if "error" in q:
+        return {"error": q["error"]}
+    r = q.get("result")
+    if not isinstance(r, dict) or not all(isinstance(r.get(k), int) and not isinstance(r.get(k), bool) and r[k] >= 0
+                                          for k in ("price", "min_quantity", "max_quantity")):
+        return {"error": "respuesta del RPC inesperada"}
+    return {k: r[k] for k in ("price", "min_quantity", "max_quantity")}
+
+
+def offer_data(d, flat, pending):
+    """Tarjeta «Precio del atomic_xmr»: precio de mercado que usa, el que ofrece con la comisión (como lo calcula el
+    ASB), las cantidades por swap de config.toml y, si el RPC responde, la cotización en vivo y en qué difiere."""
+    ch = next((r for r in d.get("sources") or [] if r.get("chosen")), None)
+    spread = _dec(flat.get("maker.ask_spread"))
+    if spread is not None and not 0 <= spread <= 1:
+        spread = None
+    out = {"market_sats": ch["sats_per_xmr"] if ch else None, "market_btc": ch["btc_per_xmr"] if ch else None,
+           "label": ch["label"] if ch else None, "age": ch["age"] if ch else None,
+           "spread": format(spread.normalize(), "f") if spread is not None else None,
+           "spread_pct": float(spread * 100) if spread is not None else None,
+           "offer_sats": None, "offer_btc": None,
+           "min_btc": _btc_text(_to_sats(flat.get("maker.min_buy_btc"))) if _dec(flat.get("maker.min_buy_btc")) is not None else None,
+           "max_btc": _btc_text(_to_sats(flat.get("maker.max_buy_btc"))) if _dec(flat.get("maker.max_buy_btc")) is not None else None,
+           "live": None, "notes": [], "pending_restart": pending}
+    if ch and ch["sats_per_xmr"] and spread is not None:
+        out["offer_sats"] = offer_sats(ch["sats_per_xmr"], spread)
+        out["offer_btc"] = _btc_text(out["offer_sats"])
+    q = live_quote()
+    if q is None:
+        return out
+    if "error" in q:
+        out["live"] = {"error": q["error"]}
+        return out
+    live = {"price_sats": q["price"], "price_btc": _btc_text(q["price"]),
+            "min_btc": _btc_text(q["min_quantity"]), "max_btc": _btc_text(q["max_quantity"]), "spread_pct": None}
+    if ch and ch["sats_per_xmr"] and q["price"]:
+        live["spread_pct"] = round((q["price"] / ch["sats_per_xmr"] - 1) * 100, 3)
+    out["live"] = live
+    notes = out["notes"]
+    if out["offer_sats"] is not None and q["price"] and abs(q["price"] - out["offer_sats"]) > 1:
+        why = ("config.toml cambió después del último arranque: el atomic_xmr sigue con la comisión anterior hasta "
+               "reiniciarlo" if pending else
+               "la cotización del atomic_xmr puede ser de un precio anterior (la guarda un rato) o de otra fuente")
+        notes.append(f"La cotización en vivo ({q['price']:,} sats/XMR) no coincide con la calculada "
+                     f"({out['offer_sats']:,} sats/XMR): {why}.".replace(",", "."))
+    mx, mn = _to_sats(flat.get("maker.max_buy_btc")), _to_sats(flat.get("maker.min_buy_btc"))
+    if q["max_quantity"] == 0 and q["price"]:
+        notes.append("Ahora no cotiza (mínimo y máximo 0): el saldo XMR libre no llega ni al mínimo que permiten "
+                     "las comisiones de Bitcoin.")
+    else:
+        if mx is not None and q["max_quantity"] < mx:
+            notes.append(f"El máximo en vivo ({live['max_btc']} BTC) es menor que el configurado ({_btc_text(mx)} BTC): "
+                         "el saldo XMR libre (sin lo reservado en swaps) no da para más.")
+        if mn is not None and q["min_quantity"] > mn:
+            notes.append(f"El mínimo en vivo ({live['min_btc']} BTC) es mayor que el configurado ({_btc_text(mn)} BTC): "
+                         "con las comisiones de Bitcoin de ahora, un swap más pequeño no podría pagar su reembolso.")
     return out
 
 
@@ -1617,14 +1743,23 @@ def price_url_action(data):
 
 def price_sources_action(data):
     """Estado → Precios: orden de las fuentes (la primera con precio reciente es la del atomic_xmr) y cuáles se piden."""
-    before = PRECIOS.sources_conf()
+    before, ibefore = PRECIOS.sources_conf(), PRECIOS.intervals()
     try:
-        conf = PRECIOS.set_sources_conf(data.get("order"), data.get("off"))
+        if data.get("intervals") is not None:
+            PR.check_intervals(data["intervals"])   # todo o nada: se comprueba antes de guardar nada
+        if data.get("order") is not None or data.get("off") is not None:
+            PRECIOS.set_sources_conf(data.get("order"), data.get("off"))
+        if data.get("intervals") is not None:
+            PRECIOS.set_intervals(data["intervals"])
     except PR.SourcesError as e:
         raise EditError(str(e)) from None
+    conf, iv = PRECIOS.sources_conf(), PRECIOS.intervals()
     if conf != before:
         names = lambda c: [PR.LABELS[k] + (" (desactivada)" if k in c["off"] else "") for k in c["order"]]  # noqa: E731
         _log_change({"precio_fuentes": {"antes": names(before), "ahora": names(conf)}})
+    if iv != ibefore:
+        _log_change({"precio_intervalos": {"antes": {PR.LABELS[k]: v for k, v in ibefore.items() if v != iv[k]},
+                                           "ahora": {PR.LABELS[k]: v for k, v in iv.items() if v != ibefore[k]}}})
     first = next((k for k in conf["order"] if k not in conf["off"] and (k != "url" or PRECIOS.url_conf()["url"])), None)
     return {"ok": True, "message": f"Guardado: el atomic_xmr usará {PR.LABELS[first]} y, si falla o se queda viejo, "
                                    "la siguiente fuente de la lista.", **precio_fuentes_data()}

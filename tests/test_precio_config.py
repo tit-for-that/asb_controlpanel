@@ -211,7 +211,8 @@ class PriceUrlMigrationTest(CleanTest.__mro__[0]):
         for gone in ("Precio del atomic_xmr", "/api/precio-url", 'id="purl"', "cgFeedCard"):
             self.assertNotIn(gone, cfg)
         pre = (root / "precios.html").read_text()
-        for here in ("/api/precio-url", 'id="purl"', 'id="pevery"', "Añadir URL", "maker.price_ticker_validity_duration_secs",
+        for here in ("/api/precio-url", 'id="purl"', "data-iv=", "maker.price_ticker_validity_duration_secs", "maker.ask_spread",
+                     "maker.min_buy_btc", "maker.max_buy_btc", "/api/restart",
                      '"/api/config"', "askRpcPassword"):
             self.assertIn(here, pre)
         self.assertNotIn("Configuración → Precio", pre)
