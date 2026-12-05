@@ -30,7 +30,16 @@ Si hay un minado en curso con la CPU y la GPU está lista, avisa. Pasa cuando la
 
 Las retiradas de **BTC** y de **XMR** se activan por separado. El funcionamiento está en [retiradas.md](retiradas.md).
 
-La página **Wallets** tiene tres pestañas: **General** (las wallets del atomic_xmr, el destino del cobro BTC y el QR de depósito), **Carteras** (la tabla con todas las carteras; al elegir una aparece el formulario para retirar) y **Libreta y reglas** (direcciones de confianza, límites e historial).
+La página **Wallets** tiene cuatro pestañas: **General** (las wallets del atomic_xmr, el destino del cobro BTC y el QR de depósito), **Carteras** (la tabla con todas las carteras; al elegir una aparece el formulario para retirar), **Libreta y reglas** (direcciones de confianza, límites e historial) y **Exportar** (descargar las carteras).
+
+### Exportar las carteras
+
+**Wallets → Exportar** descarga las carteras para abrirlas con los clientes oficiales. Cada descarga pide la sesión del panel y **siempre** la contraseña de asb-controller, queda anotada en `backups/cambios.log` (qué, cuándo y desde qué IP; nunca claves ni contraseñas) y se avisa por SimpleX. El zip se prepara en una carpeta `0700` que se borra al terminar y se envía sin caché.
+
+- **Monero**: un zip por cartera (o todas en uno) con sus archivos tal como los abre monero-wallet-gui / monero-wallet-cli (`.keys` y caché, contraseña vacía) y un `README.txt` con la dirección, la altura de inicio y cómo abrirla. Se copia la versión que sincroniza el panel con su `monero-wallet-rpc` bloqueado (y guardada antes con `store` si está abierta), así la caché nunca sale a medio escribir. De la wallet en uso por el atomic_xmr sin copia del panel solo va el `.keys` (la caché se rehace al abrirla). Una minada sin archivos se crea al descargarla; si falta monero-wallet-cli, va su clave en `claves.txt`.
+- **Bitcoin**: un solo `wallet.dat` de Bitcoin Core (cartera de descriptores, 0.21 o posterior; probado con 25.2 y 32.1) con la wallet interna del atomic_xmr y la del atomic_btc (recepción y cambio BIP84, sacadas de su `seed.pem` y comprobadas contra el descriptor público de su base de datos BDK) y las direcciones minadas. La del atomic_xmr es la activa. Cada descriptor lleva su fecha de nacimiento, y Bitcoin Core revisa la cadena desde ahí al abrirla. Por defecto va **cifrado** con la contraseña que se pone al descargar (el mismo cifrado que `encryptwallet`); sin cifrar hay que marcarlo expresamente. Lleva también los descriptores en formato `importdescriptors` (sin claves privadas si va cifrado). La dirección de cobro externa, si no es una minada, no va: el panel no tiene su clave.
+
+No gastes desde otro programa con estas claves mientras el atomic_xmr funciona: son las mismas que usa en los swaps.
 
 ### Repartir el saldo XMR
 

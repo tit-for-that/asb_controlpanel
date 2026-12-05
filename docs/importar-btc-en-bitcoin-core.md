@@ -6,7 +6,11 @@ Guía para meter en Bitcoin Core una dirección `bc1q…` minada en el panel ato
 > ⚠️ La clave WIF da control total sobre los fondos. No la pegues en ningún sitio
 > salvo en la consola de Bitcoin Core, y no la compartas con nadie.
 
-## Lo más rápido: desde un backup del panel
+## Lo más rápido: Wallets → Exportar
+
+**Wallets → Exportar → Descargar wallet.dat** da un `wallet.dat` de Bitcoin Core con todas las claves BTC del panel (la wallet interna, la del atomic_btc y las direcciones minadas), cifrado con la contraseña que elijas. En Bitcoin Core: **Archivo → Restaurar cartera…** y elige ese archivo. El `README.txt` del zip lo explica.
+
+## Desde un backup del panel
 
 Descarga un backup en **Configuración → Panel → Backups**, descomprímelo y ejecuta el script que lleva dentro:
 

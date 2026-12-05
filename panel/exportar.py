@@ -1,0 +1,396 @@
+"""Wallets → Exportar: descargar las carteras Monero (archivos de monero-wallet-cli/GUI) y todas las claves Bitcoin
+en un solo wallet.dat de Bitcoin Core (ver wallet_export.py).
+
+Qué sale de dónde:
+- Monero: la wallet del atomic_xmr y las de la colección (~/wallets/xmr). Se prefiere la copia que sincroniza el
+  panel (xmr-sync/w, la más al día), copiada con el monero-wallet-rpc del panel bloqueado (y con «store» si está
+  abierta): así nunca se copia una caché a medio escribir. Sin copia del panel: los archivos de la colección, que
+  están quietos; de la wallet en uso por el atomic_xmr (que la escribe a menudo) solo el .keys, y la caché se rehace
+  al abrirla. Una cartera minada sin archivos (faltaba monero-wallet-cli) se crea en el momento; si no se puede, va
+  su clave en texto con las instrucciones.
+- Bitcoin: la wallet interna del atomic_xmr (seed.pem del asb), la del atomic_btc (compra-xmr/datos/<red>/seed.pem)
+  y las direcciones minadas (~/wallets/btc/*/key.json). La dirección de cobro externa, si no es una minada, no
+  tiene clave en el panel y no va.
+Todo se prepara en una carpeta 0700 que se borra al terminar. Aquí nunca se escriben claves en registros.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import time
+import zipfile
+from pathlib import Path
+
+import vanity_core as VC
+import wallet_export as WE
+
+SEGWIT_TIME = 1503532800      # 24-08-2017: antes no había direcciones bc1q
+BIRTH_MARGIN = 7 * 86400      # margen hacia atrás de la fecha de nacimiento de las wallets con seed
+MINED_MARGIN = 86400          # y de las minadas (la clave no existía antes de minarla)
+XMR_LOCK_WAIT = 30
+WALLET_NAME = "atomic_market"  # nombre de la cartera en Bitcoin Core (carpeta que lleva el wallet.dat)
+
+
+class ExportError(Exception):
+    pass
+
+
+def _safe(s, n=40):
+    return re.sub(r"[^A-Za-z0-9_-]", "", str(s or ""))[:n] or "wallet"
+
+
+def _sha(p):
+    try:
+        return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _date(ts):
+    return time.strftime("%Y-%m-%d", time.gmtime(ts))
+
+
+def _json(p):
+    try:
+        return json.loads(Path(p).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _copy600(src, dst):
+    shutil.copyfile(src, dst)
+    os.chmod(dst, 0o600)
+
+
+class Exporter:
+    def __init__(self, *, wallets_dir, xmr_pool, xmr_sources, wallets_state, asb_data_dir, compra_dir, btc_network,
+                 xmr_wallet_files, external_address=lambda: None):
+        self.wallets_dir = Path(wallets_dir)
+        self.pool = xmr_pool
+        self.xmr_sources = xmr_sources
+        self.wallets_state = wallets_state
+        self.asb_data_dir = asb_data_dir
+        self.compra_dir = Path(compra_dir)
+        self.btc_network = btc_network
+        self.xmr_wallet_files = xmr_wallet_files
+        self.external_address = external_address
+
+    # ------------------------------------------------------------------ Monero ---
+    def xmr_items(self):
+        """[{id, label, address, dir, active, restore_height, source}] de todas las carteras Monero exportables."""
+        st = self.wallets_state() or {}
+        active = st.get("xmr_active")
+        infos = {}
+        for d in sorted((self.wallets_dir / "xmr").glob("*")):
+            info = _json(d / "info.json")
+            if info and info.get("id"):
+                infos[info["id"]] = (d, info)
+        items = []
+        for wid, s in self.xmr_sources().items():
+            info = infos.get(active if wid == "asb" else wid, (None, {}))[1]
+            items.append({"id": wid, "label": s.get("label") or wid, "address": s.get("address") or info.get("address"),
+                          "dir": Path(s["dir"]), "active": wid == "asb", "restore_height": info.get("restore_height"),
+                          "source": "archivos"})
+        have = {i["id"] for i in items}
+        for wid, (d, info) in infos.items():
+            if wid in have or wid == active or not (d / "keys.json").exists():
+                continue
+            items.append({"id": wid, "label": info.get("label") or wid, "address": info.get("address"), "dir": d,
+                          "active": False, "restore_height": info.get("restore_height"), "source": "claves"})
+        return items
+
+    def _xmr_copy_files(self, it, out, name):
+        """Copia los archivos de la cartera a out/name(.keys). Devuelve cómo: copia | archivos | solo_keys | creados | claves."""
+        src_keys = it["dir"] / "asb-wallet.keys"
+        if it["source"] == "archivos" and src_keys.exists():
+            pdir = Path(getattr(self.pool, "dir", "/nonexistent")) / "w"
+            ck, cc = pdir / f"{it['id']}.keys", pdir / it["id"]
+            lock = getattr(self.pool, "lock", None)
+            if lock is not None and ck.exists() and cc.exists() and lock.acquire(timeout=XMR_LOCK_WAIT):
+                try:
+                    if _sha(ck) == _sha(src_keys):
+                        if getattr(self.pool, "open_id", None) == it["id"]:
+                            try:
+                                self.pool.call("store", {}, timeout=120)
+                            except Exception:  # noqa: BLE001  (lo del disco es lo del último store: también vale)
+                                pass
+                        _copy600(ck, out / f"{name}.keys")
+                        _copy600(cc, out / name)
+                        return "copia"
+                finally:
+                    lock.release()
+            _copy600(src_keys, out / f"{name}.keys")
+            if not it["active"] and (it["dir"] / "asb-wallet").exists():
+                _copy600(it["dir"] / "asb-wallet", out / name)
+                return "archivos"
+            return "solo_keys"
+        k = _json(it["dir"] / "keys.json")
+        if not k or VC.xmr_address(bytes.fromhex(k["spend_key"])) != k.get("address"):
+            raise ExportError(f"La cartera Monero «{it['label']}» no tiene archivos ni claves válidas")
+        tmp = out / ".gen"
+        tmp.mkdir(mode=0o700)
+        try:
+            self.xmr_wallet_files(tmp, k["spend_key"], int(k.get("restore_height") or 0))
+            os.replace(tmp / "asb-wallet.keys", out / f"{name}.keys")
+            os.replace(tmp / "asb-wallet", out / name)
+            return "creados"
+        except Exception:  # noqa: BLE001  (sin monero-wallet-cli: la clave en texto)
+            fd = os.open(out / "claves.txt", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(f"Dirección: {k['address']}\nClave privada de gasto (spend key): {k['spend_key']}\n"
+                        f"Clave privada de vista (view key): {k.get('view_key', '')}\n"
+                        f"Altura de inicio (restore height): {k.get('restore_height') or 0}\n")
+            return "claves"
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def _xmr_readme(self, it, name, how):
+        h = it.get("restore_height")
+        hs = f"{int(h):,}".replace(",", ".") if h else "la que va guardada en el archivo .keys"
+        lines = [f"Cartera Monero: {it['label']}", f"Dirección principal: {it.get('address') or '(la que enseñe la wallet al abrirla)'}",
+                 f"Altura de inicio (restore height): {hs}", ""]
+        if how == "claves":
+            lines += ["No había archivos de wallet ni forma de crearlos en el panel (falta monero-wallet-cli): va la clave en",
+                      "claves.txt. Para crear la wallet con el cliente oficial:", "",
+                      f"  monero-wallet-cli --generate-from-spend-key {name} --restore-height {h or 0}",
+                      "", "y pega la clave de gasto cuando la pida. Pon una contraseña nueva cuando la pida.", ""]
+        else:
+            lines += [f"Archivos: {name}.keys (las claves) y, si va, {name} (la caché: lo ya sincronizado).",
+                      "La contraseña de la wallet está VACÍA (pulsa Enter): ponle una al abrirla.", "",
+                      "Con monero-wallet-gui (cliente oficial, getmonero.org):",
+                      "  1. Al empezar, «Abrir un monedero desde un archivo» y elige " + f"{name}.keys.",
+                      "  2. Contraseña: déjala vacía.",
+                      "  3. Ajustes → Monedero → «Cambiar contraseña» y pon una buena.", "",
+                      "Con monero-wallet-cli:",
+                      f"  monero-wallet-cli --wallet-file {name} --password \"\"",
+                      "  y dentro, la orden «password» para ponerle una contraseña.", ""]
+            if how == "solo_keys":
+                lines += ["Solo va el .keys: la caché la estaba usando el atomic_xmr y no se ha copiado a medias.",
+                          "Al abrirla, la wallet revisa la cadena desde la altura de inicio (minutos u horas).", ""]
+            lines += ["Si la caché da problemas: borra el archivo sin extensión (" + name + ") y vuelve a abrir el .keys;",
+                      "se sincroniza de nuevo desde la altura de inicio.", ""]
+        if it["active"]:
+            lines += ["OJO: es la wallet que usa AHORA el atomic_xmr. No gastes desde aquí mientras funciona: los swaps",
+                      "cuentan con ese saldo. Ábrela para mirar o úsala con el atomic_xmr parado.", ""]
+        lines += ["AVISO: estos archivos dan control TOTAL sobre los fondos (con la contraseña vacía).",
+                  "Guárdalos sin conexión (USB cifrado, disco apagado) y no los subas a ningún sitio."]
+        return "\n".join(lines) + "\n"
+
+    def build_xmr(self, wid, work):
+        """Zip con la cartera wid (o todas con wid="all"), dentro de work. Devuelve (ruta, nombre, resumen)."""
+        items = self.xmr_items()
+        if wid != "all":
+            items = [i for i in items if i["id"] == wid]
+            if not items:
+                raise ExportError("Esa cartera Monero no existe")
+        if not items:
+            raise ExportError("No hay carteras Monero que exportar")
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        zname = f"monero-{'todas' if wid == 'all' else _safe(items[0]['label'], 24)}-{stamp}.zip"
+        zpath = Path(work) / zname
+        summary = []
+        with zipfile.ZipFile(zpath, "w") as z:
+            for it in items:
+                name = "atomic_xmr" if it["active"] else f"xmr-{_safe(it['label'], 24)}"
+                folder = f"{name}-{_safe((it.get('address') or '')[:8], 8)}" if it.get("address") else name
+                d = Path(work) / folder
+                d.mkdir(mode=0o700)
+                how = self._xmr_copy_files(it, d, name)
+                (d / "README.txt").write_text(self._xmr_readme(it, name, how))
+                for f in sorted(d.iterdir()):
+                    big = f.name in (name, f"{name}.keys")
+                    z.write(f, f"{folder}/{f.name}", zipfile.ZIP_STORED if big else zipfile.ZIP_DEFLATED)
+                summary.append({"id": it["id"], "label": it["label"], "como": how})
+        os.chmod(zpath, 0o600)
+        return zpath, zname, summary
+
+    # ----------------------------------------------------------------- Bitcoin ---
+    def _net(self):
+        n = str(self.btc_network() or "mainnet").lower()
+        return "main" if n in ("mainnet", "bitcoin", "main") else "test"
+
+    @staticmethod
+    def _bdk(db):
+        """(descriptor, descriptor de cambio, primera fecha vista) de la base de datos BDK, sin claves."""
+        if not Path(db).exists():
+            return None, None, None
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=3)
+        try:
+            row = c.execute("select descriptor, change_descriptor from bdk_wallet").fetchone() or (None, None)
+            times = []
+            for q in ("select min(confirmation_time) from bdk_anchors where confirmation_time > 0",
+                      "select min(first_seen) from bdk_txs where first_seen > 0"):
+                try:
+                    v = c.execute(q).fetchone()[0]
+                    if v:
+                        times.append(int(v))
+                except sqlite3.Error:
+                    pass
+            return row[0], row[1], (min(times) if times else None)
+        except sqlite3.Error:
+            return None, None, None
+        finally:
+            c.close()
+
+    def _seed_wallets(self):
+        net = self._net()
+        sub = "mainnet" if net == "main" else "testnet"
+        d = Path(self.asb_data_dir())
+        cd = self.compra_dir / "datos" / sub
+        return [("atomic_xmr", "Wallet interna del atomic_xmr", d / "seed.pem", d / "wallet" / "wallet-post-bdk-1.0" / "wallet-db.sqlite"),
+                ("atomic_btc", "Wallet del atomic_btc (Comprar XMR)", cd / "seed.pem", cd / "wallet" / "wallet-post-bdk-1.0" / "wallet-db.sqlite")]
+
+    def _seed_birth(self, seed, db):
+        times = [int(seed.stat().st_mtime)]
+        first = self._bdk(db)[2]
+        if first:
+            times.append(first)
+        return max(SEGWIT_TIME, min(times) - BIRTH_MARGIN)
+
+    def _mined(self):
+        out = []
+        for d in sorted((self.wallets_dir / "btc").glob("*")):
+            info, key = _json(d / "info.json"), _json(d / "key.json")
+            if info and key and key.get("wif"):
+                out.append((d.name, info, key))
+        return out
+
+    def btc_items(self):
+        """Lo que irá en el wallet.dat (sin leer claves): [{id, label, kind, birth, included, note}]."""
+        items = []
+        for wid, label, seed, db in self._seed_wallets():
+            if seed.exists():
+                items.append({"id": wid, "label": label, "kind": "BIP84 · recepción y cambio", "birth": self._seed_birth(seed, db),
+                              "included": True, "active": wid == "atomic_xmr"})
+            elif wid == "atomic_xmr":
+                items.append({"id": wid, "label": label, "included": False, "note": "No se encuentra su seed.pem"})
+        addrs = set()
+        for wid, info, _key in self._mined():
+            addrs.add(info.get("address"))
+            items.append({"id": wid, "label": f"Dirección minada «{info.get('label') or wid}»", "address": info.get("address"),
+                          "kind": "una clave (wpkh)", "birth": max(SEGWIT_TIME, int(info.get("created") or time.time()) - MINED_MARGIN),
+                          "included": True})
+        ext = self.external_address()
+        if ext and ext not in addrs:
+            items.append({"id": "externa", "label": "Dirección de cobro externa", "address": ext, "included": False,
+                          "note": "El panel no tiene su clave privada: no va en el wallet.dat"})
+        return items
+
+    def btc_descriptors(self):
+        """[(Desc, etiqueta para el README)] con las claves, comprobadas contra BDK y contra cada dirección minada."""
+        net = self._net()
+        out = []
+        for wid, label, seed, db in self._seed_wallets():
+            if not seed.exists():
+                continue
+            try:
+                s32 = VC.seed_from_pem(seed.read_text())
+            except (OSError, ValueError) as e:
+                raise ExportError(f"No se puede leer el seed.pem de {wid}") from e
+            ds = WE.asb_descriptors(s32, wid, self._seed_birth(seed, db), net)
+            bd, bc, _ = self._bdk(db)
+            if bd and not WE.bdk_public_matches(ds, bd, bc):
+                raise ExportError(f"La seed de {wid} no corresponde a su wallet BDK: no se exporta nada")
+            out += [(x, label) for x in ds]
+        for wid, info, key in self._mined():
+            k, _comp, knet = WE.wif_decode(key["wif"])
+            d = WE.Desc(wid, max(SEGWIT_TIME, int(info.get("created") or time.time()) - MINED_MARGIN), key=k,
+                        label=f"vanity {info.get('label') or wid}", net=net)
+            if knet != net or d.address() != info.get("address"):
+                raise ExportError(f"La clave de la dirección minada {wid} no corresponde a su dirección")
+            out.append((d, f"Dirección minada «{info.get('label') or wid}»"))
+        if not out:
+            raise ExportError("No hay claves Bitcoin que exportar")
+        return out
+
+    def _btc_readme(self, pairs, encrypted):
+        lines = ["Cartera de Bitcoin Core con todas las claves BTC del panel", "=" * 58, "",
+                 f"Carpeta {WALLET_NAME}/ con el archivo wallet.dat (cartera de descriptores, SQLite).",
+                 "Probado con Bitcoin Core 25.2 y 32.1 (vale desde la 0.21, la primera con descriptores).",
+                 ("CIFRADA con la contraseña que pusiste al descargarla. Sin ella no se puede gastar ni ver las claves."
+                  if encrypted else "SIN CIFRAR: cualquiera con el archivo puede gastar. Cífrala al abrirla (ver abajo)."), "",
+                 "Qué lleva (fecha desde la que se revisa la cadena · primera dirección):"]
+        seen = set()
+        for d, label in pairs:
+            if (label, d.ranged) in seen and d.ranged:
+                continue
+            seen.add((label, d.ranged))
+            lines.append(f"  - {label}: desde {_date(d.birth)} · {d.address(0)}"
+                         + (" (BIP84, recepción /0/* y cambio /1/*)" if d.ranged else ""))
+        lines += ["",
+                  "Las direcciones nuevas que dé Bitcoin Core (getnewaddress) salen de la wallet interna del atomic_xmr.", "",
+                  "Cómo abrirla", "------------",
+                  f"A) Bitcoin Core (ventana): Archivo → Restaurar cartera… → elige {WALLET_NAME}/wallet.dat y ponle un nombre.",
+                  f"B) Copia la carpeta {WALLET_NAME} a la carpeta de carteras de Bitcoin Core y ábrela con Archivo → Abrir cartera:",
+                  "     Linux:   ~/.bitcoin/wallets/", "     macOS:   ~/Library/Application Support/Bitcoin/wallets/",
+                  "     Windows: %LOCALAPPDATA%\\Bitcoin\\wallets\\",
+                  f"   o desde la consola: loadwallet \"{WALLET_NAME}\"",
+                  f"C) Consola: restorewallet \"{WALLET_NAME}\" \"/ruta/a/{WALLET_NAME}/wallet.dat\"", "",
+                  "Al abrirla por primera vez, Bitcoin Core revisa la cadena desde la fecha más antigua de la lista (puede",
+                  "tardar). El nodo tiene que estar sincronizado y, si está podado (prune), conservar los bloques desde esa",
+                  "fecha; si no, hace falta un nodo completo.", "",
+                  "Comprobar: getaddressinfo \"<una dirección de la lista>\" tiene que dar \"ismine\": true, y getbalances el saldo.", ""]
+        if encrypted:
+            lines += ["Para gastar o ver las claves: walletpassphrase \"TU_CONTRASEÑA\" 300 (o la ventana te la pide).",
+                      "La contraseña no se guarda en ningún sitio: si la pierdes, este archivo no sirve (las seeds siguen",
+                      "en el atomic_xmr y en sus backups).", ""]
+        else:
+            lines += ["Cifrar: Configuración → Cifrar cartera, o encryptwallet \"UNA_CONTRASEÑA_NUEVA\".", ""]
+        if encrypted:
+            lines += ["descriptores-publicos.txt: los descriptores SIN claves privadas, para una cartera de solo vigilancia",
+                      "(createwallet con disable_private_keys=true + importdescriptors). Con contraseña, las claves privadas",
+                      "no van en texto: salen con listdescriptors true tras walletpassphrase.", ""]
+        else:
+            lines += ["descriptors.txt: lo mismo en formato de importdescriptors (con las claves privadas), por si prefieres",
+                      "crear la cartera a mano: createwallet \"nombre\" false true y luego importdescriptors con su contenido.", ""]
+        lines += ["AVISOS", "------",
+                  "- Estos archivos dan control TOTAL sobre los fondos. Guárdalos sin conexión y no los compartas.",
+                  "- Son las MISMAS claves que usa el atomic_xmr. No gastes desde Bitcoin Core mientras el atomic_xmr",
+                  "  funciona: podría gastar las mismas monedas que un swap necesita. Úsala como copia o con él parado.",
+                  "- La dirección de cobro externa, si no es una minada en el panel, no va: el panel no tiene su clave."]
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _import_json(pairs, private):
+        out = []
+        for d, _label in pairs:
+            e = {"desc": d.string(private), "timestamp": d.birth}
+            if d.ranged:
+                e.update(range=[0, WE.KEYPOOL - 1], internal=d.chain == 1)
+                if private:
+                    e["active"] = d.name == pairs[0][0].name
+            elif private:
+                e["label"] = d.label
+            out.append(e)
+        return json.dumps(out, indent=1) + "\n"
+
+    def build_btc(self, passphrase, work):
+        """Zip con WALLET_NAME/wallet.dat, README.txt y los descriptores. Devuelve (ruta, nombre, resumen)."""
+        pairs = self.btc_descriptors()
+        descs = [d for d, _ in pairs]
+        net = self._net()
+        wdir = Path(work) / WALLET_NAME
+        wdir.mkdir(mode=0o700)
+        wf = wdir / "wallet.dat"
+        WE.write_wallet_dat(str(wf), descs, passphrase or None, net)
+        WE.check_written(str(wf), descs, passphrase or None)
+        (Path(work) / "README.txt").write_text(self._btc_readme(pairs, bool(passphrase)))
+        extra = "descriptores-publicos.txt" if passphrase else "descriptors.txt"
+        fd = os.open(Path(work) / extra, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(self._import_json(pairs, private=not passphrase))
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        zname = f"bitcoin-core-{WALLET_NAME}-{stamp}.zip"
+        zpath = Path(work) / zname
+        with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
+            z.write(wf, f"{WALLET_NAME}/wallet.dat")
+            z.write(Path(work) / "README.txt", "README.txt")
+            z.write(Path(work) / extra, extra)
+        os.chmod(zpath, 0o600)
+        names = []
+        for d, label in pairs:
+            if label not in names:
+                names.append(label)
+        return zpath, zname, {"carteras": names, "descriptores": len(descs), "cifrado": bool(passphrase)}

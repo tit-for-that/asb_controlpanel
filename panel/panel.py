@@ -3676,6 +3676,75 @@ def trash_wallet(kind, wid):
     return {"ok": True, "message": f"Movida a {trash}/{kind}-{wid} (no se ha borrado)."}
 
 
+# --------------------------------------------------- Wallets → Exportar ---
+# Monero en los archivos de monero-wallet-cli/GUI y todas las claves BTC en un wallet.dat de Bitcoin Core
+# (exportar.py, wallet_export.py). Siempre con la sesión del panel y la contraseña de asb-controller.
+import exportar as XE  # noqa: E402
+
+EXPORT = XE.Exporter(
+    wallets_dir=WALLETS_DIR, xmr_pool=XP, xmr_sources=lambda: xmr_sources(), wallets_state=lambda: wallets_state(),
+    asb_data_dir=lambda: asb_data_dir(), compra_dir=HERE / "compra-xmr", btc_network=lambda: btc_network(),
+    xmr_wallet_files=lambda d, spend, h: xmr_wallet_files(d, spend, h),
+    external_address=lambda: _extaddr["v"] or DATOS.meta("btc_external"))
+_export_lock = threading.Lock()
+EXPORT_PASS_MIN = 8
+
+
+def export_list():
+    xmr = [{k: i.get(k) for k in ("id", "label", "address", "active", "restore_height", "source")} for i in EXPORT.xmr_items()]
+    return {"xmr": xmr, "btc": EXPORT.btc_items(), "btc_network": btc_network(), "wallet_name": XE.WALLET_NAME,
+            "pass_min": EXPORT_PASS_MIN}
+
+
+def export_build(data):
+    """Prepara la descarga en una carpeta 0700 propia. Devuelve (carpeta, zip, nombre, nota para cambios.log)."""
+    import tempfile
+    kind = data.get("kind")
+    if kind not in ("xmr", "btc"):
+        raise EditError("Exportación no válida")
+    passphrase = None
+    if kind == "xmr":
+        wid = str(data.get("id") or "")
+        if wid != "all" and not re.match(r"^[\w-]{1,80}$", wid):
+            raise EditError("Cartera no válida")
+    else:
+        passphrase = data.get("passphrase") or ""
+        if not isinstance(passphrase, str):
+            raise EditError("Contraseña no válida")
+        if passphrase and len(passphrase) < EXPORT_PASS_MIN:
+            raise EditError(f"La contraseña del wallet.dat tiene que tener al menos {EXPORT_PASS_MIN} caracteres")
+        if not passphrase and data.get("unencrypted") is not True:
+            raise EditError("Pon una contraseña para cifrar el wallet.dat (o marca expresamente «sin cifrar»)")
+    if not _export_lock.acquire(blocking=False):
+        raise EditError("Ya se está preparando otra exportación")
+    try:
+        base = HERE / "backups" / ".tmp"
+        base.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for old in base.glob("export-*"):   # restos de una exportación cortada (p. ej. reinicio del panel)
+            if time.time() - old.stat().st_mtime > 3600:
+                shutil.rmtree(old, ignore_errors=True)
+        work = Path(tempfile.mkdtemp(prefix="export-", dir=base))
+        os.chmod(work, 0o700)
+        try:
+            if kind == "xmr":
+                f, name, summary = EXPORT.build_xmr(wid, work)
+                note = {"exportar_wallets": "xmr", "carteras": [s["id"] for s in summary],
+                        "archivos": {s["id"]: s["como"] for s in summary}}
+            else:
+                f, name, summary = EXPORT.build_btc(passphrase, work)
+                note = {"exportar_wallets": "btc", "carteras": summary["carteras"], "descriptores": summary["descriptores"],
+                        "cifrado": summary["cifrado"]}
+        except (XE.ExportError, XE.WE.ExportError) as e:
+            shutil.rmtree(work, ignore_errors=True)
+            raise EditError(str(e)) from None
+        except BaseException:
+            shutil.rmtree(work, ignore_errors=True)
+            raise
+        return work, f, name, dict(note, archivo=name)
+    finally:
+        _export_lock.release()
+
+
 # ------------------------------------------------------------ minado en grupo ---
 # Una palabra minada en los cuatro tipos (uno tras otro, del más rápido al más lento) y aplicada de una vez.
 GROUPS_FILE = VANITY_DIR / "groups.json"
@@ -4247,7 +4316,7 @@ def needs_asb_password(path, data):
         return False
     if not PS.get()["asb_password"]:
         if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes", "/api/backup", "/api/backup/restore", "/api/config/raw",
-                    "/api/compra", "/api/updates/apply"):
+                    "/api/compra", "/api/updates/apply", "/api/wallets/export"):
             return True
         if path == "/api/identity" and data.get("action") in ("use_wallet", "use_internal_btc", "reveal", "trash", "fix_height"):
             return True
@@ -5184,6 +5253,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/status": STATUS.get,
             "/api/config": config_data,
             "/api/wallets": wallets_data,
+            "/api/wallets/export": export_list,
             "/api/swaps": swaps_data,
             "/api/movimientos": lambda: movimientos_data(qs),
             "/api/precios": lambda: precios_data(qs),
@@ -5255,6 +5325,26 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             return self._json(400, {"error": str(e)})
 
     # ---- POST
+    def _export_download(self, data, ip):
+        """Wallets → Exportar: el zip, sin caché, y se borra la carpeta de trabajo al terminar (aunque se corte)."""
+        work, f, name, note = export_build(data)
+        try:
+            _log_change(dict(note, ip=ip))
+            what = "las carteras Monero" if note["exportar_wallets"] == "xmr" else "el wallet.dat de Bitcoin Core"
+            _notify(f"🔐 Se han descargado {what} desde el panel ({name}). Dan control total sobre los fondos.")
+            self.send_response(200)
+            for k, v in (("Content-Type", "application/zip"), ("Content-Length", str(f.stat().st_size)),
+                         ("Content-Disposition", f'attachment; filename="{name}"'),
+                         ("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0"), ("Pragma", "no-cache"),
+                         ("Expires", "0"), ("X-Content-Type-Options", "nosniff")):
+                self.send_header(k, v)
+            self.end_headers()
+            with open(f, "rb") as fh:
+                shutil.copyfileobj(fh, self.wfile, 1 << 20)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        return None
+
     def do_POST(self):
         path = urlsplit(self.path).path
         if path == "/api/backup/upload":
@@ -5377,6 +5467,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 finally:
                     f.unlink(missing_ok=True)
                 return None
+            if path == "/api/wallets/export":
+                return self._export_download(data, ip)
             if path == "/api/redeem-address":
                 return self._json(200, set_redeem_address(str(data.get("address") or "").strip()))
             if path == "/api/updates/apply":

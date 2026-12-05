@@ -550,12 +550,95 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("input", (e) => { if (e.target.closest?.("#wdbook")) formBusy = true; });
 
-const TABS = [["general", "General"], ["carteras", "Carteras"], ["libreta", "Libreta y reglas"]];
+// ---- Exportar: archivos de las carteras Monero y un wallet.dat de Bitcoin Core con todas las claves BTC.
+let EXP = null, EXPERR = "";
+const fdate = (ts) => ts ? new Date(ts * 1000).toLocaleDateString("es-ES") : "—";
+function exportCard() {
+  if (!EXP) return `<section class="card wide" id="exportw"><h2>Exportar carteras</h2><div class="hint">${EXPERR ? `<span class="msg-bad">${esc(EXPERR)}</span>` : "Cargando…"}</div></section>`;
+  const how = { archivos: "", claves: '<span class="pill warn">sin archivos: se crean al descargar</span>' };
+  const xr = (EXP.xmr || []).map(w => `<tr><td><b>${esc(w.label)}</b>${w.active ? ' <span class="pill">en uso por el atomic_xmr</span>' : ""} ${how[w.source] || ""}</td>
+      <td class="mono" title="${esc(w.address || "")}">${w.address ? short(w.address) : "—"}</td>
+      <td class="num mono">${w.restore_height ? esc(String(w.restore_height)) : "—"}</td>
+      <td><button class="btn" data-exp="xmr" data-id="${esc(w.id)}">Descargar</button></td></tr>`).join("");
+  const br = (EXP.btc || []).map(w => `<tr><td>${w.included ? "✓" : "✗"}</td><td><b>${esc(w.label)}</b>${w.active ? ' <span class="pill">activa en Bitcoin Core</span>' : ""}
+      ${w.address ? `<div class="mono sub">${esc(w.address)}</div>` : ""}</td><td>${esc(w.kind || "")}</td>
+      <td>${w.included ? "desde " + esc(fdate(w.birth)) : `<span class="sub">${esc(w.note || "no va")}</span>`}</td></tr>`).join("");
+  const anyBtc = (EXP.btc || []).some(w => w.included);
+  return `<section class="card wide" id="exportw"><h2>Exportar carteras</h2>
+    <div class="wdconf"><b>⚠️ Estos archivos dan control TOTAL sobre los fondos.</b> Quien los tenga puede gastarlo todo.
+      Descárgalos solo en un equipo de confianza, guárdalos sin conexión (USB cifrado, disco apagado) y bórralos de Descargas.
+      Cada descarga pide la contraseña de asb-controller, queda anotada en <code>backups/cambios.log</code> y se avisa por SimpleX.
+      Son las mismas claves que usa el atomic_xmr: no gastes desde otro programa mientras funciona.</div>
+    <div class="label">Monero · monero-wallet-gui / monero-wallet-cli</div>
+    <div class="sub">Un zip por cartera con sus archivos (<code>.keys</code> y caché), contraseña vacía, y un README con cómo abrirla y su altura de inicio.</div>
+    <div class="scroll"><table class="allt"><thead><tr><th>Cartera</th><th>Dirección</th><th class="num">Altura de inicio</th><th></th></tr></thead>
+      <tbody>${xr || '<tr><td colspan="4" class="empty">No hay carteras Monero.</td></tr>'}</tbody></table></div>
+    <div class="actions">${xr ? '<button class="btn" data-exp="xmr" data-id="all">Descargar todas (un zip)</button>' : ""}<span id="expmsg-xmr"></span></div>
+    <div class="label" style="margin-top:22px">Bitcoin · un wallet.dat de Bitcoin Core</div>
+    <div class="sub">Todas las claves BTC del panel en una sola cartera de descriptores (Bitcoin Core 0.21 o posterior). Al abrirla revisa la cadena desde la fecha de cada una.</div>
+    <div class="scroll"><table class="allt"><thead><tr><th></th><th>Qué</th><th>Tipo</th><th>Revisa desde</th></tr></thead>
+      <tbody>${br || '<tr><td colspan="4" class="empty">No hay claves BTC.</td></tr>'}</tbody></table></div>
+    ${anyBtc ? `<div class="wd" style="margin-top:10px">
+      <div class="row2"><label class="field">Contraseña para cifrar el wallet.dat (la pedirá Bitcoin Core)
+        <input class="field" type="password" id="exppw" autocomplete="new-password" minlength="${EXP.pass_min || 8}" placeholder="Al menos ${EXP.pass_min || 8} caracteres"></label>
+      <label class="field">Repítela<input class="field" type="password" id="exppw2" autocomplete="new-password"></label></div>
+      <label class="opt"><input type="checkbox" id="expplain"><span><b>Descargar sin cifrar</b><span class="sub">No recomendado: cualquiera con el archivo puede gastar.</span></span></label>
+      <div class="actions" style="margin-top:0"><button class="go" data-exp="btc">Descargar wallet.dat</button><span id="expmsg-btc"></span></div>
+    </div>` : ""}
+  </section>`;
+}
+async function loadExp() {
+  try {
+    const r = await fetch("/api/wallets/export", { cache: "no-store" }), j = await r.json();
+    if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+    EXP = j; EXPERR = "";
+  } catch (e) { EXPERR = "No se pudo cargar: " + e.message; }
+  const el = $("#exportw");
+  if (el && !formBusy) el.outerHTML = exportCard();
+}
+async function exportDownload(btn) {
+  const kind = btn.dataset.exp, m = $("#expmsg-" + kind), body = { kind };
+  const bad = (t) => { m.innerHTML = `<span class="msg-bad">${esc(t)}</span>`; };
+  if (kind === "xmr") body.id = btn.dataset.id;
+  else {
+    const p1 = $("#exppw").value, p2 = $("#exppw2").value, plain = $("#expplain").checked;
+    if (plain) {
+      if (p1) return bad("Has marcado «sin cifrar» y has puesto contraseña: elige una de las dos.");
+      if (!confirm("¿Descargar el wallet.dat SIN cifrar? Cualquiera que lo copie podrá gastar todos los fondos.")) return;
+      body.unencrypted = true;
+    } else {
+      if (p1.length < (EXP.pass_min || 8)) return bad(`La contraseña tiene que tener al menos ${EXP.pass_min || 8} caracteres.`);
+      if (p1 !== p2) return bad("Las dos contraseñas no coinciden.");
+      body.passphrase = p1;
+    }
+  }
+  const password = await askRpcPassword(kind === "xmr" ? "Para descargar los archivos de la cartera Monero (dan control total sobre los fondos)."
+    : "Para descargar el wallet.dat con todas las claves BTC.", { always: true });
+  if (!password) return;
+  body.password = password;
+  btn.disabled = true; m.innerHTML = '<span class="sub">Preparando…</span>';
+  try {
+    const r = await fetch("/api/wallets/export", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || ("HTTP " + r.status)); }
+    const name = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "carteras.zip";
+    const blob = await r.blob(), url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    if (kind === "btc") { $("#exppw").value = ""; $("#exppw2").value = ""; $("#expplain").checked = false; formBusy = false; }
+    m.innerHTML = `<span class="msg-ok">Descargado ✓ ${esc(name)} · ${(blob.size / 1048576).toFixed(1)} MB</span>`;
+  } catch (err) { bad(err.message); }
+  btn.disabled = false;
+}
+document.addEventListener("click", (e) => { const b = e.target.closest?.("[data-exp]"); if (b) exportDownload(b); });
+document.addEventListener("input", (e) => { if (e.target.closest?.("#exportw")) formBusy = true; });
+
+const TABS = [["general", "General"], ["carteras", "Carteras"], ["libreta", "Libreta y reglas"], ["exportar", "Exportar"]];
 const tabOf = () => { const h = location.hash.slice(1); return TABS.some(t => t[0] === h) ? h : "general"; };
 let tab = tabOf();
 const tabsNav = () => `<nav class="tabs">${TABS.map(([k, l]) => `<a href="#${k}"${k === tab ? ' class="on"' : ""}>${esc(l)}</a>`).join("")}</nav>`;
 window.addEventListener("hashchange", () => {
   tab = tabOf();
+  if (tab === "exportar") loadExp();
   document.querySelectorAll("[data-pane]").forEach(p => { p.hidden = p.dataset.pane !== tab; });
   document.querySelectorAll(".tabs a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + tab));
 });
@@ -567,13 +650,14 @@ function render(d) {
   if ((d.all || []).some(x => x.syncing)) prepT = setTimeout(() => { if (!formBusy) load(); }, 5000);
   let html = tabsNav();
   if (!d.rpc_configured) html += `<section class="card wide"><div class="notice">RPC sin configurar: los saldos y la dirección necesitan la contraseña en <code>~/asb-panel/rpc-password</code>.</div></section>`;
-  // las tres pestañas se dibujan siempre y solo se ocultan: al cambiar de pestaña no se pierde lo escrito
+  // las pestañas se dibujan siempre y solo se ocultan: al cambiar de pestaña no se pierde lo escrito
   const pane = (k, inner) => `<div class="pane" data-pane="${k}"${k === tab ? "" : " hidden"}>${inner}</div>`;
   html += pane("general", `<div class="wallets">${xmrCard(d)}${btcCard(d)}</div>`);
   html += pane("carteras", allCard(d));
   html += pane("libreta", bookCard(d) || `<section class="card wide"><h2>Retiradas: libreta y reglas</h2><div class="hint">${d.rpc_configured
     ? 'Las retiradas están <b>desactivadas</b>. Se activan en <a href="/panel">Configuración → Panel</a>; entonces aquí podrás guardar direcciones de confianza y poner límites.'
     : "Hace falta la contraseña del RPC configurada en el panel."}</div></section>`);
+  html += pane("exportar", exportCard());
   html += `<section class="card wide"><div class="sub">El panel nunca muestra seeds ni claves privadas de la wallet del atomic_xmr. ${((d.withdraw || {}).enabled || (d.withdraw || {}).enabled_xmr)
     ? "Las retiradas están activadas: van en dos pasos (revisar y enviar), con la contraseña de asb-controller, y quedan registradas y avisadas por SimpleX."
     : "No puede mover fondos: lo único que se puede cambiar aquí es el destino del cobro BTC, con contraseña."}</div></section>`;
@@ -596,6 +680,7 @@ async function load() {
   catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
 }
 load();
+loadExp();
 setInterval(() => { if (!formBusy) load(); }, 30000);
 setInterval(() => { if (formBusy) loadMov(true); }, 30000);   // con el formulario abierto la página no se redibuja, los movimientos sí
 </script>
