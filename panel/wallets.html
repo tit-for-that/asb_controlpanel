@@ -553,12 +553,20 @@ document.addEventListener("input", (e) => { if (e.target.closest?.("#wdbook")) f
 // ---- Exportar: archivos de las carteras Monero y un wallet.dat de Bitcoin Core con todas las claves BTC.
 let EXP = null, EXPERR = "";
 const fdate = (ts) => ts ? new Date(ts * 1000).toLocaleDateString("es-ES") : "—";
+// Altura de inicio con de dónde sale: exacta (la de la propia wallet o la anotada por el panel) o aproximada.
+function xmrHeight(w) {
+  const src = { wallet: "exacta · guardada en la wallet", asb: "exacta · según el atomic_xmr", panel: "exacta · anotada por el panel", aprox: "aproximada" };
+  const h = w.restore_height ? `<span class="mono">${w.height_source === "aprox" ? "≈ " : ""}${esc(Number(w.restore_height).toLocaleString("es-ES"))}</span>` : "—";
+  const sub = w.height_source ? `<div class="sub" title="${esc(w.height_note || "")}">${esc(src[w.height_source] || w.height_source)}</div>` : "";
+  const zero = w.height_zero ? `<div><span class="pill warn" title="Abierta sin caché revisaría la cadena entera desde 2014. El README dice cómo ponerle la altura buena.">la wallet guarda 0</span></div>` : "";
+  return h + sub + zero;
+}
 function exportCard() {
   if (!EXP) return `<section class="card wide" id="exportw"><h2>Exportar carteras</h2><div class="hint">${EXPERR ? `<span class="msg-bad">${esc(EXPERR)}</span>` : "Cargando…"}</div></section>`;
   const how = { archivos: "", claves: '<span class="pill warn">sin archivos: se crean al descargar</span>' };
   const xr = (EXP.xmr || []).map(w => `<tr><td><b>${esc(w.label)}</b>${w.active ? ' <span class="pill">en uso por el atomic_xmr</span>' : ""} ${how[w.source] || ""}</td>
       <td class="mono" title="${esc(w.address || "")}">${w.address ? short(w.address) : "—"}</td>
-      <td class="num mono">${w.restore_height ? esc(String(w.restore_height)) : "—"}</td>
+      <td class="num">${xmrHeight(w)}</td>
       <td><button class="btn" data-exp="xmr" data-id="${esc(w.id)}">Descargar</button></td></tr>`).join("");
   const br = (EXP.btc || []).map(w => `<tr><td>${w.included ? "✓" : "✗"}</td><td><b>${esc(w.label)}</b>${w.active ? ' <span class="pill">activa en Bitcoin Core</span>' : ""}
       ${w.address ? `<div class="mono sub">${esc(w.address)}</div>` : ""}</td><td>${esc(w.kind || "")}</td>

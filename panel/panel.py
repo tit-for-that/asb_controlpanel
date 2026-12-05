@@ -3685,13 +3685,27 @@ EXPORT = XE.Exporter(
     wallets_dir=WALLETS_DIR, xmr_pool=XP, xmr_sources=lambda: xmr_sources(), wallets_state=lambda: wallets_state(),
     asb_data_dir=lambda: asb_data_dir(), compra_dir=HERE / "compra-xmr", btc_network=lambda: btc_network(),
     xmr_wallet_files=lambda d, spend, h: xmr_wallet_files(d, spend, h),
-    external_address=lambda: _extaddr["v"] or DATOS.meta("btc_external"))
+    external_address=lambda: _extaddr["v"] or DATOS.meta("btc_external"),
+    wallet_height=lambda keys: XE.keys_refresh_height(monero_cli(), keys),
+    asb_height=lambda: _asb_restore_height(), height_estimate=lambda ts: xmr_height_estimate(ts))
 _export_lock = threading.Lock()
+
+
+def _asb_restore_height():
+    """Altura de inicio de la wallet Monero del atomic_xmr según él mismo (RPC monero_seed). Esa respuesta trae
+    también la semilla: aquí solo se queda la altura y la respuesta no se guarda ni se registra."""
+    if not PASSWORD_FILE.exists():
+        return None
+    r = rpc_call("monero_seed", PASSWORD_FILE.read_text().strip()).get("result")
+    h = r.get("restore_height") if isinstance(r, dict) else None
+    del r
+    return int(h) if isinstance(h, int) else None
 EXPORT_PASS_MIN = 8
 
 
 def export_list():
-    xmr = [{k: i.get(k) for k in ("id", "label", "address", "active", "restore_height", "source")} for i in EXPORT.xmr_items()]
+    xmr = [{k: i.get(k) for k in ("id", "label", "address", "active", "restore_height", "source", "height_source", "height_note",
+                                  "wallet_height", "height_zero")} for i in EXPORT.xmr_items()]
     return {"xmr": xmr, "btc": EXPORT.btc_items(), "btc_network": btc_network(), "wallet_name": XE.WALLET_NAME,
             "pass_min": EXPORT_PASS_MIN}
 

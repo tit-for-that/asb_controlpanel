@@ -267,12 +267,12 @@ class Env:
         out[self.coll.name] = {"dir": self.coll, "address": "4AXMRexample", "label": "AXMR"}
         return out
 
-    def exporter(self, xmr_files=None):
+    def exporter(self, xmr_files=None, **kw):
         def no_cli(*_a):
             raise RuntimeError("sin monero-wallet-cli")
         return XE.Exporter(wallets_dir=self.wallets, xmr_pool=self.pool, xmr_sources=self.sources, wallets_state=lambda: self.state,
                            asb_data_dir=lambda: self.data, compra_dir=self.root / "panel" / "compra-xmr", btc_network=lambda: "mainnet",
-                           xmr_wallet_files=xmr_files or no_cli, external_address=lambda: "bc1qexternaexample")
+                           xmr_wallet_files=xmr_files or no_cli, external_address=lambda: "bc1qexternaexample", **kw)
 
     def secrets(self):
         acct = WE.swap_btc_master(self.seed).derive((84 | WE.HARD, WE.HARD, WE.HARD))
@@ -431,6 +431,133 @@ class ExporterTest(unittest.TestCase):
             self.env.exporter().build_xmr("nada", self.work)
 
 
+def _find_cli():
+    for c in (os.environ.get("MONERO_WALLET_CLI"), shutil.which("monero-wallet-cli"), str(Path.home() / "monero-cli" / "monero-wallet-cli")):
+        if c and Path(c).exists():
+            return c
+    return None
+
+
+class XmrHeightTest(unittest.TestCase):
+    """Altura de inicio de las carteras Monero en Exportar: de la wallet, del atomic_xmr, del panel o aproximada."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.env = Env(self.root / "env")
+        self.work = self.root / "work"
+        self.work.mkdir(mode=0o700)
+        self.read = []
+
+    def heights(self, table):
+        def f(keys):
+            self.read.append(Path(keys).read_bytes())
+            return table.get(Path(keys).read_bytes())
+        return f
+
+    def test_own_asb_wallet_reads_height_from_wallet(self):
+        self.env.state = {}     # el atomic_xmr usa su wallet de siempre: el panel no tiene nada anotado de ella
+        ex = self.env.exporter(wallet_height=self.heights({b"live-keys": 3795199}), height_estimate=lambda ts: 1)
+        it = {i["id"]: i for i in ex.xmr_items()}["asb"]
+        self.assertEqual((it["restore_height"], it["height_source"], it["height_zero"]), (3795199, "wallet", False))
+        f, _n, _s = ex.build_xmr("asb", self.work)
+        with zipfile.ZipFile(f) as z:
+            readme = next(z.read(n).decode() for n in z.namelist() if n.endswith("README.txt"))
+        self.assertIn("Altura de inicio (restore height): 3.795.199 (exacta: la que tiene guardada la propia wallet)", readme)
+        self.assertIn("pon 3795199", readme)
+        self.assertIn("--restore-height 3795199", readme)
+        self.assertNotIn("OJO: esta wallet tiene guardada altura de inicio 0", readme)
+        # la lectura (unos segundos con monero-wallet-cli) va en caché por el contenido del .keys
+        ex.xmr_items()
+        self.assertEqual(self.read.count(b"live-keys"), 1)
+        (self.env.live / "asb-wallet.keys").write_bytes(b"live-keys-2")
+        ex.xmr_items()
+        self.assertEqual(self.read.count(b"live-keys-2"), 1)
+
+    def test_zero_in_wallet_uses_panel_record_and_warns(self):
+        ex = self.env.exporter(wallet_height=self.heights({b"axmr-keys": 0}))
+        it = {i["id"]: i for i in ex.xmr_items()}["20261129-025903-AXMR"]
+        self.assertEqual((it["restore_height"], it["height_source"], it["wallet_height"], it["height_zero"]), (3816659, "panel", 0, True))
+        f, _n, _s = ex.build_xmr("20261129-025903-AXMR", self.work)
+        with zipfile.ZipFile(f) as z:
+            readme = next(z.read(n).decode() for n in z.namelist() if n.endswith("README.txt"))
+        self.assertIn("guardada altura de inicio 0", readme)
+        self.assertIn('monero-wallet-cli --offline --wallet-file xmr-AXMR --password "" set refresh-from-block-height 3816659', readme)
+
+    def test_wallet_later_than_record_keeps_record(self):
+        ex = self.env.exporter(wallet_height=self.heights({b"axmr-keys": 3817000}))
+        it = {i["id"]: i for i in ex.xmr_items()}["20261129-025903-AXMR"]
+        self.assertEqual((it["restore_height"], it["height_source"]), (3816659, "panel"))
+
+    def test_asb_rpc_when_no_cli(self):
+        self.env.state = {}
+        ex = self.env.exporter(wallet_height=lambda k: None, asb_height=lambda: 3790000)
+        items = {i["id"]: i for i in ex.xmr_items()}
+        self.assertEqual((items["asb"]["restore_height"], items["asb"]["height_source"]), (3790000, "asb"))
+        self.assertIsNone(items["20261129-025903-AXMR"]["wallet_height"])   # el RPC solo vale para la del atomic_xmr
+        self.assertEqual(items["20261129-025903-AXMR"]["height_source"], "panel")
+
+    def test_approximate_from_oldest_file_and_seed(self):
+        self.env.state = {}
+        old = 1793000000
+        os.utime(self.env.data / "seed.pem", (old, old))
+        seen = []
+        ex = self.env.exporter(wallet_height=lambda k: None, asb_height=lambda: None,
+                               height_estimate=lambda ts: seen.append(ts) or 3800000)
+        it = {i["id"]: i for i in ex.xmr_items()}["asb"]
+        self.assertEqual((it["restore_height"], it["height_source"]), (3800000, "aprox"))
+        self.assertEqual(seen, [old - XE.APPROX_MARGIN])
+        f, _n, _s = ex.build_xmr("asb", self.work)
+        with zipfile.ZipFile(f) as z:
+            readme = next(z.read(n).decode() for n in z.namelist() if n.endswith("README.txt"))
+        self.assertIn("3.800.000 (aproximada", readme)
+        self.assertIn("APROXIMADA", readme)
+
+    def test_failing_reader_is_not_fatal(self):
+        def boom(_k):
+            raise RuntimeError("x")
+        ex = self.env.exporter(wallet_height=boom, asb_height=boom)
+        items = {i["id"]: i for i in ex.xmr_items()}
+        self.assertIsNone(items["asb"]["restore_height"])
+        self.assertEqual(items["20261129-025903-AXMR"]["restore_height"], 3816659)
+
+    def test_keys_reader_uses_a_copy(self):
+        keys = self.root / "asb-wallet.keys"
+        keys.write_bytes(b"original")
+        fake = self.root / "fake-cli"
+        log = self.root / "args"
+        fake.write_text(f"#!/bin/sh\necho \"$@\" > {log}\nprintf '\\033[1;32mrefresh-from-block-height = 3812345\\033[0m\\nsegregation-height = 0\\n'\n")
+        fake.chmod(0o755)
+        self.assertEqual(XE.keys_refresh_height(str(fake), keys), 3812345)
+        args = log.read_text()
+        self.assertIn("--offline", args)
+        self.assertNotIn(str(self.root / "asb-wallet"), args)
+        self.assertEqual(keys.read_bytes(), b"original")
+        self.assertIsNone(XE.keys_refresh_height(str(self.root / "no-existe"), keys))
+        self.assertIsNone(XE.keys_refresh_height(str(fake), self.root / "nada.keys"))
+
+    @unittest.skipUnless(_find_cli(), "sin monero-wallet-cli (MONERO_WALLET_CLI)")
+    def test_keys_reader_with_real_cli(self):
+        cli = _find_cli()
+        d = self.root / "real"
+        d.mkdir(mode=0o700)
+        spend = VC.sc_reduce(os.urandom(32)).hex()
+        subprocess.run([cli, "--offline", "--generate-from-spend-key", str(d / "w"), "--password", "", "--log-file", str(d / "l"),
+                        "--mnemonic-language", "English", "--restore-height", "3700000"],
+                       input=f"{spend}\ny\n", capture_output=True, text=True, timeout=120)
+        before = (d / "w.keys").read_bytes()
+        self.assertEqual(XE.keys_refresh_height(cli, d / "w.keys"), 3700000)
+        self.assertEqual((d / "w.keys").read_bytes(), before)
+
+    def test_panel_asb_height_keeps_only_height(self):
+        pwf = self.root / "pw"
+        pwf.write_text("x\n")
+        with patch.object(app, "PASSWORD_FILE", pwf), \
+                patch.object(app, "rpc_call", lambda m, pw, params=None: {"result": {"seed": "palabras secretas", "restore_height": 3795199}}):
+            self.assertEqual(app._asb_restore_height(), 3795199)
+        with patch.object(app, "PASSWORD_FILE", pwf), patch.object(app, "rpc_call", lambda m, pw, params=None: {"error": "no"}):
+            self.assertIsNone(app._asb_restore_height())
+
+
 class EndpointTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -480,6 +607,9 @@ class EndpointTest(unittest.TestCase):
         self.assertEqual([i["id"] for i in d["btc"]][:3], ["atomic_xmr", "atomic_btc", "20261130-001956-m0ner0"])
         self.assertEqual(len(d["xmr"]), 3)
         self.assertNotIn("dir", d["xmr"][0])
+        axmr = next(i for i in d["xmr"] if i["id"] == "20261129-025903-AXMR")
+        self.assertEqual((axmr["restore_height"], axmr["height_source"]), (3816659, "panel"))
+        self.assertIn("height_zero", axmr)
         for s in self.env.secrets():
             self.assertNotIn(s, json.dumps(d))
 

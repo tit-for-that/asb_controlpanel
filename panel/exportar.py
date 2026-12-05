@@ -11,6 +11,15 @@ Qué sale de dónde:
 - Bitcoin: la wallet interna del atomic_xmr (seed.pem del asb), la del atomic_btc (compra-xmr/datos/<red>/seed.pem)
   y las direcciones minadas (~/wallets/btc/*/key.json). La dirección de cobro externa, si no es una minada, no
   tiene clave en el panel y no va.
+Altura de inicio de cada cartera Monero (restore height), de más a menos fiable:
+- la que tiene guardada la propia wallet (refresh-from-block-height del .keys), leída con monero-wallet-cli sin
+  conexión sobre una copia del .keys en una carpeta temporal: nunca se abre la wallet viva del atomic_xmr;
+- la del atomic_xmr por su RPC (monero_seed devuelve también la altura: solo se usa la altura), si no hay cli;
+- la que anotó el panel al crear la cartera (info.json/keys.json de las minadas);
+- si no hay ninguna: aproximada por la fecha más antigua de sus archivos (y la del seed.pem del asb para la suya),
+  con un mes de margen hacia atrás, y marcada como «aproximada».
+Si la wallet guarda 0 (creada sin conexión antes de la corrección), se avisa: abierta sin caché revisaría la cadena
+entera desde 2014.
 Todo se prepara en una carpeta 0700 que se borra al terminar. Aquí nunca se escriben claves en registros.
 """
 import hashlib
@@ -19,6 +28,8 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
+import tempfile
 import time
 import zipfile
 from pathlib import Path
@@ -30,6 +41,8 @@ SEGWIT_TIME = 1503532800      # 24-08-2017: antes no había direcciones bc1q
 BIRTH_MARGIN = 7 * 86400      # margen hacia atrás de la fecha de nacimiento de las wallets con seed
 MINED_MARGIN = 86400          # y de las minadas (la clave no existía antes de minarla)
 XMR_LOCK_WAIT = 30
+APPROX_MARGIN = 30 * 86400    # margen de la altura aproximada (monero-wallet-cli también resta un mes sin conexión)
+CLI_TIMEOUT = 90
 WALLET_NAME = "atomic_market"  # nombre de la cartera en Bitcoin Core (carpeta que lleva el wallet.dat)
 
 
@@ -64,9 +77,34 @@ def _copy600(src, dst):
     os.chmod(dst, 0o600)
 
 
+def _fmt(h):
+    return f"{int(h):,}".replace(",", ".")
+
+
+def keys_refresh_height(cli, keys_path, timeout=CLI_TIMEOUT):
+    """La altura de inicio guardada en un .keys (contraseña vacía), o None si no se puede leer.
+
+    Se copia el .keys a una carpeta temporal 0700 y se abre esa copia con monero-wallet-cli --offline y la orden
+    «set», que lista los ajustes de la wallet (sin claves) y sale. El archivo original no se toca."""
+    if not cli or not Path(cli).exists() or not Path(keys_path).exists():
+        return None
+    with tempfile.TemporaryDirectory(prefix="altura-") as tmp:
+        os.chmod(tmp, 0o700)
+        _copy600(keys_path, Path(tmp) / "w.keys")
+        try:
+            r = subprocess.run([str(cli), "--offline", "--wallet-file", str(Path(tmp) / "w"), "--password", "",
+                                "--log-file", str(Path(tmp) / "cli.log"), "set"],
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, cwd=tmp)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        m = re.search(r"refresh-from-block-height = (\d+)", re.sub(r"\x1b\[[0-9;]*m", "", r.stdout))
+        return int(m.group(1)) if m else None
+
+
 class Exporter:
     def __init__(self, *, wallets_dir, xmr_pool, xmr_sources, wallets_state, asb_data_dir, compra_dir, btc_network,
-                 xmr_wallet_files, external_address=lambda: None):
+                 xmr_wallet_files, external_address=lambda: None, wallet_height=None, asb_height=None,
+                 height_estimate=None):
         self.wallets_dir = Path(wallets_dir)
         self.pool = xmr_pool
         self.xmr_sources = xmr_sources
@@ -76,6 +114,10 @@ class Exporter:
         self.btc_network = btc_network
         self.xmr_wallet_files = xmr_wallet_files
         self.external_address = external_address
+        self.wallet_height = wallet_height        # (ruta del .keys) -> altura guardada en la wallet | None
+        self.asb_height = asb_height              # () -> altura de la wallet del atomic_xmr por su RPC | None
+        self.height_estimate = height_estimate    # (fecha) -> altura de la cadena en esa fecha (por debajo)
+        self._hcache = {}
 
     # ------------------------------------------------------------------ Monero ---
     def xmr_items(self):
@@ -88,18 +130,98 @@ class Exporter:
             if info and info.get("id"):
                 infos[info["id"]] = (d, info)
         items = []
-        for wid, s in self.xmr_sources().items():
+        srcs = self.xmr_sources()
+        self._warm([Path(s["dir"]) / "asb-wallet.keys" for s in srcs.values()])
+        for wid, s in srcs.items():
             info = infos.get(active if wid == "asb" else wid, (None, {}))[1]
-            items.append({"id": wid, "label": s.get("label") or wid, "address": s.get("address") or info.get("address"),
-                          "dir": Path(s["dir"]), "active": wid == "asb", "restore_height": info.get("restore_height"),
-                          "source": "archivos"})
+            it = {"id": wid, "label": s.get("label") or wid, "address": s.get("address") or info.get("address"),
+                  "dir": Path(s["dir"]), "active": wid == "asb", "source": "archivos"}
+            # la wallet propia del asb: la que usa sin haber cambiado nunca, o la «original» guardada en la colección
+            own = (wid == "asb" and not active) or bool(info.get("original"))
+            it.update(self._height(it, info, own))
+            items.append(it)
         have = {i["id"] for i in items}
         for wid, (d, info) in infos.items():
             if wid in have or wid == active or not (d / "keys.json").exists():
                 continue
-            items.append({"id": wid, "label": info.get("label") or wid, "address": info.get("address"), "dir": d,
-                          "active": False, "restore_height": info.get("restore_height"), "source": "claves"})
+            it = {"id": wid, "label": info.get("label") or wid, "address": info.get("address"), "dir": d,
+                  "active": False, "source": "claves"}
+            k = _json(d / "keys.json") or {}
+            rec = {"restore_height": info.get("restore_height") or k.get("restore_height"), "created": info.get("created")}
+            it.update(self._height(it, rec, False))
+            items.append(it)
         return items
+
+    def _warm(self, keys_list):
+        """Lee en paralelo las alturas que aún no están en caché (cada lectura con monero-wallet-cli tarda ~2 s)."""
+        todo = [k for k in keys_list if self.wallet_height is not None and k.exists() and _sha(k) not in self._hcache]
+        if len(todo) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=min(4, len(todo))) as pool:
+                list(pool.map(self._stored_height, todo))
+
+    def _stored_height(self, keys):
+        """Altura guardada en el .keys (en caché por su sha256: leerla cuesta unos segundos)."""
+        if self.wallet_height is None or not keys.exists():
+            return None
+        sha = _sha(keys)
+        if sha not in self._hcache:
+            try:
+                h = self.wallet_height(keys)
+            except Exception:  # noqa: BLE001
+                h = None
+            self._hcache[sha] = int(h) if h is not None else None
+        return self._hcache[sha]
+
+    def _height(self, it, info, own):
+        """{restore_height, height_source, height_note, wallet_height, height_zero} de una cartera Monero."""
+        keys = it["dir"] / "asb-wallet.keys"
+        stored, how = (self._stored_height(keys), "wallet") if it["source"] == "archivos" else (None, None)
+        if stored is None and it["active"] and self.asb_height is not None:
+            try:
+                h = self.asb_height()
+                stored, how = (int(h), "asb") if h is not None else (None, None)
+            except Exception:  # noqa: BLE001
+                pass
+        rec = int(info.get("restore_height") or 0) or None
+        out = {"wallet_height": stored, "height_zero": stored == 0}
+        if stored and rec and rec < stored:
+            # la wallet empieza después de lo anotado al crear la clave: manda lo anotado (no se pierde nada)
+            return out | {"restore_height": rec, "height_source": "panel",
+                          "height_note": f"exacta: la anotada por el panel al crearla (la wallet guarda {_fmt(stored)}, posterior)"}
+        if stored:
+            note = "exacta: la que tiene guardada la propia wallet" if how == "wallet" else "exacta: la que da el atomic_xmr de su wallet"
+            return out | {"restore_height": stored, "height_source": how, "height_note": note}
+        if rec:
+            return out | {"restore_height": rec, "height_source": "panel", "height_note": "exacta: la anotada por el panel al crear la cartera"}
+        est = self._estimate(it, info, own)
+        if est:
+            return out | {"restore_height": est, "height_source": "aprox",
+                          "height_note": "aproximada: por la fecha de sus archivos, con un mes de margen hacia atrás"}
+        return out | {"restore_height": None, "height_source": None, "height_note": "desconocida"}
+
+    def _estimate(self, it, info, own):
+        if self.height_estimate is None:
+            return None
+        times = []
+        for f in (it["dir"] / "asb-wallet.keys", it["dir"] / "asb-wallet", it["dir"] / "keys.json"):
+            try:
+                times.append(f.stat().st_mtime)
+            except OSError:
+                pass
+        if info.get("created"):
+            times.append(int(info["created"]))
+        if own:
+            try:
+                times.append((Path(self.asb_data_dir()) / "seed.pem").stat().st_mtime)
+            except OSError:
+                pass
+        if not times:
+            return None
+        try:
+            return int(self.height_estimate(min(times) - APPROX_MARGIN)) or None
+        except Exception:  # noqa: BLE001
+            return None
 
     def _xmr_copy_files(self, it, out, name):
         """Copia los archivos de la cartera a out/name(.keys). Devuelve cómo: copia | archivos | solo_keys | creados | claves."""
@@ -132,7 +254,7 @@ class Exporter:
         tmp = out / ".gen"
         tmp.mkdir(mode=0o700)
         try:
-            self.xmr_wallet_files(tmp, k["spend_key"], int(k.get("restore_height") or 0))
+            self.xmr_wallet_files(tmp, k["spend_key"], int(k.get("restore_height") or it.get("restore_height") or 0))
             os.replace(tmp / "asb-wallet.keys", out / f"{name}.keys")
             os.replace(tmp / "asb-wallet", out / name)
             return "creados"
@@ -141,16 +263,31 @@ class Exporter:
             with os.fdopen(fd, "w") as f:
                 f.write(f"Dirección: {k['address']}\nClave privada de gasto (spend key): {k['spend_key']}\n"
                         f"Clave privada de vista (view key): {k.get('view_key', '')}\n"
-                        f"Altura de inicio (restore height): {k.get('restore_height') or 0}\n")
+                        f"Altura de inicio (restore height): {k.get('restore_height') or it.get('restore_height') or 0}\n")
             return "claves"
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
     def _xmr_readme(self, it, name, how):
         h = it.get("restore_height")
-        hs = f"{int(h):,}".replace(",", ".") if h else "la que va guardada en el archivo .keys"
+        hs = f"{_fmt(h)} ({it.get('height_note')})" if h else "desconocida (la que va guardada en el archivo .keys)"
         lines = [f"Cartera Monero: {it['label']}", f"Dirección principal: {it.get('address') or '(la que enseñe la wallet al abrirla)'}",
                  f"Altura de inicio (restore height): {hs}", ""]
+        if it.get("height_source") == "aprox":
+            lines += ["La altura es APROXIMADA (no se pudo leer de la wallet): está calculada un mes antes de la fecha de sus",
+                      "archivos para no saltarse nada. Empezar unos bloques antes solo cuesta unos minutos más de sincronización.", ""]
+        if it.get("height_zero") and how != "claves":
+            fix = f"  monero-wallet-cli --offline --wallet-file {name} --password \"\" set refresh-from-block-height {h}" if h else \
+                "  (no se conoce la altura buena: busca la fecha de creación de la wallet y su altura en un explorador)"
+            lines += ["OJO: esta wallet tiene guardada altura de inicio 0. Si se abre sin su caché (o si se restaura igual), revisa",
+                      "la cadena entera desde 2014: horas de CPU y muchos GB de descargas. Antes de abrirla por primera vez,",
+                      "ponle la altura buena (no hace falta conexión):", "", fix, ""]
+            if h:
+                lines += [f"o, dentro de monero-wallet-cli: set refresh-from-block-height {h}", ""]
+        if h:
+            lines += [f"Si restauras esta cartera desde su semilla o sus claves (monero-wallet-gui: «Restaurar un monedero",
+                      f"desde claves» o «desde semilla»; monero-wallet-cli: --restore-height {h}), pon {int(h)}",
+                      "como «Altura de restauración» (restore height).", ""]
         if how == "claves":
             lines += ["No había archivos de wallet ni forma de crearlos en el panel (falta monero-wallet-cli): va la clave en",
                       "claves.txt. Para crear la wallet con el cliente oficial:", "",
