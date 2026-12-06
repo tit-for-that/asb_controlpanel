@@ -13,6 +13,7 @@
   .log td { vertical-align: top; }
   .log td.t { white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
   .log .f { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 3px; }
+  .log .hint { margin-top: 4px; font-size: 13px; border-left: 3px solid var(--warn); padding-left: 8px; }
   .lvl-INFO { color: var(--s1); font-weight: 600; } .lvl-DEBUG, .lvl-TRACE { color: var(--muted); font-weight: 600; }
   mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 2px; }
 </style>
@@ -54,7 +55,7 @@ async function load() {
     const rows = d.entries.map(e => {
       const f = Object.entries(e.fields || {}).map(([k, v]) => `${k}=${v}`).join("\n");
       return `<tr><td class="t">${esc(new Date(e.timestamp).toLocaleString("es-ES"))}</td><td class="lvl-${esc(e.level)}">${esc(e.level)}</td>
-        <td>${hl(e.message, q)}${f ? `<div class="f">${hl(f, q)}</div>` : ""}</td></tr>`;
+        <td>${hl(e.message, q)}${e.hint ? `<div class="hint">${esc(e.hint)}</div>` : ""}${f ? `<div class="f">${hl(f, q)}</div>` : ""}</td></tr>`;
     }).join("");
     $("#out").innerHTML = d.entries.length
       ? `<div class="scroll"><table class="log"><thead><tr><th>Hora</th><th>Nivel</th><th>Mensaje</th></tr></thead><tbody>${rows}</tbody></table></div>`

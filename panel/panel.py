@@ -663,6 +663,27 @@ def tail_lines(path, max_bytes=600_000):
     return lines
 
 
+FEE_PROPOSAL_RE = re.compile(r"Proposed swap fee rate (\d+) sat/kvB is outside local limits (\d+)\.\.=(\d+) sat/kvB")
+
+
+def log_hint(text):
+    """Explicación en castellano de avisos del log que se repiten y tienen arreglo conocido (o None)."""
+    m = FEE_PROPOSAL_RE.search(text or "")
+    if not m:
+        return None
+    rate, lo, hi = (int(x) / 1000 for x in m.groups())
+    num = lambda v: f"{v:.3f}".rstrip("0").rstrip(".").replace(".", ",")
+    head = (f"El cliente rechazó el swap por la comisión de red BTC: el atomic_xmr propuso {num(rate)} sat/vB "
+            f"y el cliente solo acepta entre {num(lo)} y {num(hi)} sat/vB (de ¼ a 3 veces lo que estima él).")
+    if rate < lo:
+        return head + (" Tu Electrum estima una comisión más baja que la del cliente. Sube "
+                       "maker.btc_swap_fee_rate_floor_sat_per_vb (comisión mínima propuesta, de 1 a 3 sat/vB; "
+                       "3 por defecto) o maker.btc_swap_fee_rate_multiplier en Configuración → Editar configuración.")
+    return head + (" Tu comisión es más alta de lo que acepta el cliente. Baja "
+                   "maker.btc_swap_fee_rate_multiplier o maker.btc_swap_fee_rate_floor_sat_per_vb en "
+                   "Configuración → Editar configuración.")
+
+
 def log_summary():
     last_quote = None
     events = []
@@ -690,6 +711,7 @@ def log_summary():
                 "level": lvl,
                 "message": scrub(msg),
                 "detail": scrub(str(err))[:600],
+                "hint": log_hint(msg + " " + str(err)),
             })
     return {
         "last_quote": last_quote,
@@ -1142,6 +1164,7 @@ SCHEMA = {
     "maker.ask_spread": ("float", 0, 1),
     "maker.developer_tip": ("float", 0, 0.2),
     "maker.btc_swap_fee_rate_multiplier": ("float", 1, 3),
+    "maker.btc_swap_fee_rate_floor_sat_per_vb": ("float", 1, 3),
     "maker.btc_redeem_base_fee_multiplier": ("decstr", 1, 10),
     "maker.price_ticker_validity_duration_secs": ("int", 10, 86400),
     "maker.external_bitcoin_redeem_address": ("btcaddr", None, None),
@@ -2508,6 +2531,7 @@ def logs_data(qs):
             continue
         out.append({"timestamp": j.get("timestamp"), "level": lvl, "message": scrub(msg),
                     "fields": {k: scrub(str(v))[:800] for k, v in extra.items()},
+                    "hint": log_hint(blob),
                     "target": j.get("target") or j.get("filename", "")})
         if len(out) >= limit:
             break

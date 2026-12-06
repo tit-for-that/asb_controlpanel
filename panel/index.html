@@ -102,6 +102,7 @@
   .logl li:last-child { border-bottom: 0; }
   .logl .ico { width: 18px; height: 18px; margin-top: 1px; }
   .logl .WARN { color: var(--warn); } .logl .ERROR { color: var(--bad); }
+  .logl .hint { margin: 4px 0; font-size: 13px; color: var(--text); border-left: 3px solid var(--warn); padding-left: 8px; }
   .logl time { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .logl .detail { margin-top: 2px; max-height: 64px; overflow: auto; }
   @media (max-width: 560px) { .logl li { grid-template-columns: 22px 1fr; } .logl time { grid-column: 2; } }
@@ -486,7 +487,7 @@ function render(d) {
   html += `<div class="sec">Log</div><section class="card wide"><h2>${ico("alert")}Avisos recientes del log
       <span class="cnt"><span class="pill warn">${c.WARN} WARN</span><span class="pill bad">${c.ERROR} ERROR</span></span></h2>
     ${rec.length ? `<ul class="logl">${rec.slice(0, 8).map(e => `<li><span class="${esc(e.level)}">${ico(e.level === "ERROR" ? "xcirc" : "alert")}</span>
-        <div style="min-width:0">${esc(e.message)}${e.detail ? `<div class="detail">${esc(e.detail)}</div>` : ""}</div>
+        <div style="min-width:0">${esc(e.message)}${e.hint ? `<div class="hint">${esc(e.hint)}</div>` : ""}${e.detail ? `<div class="detail">${esc(e.detail)}</div>` : ""}</div>
         <time datetime="${esc(e.timestamp)}" title="${esc(fmtTime(e.timestamp))}">${esc(agoTs(e.timestamp) || fmtTime(e.timestamp))}</time></li>`).join("")}</ul>
       <div class="foot"><span>en la parte final del log</span><a href="/logs">Ver todos en Logs →</a></div>`
       : `<p class="empty">${ico("check")} Sin avisos.</p>`}</section>`;

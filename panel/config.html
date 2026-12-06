@@ -116,6 +116,7 @@ const DESC = {
   "maker.ask_spread": "Margen sobre el precio de mercado (0.02 = 2 %).",
   "maker.price_ticker_validity_duration_secs": "Antigüedad máxima del precio, en segundos (por defecto 3600 = 1 h). Si la última muestra es más vieja, el atomic_xmr deja de cotizar hasta tener otra. El precio lo publica el panel con las fuentes de Estado → Precios, donde también se puede cambiar este valor.",
   "maker.btc_swap_fee_rate_multiplier": "Multiplicador sobre la comisión estimada en las transacciones BTC del swap.",
+  "maker.btc_swap_fee_rate_floor_sat_per_vb": "Comisión mínima, en sat/vB, que se propone para las transacciones BTC del swap (se aplica después del multiplicador). Entre 1 y 3; por defecto 3. Si tu Electrum estima muy por debajo del mercado, los clientes rechazan comisiones por debajo de ¼ de lo que estiman ellos; hasta 3 sat/vB lo acepta cualquier cliente.",
   "maker.btc_redeem_base_fee_multiplier": "Multiplicador de la comisión al cobrar (redeem) el BTC.",
   "maker.developer_tip": "Propina a los desarrolladores (fracción, 0.01 = 1 %).",
   "maker.refund_policy.anti_spam_deposit_ratio": "Fracción del BTC que se retiene como depósito anti-spam si el cliente reembolsa (0 = nada).",
@@ -636,7 +637,8 @@ function render(d) {
   html += stat("Propina desarrolladores", pct(mk.developer_tip), `developer_tip = ${esc(mk.developer_tip)}`);
   html += stat("Depósito anti-spam", pct(rp.anti_spam_deposit_ratio), "retenido si el cliente reembolsa");
   html += stat("Comisiones BTC", `×${esc(mk.btc_swap_fee_rate_multiplier)} / ×${esc(mk.btc_redeem_base_fee_multiplier)}`,
-    `multiplicador swap / redeem · objetivo: ${esc(bt.target_block)} bloque(s)`);
+    `multiplicador swap / redeem · objetivo: ${esc(bt.target_block)} bloque(s)`
+    + (mk.btc_swap_fee_rate_floor_sat_per_vb != null ? ` · mínimo ${esc(mk.btc_swap_fee_rate_floor_sat_per_vb)} sat/vB` : ""));
   if (d.external_redeem) {
     const r = d.external_redeem;
     const v = r.error ? `<span class="pill bad">error</span>` : (r.result && (r.result.address || r.result.external_bitcoin_redeem_address)) || null;
