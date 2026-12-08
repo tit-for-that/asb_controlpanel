@@ -186,12 +186,34 @@ def parse_kraken(d):
     res = d.get("result")
     if not isinstance(res, dict) or not res:
         raise FetchError("Kraken no devolvió el par XMR/BTC (¿no disponible en esta región?)")
-    t = next(iter(res.values()))
+    keys = [k for k in res if "XMR" in str(k) and ("XBT" in str(k) or "BTC" in str(k))]
+    if not keys and len(res) > 1:
+        raise FetchError("Kraken no devolvió el par XMR/BTC (¿no disponible en esta región?)")
+    t = res[keys[0]] if keys else next(iter(res.values()))
     try:
         last = t["c"][0]
     except (TypeError, KeyError, IndexError):
         raise FetchError("Kraken no trae el último precio del par XMR/BTC") from None
     return _sats(last, "Kraken")
+
+
+def parse_kraken_eur(d):
+    """Del mismo ticker de Kraken: el último precio en euros de BTC (XBTEUR) y de XMR (XMREUR), los que vengan.
+    → {"btc": €, "xmr": €} (puede quedar vacío: los euros son un extra y nunca hacen fallar la fuente)."""
+    out = {}
+    res = d.get("result") if isinstance(d, dict) else None
+    for k, t in (res or {}).items() if isinstance(res, dict) else ():
+        k = str(k)
+        coin = "btc" if ("XBT" in k or "BTC" in k) and "XMR" not in k else "xmr" if "XMR" in k else None
+        if coin is None or not k.endswith("EUR"):
+            continue
+        try:
+            v = float(t["c"][0])
+        except (TypeError, KeyError, IndexError, ValueError):
+            continue
+        if math.isfinite(v) and v > 0:
+            out[coin] = v
+    return out
 
 
 def parse_wagyu(d):
@@ -222,9 +244,12 @@ def parse_changenow(d):
 
 
 WAGYU_ONE_XMR = 10 ** 12   # 1 XMR en piconeros
+# En la misma petición a Kraken, también los pares en euros (para las tarjetas de saldo de Estado): si Kraken no
+# reconoce alguno, se repite solo con XMRXBT, que es el que importa para el precio.
+KRAKEN_PAIRS = "XMRXBT,XBTEUR,XMREUR"
 # name → (nombre visible, petición, lector, nota). Ninguna pide clave de API.
 SOURCES = {
-    "kraken": ("Kraken", ("api.kraken.com", "/0/public/Ticker?pair=XMRXBT", "GET", None), parse_kraken,
+    "kraken": ("Kraken", ("api.kraken.com", "/0/public/Ticker?pair=" + KRAKEN_PAIRS, "GET", None), parse_kraken,
                "último precio negociado del par XMR/BTC (mercado)"),
     "wagyu": ("Wagyu", ("api.wagyu.xyz", "/v2/swaps/quote", "POST",
                         {"fromChainId": 0, "toChainId": 20000000000001, "fromToken": "XMR", "toToken": "bitcoin",
@@ -255,6 +280,18 @@ def fetch_source(name, proxy=None):
     """Satoshis por 1 XMR de una de las fuentes extra."""
     label, (host, path, method, body), parse, _ = SOURCES[name]
     return parse(https_json(host, path, proxy, method, body, name=label))
+
+
+def fetch_quote(name, proxy=None):
+    """Como fetch_source, pero con los euros que dé la fuente en la misma respuesta (solo Kraken):
+    → {"sats": satoshis por XMR, "eur": {"btc": €, "xmr": €}}."""
+    if name != "kraken":
+        return {"sats": fetch_source(name, proxy), "eur": {}}
+    label, (host, path, method, body), parse, _ = SOURCES[name]
+    d = https_json(host, path, proxy, method, body, name=label)
+    if isinstance(d, dict) and d.get("error"):
+        d = https_json(host, "/0/public/Ticker?pair=XMRXBT", proxy, method, body, name=label)
+    return {"sats": parse(d), "eur": parse_kraken_eur(d)}
 
 
 def _median(xs):
@@ -394,7 +431,7 @@ def _ts(iso):
 
 class Prices:
     def __init__(self, store, proxy=tor_proxy, fetch=get_json, price_file=None, fetch_url=get_price_url,
-                 fetch_source=fetch_source, validity=lambda: 3600, direct_label=lambda: "directamente"):
+                 fetch_source=fetch_quote, validity=lambda: 3600, direct_label=lambda: "directamente"):
         self.store, self.proxy, self.fetch, self.fetch_url = store, proxy, fetch, fetch_url
         self.fetch_source, self.validity, self.direct_label = fetch_source, validity, direct_label
         self.samples = {k: v for k, v in (self.store.meta("precio_fuentes_muestras") or {}).items() if k in SOURCES}
@@ -594,8 +631,11 @@ class Prices:
                         f"{proxy[0]}:{proxy[1]}" if proxy else "este nodo") + ")"
                     proxy = None
                 try:
-                    sats = self.fetch_source(k, proxy)
+                    got = self.fetch_source(k, proxy)
+                    sats, eur = (got.get("sats"), got.get("eur")) if isinstance(got, dict) else (got, None)
                     self.samples[k] = {"sats": int(sats), "at": int(now)}
+                    if eur:
+                        self.samples[k]["eur"] = {c: float(v) for c, v in eur.items() if c in COINS}
                     self.store.set_meta("precio_fuentes_muestras", self.samples)
                     st.update(at=int(now), error=None, next=now + self.every(k))
                     self.publish_price(now)
@@ -650,6 +690,60 @@ class Prices:
                 "every": SOURCE_EVERY, "spread_warn": SPREAD_WARN, "now": now,
                 "intervals": {k: {"every": self.every(k), "min": lo, "max": hi, "default": d}
                               for k, (lo, hi, d) in INTERVALS.items()}}
+
+    def _src_error(self, name):
+        return (self.st["error"] if name == "coingecko" else self.url_st["error"] if name == "url"
+                else self.src_st[name]["error"])
+
+    def cards(self, now=None):
+        """Estado → tarjetas de saldo: el precio de cada fuente activada, sin pedir nada (lo que ya se recogió).
+        "xmr": € y BTC por 1 XMR por fuente (el € «directo» si la fuente lo da; si no, BTC × el BTC/EUR de
+        referencia); "btc": € por 1 BTC de las fuentes que lo dan (CoinGecko y Kraken); "ref": ese BTC/EUR."""
+        now = int(now or time.time())
+        conf, url = self.sources_conf(), self.url_conf()
+        on = [k for k in conf["order"] if k not in conf["off"] and (k != "url" or url["url"])]
+        chosen, _, _ = self.choose(now)
+
+        def when(name, at):
+            age = max(0, int(now - at)) if at else None
+            return {"at": at or None, "age": age, "stale_after": self.stale_after(name),
+                    "stale": age is not None and age > self.stale_after(name)}
+
+        btc = []
+        for k in on:
+            if k == "coingecko":
+                f = self.feed
+                btc.append({"id": k, "label": LABELS[k], "eur": f["btc"] if f else None,
+                            "error": self._src_error(k), **when(k, int(f["src_at"]) if f else None)})
+            elif k == "kraken":
+                smp = self.samples.get(k)
+                e = ((smp or {}).get("eur") or {}).get("btc")
+                if e is None and smp:
+                    continue   # Kraken responde, pero sin el par en euros: no es fuente de BTC/EUR
+                btc.append({"id": k, "label": LABELS[k], "eur": e, "error": self._src_error(k),
+                            **when(k, smp["at"] if e is not None else None)})
+        live = [r for r in btc if r["eur"] is not None]
+        pick = next((r for r in live if not r["stale"]), live[0] if live else None)
+        ref = {"eur": pick["eur"], "source": pick["id"], "label": pick["label"]} if pick else None
+
+        xmr = []
+        for k in on:
+            smp = self.sample(k)
+            eur, direct = None, False
+            if smp and k == "coingecko" and self.feed:
+                eur, direct = self.feed["xmr"], True
+            elif smp and k == "kraken" and (smp.get("eur") or {}).get("xmr") is not None:
+                eur, direct = smp["eur"]["xmr"], True
+            elif smp and ref:
+                eur = smp["sats"] / 1e8 * ref["eur"]
+            xmr.append({"id": k, "label": url_label(url["url"]) if k == "url" else LABELS[k],
+                        "sats": smp["sats"] if smp else None,
+                        "btc": format((Decimal(smp["sats"]) * SAT).quantize(SAT), "f") if smp else None,
+                        "eur": round(eur, 2) if eur is not None else None, "eur_direct": direct,
+                        "chosen": k == chosen, "error": self._src_error(k),
+                        "note": SOURCES[k][3] if k in SOURCES else None,
+                        **when(k, smp["at"] if smp else None)})
+        return {"xmr": xmr, "btc": btc, "ref": ref, "chosen": chosen, "now": now}
 
     def write_snapshot(self, snapshot):
         if self.price_file is None:
@@ -821,7 +915,7 @@ class Prices:
         return {"range": rng, "coins": coins, "series": series, "updated": self.st["markets_at"] or None,
                 "charts_at": self.st["charts_at"] or None, "route": self.st["route"], "error": self.st["error"],
                 "next_in": max(0, int(due - now)), "since": first, "every": every, "charts_every": CHARTS_EVERY,
-                "asb_feed": self.feed_status(now)}
+                "asb_feed": self.feed_status(now), "cards": self.cards(now)}
 
     # ------------------------------------------------ fuente para el ASB ---
     def feed_ask(self, now=None):

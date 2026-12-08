@@ -318,3 +318,61 @@ test("rendezvous rows: auto-pause without XMR shows «En pausa» instead of «re
   assert.equal(back.paused, false);
   assert.equal(back.rows[0].st[0], "registrado");
 });
+
+test("the balance cards list the price of each enabled source, mark the one in use and dim old or missing ones", () => {
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  const when = (age, stale = false) => ({ at: 1, age, stale, stale_after: 2400 });
+  ctx.cards = {
+    ref: { eur: 43510.7, source: "coingecko", label: "CoinGecko" }, chosen: "kraken",
+    xmr: [
+      { id: "coingecko", label: "CoinGecko", btc: "0.00733600", eur: 319.21, eur_direct: true, chosen: false, error: null, ...when(300) },
+      { id: "kraken", label: "Kraken", btc: "0.00735300", eur: 319.51, eur_direct: true, chosen: true, error: null, ...when(60) },
+      { id: "wagyu", label: "Wagyu", btc: "0.00724000", eur: 315.02, eur_direct: false, chosen: false, error: null, note: "cotización de swap", ...when(5400, true) },
+      { id: "changenow", label: "ChangeNOW", btc: null, eur: null, eur_direct: false, chosen: false, error: "ChangeNOW respondió 500", at: null, age: null, stale: false, stale_after: 1800 },
+    ],
+    btc: [
+      { id: "coingecko", label: "CoinGecko", eur: 43510.7, error: null, ...when(300) },
+      { id: "kraken", label: "Kraken", eur: 43500, error: null, ...when(60) },
+    ],
+  };
+  vm.runInContext("CARDS = cards; EUR = { btc: 43510.7, xmr: 319.21 }", ctx);
+  const items = (html) => html.split("<li").slice(1);
+
+  const xmr = vm.runInContext("xmrCard({ result: { balance: 2e12, unlocked_balance: 2e12 } })", ctx);
+  assert.match(xmr, /Precio de 1 XMR/);
+  const rows = items(xmr);
+  assert.equal(rows.length, 4);   // una por fuente activada, en su orden
+  assert.match(rows[0], /CoinGecko<\/span><span class="v"[^>]*><span>319,21 €<\/span><span class="b">· 0,0073360 BTC/);
+  assert.match(rows[1], /^ class="on">/);   // la que usa el atomic_xmr
+  assert.match(rows[1], /es el precio que usa ahora el atomic_xmr/);
+  assert.doesNotMatch(rows[0] + rows[2] + rows[3], /class="on"/);
+  assert.match(rows[2], /^ class="old">/);  // vieja: atenuada y con la edad en el título
+  assert.match(rows[2], /title="Wagyu: hace 90 min · precio viejo \(más de 40 min\) · cotización de swap · € calculado con el BTC\/EUR de CoinGecko"/);
+  assert.match(rows[2], /≈ 315,02 €/);      // € calculado, no de la fuente
+  assert.doesNotMatch(rows[0] + rows[1], /≈/);
+  assert.match(rows[3], /<span class="nd">sin datos<\/span>/);
+  assert.match(rows[3], /último intento: ChangeNOW respondió 500/);
+  assert.ok(xmr.indexOf("Precio de 1 XMR") < xmr.indexOf('class="grow"'));   // en el hueco, antes del pie
+
+  const btc = vm.runInContext("btcCard(null, { result: { balance: 12345678 } })", ctx);
+  const brows = items(btc);
+  assert.match(btc, /Precio de 1 BTC/);
+  assert.equal(brows.length, 2);
+  assert.match(brows[0], /CoinGecko<\/span><span class="v"[^>]*><span>43\.511 €<\/span>/);
+  assert.match(brows[0], /referencia para los € calculados/);
+  assert.match(brows[1], /Kraken[\s\S]*43\.500 €/);
+  assert.doesNotMatch(btc, /class="on"/);
+  const redeem = vm.runInContext("btcCard({ address: 'bc1qxyz0000000000', confirmed: 5000000 }, null)", ctx);
+  assert.equal(items(redeem).length, 2);
+
+  // Una sola fuente de BTC/EUR: una fila; sin datos de precios: nada (la tarjeta queda como antes)
+  vm.runInContext("CARDS = { ...cards, btc: cards.btc.slice(0, 1) }", ctx);
+  const one = vm.runInContext("btcCard(null, { result: { balance: 1 } })", ctx);
+  assert.equal(items(one).length, 1);
+  assert.doesNotMatch(one, /referencia/);
+  vm.runInContext("CARDS = null", ctx);
+  assert.doesNotMatch(vm.runInContext("xmrCard({ result: { balance: 2e12, unlocked_balance: 2e12 } })", ctx), /srcp/);
+  vm.runInContext("CARDS = { ...cards, xmr: [], btc: [] }", ctx);
+  assert.doesNotMatch(vm.runInContext("btcCard(null, { result: { balance: 1 } })", ctx), /srcp/);
+});

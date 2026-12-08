@@ -63,6 +63,19 @@
   .amt { display: flex; align-items: center; gap: 12px; }
   .amt .big { font-size: 24px; line-height: 1.15; }
   .eur { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  /* Precio de cada fuente activada (Estado → Precios) en las tarjetas de saldo */
+  .srcp { margin-top: 12px; font-size: 12px; }
+  .srcp .pk { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; margin-bottom: 4px; }
+  .srcp ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; }
+  .srcp li { display: contents; }
+  .srcp .n { color: var(--muted); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+  .srcp .n::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: transparent; flex: none; }
+  .srcp .on .n { color: var(--text); font-weight: 650; } .srcp .on .n::before { background: var(--accent); }
+  .srcp .v { text-align: right; font-variant-numeric: tabular-nums; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 6px; min-width: 0; }
+  .srcp .v span { white-space: nowrap; }
+  .srcp .v .b { color: var(--muted); }
+  .srcp .old > * { opacity: .5; }
+  .srcp .nd { color: var(--muted); font-style: italic; }
   .offer .price { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
   .offer .price .big { font-size: 30px; }
   .margin { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; }
@@ -526,6 +539,37 @@ function offerCard(q, lq, live) {
     <div class="grow"></div><div class="foot">${q ? `<span>${ico("clock")} XMR libre según el log, ${esc(agoTs(q.timestamp))}${old ? " (el atomic_xmr solo lo apunta cuando un cliente pide precio)" : ""}</span>` : ""}<a href="/mercado">Mercado →</a></div></section>`;
 }
 
+// Precios de las fuentes activadas en Estado → Precios (los que ya recogió el panel: /api/precios → cards).
+const fmtEurP = (x) => x == null || !isFinite(x) ? "" : x.toLocaleString("es-ES", { minimumFractionDigits: x >= 1000 ? 0 : 2, maximumFractionDigits: x >= 1000 ? 0 : 2 }) + " €";
+const fmtBtcP = (s) => { const x = Number(s); return s == null || !isFinite(x) ? "" : x.toPrecision(5).replace(".", ",") + " BTC"; };
+function srcTip(r, extra) {
+  const t = [r.label + (r.age != null ? ": " + ago(r.age) : ": sin datos")];
+  if (r.stale) t.push(`precio viejo (más de ${Math.round(r.stale_after / 60)} min)`);
+  if (r.error) t.push("último intento: " + r.error);
+  return t.concat(extra || []).join(" · ");
+}
+function srcRows(coin) {
+  const c = CARDS, rows = c && c[coin];
+  if (!rows || !rows.length) return "";
+  const ref = c.ref;
+  const li = rows.map(r => {
+    const none = coin === "xmr" ? r.btc == null : r.eur == null;
+    const conv = coin === "xmr" && r.eur != null && !r.eur_direct;
+    const extra = [];
+    if (r.note) extra.push(r.note);
+    if (conv && ref) extra.push(`€ calculado con el BTC/EUR de ${ref.label}`);
+    if (coin === "xmr" && r.chosen) extra.push("es el precio que usa ahora el atomic_xmr");
+    if (coin === "btc" && ref && ref.source === r.id && rows.length > 1) extra.push("referencia para los € calculados");
+    const v = none ? `<span class="nd">sin datos</span>`
+      : coin === "xmr" ? (r.eur != null ? `<span>${conv ? "≈ " : ""}${fmtEurP(r.eur)}</span>` : "") + `<span class="b">${r.eur != null ? "· " : ""}${fmtBtcP(r.btc)}</span>`
+      : `<span>${fmtEurP(r.eur)}</span>`;
+    const cls = [coin === "xmr" && r.chosen ? "on" : "", r.stale && !none ? "old" : ""].filter(Boolean).join(" ");
+    const tip = esc(srcTip(r, extra));   // en las dos celdas: el <li> no tiene caja (display: contents)
+    return `<li${cls ? ` class="${cls}"` : ""}><span class="n" title="${tip}">${esc(r.label)}</span><span class="v" title="${tip}">${v}</span></li>`;
+  }).join("");
+  return `<div class="srcp"><div class="pk">Precio de 1 ${coin.toUpperCase()}</div><ul>${li}</ul></div>`;
+}
+
 function btcCard(r, internal) {
   const f = (v) => trim((Number(v) / 1e8).toFixed(8));
   const ib = balOf(internal);
@@ -535,10 +579,10 @@ function btcCard(r, internal) {
     big = r.confirmed == null ? null : Number(r.confirmed) / 1e8;
     extra = (r.unconfirmed ? `<div class="sub">${r.unconfirmed > 0 ? "+" : "−"} ${f(Math.abs(r.unconfirmed))} BTC sin confirmar${r.unconfirmed < 0 ? " (saliendo)" : ""}</div>` : "")
       + (r.error ? `<div class="sub" style="margin-top:4px"><span class="pill warn">dato antiguo</span> ${esc(r.error)}</div>` : "")
-      + `<div class="grow"></div><div class="foot"><span title="${esc(a)}">${ico("wallet")} cobro ${esc(a.slice(0, 6))}…${esc(a.slice(-4))}</span>${!ib.err && isFinite(ib.bal) ? `<span>interna ${f(ib.bal)} BTC</span>` : ""}<a href="/wallets">Wallets →</a></div>`;
+      + srcRows("btc") + `<div class="grow"></div><div class="foot"><span title="${esc(a)}">${ico("wallet")} cobro ${esc(a.slice(0, 6))}…${esc(a.slice(-4))}</span>${!ib.err && isFinite(ib.bal) ? `<span>interna ${f(ib.bal)} BTC</span>` : ""}<a href="/wallets">Wallets →</a></div>`;
   } else {
     big = ib.err ? null : ib.bal / 1e8;
-    extra = ib.err ? `<div class="detail">${esc(ib.err)}</div>` : `<div class="grow"></div><div class="foot"><span>wallet interna del atomic_xmr</span><a href="/wallets">Wallets →</a></div>`;
+    extra = ib.err ? `<div class="detail">${esc(ib.err)}</div>` : srcRows("btc") + `<div class="grow"></div><div class="foot"><span>wallet interna del atomic_xmr</span><a href="/wallets">Wallets →</a></div>`;
   }
   return `<section class="card"><h2>${ico("wallet")}Saldo Bitcoin</h2>
     <div class="amt">${COIN.btc}<div><div class="big">${big == null ? "—" : fmtBtc(big)}</div>${big != null && EUR.btc ? `<div class="eur">≈ ${fmtEur(big * EUR.btc)}</div>` : ""}</div></div>${extra}</section>`;
@@ -551,7 +595,7 @@ function xmrCard(r) {
   return `<section class="card"><h2>${ico("wallet")}Saldo Monero</h2>
     <div class="amt">${COIN.xmr}<div><div class="big">${fmtXmrN(tot)}</div>${EUR.xmr ? `<div class="eur">≈ ${fmtEur(tot * EUR.xmr)}</div>` : ""}</div></div>
     ${pct != null && pct < 100 ? `<div class="bar" title="Desbloqueado"><i style="width:${pct.toFixed(1)}%"></i></div><div class="sub" style="margin-top:4px">desbloqueado ${fmtXmrN(unl)} · el resto en unos 20 min (10 confirmaciones)</div>` : ""}
-    <div class="grow"></div><div class="foot"><span>${unl != null && pct === 100 ? "todo desbloqueado" : "wallet del atomic_xmr"}</span><a href="/wallets">Wallets →</a></div></section>`;
+    ${srcRows("xmr")}<div class="grow"></div><div class="foot"><span>${unl != null && pct === 100 ? "todo desbloqueado" : "wallet del atomic_xmr"}</span><a href="/wallets">Wallets →</a></div></section>`;
 }
 
 // Por qué el atomic_xmr no tiene XMR que ofrecer, según su propio saldo:
@@ -679,7 +723,7 @@ function render(d) {
 }
 
 let RVX = null;   // /api/rendezvous
-let RANGE = "24h", PRICES = null, NODE = null, LASTD = null, EUR = {}, STALE = null, PRICES_MSG = "Cargando gráfico…";
+let RANGE = "24h", PRICES = null, NODE = null, LASTD = null, EUR = {}, CARDS = null, STALE = null, PRICES_MSG = "Cargando gráfico…";
 let pricesLoading = false;
 const rerender = () => { if (LASTD) render(LASTD); };
 
@@ -736,7 +780,7 @@ async function loadDetails() {
     loadPrices(),
     readJSON("/api/node").then(n => { NODE = n; }),
     // Euros: el precio de CoinGecko que ya guarda el panel (pestaña Precios de Mercado).
-    readJSON("/api/precios?range=24h").then(p => { const c = (p && p.coins) || {}; EUR = { btc: (c.btc || {}).price, xmr: (c.xmr || {}).price }; }),
+    readJSON("/api/precios?range=24h").then(p => { const c = (p && p.coins) || {}; EUR = { btc: (c.btc || {}).price, xmr: (c.xmr || {}).price }; CARDS = (p && p.cards) || null; }),
   ]);
   rerender();
   setTimeout(loadDetails, 60000);

@@ -66,12 +66,40 @@ class ParserTest(unittest.TestCase):
         with patch.object(PR, "https_json", fake):
             got = {k: PR.fetch_source(k, ("127.0.0.1", 9050)) for k in PR.SOURCES}
         self.assertEqual(got, {"kraken": 588400, "wagyu": 570682, "changenow": 580340})
-        self.assertEqual(seen[0][:3], ("api.kraken.com", "/0/public/Ticker?pair=XMRXBT", "GET"))
+        self.assertEqual(seen[0][:3], ("api.kraken.com", "/0/public/Ticker?pair=XMRXBT,XBTEUR,XMREUR", "GET"))
         self.assertEqual(seen[1][:3], ("api.wagyu.xyz", "/v2/swaps/quote", "POST"))
         self.assertEqual(seen[1][3]["fromAmount"], "1000000000000")
         self.assertEqual(seen[2][:3], ("api.changenow.io", "/v1/exchange-amount/1/xmr_btc", "GET"))
         self.assertTrue(all(s[4] == ("127.0.0.1", 9050) for s in seen))
         self.assertNotIn("api_key", json.dumps(seen))   # ninguna pide clave
+
+
+    def test_kraken_euros_in_the_same_request(self):
+        full = {"error": [], "result": {"XXBTZEUR": {"c": ["43500.00000", "0.01"]}, **KRAKEN["result"],
+                                        "XXMRZEUR": {"c": ["319.21000", "0.5"]}}}
+        self.assertEqual(PR.parse_kraken(full), 588400)   # el par XMR/BTC, aunque no venga el primero
+        self.assertEqual(PR.parse_kraken_eur(full), {"btc": 43500.0, "xmr": 319.21})
+        self.assertEqual(PR.parse_kraken_eur(KRAKEN), {})
+        self.assertEqual(PR.parse_kraken_eur({"result": {"XXBTZEUR": {"c": ["nan"]}}}), {})
+        seen = []
+
+        def fake(host, path, proxy=None, method="GET", body=None, **kw):
+            seen.append(path)
+            return {"api.kraken.com": full, "api.wagyu.xyz": WAGYU, "api.changenow.io": CHANGENOW}[host]
+
+        with patch.object(PR, "https_json", fake):
+            self.assertEqual(PR.fetch_quote("kraken"), {"sats": 588400, "eur": {"btc": 43500.0, "xmr": 319.21}})
+            self.assertEqual(PR.fetch_quote("wagyu"), {"sats": 570682, "eur": {}})
+        self.assertEqual(len(seen), 2)   # una sola petición a Kraken
+
+        def picky(host, path, proxy=None, method="GET", body=None, **kw):   # Kraken sin algún par en euros
+            seen.append(path)
+            return KRAKEN if path.endswith("=XMRXBT") else {"error": ["EQuery:Unknown asset pair"], "result": {}}
+
+        seen.clear()
+        with patch.object(PR, "https_json", picky):
+            self.assertEqual(PR.fetch_quote("kraken"), {"sats": 588400, "eur": {}})
+        self.assertEqual(seen, ["/0/public/Ticker?pair=XMRXBT,XBTEUR,XMREUR", "/0/public/Ticker?pair=XMRXBT"])
 
 
 class FallbackTest(unittest.TestCase):
@@ -184,6 +212,56 @@ class FallbackTest(unittest.TestCase):
         self.file.unlink()
         again.publish_price(NOW + 10)   # al arrancar el panel se vuelve a escribir el archivo
         self.assertEqual(self.published()["source"], "kraken")
+
+    def test_cards_for_the_balance_cards(self):
+        self.answers["kraken"] = {"sats": 588400, "eur": {"btc": 50200.0, "xmr": 296.0}}
+        self.p.fetch_markets(NOW)
+        self.p.sources_round(NOW)
+        c = self.p.cards(NOW + 60)
+        self.assertEqual([r["id"] for r in c["xmr"]], ["coingecko", "kraken", "wagyu", "changenow"])   # sin URL: no sale
+        x = {r["id"]: r for r in c["xmr"]}
+        self.assertEqual((x["coingecko"]["eur"], x["coingecko"]["btc"], x["coingecko"]["eur_direct"]), (295.0, "0.00590000", True))
+        self.assertEqual((x["kraken"]["eur"], x["kraken"]["eur_direct"]), (296.0, True))
+        self.assertEqual((x["wagyu"]["eur"], x["wagyu"]["eur_direct"]), (round(0.00570682 * 50000, 2), False))
+        self.assertTrue(x["coingecko"]["chosen"])
+        self.assertFalse(any(r["chosen"] for r in c["xmr"][1:]))
+        self.assertEqual(x["wagyu"]["age"], 60)
+        self.assertFalse(x["wagyu"]["stale"])
+        self.assertEqual([(r["id"], r["eur"]) for r in c["btc"]], [("coingecko", 50000.0), ("kraken", 50200.0)])
+        self.assertEqual(c["ref"]["source"], "coingecko")
+        # Desactivadas: no salen; con error y sin muestra: «sin datos» (eur None) y el error
+        self.p.set_sources_conf(off=["wagyu", "kraken"])
+        self.answers["changenow"] = PR.FetchError("ChangeNOW respondió 500")
+        self.p.samples.pop("changenow")
+        self.p.sources_round(NOW + 400)
+        c = self.p.cards(NOW + 400)
+        self.assertEqual([r["id"] for r in c["xmr"]], ["coingecko", "changenow"])
+        self.assertEqual([r["id"] for r in c["btc"]], ["coingecko"])
+        cn = c["xmr"][1]
+        self.assertEqual((cn["eur"], cn["btc"], cn["error"]), (None, None, "ChangeNOW respondió 500"))
+        # Viejo: CoinGecko de hace 2 h, y el atomic_xmr ya no lo usa si hay otra fuente reciente
+        c = self.p.cards(NOW + 7200)
+        self.assertTrue(c["xmr"][0]["stale"])
+        self.assertTrue(c["btc"][0]["stale"])
+        self.assertEqual(c["ref"]["source"], "coingecko")   # el único BTC/EUR que hay, aunque viejo
+        self.assertIn("cards", self.p.data("24h", NOW))
+
+    def test_cards_kraken_without_euros_and_url(self):
+        self.p.fetch_url = lambda url, proxy: {"sats_per_xmr": 600000, "observed_at": NOW}
+        self.p.set_url_conf("https://precio.example/p.json", 60)
+        self.p.url_round(NOW)
+        self.p.sources_round(NOW)   # Kraken da solo el par XMR/BTC
+        c = self.p.cards(NOW)
+        self.assertEqual(c["btc"], [{"id": "coingecko", "label": "CoinGecko", "eur": None, "error": None, "at": None,
+                                     "age": None, "stale_after": self.p.stale_after("coingecko"), "stale": False}])
+        self.assertIsNone(c["ref"])
+        x = {r["id"]: r for r in c["xmr"]}
+        self.assertEqual(x["url"]["label"], "https://precio.example")
+        self.assertTrue(x["url"]["chosen"])
+        self.assertIsNone(x["url"]["eur"])   # sin BTC/EUR de referencia no hay euros
+        self.assertEqual(x["kraken"]["btc"], "0.00588400")
+        self.p.fetch_markets(NOW)
+        self.assertEqual(self.p.cards(NOW)["xmr"][0]["eur"], 300.0)   # 0,006 × 50000 (de CoinGecko)
 
     def test_bad_conf(self):
         for order, off in ((["kraken"], None), (PR.ALL_SOURCES + ["kraken"], None), (None, ["coingecko"]),
