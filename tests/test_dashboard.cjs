@@ -96,12 +96,24 @@ test("the offer card shows the live quote and how old the log quote is; the no-X
   assert.doesNotMatch(fromLog, /Sin XMR disponible|deposites Monero/);
 });
 
-test("a zero XMR balance is told once, in the main card, with the deposit address", () => {
+test("a zero XMR balance is told once, in a compact main card; the deposit address stays only in the identity card", () => {
   const app = { innerHTML: "", querySelectorAll: () => [] };
   const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const addr = "4AdUndXHHZ6cfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2684Rge";
-  const snap = (bal, unl = bal, address = { result: { address: addr } }, extra = {}) => ({
+  const A = "12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw", B = "12D3KooWMc39w7bZz4RLmJKuUiK9YkbKoEHACZWcL71XNns5dPuD";
+  const wa = `/dns4/discovery.eigenwallet.org/tcp/443/wss/p2p/${A}`, wb = `/dns4/rendezvous.atomicworld.fun/tcp/443/wss/p2p/${B}`;
+  ctx.adm = { nodes: [
+    { peer_id: A, name: "discovery.eigenwallet.org", addresses: [wa], disabled: false, check: null },
+    { peer_id: B, name: "rendezvous.atomicworld.fun", addresses: [wb], disabled: true, checking: false, check: null },
+  ], pause: null };
+  vm.runInContext("RVX = adm", ctx);
+  // Sin XMR: el atomic_xmr pone en pausa el registro; B está desactivado a mano.
+  const paused = { result: { registrations: [
+    { peer_id: A, address: wa, connection: "Connected", registration: "Registered", disabled: false, paused: true },
+    { peer_id: B, address: wb, connection: "Disconnected", registration: "WillRegisterAfterDelay", disabled: true, paused: false },
+  ] } };
+  const snap = (bal, unl = bal, address = { result: { address: addr } }, extra = {}, registration_status = paused) => ({
     generated_at: new Date().toISOString(),
     service: { active: "active", sub: "running" },
     log: { counts_in_window: { WARN: 189, ERROR: 0 }, recent: [], last_quote: null },
@@ -109,8 +121,8 @@ test("a zero XMR balance is told once, in the main card, with the deposit addres
       monero_balance: { result: { balance: bal, unlocked_balance: unl, ...extra } }, monero_address: address,
       get_current_quote: { result: { price: 651234, min_quantity: 0, max_quantity: 0 } },
       peer_id: { result: { peer_id: "12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw" } },
-      multiaddresses: { result: { multiaddresses: [] } }, registration_status: { result: { registrations: [] } },
-      onion_service_status: { result: {} }, active_connections: { result: { connections: 0 } }, get_swaps: { result: [] },
+      multiaddresses: { result: { multiaddresses: [] } }, registration_status,
+      onion_service_status: { result: { reachable: true, state: "Running" } }, active_connections: { result: { connections: 0 } }, get_swaps: { result: [] },
     } },
   });
   const page = (d) => { ctx.d = d; vm.runInContext("render(d)", ctx); return app.innerHTML; };
@@ -119,14 +131,34 @@ test("a zero XMR balance is told once, in the main card, with the deposit addres
   let html = page(snap(0));
   const hero = cards(html).filter(c => /class="hero/.test(c));
   assert.equal(hero.length, 1);
-  assert.match(hero[0], /saldo XMR a 0/);
-  assert.match(hero[0], new RegExp(`data-copy="${addr}"`));
-  assert.match(hero[0], /unos 20 min \/ 10 confirmaciones/);
+  assert.match(hero[0], /class="hero warn"/);
+  assert.match(hero[0], /<h3>Funciona, pero el atomic_xmr tiene el saldo XMR a 0 y no puede ofrecer swaps<\/h3>/);
+  assert.match(hero[0], /Envía Monero a la dirección XMR de arriba; se puede usar unos 20 min \(10 confirmaciones\) después\./);
+  assert.equal((hero[0].match(/<p[ >]/g) || []).length, 1);   // una sola línea bajo el título
   assert.match(hero[0], /189 avisos en el log/);
-  assert.doesNotMatch(hero[0], /tarjetas en amarillo/);
+  assert.match(hero[0], /data-asb="stop"[^>]*>Detener/);
+  assert.doesNotMatch(hero[0], /tarjetas en amarillo|sigue dando servicio|falta registro|punto de encuentro|Depósito|data-copy/);
+  assert.doesNotMatch(html, /falta registro/);
   assert.doesNotMatch(html, /zerobal" role="alert"/);
-  assert.equal(cards(html).filter(c => /saldo XMR a 0|Saldo XMR a 0|no tiene XMR libre|Sin XMR disponible|deposites Monero/.test(c)).length, 1);
-  assert.equal(cards(html).filter(c => /data-copy="[^"]*" title="Copiar dirección XMR del atomic_xmr"/.test(c) && /Depósito/.test(c)).length, 1);
+  // (La tarjeta Rendezvous de Red explica la pausa: es otro tema y no cuenta.)
+  assert.equal(cards(html).filter(c => !/data-rv=/.test(c) && /saldo XMR a 0|Saldo XMR a 0|no tiene XMR libre|Sin XMR disponible|deposites Monero/.test(c)).length, 1);
+  // La dirección de depósito, una sola vez: en la tarjeta de identidad, encima de la principal.
+  assert.equal(html.split(`data-copy="${addr}"`).length - 1, 1);
+  assert.ok(html.indexOf(`data-copy="${addr}"`) < html.indexOf('class="hero'));
+  assert.match(cards(html).find(c => c.includes(`data-copy="${addr}"`)), /idcard/);
+  // Rendezvous en pausa (y uno desactivado a mano): no es un fallo, la tarjeta no va en amarillo.
+  assert.match(html, /<a class="tile info" href="\/red">[\s\S]*?Rendezvous[\s\S]*?En pausa[\s\S]*?sin XMR para ofrecer · 1 desactivado/);
+
+  // Un nodo activo y sin pausa que no se registra sí es un fallo, y se dice.
+  const failing = { result: { registrations: [
+    { peer_id: A, address: wa, connection: "Connected", registration: "WillRegisterAfterDelay", disabled: false, paused: false },
+    { peer_id: B, address: wb, connection: "Connected", registration: "Registered", disabled: false, paused: false },
+  ] } };
+  vm.runInContext("RVX = null", ctx);
+  html = page(snap(5e12, 5e12, undefined, {}, failing));
+  assert.match(html, /<a class="tile warn" href="\/red">[\s\S]*?Rendezvous[\s\S]*?1 de 2/);
+  assert.match(cards(html).find(c => /class="hero/.test(c)), /<h3>Funciona, pero [^<]*; falta registro en algún punto de encuentro<\/h3>/);
+  vm.runInContext("RVX = adm", ctx);
 
   // Saldo bloqueado (tras un swap): el aviso dice hasta cuándo, sin dirección de depósito.
   html = page(snap(5e12, 0, undefined, { blocks_to_unlock: 7 }));
@@ -139,7 +171,9 @@ test("a zero XMR balance is told once, in the main card, with the deposit addres
   ctx.d = snap(1); assert.equal(vm.runInContext("xmrShort(d)", ctx), null);
   ctx.d = { rpc: { methods: { monero_balance: { error: "sin respuesta" } } } };
   assert.equal(vm.runInContext("zeroXmrCard(d)", ctx), "");
-  assert.match(page(snap(0, 0, { error: "x" })), /No se pudo leer la dirección XMR/);
+  html = page(snap(0, 0, { error: "sin respuesta del RPC" }));
+  assert.match(cards(html).find(c => /idcard/.test(c)), /idv empty">sin respuesta del RPC/);
+  assert.doesNotMatch(cards(html).find(c => /class="hero/.test(c)), /sin respuesta del RPC/);
 
   // Con datos antiguos la tarjeta principal habla de otra cosa: entonces va el aviso suelto.
   ctx.d = snap(0);

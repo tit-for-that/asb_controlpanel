@@ -100,8 +100,7 @@
   .rvback { border-left-color: var(--ok); background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 12%, var(--card)), var(--card) 70%); }
   .rvback .badge { color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
   .rvacts { display: flex; gap: 8px; flex-wrap: wrap; }
-  .hero .hdep { margin-top: 6px; } .hero p.sub { margin: 4px 0 6px; } .hero .hdep .idr { max-width: 720px; }
-  .hero .hdep .idv { white-space: normal; overflow-wrap: anywhere; }
+  .hero p.sub { margin: 4px 0 6px; }
   .zerobal .idr { max-width: 720px; } .zerobal .idv { white-space: normal; overflow-wrap: anywhere; }
   .idg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; }
   @media (max-width: 900px) { .idg { grid-template-columns: minmax(0, 1fr); } }
@@ -412,8 +411,11 @@ function health(d) {
     t.push({ k: "tor", icon: "onion", label: "Tor (.onion)", href: "/red", level: tor.level, value: tor.label, detail: tor.short });
     const rv = rendezvousRows(m.registration_status);
     const noff = rv.rows.length - rv.active.length;
-    t.push({ k: "rv", icon: "nodes", label: "Rendezvous", href: "/red", level: rv.err ? "bad" : !rv.active.length || rv.paused ? "warn" : rv.ok === rv.active.length ? "ok" : rv.ok ? "warn" : "bad",
-             value: rv.err ? "Error" : rv.paused ? "En pausa" : rv.active.length ? `${rv.ok} de ${rv.active.length}` : "Ninguno",
+    // Solo cuenta como fallo un nodo activo y no en pausa que no está registrado: la pausa sin XMR y los desactivados a mano no son fallos.
+    const due = rv.active.filter(r => !r.paused), dueOk = due.filter(r => r.reg).length;
+    t.push({ k: "rv", icon: "nodes", label: "Rendezvous", href: "/red", level: rv.err ? "bad" : !rv.rows.length ? "warn" : !due.length ? "info" : dueOk === due.length ? "ok" : dueOk ? "warn" : "bad",
+             what: !rv.err && !rv.rows.length ? "no hay puntos de encuentro" : "",
+             value: rv.err ? "Error" : rv.paused ? "En pausa" : due.length ? `${dueOk} de ${due.length}` : "Ninguno",
              detail: rv.err || [rv.paused ? "sin XMR para ofrecer" : rv.active.length ? "nodos con registro" : rv.rows.length ? "todos desactivados" : "sin puntos de encuentro", noff ? `${noff} desactivado${noff > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") });
   }
   const p = NODE && NODE.primary, l0 = p && p.last;
@@ -472,7 +474,7 @@ function hero(tiles, d) {
                  tor: { bad: "no se llega al atomic_xmr por Tor", warn: "Tor va lento o con avisos" }, rv: { bad: "sin registro en los puntos de encuentro", warn: "falta registro en algún punto de encuentro" },
                  node: { bad: "el nodo Monero no responde", warn: "el nodo Monero da avisos" }, electrum: { bad: "Electrum no responde", warn: "el saldo BTC no está al día" } };
   if (z) WHAT.quote.warn = z.kind === "zero" ? "el atomic_xmr tiene el saldo XMR a 0 y no puede ofrecer swaps" : "el XMR del atomic_xmr está bloqueado y no puede ofrecerlo";
-  const names = (l) => l.map(t => (WHAT[t.k] || {})[t.level] || t.label).join("; ");
+  const names = (l) => l.map(t => t.what || (WHAT[t.k] || {})[t.level] || t.label).join("; ");
   const told = z && warn.some(t => t.k === "quote");   // el título ya lo dice
   const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
   const title = bad.length ? cap(names(bad)) : warn.length ? `Funciona, pero ${names(warn)}` : cfg ? "Todo en orden" : "Servicio en marcha";
@@ -568,17 +570,15 @@ function xmrShort(d) {
   }
   return null;
 }
-// Lo que dice la tarjeta principal: texto corto y, si el saldo es 0, la dirección de depósito para copiarla.
+// Lo que dice la tarjeta principal: una línea corta con qué hacer.
 function xmrShortHtml(z) {
   if (z.kind === "locked") {
     const hm = z.until && z.until.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
     const when = hm && z.blk ? `hasta las ${hm} / ${z.blk} confirmaciones` : hm ? `hasta las ${hm}` : z.blk ? `${z.blk} confirmaciones más` : "unos 20 min (10 confirmaciones) desde que llegó";
     return `<p class="sub">XMR bloqueado ${esc(when)}; luego el atomic_xmr vuelve a ofrecerlo solo.</p>`;
   }
-  return `<div class="hdep"><p class="sub">Envía Monero a la dirección del atomic_xmr; se puede usar al desbloquearse, unos 20 min / 10 confirmaciones.</p>
-    ${z.xmr ? `<div class="idr"><span class="idl">${COIN.xmr}Depósito</span><span class="idv mono" title="${esc(z.xmr)}">${esc(z.xmr)}</span>
-      <button type="button" class="idc" data-copy="${esc(z.xmr)}" title="Copiar dirección XMR del atomic_xmr" aria-label="Copiar dirección XMR del atomic_xmr">${ico("copy")}</button></div>`
-      : `<p class="sub">No se pudo leer la dirección XMR${z.addrErr ? ": " + esc(z.addrErr) : ""}. Está en Wallets.</p>`}</div>`;
+  // La dirección no se repite aquí: está en la tarjeta de identidad, justo encima.
+  return `<p class="sub">Envía Monero a la dirección XMR de arriba; se puede usar unos 20 min (10 confirmaciones) después.</p>`;
 }
 // Aviso suelto de saldo a 0: solo cuando la tarjeta principal no lo cuenta (datos antiguos).
 function zeroXmrCard(d) {
