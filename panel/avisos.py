@@ -518,7 +518,7 @@ class Avisos:
 
         # ASB
         sv = self.src["service"]()
-        self._flag("asb", sv.get("active") != "active", 2, f"🔴 El atomic_xmr está parado ({sv.get('active')}/{sv.get('sub')})",
+        self._flag("asb", sv.get("active") != "active" and not sv.get("held"), 2,  # detenido a mano: no es un fallo f"🔴 El atomic_xmr está parado ({sv.get('active')}/{sv.get('sub')})",
                    "🟢 El atomic_xmr vuelve a estar en marcha", "asb")
 
         # Nodo

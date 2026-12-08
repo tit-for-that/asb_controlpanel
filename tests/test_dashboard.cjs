@@ -146,6 +146,33 @@ test("a zero XMR balance is told once, in the main card, with the deposit addres
   assert.match(vm.runInContext("zeroXmrCard(d)", ctx), /Saldo XMR a 0: el atomic_xmr no puede ofrecer swaps hasta que recibas XMR/);
 });
 
+test("the main card has Detener while running and, once stopped by hand, says so with Iniciar", () => {
+  const app = { innerHTML: "", querySelectorAll: () => [] };
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  const base = (service, methods) => ({ generated_at: new Date().toISOString(), service,
+    log: { counts_in_window: { WARN: 0, ERROR: 0 }, recent: [], last_quote: null }, rpc: { configured: true, methods } });
+  const hero = (d) => { ctx.d = d; vm.runInContext("render(d)", ctx); return app.innerHTML.split(/<section /).find(c => /class="hero/.test(c)); };
+
+  let h = hero(base({ active: "active", sub: "running" }, { get_current_quote: { result: { price: 651234, max_quantity: 977000 } } }));
+  assert.match(h, /data-asb="stop"[^>]*>Detener</);
+  assert.doesNotMatch(h, /data-asb="start"/);
+
+  const down = { get_swaps: { error: "Connection refused" }, monero_balance: { error: "Connection refused" } };
+  h = hero(base({ active: "inactive", sub: "dead", held: Math.floor(Date.now() / 1000) }, down));
+  assert.match(h, /atomic_xmr detenido/);
+  assert.match(h, /data-asb="start"[^>]*>Iniciar atomic_xmr</);
+  assert.match(h, /ni vuelve a arrancar solo/);
+  assert.doesNotMatch(app.innerHTML, /tile bad/);   // lo que depende del RPC no sale en rojo
+  assert.doesNotMatch(h, /data-asb="stop"/);
+  assert.match(app.innerHTML, /Detenido a mano/);   // la tarjeta del servicio
+
+  // Parado sin la marca (caído): la tarjeta principal lo da como fallo y ofrece Iniciar.
+  h = hero(base({ active: "inactive", sub: "dead" }, down));
+  assert.match(h, /El servicio atomic_xmr no está en marcha/);
+  assert.match(h, /data-asb="start"[^>]*>Iniciar</);
+});
+
 test("rendezvous rows: disabled nodes are greyed with their last check, apply state and buttons", () => {
   const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);

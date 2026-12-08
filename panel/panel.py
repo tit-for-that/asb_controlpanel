@@ -644,8 +644,78 @@ def libp2p_state():
                 "inc_fail_1h": len(_tin["inc_fail"])}
 
 
+# «Detenido a mano» desde Estado: mientras exista este archivo nada del panel vuelve a arrancar el atomic_xmr
+# (ni el lanzador del paquete LXC/Docker al reiniciar el contenedor, ni el actualizador, ni una restauración).
+# Lo crea «Detener» y lo borra «Iniciar». El actualizador lo busca en /var/lib/atomic-market/panel.
+ASB_HELD_FILE = HERE / "asb-detenido.json"
+
+
+def asb_held():
+    """{"t": epoch} si el atomic_xmr se detuvo a mano desde el panel; None si no."""
+    try:
+        d = json.loads(ASB_HELD_FILE.read_text())
+        return d if isinstance(d, dict) else {"t": None}
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {"t": None}
+
+
 def service_status():
-    return SVC.status(SERVICE)
+    st = SVC.status(SERVICE)
+    held = asb_held()
+    if held and not st.get("error"):
+        if st.get("active") == "active":
+            # Alguien lo arrancó fuera del panel (o el sistema al reiniciar): la marca ya no vale.
+            if time.time() - (held.get("t") or 0) > 120:
+                ASB_HELD_FILE.unlink(missing_ok=True)
+        else:
+            st["held"] = held.get("t") or True
+    return st
+
+
+def asb_stop(force=False):
+    """Estado → «Detener»: para el atomic_xmr con su gestor (systemd, launchd o Supervisor) y deja la marca de
+    detenido a mano. Con swaps en curso (o si no se puede comprobar) no hace nada salvo con force."""
+    if not force and SVC.pid(SERVICE):   # si ya está parado no hay a quién preguntar ni nada que cortar
+        try:
+            sw = active_swaps()
+        except EditError as e:
+            return {"ok": False, "need_force": True, "message": f"{e}. Si lo detienes igualmente y había un swap a medias, "
+                    "seguirá cuando lo inicies, pero si tarda demasiado el cliente puede reembolsarse o perder el plazo."}
+        if sw:
+            return {"ok": False, "need_force": True, "swaps": len(sw),
+                    "message": f"Hay {len(sw)} swap(s) en curso. Si detienes el atomic_xmr ahora no puede seguir con ellos: "
+                               "si pasa el plazo del bloqueo, el swap acaba en reembolso o, si no responde a tiempo, puede perder "
+                               "lo bloqueado. Lo seguro es esperar a que terminen."}
+    tmp = ASB_HELD_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"t": int(time.time())}))
+    os.replace(tmp, ASB_HELD_FILE)
+    try:
+        SVC.set_running(SERVICE, False)
+    except RuntimeError as e:
+        ASB_HELD_FILE.unlink(missing_ok=True)
+        raise EditError(str(e)) from None
+    STATUS.invalidate()
+    return {"ok": True, "message": "atomic_xmr detenido. No vuelve a arrancar hasta que pulses «Iniciar» "
+                                   "(el panel, el actualizador y las restauraciones lo respetan)."}
+
+
+def asb_start():
+    """Estado → «Iniciar»: quita la marca de detenido a mano y arranca el atomic_xmr con su gestor."""
+    held = asb_held()
+    ASB_HELD_FILE.unlink(missing_ok=True)   # antes de arrancar: el lanzador del paquete se para solo si la ve
+    if SVC.pid(SERVICE):
+        STATUS.invalidate()
+        return {"ok": True, "message": "El atomic_xmr ya estaba en marcha."}
+    try:
+        SVC.set_running(SERVICE, True)
+    except RuntimeError as e:
+        if held:
+            ASB_HELD_FILE.write_text(json.dumps(held))
+        raise EditError(str(e)) from None
+    STATUS.invalidate()
+    return {"ok": True, "message": "atomic_xmr arrancando: tarda unos segundos en volver a cotizar."}
 
 
 def tail_lines(path, max_bytes=600_000):
@@ -850,7 +920,8 @@ def _collect_status():
     service = service_status()
     rpc = rpc_all()
     log = log_summary()
-    unavailable = rpc["configured"] and not any("result" in result for result in rpc["methods"].values())
+    # Detenido a mano: que el RPC no conteste es lo esperado; la instantánea vale (dice «detenido»), no son datos antiguos.
+    unavailable = rpc["configured"] and not service.get("held") and not any("result" in result for result in rpc["methods"].values())
     error = ("No se pudo consultar el RPC del atomic_xmr" if unavailable
              else "No se pudo consultar el servicio atomic_xmr" if service.get("error") else None)
     return {"generated_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
@@ -2085,6 +2156,8 @@ def set_redeem_address(address):
 
 def restart_asb(force=False):
     """Reinicia el ASB parando su proceso: systemd (Restart=always) lo vuelve a lanzar."""
+    if asb_held() and not SVC.pid(SERVICE):
+        return {"ok": True, "message": "El atomic_xmr está detenido a mano: los cambios se aplican cuando lo inicies desde Estado."}
     if not force:
         restart_check_only()
     pid = SVC.pid(SERVICE)
@@ -2464,6 +2537,8 @@ def active_swaps():
 
 
 def restart_check_only():
+    if asb_held() and not SVC.pid(SERVICE):
+        return  # detenido a mano: no hay atomic_xmr que cortar (sus swaps siguen al iniciarlo)
     a = active_swaps()
     if a:
         raise EditError(f"Hay {len(a)} swap(s) que podrían estar en curso. No se cambia nada.")
@@ -4779,7 +4854,8 @@ def _restore_apply(tok, force):
 
     try:
         logs, warning = restoration.restore(r, services=(SERVICE, "simplex-bot"), required=(SERVICE,), previous_dir=prev,
-                                            sources=src, before_apply=before_apply)
+                                            sources=src, before_apply=before_apply,
+                                            keep_stopped=(SERVICE,) if asb_held() else ())
     except BK.RollbackError as exc:
         DATOS.reopen()
         raise EditError(str(exc)) from exc
@@ -5581,6 +5657,10 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(202, request_update(data.get("tag")))
             if path == "/api/restart":
                 return self._json(200, restart_asb(bool(data.get("force"))))
+            if path == "/api/asb/stop":
+                return self._json(200, asb_stop(bool(data.get("force"))))
+            if path == "/api/asb/start":
+                return self._json(200, asb_start())
             if path == "/api/grant-mercy":
                 return self._json(200, grant_mercy(str(data.get("swap_id") or "").strip()))
             if path == "/api/node":

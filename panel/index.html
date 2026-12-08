@@ -348,6 +348,27 @@ async function rvAction(act, peer, name) {
     loadRv(4000);
   } catch (e) { alert("No se pudo contactar con el panel"); }
 }
+// Estado → «Detener» / «Iniciar» el atomic_xmr (con la contraseña de asb-controller, como «Reiniciar»).
+let ASBMSG = "", asbMsgTimer = null;
+const asbMsg = (m) => { ASBMSG = m; rerender(); clearTimeout(asbMsgTimer); asbMsgTimer = setTimeout(() => { ASBMSG = ""; rerender(); }, 30000); };
+async function asbAction(act, force = false, pw = null) {
+  if (act === "stop" && !force && !confirm("¿Detener el atomic_xmr?\n\nDeja de ofrecer swaps y no vuelve a arrancar solo (ni al reiniciar el panel ni al actualizar) hasta que pulses «Iniciar». No se detiene si hay swaps en curso.")) return;
+  pw = pw || await askRpcPassword(act === "stop" ? "Para detener el atomic_xmr." : "Para iniciar el atomic_xmr.");
+  if (!pw) return;
+  asbMsg(act === "stop" ? "Deteniendo el atomic_xmr…" : "Iniciando el atomic_xmr…");
+  try {
+    const r = await fetch(`/api/asb/${act}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ password: pw, force }) });
+    const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
+    if (!r.ok) { asbMsg(""); if (r.status !== 401 || !j.login) alert(j.error || "Error"); return; }
+    if (j.need_force) {
+      asbMsg("");
+      if (confirm(`${j.message}\n\n¿Detener el atomic_xmr de todas formas?`)) return asbAction("stop", true, pw);
+      return;
+    }
+    asbMsg(j.message || "");
+    try { const data = await readJSON("/api/status"); if (data.generated_at) LASTD = data; rerender(); } catch (_) {}
+  } catch (e) { asbMsg(""); alert("No se pudo contactar con el panel"); }
+}
 // Cada 15 s (cada 4 s mientras se comprueba un nodo); el estado del atomic_xmr llega con /api/status.
 let rvTimer = null;
 async function loadRv(delay) {
@@ -374,9 +395,9 @@ function health(d) {
   const up = stOk && s.started ? Date.now() / 1000 - s.started : null;   // parado: systemd guarda la hora del último arranque
   const nr = Number(s.restarts) || 0;
   const mem = /^(\d+) kB$/.exec(String(s.memory || ""));
-  t.push({ k: "asb", icon: "server", label: "Servicio atomic_xmr", href: "/logs", level: s.error ? "bad" : stOk ? "ok" : "bad",
-           value: s.error ? "Sin datos" : stOk ? "En marcha" : `${s.active || "?"} / ${s.sub || "?"}`,
-           detail: s.error ? s.error : [up != null ? "lleva " + dur(up) : "", nr ? `${nr} reinicios` : "", mem ? `${Math.round(mem[1] / 1024)} MB` : ""].filter(Boolean).join(" · ") });
+  t.push({ k: "asb", icon: "server", label: "Servicio atomic_xmr", href: "/logs", level: s.error ? "bad" : stOk ? "ok" : s.held ? "warn" : "bad",
+           value: s.error ? "Sin datos" : stOk ? "En marcha" : s.held ? "Detenido a mano" : `${s.active || "?"} / ${s.sub || "?"}`,
+           detail: s.error ? s.error : s.held ? "no arranca solo: pulsa «Iniciar»" : [up != null ? "lleva " + dur(up) : "", nr ? `${nr} reinicios` : "", mem ? `${Math.round(mem[1] / 1024)} MB` : ""].filter(Boolean).join(" · ") });
   if (cfg) {
     const live = val(m.get_current_quote), lq = !live.err && live.v && typeof live.v === "object" && live.v.price != null ? live.v : null;
     const zero = lq && (Number(lq.max_quantity) === 0 || /^0(\.0+)? /.test(String(lq.max_quantity)));
@@ -429,6 +450,15 @@ function hero(tiles, d) {
       <div style="min-width:0"><h3>${esc(STALE)}</h3><p>${esc(`Las tarjetas muestran los últimos datos (de las ${when}) y pueden no estar al día. Si el atomic_xmr se ha parado, mira el servicio y el log.`)}</p></div>
       <div class="chips"><span class="chip">${ico("clock")}datos de las ${esc(when)}</span></div></section>`;
   }
+  const s = d.service || {};
+  if (s.held && s.active !== "active") {
+    const when = typeof s.held === "number" ? new Date(s.held * 1000).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
+    return `<section class="hero warn asbheld"><span class="badge">${ico("alert")}</span>
+      <div style="min-width:0"><h3>atomic_xmr detenido</h3><p>${esc(`Lo detuviste a mano desde el panel${when ? ` (${when})` : ""}. No ofrece swaps ni vuelve a arrancar solo (tampoco al reiniciar el panel o al actualizar) hasta que lo inicies.`)}</p>
+        ${ASBMSG ? `<p class="sub">${esc(ASBMSG)}</p>` : ""}</div>
+      <div class="chips"><button type="button" class="btn primary" data-asb="start">Iniciar atomic_xmr</button>
+        <span class="chip">${ico("clock")}actualizado ${new Date(d.generated_at).toLocaleTimeString("es-ES")}</span></div></section>`;
+  }
   const cfg = d.rpc && d.rpc.configured;
   const z = cfg ? xmrShort(d) : null;
   const bad = tiles.filter(t => t.level === "bad"), warn = tiles.filter(t => t.level === "warn" && t.k !== "swaps");
@@ -454,9 +484,11 @@ function hero(tiles, d) {
     c.ERROR ? `<span class="chip" style="color:var(--bad)">${ico("xcirc")}${c.ERROR} errores en el log</span>` : "",
     c.WARN ? `<span class="chip" style="color:var(--warn)">${ico("alert")}${c.WARN} avisos en el log</span>` : "",
     `<span class="chip">${ico("clock")}actualizado ${new Date(d.generated_at).toLocaleTimeString("es-ES")}</span>`,
+    s.error ? "" : s.active === "active" ? `<button type="button" class="btn sm" data-asb="stop" title="Parar el atomic_xmr hasta que lo vuelvas a iniciar">Detener</button>`
+      : `<button type="button" class="btn sm primary" data-asb="start">Iniciar</button>`,
   ].join("");
   return `<section class="hero ${lvl}"><span class="badge">${ico(lvl === "ok" ? "check" : lvl === "warn" ? "alert" : "xcirc")}</span>
-    <div style="min-width:0"><h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ""}
+    <div style="min-width:0"><h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ""}${ASBMSG ? `<p class="sub">${esc(ASBMSG)}</p>` : ""}
       ${z ? (told ? "" : `<p><b>${z.kind === "zero" ? "Además, el saldo XMR está a 0." : "Además, el XMR está bloqueado."}</b></p>`) + xmrShortHtml(z) : ""}</div><div class="chips">${chips}</div></section>`;
 }
 
@@ -581,7 +613,10 @@ function idCard(d) {
 // ---- Página ----
 function render(d) {
   const m = (d.rpc && d.rpc.methods) || {}, cfg = d.rpc && d.rpc.configured;
-  const tiles = health(d);
+  let tiles = health(d);
+  // Detenido a mano: lo que se pregunta al atomic_xmr no está en rojo, sencillamente no hay a quién preguntar.
+  if (d.service && d.service.held && d.service.active !== "active")
+    tiles = tiles.map(t => ["quote", "tor", "rv", "conn", "swaps"].includes(t.k) ? { ...t, level: "none", value: "—", detail: "atomic_xmr detenido" } : t);
   let html = "";
   if (!cfg) html += `<section class="card wide"><div class="notice" style="margin:0"><b>RPC sin configurar.</b> Guarda la contraseña de <code>asb-controller</code> en
       <code>panel/rpc-password</code> (permisos 600; o vuelve a ejecutar <code>install.sh</code>) para ver saldos, swaps y conexiones.</div></section>`;
@@ -705,6 +740,8 @@ async function loadDetails() {
 document.addEventListener("click", (e) => {
   const rvb = e.target.closest && e.target.closest("[data-rv]");
   if (rvb) { e.preventDefault(); rvAction(rvb.dataset.rv, rvb.dataset.peer, rvb.dataset.name || ""); return; }
+  const ab = e.target.closest && e.target.closest("[data-asb]");
+  if (ab) { e.preventDefault(); asbAction(ab.dataset.asb); return; }
   const cp = e.target.closest && e.target.closest("[data-copy]");
   if (cp) {
     const text = cp.dataset.copy, done = () => { cp.classList.add("done"); cp.innerHTML = ico("check"); setTimeout(() => { cp.classList.remove("done"); cp.innerHTML = ico("copy"); }, 1500); };

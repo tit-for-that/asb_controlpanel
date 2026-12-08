@@ -7,9 +7,10 @@ class RestoreError(Exception):
     pass
 
 
-def restore(staged, *, services, previous_dir, sources, before_apply, required=()):
+def restore(staged, *, services, previous_dir, sources, before_apply, required=(), keep_stopped=()):
     """services: los que se paran si existen. required: los que tienen que existir (el ASB): si el gestor
-    de servicios no los conoce, no se pueden parar de forma segura y no se toca nada."""
+    de servicios no los conoce, no se pueden parar de forma segura y no se toca nada. keep_stopped: los que
+    se paran pero no se vuelven a arrancar al terminar (el atomic_xmr detenido a mano desde Estado)."""
     logs, stopped = [], []
     error = None
     try:
@@ -31,6 +32,8 @@ def restore(staged, *, services, previous_dir, sources, before_apply, required=(
 
     restart_errors = []
     for name in reversed(stopped):
+        if name in keep_stopped:
+            continue
         try:
             service.set_running(name, True)
         except Exception as exc:

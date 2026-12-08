@@ -25,6 +25,9 @@ LINKS_REQUEST = "links"  # el panel ve sin rehacer los enlaces de /usr/local/bin
 LOCAL_BIN = Path("/usr/local/bin")
 MAKER = "atomic_xmr"  # el binario del maker en el paquete (bin/atomic_xmr); hasta v1.0.23 se llamaba bin/asb
 RELEASES_API = f"https://api.github.com/repos/{REPO}/releases/latest"
+# Estado → «Detener» deja esta marca: el atomic_xmr está parado a propósito. Con ella no se comprueban los swaps
+# (el RPC no responde) y tras actualizar basta con que arranque el panel: el atomic_xmr sigue detenido.
+HELD = Path("/var/lib/atomic-market/panel/asb-detenido.json")
 
 
 def version(tag):
@@ -47,6 +50,8 @@ def exchange(a, b):
 
 
 def check_swaps():
+    if HELD.exists():
+        return  # detenido a mano: no hay atomic_xmr al que preguntar; sus swaps siguen al iniciarlo
     result = subprocess.run(["runuser", "-u", "atomic-market", "--", "env",
                     "HOME=/var/lib/atomic-market", "ASB_SERVICE_MANAGER=supervisor",
                     "/usr/bin/python3", "-I", "-c",
@@ -125,6 +130,13 @@ def check_release():
     tmp.replace(STATE / "release.json")
 
 
+def started(out, held=False):
+    """Salida de «supervisorctl status panel asb»: los dos RUNNING; con el atomic_xmr detenido a mano, solo el panel
+    (el lanzador del atomic_xmr ve la marca y lo deja parado)."""
+    state = dict((line.split() + ["", ""])[:2] for line in out.splitlines() if line.strip())
+    return state.get("panel") == "RUNNING" and (held or state.get("asb") == "RUNNING")
+
+
 def apply(tag):
     if version(tag) <= version((ROOT / "deploy/VERSION").read_text().strip()):
         raise ValueError("La versión solicitada ya está instalada.")
@@ -165,7 +177,7 @@ def apply(tag):
                 probe = subprocess.run(["runuser", "-u", "atomic-market", "--", "supervisorctl",
                                         "-c", str(ROOT / "deploy/supervisord.conf"), "status", "panel", "asb"],
                                        capture_output=True, text=True, timeout=10)
-                if probe.returncode == 0 and probe.stdout.count("RUNNING") == 2:
+                if probe.returncode == 0 and started(probe.stdout, HELD.exists()):
                     break
             else:
                 raise RuntimeError("El servicio no ha completado el arranque.")

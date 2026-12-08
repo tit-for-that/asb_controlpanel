@@ -1,6 +1,14 @@
 #!/bin/sh
 set -eu
 while [ ! -f "$HOME/configured" ]; do sleep 1; done
+# Estado → «Detener» (atomic_xmr detenido a mano): al reiniciar el contenedor o tras una actualización no se arranca.
+# Se pide a Supervisor que lo pare: queda STOPPED (sin autorestart) hasta que «Iniciar» quite la marca y lo arranque.
+if [ -f "$HOME/panel/asb-detenido.json" ]; then
+  echo "atomic_xmr detenido a mano desde el panel: no se arranca (Estado → Iniciar)"
+  supervisorctl -c /opt/atomic-market/deploy/supervisord.conf stop asb || true   # para este mismo proceso (stopasgroup)
+  sleep 60   # solo si lo anterior falló: que Supervisor no lo relance cada segundo
+  exit 1
+fi
 # Lanzador del atomic_xmr (el maker; antes «asb») en el paquete LXC/Docker.
 # Web pública de la .onion: el atomic_xmr reenvía su puerto 80 a la página que sirve el panel en
 # 127.0.0.1:PANEL_PUBLIC_PORT (8099 por defecto; 0 la desactiva). Un valor ya puesto se respeta.

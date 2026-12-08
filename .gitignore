@@ -61,3 +61,5 @@ bin/swap-compra
 bin/swap-compra.tmp
 
 /dist/
+# Marca de «atomic_xmr detenido a mano» (Estado → Detener)
+panel/asb-detenido.json
