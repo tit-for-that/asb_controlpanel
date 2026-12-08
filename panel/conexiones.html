@@ -163,7 +163,7 @@ function nodeCard(d) {
       <tbody>${srv.map(row).join("") || '<tr><td colspan="4" class="empty">Sin datos de la configuración</td></tr>'}</tbody></table></div>
     ${off.length ? `<p class="note">Desactivadas en la configuración: ${off.map(s => esc(s.label.replace("Precio · ", ""))).join(", ")}.</p>` : ""}
     ${(d.rendezvous || []).length ? `<h2 style="margin-top:14px">Registro en puntos de encuentro</h2><div class="scroll"><table><thead><tr><th>Punto</th><th>Conexión</th><th>Registro</th></tr></thead><tbody>
-      ${d.rendezvous.map(r => `<tr><td class="mono">${esc((r.address || "—").replace(/\/p2p\/.*/, ""))}</td><td>${r.connection === "Connected" ? '<span class="pill ok">conectado</span>' : `<span class="pill warn">${esc(r.connection)}</span>`}</td><td>${esc(r.registration)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${d.rendezvous.map(r => `<tr><td class="mono">${esc((r.address || "—").replace(/\/p2p\/.*/, ""))}</td><td>${r.connection === "Connected" ? '<span class="pill ok">conectado</span>' : `<span class="pill warn">${esc(r.connection)}</span>`}</td><td>${r.disabled ? "desactivado" : r.paused ? "en pausa: sin XMR para ofrecer" : esc(r.registration)}</td></tr>`).join("")}</tbody></table></div>` : ""}
   </section>`;
 }
 

@@ -180,6 +180,52 @@ class Manager(unittest.TestCase):
             again.set_enabled(A, False)
 
 
+class AutoPause(unittest.TestCase):
+    """Pausa automática del atomic_xmr sin XMR que ofrecer (rendezvous-pausa.json)."""
+    def setUp(self):
+        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.sent = []
+        self.now = [1_000_000]
+        self.probed = []
+        self.rv = RV.Rendezvous(self.dir / "config.toml", self.dir / "rv-state.json", lambda: [WA, OA, WB],
+                                self.sent.append, proxy=None,
+                                probe=lambda a, proxy: self.probed.append(a) or (False, "timed out"),
+                                clock=lambda: self.now[0])
+        self.rv.check_async = lambda peer: self.rv.check(peer) and False
+
+    def write(self, **kw):
+        (self.dir / RV.PAUSE_FILE).write_text(json.dumps(kw))
+
+    def test_state_reports_the_pause_while_fresh(self):
+        self.assertIsNone(self.rv.state()["pause"])
+        self.write(paused=True, reason="sin_saldo", since=self.now[0] - 600, checked_at=self.now[0] - 30, max_quantity_sat=0)
+        p = self.rv.state()["pause"]
+        self.assertTrue(p["paused"] and p["fresh"])
+        self.assertEqual(p["reason"], "sin_saldo")
+        self.now[0] += RV.PAUSE_FRESH
+        self.assertFalse(self.rv.state()["pause"]["fresh"])   # atomic_xmr parado: ya no vale
+        (self.dir / RV.PAUSE_FILE).write_text("roto")
+        self.assertIsNone(self.rv.state()["pause"])
+
+    def test_paused_nodes_are_not_checked_nor_alarmed(self):
+        self.write(paused=True, reason="sin_saldo", since=self.now[0], checked_at=self.now[0])
+        for _ in range(3):
+            self.now[0] += RV.CHECK_EVERY
+            self.assertEqual(self.rv.due(), [])
+        self.assertEqual(self.probed, [])
+        self.assertEqual(self.sent, [])
+        # La pausa no toca la lista de desactivados; un nodo desactivado a mano se sigue comprobando
+        self.assertFalse((self.dir / RV.FILE_NAME).exists())
+        self.rv.set_enabled(B, False)
+        self.assertEqual(self.file_list(), [B])
+        self.now[0] += RV.CHECK_EVERY
+        self.assertEqual(self.rv.due(), [B])
+        self.assertEqual(self.sent, [])
+
+    def file_list(self):
+        return json.loads((self.dir / RV.FILE_NAME).read_text())["disabled"]
+
+
 class Routes(unittest.TestCase):
     def test_password_rule_and_avisos_event(self):
         import avisos as AV

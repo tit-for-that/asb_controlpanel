@@ -11,6 +11,10 @@
   nombre y .onion por el Tor del panel (SOCKS, igual que los precios), /ip4|/ip6 /tcp por TCP directo.
   No es una prueba libp2p completa (Noise, Yamux, protocolo rendezvous): basta para saber si el nodo
   vuelve a contestar. Cuando un nodo pasa de no responder a responder, se avisa una vez (panel y SimpleX).
+- Aparte, el atomic_xmr se pone en pausa solo mientras no tiene XMR que ofrecer (cotización con máximo 0):
+  se da de baja de todos los nodos y vuelve a registrarse cuando hay XMR, sin tocar la lista de
+  desactivados ni config.toml. Lo apunta en rendezvous-pausa.json, junto a config.toml (lo lee pause()).
+  Los nodos en pausa no se comprueban desde el panel ni dan avisos: no están caídos.
 """
 import base64
 import json
@@ -25,6 +29,8 @@ from pathlib import Path
 import precios as PR
 
 FILE_NAME = "rendezvous-desactivados.json"
+PAUSE_FILE = "rendezvous-pausa.json"
+PAUSE_FRESH = 300        # el atomic_xmr lo reescribe cada minuto; más viejo, no vale (parado o versión anterior)
 CHECK_EVERY = 3600       # los desactivados, cada hora
 DIRECT_TIMEOUT = 20
 TOR_TIMEOUT = 60
@@ -114,6 +120,7 @@ def probe(address, proxy):
 class Rendezvous:
     def __init__(self, config_file, state_file, points, notify, proxy=PR.tor_proxy, probe=probe, clock=time.time):
         self.file = Path(config_file).with_name(FILE_NAME)
+        self.pause_file = Path(config_file).with_name(PAUSE_FILE)
         self.state_file = Path(state_file)
         self.points_src = points      # () -> lista de multiaddrs de config.toml
         self.notify = notify          # (texto) -> None: SimpleX
@@ -271,8 +278,21 @@ class Rendezvous:
                 self.check_async(peer)
             time.sleep(60)
 
+    def pause(self):
+        """Pausa automática del atomic_xmr (sin XMR que ofrecer): {paused, since, checked_at, fresh} o None."""
+        try:
+            v = json.loads(self.pause_file.read_text())
+        except (OSError, ValueError):
+            return None
+        if not isinstance(v, dict):
+            return None
+        checked = v.get("checked_at") if isinstance(v.get("checked_at"), (int, float)) else None
+        fresh = checked is not None and 0 <= self.clock() - checked <= PAUSE_FRESH
+        return {"paused": v.get("paused") is True, "reason": v.get("reason"), "since": v.get("since"),
+                "checked_at": checked, "fresh": fresh}
+
     def state(self):
-        out = {"file": self.file.name, "check_every": CHECK_EVERY, "nodes": []}
+        out = {"file": self.file.name, "check_every": CHECK_EVERY, "nodes": [], "pause": self.pause()}
         try:
             dis = set(self.disabled())
         except RendezvousError as e:

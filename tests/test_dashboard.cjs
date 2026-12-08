@@ -230,3 +230,57 @@ test("rendezvous rows: disabled nodes are greyed with their last check, apply st
   assert.match(back, /data-rv="enable"/);
   assert.match(back, /data-rv="dismiss"/);
 });
+
+test("rendezvous rows: auto-pause without XMR shows «En pausa» instead of «registrado»", () => {
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  const A = "12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw", B = "12D3KooWMc39w7bZz4RLmJKuUiK9YkbKoEHACZWcL71XNns5dPuD";
+  const wa = `/dns4/discovery.eigenwallet.org/tcp/443/wss/p2p/${A}`, wb = `/dns4/rendezvous.atomicworld.fun/tcp/443/wss/p2p/${B}`;
+  ctx.adm = { nodes: [
+    { peer_id: A, name: "discovery.eigenwallet.org", addresses: [wa], disabled: false, check: null },
+    { peer_id: B, name: "rendezvous.atomicworld.fun", addresses: [wb], disabled: true, checking: false, check: null },
+  ], pause: null };
+  vm.runInContext("RVX = adm", ctx);
+  // Registered todavía (en vuelo) pero el atomic_xmr ya dice que está en pausa: no cuenta como registrado
+  ctx.r = { result: { registrations: [
+    { peer_id: A, address: wa, connection: "Connected", registration: "Registered", disabled: false, paused: true },
+    { peer_id: B, address: wb, connection: "Disconnected", registration: "WillRegisterAfterDelay", disabled: true, paused: false },
+  ] } };
+  const rv = vm.runInContext("rendezvousRows(r)", ctx);
+  assert.equal(rv.paused, true);
+  assert.equal(rv.ok, 0);
+  const [on, off] = rv.rows;
+  assert.equal(on.paused, true);
+  assert.equal(on.reg, false);
+  assert.deepEqual([...on.st], ["En pausa: sin XMR para ofrecer", "warn"]);
+  assert.equal(off.paused, false);
+  assert.equal(off.st[0], "desactivado");   // el desactivado a mano sigue desactivado
+  ctx.row = on;
+  const html = vm.runInContext("rvRow(row)", ctx);
+  assert.match(html, /En pausa: sin XMR para ofrecer/);
+  assert.match(html, /se vuelve a registrar solo cuando haya XMR/);
+  assert.doesNotMatch(html, /registrado/);
+  assert.match(html, /data-rv="disable"[^>]*>Desactivar/);   // los botones siguen
+  ctx.row = off;
+  assert.match(vm.runInContext("rvRow(row)", ctx), /data-rv="enable"[^>]*>Activar/);
+
+  // Sin el campo (atomic_xmr anterior): vale rendezvous-pausa.json si es reciente
+  ctx.r = { result: { registrations: [
+    { peer_id: A, address: wa, connection: "Disconnected", registration: "WillRegisterAfterDelay", disabled: false },
+  ] } };
+  vm.runInContext("RVX.pause = { paused: true, fresh: true }", ctx);
+  assert.equal(vm.runInContext("rendezvousRows(r)", ctx).rows[0].paused, true);
+  vm.runInContext("RVX.pause = { paused: true, fresh: false }", ctx);
+  const stale = vm.runInContext("rendezvousRows(r)", ctx).rows[0];
+  assert.equal(stale.paused, false);
+  assert.equal(stale.st[0], "sin conexión");
+
+  // Con XMR otra vez
+  ctx.r = { result: { registrations: [
+    { peer_id: A, address: wa, connection: "Connected", registration: "Registered", disabled: false, paused: false },
+  ] } };
+  vm.runInContext("RVX.pause = { paused: false, fresh: true }", ctx);
+  const back = vm.runInContext("rendezvousRows(r)", ctx);
+  assert.equal(back.paused, false);
+  assert.equal(back.rows[0].st[0], "registrado");
+});

@@ -290,14 +290,17 @@ function rendezvousRows(r) {
     const known = n.entries.length > 0 && n.entries.every(e => typeof e.disabled === "boolean");
     const asbOff = known ? n.entries.some(e => e.disabled) : null;
     const off = ad ? ad.disabled : !!asbOff;
+    // Pausa automática sin XMR que ofrecer: la dice el atomic_xmr en cada entrada (o, si no, rendezvous-pausa.json reciente).
+    const pz = RVX && RVX.pause && RVX.pause.fresh ? RVX.pause.paused : false;
+    const paused = !off && (n.entries.some(e => typeof e.paused === "boolean") ? n.entries.some(e => e.paused) : pz);
     return { peer: n.peer, name: ad ? ad.name : a.length ? (a.find(x => x.via !== "Tor") || a[0]).host : n.peer.slice(0, 16) + "…",
-             vias: [...new Set(a.map(x => x.via))], reg: reg && !off, off, admin: !!ad, check: ad && ad.check, checking: ad && ad.checking,
+             vias: [...new Set(a.map(x => x.via))], reg: reg && !off && !paused, off, paused, admin: !!ad, check: ad && ad.check, checking: ad && ad.checking,
              apply: !ad ? "" : !known ? (off ? "old" : "") : asbOff === off ? (off ? "done" : "") : "pending",
-             st: off ? ["desactivado", "none"] : reg ? ["registrado", "ok"] : con ? ["conectado, sin registrar", "warn"] : ["sin conexión", "bad"],
+             st: off ? ["desactivado", "none"] : paused ? ["En pausa: sin XMR para ofrecer", "warn"] : reg ? ["registrado", "ok"] : con ? ["conectado, sin registrar", "warn"] : ["sin conexión", "bad"],
              title: (addrs.length ? addrs : ad ? ad.addresses : []).join("\n") };
   }).sort((p, q) => p.off - q.off || q.reg - p.reg);
   const active = rows.filter(r => !r.off);
-  return { rows, active, ok: active.filter(r => r.reg).length };
+  return { rows, active, ok: active.filter(r => r.reg).length, paused: active.length > 0 && active.every(r => r.paused) };
 }
 function rvCheckText(r) {
   if (r.checking) return "comprobando…";
@@ -317,7 +320,8 @@ function rvRow(r) {
   const apply = r.apply === "done" ? '<span class="sub">aplicado</span>'
     : r.apply === "pending" ? `<span class="sub">${r.off ? "desactivando…" : "activando…"}</span>`
     : r.apply === "old" ? '<span class="sub rvold">necesita la versión nueva del atomic_xmr</span>' : "";
-  const sub = r.off ? `<div class="sub rvchk" title="${esc(rvCheckTitle(r))}">${esc(rvCheckText(r))}${r.checking ? "" : ` · <a href="#" data-rv="check" data-peer="${esc(r.peer)}">Comprobar ahora</a>`}</div>` : "";
+  const sub = r.paused ? '<div class="sub rvchk">se vuelve a registrar solo cuando haya XMR para ofrecer</div>'
+    : r.off ? `<div class="sub rvchk" title="${esc(rvCheckTitle(r))}">${esc(rvCheckText(r))}${r.checking ? "" : ` · <a href="#" data-rv="check" data-peer="${esc(r.peer)}">Comprobar ahora</a>`}</div>` : "";
   return `<tr class="${r.off ? "rvoff" : ""}" title="${esc(r.title)}"><td class="mono host">${esc(r.name)}${sub}</td>
     <td class="vias">${r.vias.map(v => `<span class="tag">${esc(v)}</span>`).join(" ")}</td>
     <td><span class="pill ${r.st[1]}">${esc(r.st[0])}</span>${apply ? `<div>${apply}</div>` : ""}</td><td class="rvb">${btn}</td></tr>`;
@@ -408,9 +412,9 @@ function health(d) {
     t.push({ k: "tor", icon: "onion", label: "Tor (.onion)", href: "/red", level: tor.level, value: tor.label, detail: tor.short });
     const rv = rendezvousRows(m.registration_status);
     const noff = rv.rows.length - rv.active.length;
-    t.push({ k: "rv", icon: "nodes", label: "Rendezvous", href: "/red", level: rv.err ? "bad" : !rv.active.length ? "warn" : rv.ok === rv.active.length ? "ok" : rv.ok ? "warn" : "bad",
-             value: rv.err ? "Error" : rv.active.length ? `${rv.ok} de ${rv.active.length}` : "Ninguno",
-             detail: rv.err || [rv.active.length ? "nodos con registro" : rv.rows.length ? "todos desactivados" : "sin puntos de encuentro", noff ? `${noff} desactivado${noff > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") });
+    t.push({ k: "rv", icon: "nodes", label: "Rendezvous", href: "/red", level: rv.err ? "bad" : !rv.active.length || rv.paused ? "warn" : rv.ok === rv.active.length ? "ok" : rv.ok ? "warn" : "bad",
+             value: rv.err ? "Error" : rv.paused ? "En pausa" : rv.active.length ? `${rv.ok} de ${rv.active.length}` : "Ninguno",
+             detail: rv.err || [rv.paused ? "sin XMR para ofrecer" : rv.active.length ? "nodos con registro" : rv.rows.length ? "todos desactivados" : "sin puntos de encuentro", noff ? `${noff} desactivado${noff > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") });
   }
   const p = NODE && NODE.primary, l0 = p && p.last;
   const l = l0 && (!l0.t || l0.t >= Date.now() / 1000 - 900) ? l0 : null;   // una prueba de hace más de 15 min no vale
@@ -646,11 +650,12 @@ function render(d) {
         ${tor.text ? `<p class="sub" style="margin:8px 0 0">${esc(tor.text)}</p>` : ""}
         ${tor.problem ? `<details data-k="tor"><summary>Detalle técnico</summary><div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(tor.problem)}</div></details>` : ""}
         <div class="foot"><a href="/red">Red →</a></div></section>
-      <section class="card"><h2>${ico("nodes")}Rendezvous${rv.active.length ? `<span class="sub cnt">registrado en ${rv.ok} de ${rv.active.length}</span>` : ""}</h2>
+      <section class="card"><h2>${ico("nodes")}Rendezvous${rv.paused ? '<span class="sub cnt">en pausa: sin XMR para ofrecer</span>' : rv.active.length ? `<span class="sub cnt">registrado en ${rv.ok} de ${rv.active.length}</span>` : ""}</h2>
         ${rv.err ? `<span class="pill bad">error</span><div class="detail">${esc(rv.err)}</div>` : !rv.rows.length ? '<p class="empty">Sin nodos rendezvous.</p>'
           : `<div class="scroll"><table><thead><tr><th>Nodo</th><th class="vias">Vías</th><th>Estado</th><th></th></tr></thead><tbody>
             ${rv.rows.map(rvRow).join("")}</tbody></table></div>
             ${RVX && RVX.error ? `<div class="notice" style="margin-top:8px">${esc(RVX.error)}</div>` : ""}
+            ${rv.rows.some(r => r.paused) ? '<div class="notice" style="margin-top:8px">El atomic_xmr no tiene XMR libre para ofrecer, así que se ha dado de baja de los puntos de encuentro. Se vuelve a registrar solo, sin reiniciar, en cuanto tenga XMR disponible. Los nodos desactivados a mano siguen desactivados.</div>' : ""}
             <p class="sub" style="margin:8px 0 0">Desactivar no reinicia el atomic_xmr ni quita el nodo de config.toml. Los desactivados se comprueban cada hora.</p>`}</section></div>`;
   }
 
