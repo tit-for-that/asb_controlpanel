@@ -100,6 +100,8 @@
   .rvback { border-left-color: var(--ok); background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 12%, var(--card)), var(--card) 70%); }
   .rvback .badge { color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
   .rvacts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .hero .hdep { margin-top: 6px; } .hero p.sub { margin: 4px 0 6px; } .hero .hdep .idr { max-width: 720px; }
+  .hero .hdep .idv { white-space: normal; overflow-wrap: anywhere; }
   .zerobal .idr { max-width: 720px; } .zerobal .idv { white-space: normal; overflow-wrap: anywhere; }
   .idg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; }
   @media (max-width: 900px) { .idg { grid-template-columns: minmax(0, 1fr); } }
@@ -202,7 +204,10 @@ const trim = (s) => s.replace(/\.?0+$/, "") || "0";
 const fmtBtc = (x, d = 8) => x == null || !isFinite(x) ? "—" : trim(x.toFixed(d)) + " BTC";
 const fmtXmrN = (x, d = 6) => x == null || !isFinite(x) ? "—" : trim(x.toFixed(d)) + " XMR";
 const fmtEur = (x) => x == null || !isFinite(x) ? "" : x.toLocaleString("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: x < 100 ? 2 : 0 });
-const balOf = (r) => { const x = val(r); if (x.err) return { err: x.err }; const o = typeof x.v === "object" && x.v !== null ? x.v : { balance: x.v }; return { bal: Number(o.balance), unl: o.unlocked_balance != null ? Number(o.unlocked_balance) : null }; };
+const balOf = (r) => { const x = val(r); if (x.err) return { err: x.err }; const o = typeof x.v === "object" && x.v !== null ? x.v : { balance: x.v };
+  const blk = Number(o.blocks_to_unlock), tun = Number(o.time_to_unlock);
+  return { bal: Number(o.balance), unl: o.unlocked_balance != null ? Number(o.unlocked_balance) : null,
+           blk: isFinite(blk) && blk > 0 ? blk : null, tun: isFinite(tun) && tun > 0 ? tun : null }; };
 function ago(sec) {
   if (sec == null || !isFinite(sec)) return "";
   const m = Math.max(0, Math.floor(sec / 60));
@@ -425,16 +430,20 @@ function hero(tiles, d) {
       <div class="chips"><span class="chip">${ico("clock")}datos de las ${esc(when)}</span></div></section>`;
   }
   const cfg = d.rpc && d.rpc.configured;
+  const z = cfg ? xmrShort(d) : null;
   const bad = tiles.filter(t => t.level === "bad"), warn = tiles.filter(t => t.level === "warn" && t.k !== "swaps");
   const lvl = bad.length ? "bad" : warn.length || !cfg ? "warn" : "ok";
   // Qué pasa, dicho en corto (si no, el nombre de la tarjeta).
   const WHAT = { asb: { bad: "el servicio atomic_xmr no está en marcha" }, quote: { bad: "el atomic_xmr no tiene precio para cotizar", warn: "el atomic_xmr no tiene XMR libre para ofrecer" },
                  tor: { bad: "no se llega al atomic_xmr por Tor", warn: "Tor va lento o con avisos" }, rv: { bad: "sin registro en los puntos de encuentro", warn: "falta registro en algún punto de encuentro" },
                  node: { bad: "el nodo Monero no responde", warn: "el nodo Monero da avisos" }, electrum: { bad: "Electrum no responde", warn: "el saldo BTC no está al día" } };
+  if (z) WHAT.quote.warn = z.kind === "zero" ? "el atomic_xmr tiene el saldo XMR a 0 y no puede ofrecer swaps" : "el XMR del atomic_xmr está bloqueado y no puede ofrecerlo";
   const names = (l) => l.map(t => (WHAT[t.k] || {})[t.level] || t.label).join("; ");
+  const told = z && warn.some(t => t.k === "quote");   // el título ya lo dice
   const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
   const title = bad.length ? cap(names(bad)) : warn.length ? `Funciona, pero ${names(warn)}` : cfg ? "Todo en orden" : "Servicio en marcha";
-  const sub = bad.length ? (warn.length ? `Además: ${names(warn)}. ` : "") + "Pulsa en las tarjetas en rojo para ver el detalle."
+  const only = told && !bad.length && warn.length === 1;   // el XMR es lo único: sobra la frase genérica
+  const sub = only ? "" : bad.length ? (warn.length ? `Además: ${names(warn)}. ` : "") + "Pulsa en las tarjetas en rojo para ver el detalle."
     : warn.length ? "El atomic_xmr sigue dando servicio. Las tarjetas en amarillo dicen qué mirar."
     : cfg ? "El atomic_xmr está en marcha, cotiza y se puede llegar a él por Tor." : "Sin el RPC no se puede comprobar la oferta, Tor ni los rendezvous.";
   const c = (d.log && d.log.counts_in_window) || { WARN: 0, ERROR: 0 };
@@ -447,7 +456,8 @@ function hero(tiles, d) {
     `<span class="chip">${ico("clock")}actualizado ${new Date(d.generated_at).toLocaleTimeString("es-ES")}</span>`,
   ].join("");
   return `<section class="hero ${lvl}"><span class="badge">${ico(lvl === "ok" ? "check" : lvl === "warn" ? "alert" : "xcirc")}</span>
-    <div style="min-width:0"><h3>${esc(title)}</h3><p>${esc(sub)}</p></div><div class="chips">${chips}</div></section>`;
+    <div style="min-width:0"><h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ""}
+      ${z ? (told ? "" : `<p><b>${z.kind === "zero" ? "Además, el saldo XMR está a 0." : "Además, el XMR está bloqueado."}</b></p>`) + xmrShortHtml(z) : ""}</div><div class="chips">${chips}</div></section>`;
 }
 
 // ---- Dinero: oferta y saldos ----
@@ -461,7 +471,6 @@ function offerCard(q, lq, live) {
   const minBtc = lq ? btcOf(lq.min_quantity) : null;
   const mk = marketNow(), margin = price && mk ? (price / mk - 1) * 100 : null;
   const old = q && (Date.now() - new Date(q.timestamp).getTime()) > 15 * 60000;
-  const zero = lq ? Number(lq.max_quantity) === 0 || /^0(\.0+)? /.test(String(lq.max_quantity)) : /^0(\.0+)? /.test((q && q.unreserved_xmr_balance) || "");
   const be = EUR.btc;
   if (live.err && !price) return `<section class="card offer">
       <h2>${ico("tag")}Tu oferta</h2><span class="pill bad">sin precio</span><div class="detail" style="margin-top:8px">${esc(priceWhy(live.err))}</div>
@@ -476,7 +485,6 @@ function offerCard(q, lq, live) {
       <div><div class="k">Máximo</div><div class="v">${fmtBtc(maxBtc)}</div></div>
       <div><div class="k">XMR libre</div><div class="v">${q && q.unreserved_xmr_balance ? (x => x != null && isFinite(x) ? fmtXmrN(x, 4) : esc(q.unreserved_xmr_balance))(Number(String(q.unreserved_xmr_balance).split(" ")[0])) : "—"}</div></div>
     </div>
-    ${zero ? '<div class="notice" style="margin:12px 0 0">Sin XMR disponible: el atomic_xmr no puede ofrecer swaps hasta que deposites Monero (o se desbloquee).</div>' : ""}
     <div class="grow"></div><div class="foot">${q ? `<span>${ico("clock")} XMR libre según el log, ${esc(agoTs(q.timestamp))}${old ? " (el atomic_xmr solo lo apunta cuando un cliente pide precio)" : ""}</span>` : ""}<a href="/mercado">Mercado →</a></div></section>`;
 }
 
@@ -508,19 +516,40 @@ function xmrCard(r) {
     <div class="grow"></div><div class="foot"><span>${unl != null && pct === 100 ? "todo desbloqueado" : "wallet del atomic_xmr"}</span><a href="/wallets">Wallets →</a></div></section>`;
 }
 
-// Aviso fijo mientras el saldo XMR (total, el que da el propio atomic_xmr) es 0; desaparece en cuanto hay saldo.
-function zeroXmrCard(d) {
+// Por qué el atomic_xmr no tiene XMR que ofrecer, según su propio saldo:
+// «zero» = saldo total a 0 (hace falta un depósito); «locked» = hay saldo pero nada desbloqueado (p. ej. justo tras un swap).
+function xmrShort(d) {
   const m = (d.rpc && d.rpc.methods) || {}, b = balOf(m.monero_balance);
-  if (b.err || !isFinite(b.bal) || b.bal !== 0) return "";
-  const addr = val(m.monero_address);
-  const xmr = addr.err ? null : String(addr.v && addr.v.address || (typeof addr.v === "string" ? addr.v : "")) || null;
+  if (b.err || !isFinite(b.bal)) return null;
+  if (b.bal === 0) {
+    const addr = val(m.monero_address);
+    const xmr = addr.err ? null : String(addr.v && addr.v.address || (typeof addr.v === "string" ? addr.v : "")) || null;
+    return { kind: "zero", xmr, addrErr: addr.err || null };
+  }
+  if (b.unl === 0) {
+    const secs = b.tun || (b.blk ? b.blk * 120 : null);   // un bloque de Monero cada ~2 min
+    return { kind: "locked", blk: b.blk, until: secs ? new Date(Date.now() + secs * 1000) : null };
+  }
+  return null;
+}
+// Lo que dice la tarjeta principal: texto corto y, si el saldo es 0, la dirección de depósito para copiarla.
+function xmrShortHtml(z) {
+  if (z.kind === "locked") {
+    const hm = z.until && z.until.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+    const when = hm && z.blk ? `hasta las ${hm} / ${z.blk} confirmaciones` : hm ? `hasta las ${hm}` : z.blk ? `${z.blk} confirmaciones más` : "unos 20 min (10 confirmaciones) desde que llegó";
+    return `<p class="sub">XMR bloqueado ${esc(when)}; luego el atomic_xmr vuelve a ofrecerlo solo.</p>`;
+  }
+  return `<div class="hdep"><p class="sub">Envía Monero a la dirección del atomic_xmr; se puede usar al desbloquearse, unos 20 min / 10 confirmaciones.</p>
+    ${z.xmr ? `<div class="idr"><span class="idl">${COIN.xmr}Depósito</span><span class="idv mono" title="${esc(z.xmr)}">${esc(z.xmr)}</span>
+      <button type="button" class="idc" data-copy="${esc(z.xmr)}" title="Copiar dirección XMR del atomic_xmr" aria-label="Copiar dirección XMR del atomic_xmr">${ico("copy")}</button></div>`
+      : `<p class="sub">No se pudo leer la dirección XMR${z.addrErr ? ": " + esc(z.addrErr) : ""}. Está en Wallets.</p>`}</div>`;
+}
+// Aviso suelto de saldo a 0: solo cuando la tarjeta principal no lo cuenta (datos antiguos).
+function zeroXmrCard(d) {
+  const z = xmrShort(d);
+  if (!z || z.kind !== "zero") return "";
   return `<section class="card wide zerobal" role="alert"><span class="badge">${ico("alert")}</span><div style="min-width:0">
-    <h3>Saldo XMR a 0: el atomic_xmr no puede ofrecer swaps hasta que recibas XMR</h3>
-    <p class="sub">Envía Monero a la dirección del atomic_xmr. Se puede usar en cuanto se desbloquee (unos 20 min, 10 confirmaciones); este aviso desaparece al llegar el depósito.</p>
-    ${xmr ? `<div class="idr"><span class="idl">${COIN.xmr}Depósito</span><span class="idv mono" title="${esc(xmr)}">${esc(xmr)}</span>
-      <button type="button" class="idc" data-copy="${esc(xmr)}" title="Copiar dirección XMR del atomic_xmr" aria-label="Copiar dirección XMR del atomic_xmr">${ico("copy")}</button></div>`
-      : `<p class="sub">No se pudo leer la dirección XMR${addr.err ? ": " + esc(addr.err) : ""}. Está en Wallets.</p>`}
-  </div></section>`;
+    <h3>Saldo XMR a 0: el atomic_xmr no puede ofrecer swaps hasta que recibas XMR</h3>${xmrShortHtml(z)}</div></section>`;
 }
 
 // ---- Identidad: arriba del todo, una tarjeta compacta ----
@@ -557,7 +586,7 @@ function render(d) {
   if (!cfg) html += `<section class="card wide"><div class="notice" style="margin:0"><b>RPC sin configurar.</b> Guarda la contraseña de <code>asb-controller</code> en
       <code>panel/rpc-password</code> (permisos 600; o vuelve a ejecutar <code>install.sh</code>) para ver saldos, swaps y conexiones.</div></section>`;
   if (cfg) html += idCard(d);
-  if (cfg) html += zeroXmrCard(d);
+  if (cfg && STALE) html += zeroXmrCard(d);   // si no, lo dice la tarjeta principal
   if (cfg) html += rvBackCard();
   html += hero(tiles, d);
   html += `<div class="tiles">${tiles.map(tile).join("")}</div>`;

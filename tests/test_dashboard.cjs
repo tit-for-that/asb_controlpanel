@@ -59,58 +59,91 @@ test("the dashboard keeps its snapshot and schedules each poll after the previou
   timer = next();
   assert.equal(timer.delay, 15000);
   await respond({ ...first, refresh_error: "No se pudo consultar el RPC del atomic_xmr" }, timer.callback());
-  assert.equal(rendered.length, 1);
+  assert.deepEqual(rendered, [first, first]);   // mismos datos, repintados como antiguos
+  assert.equal(vm.runInContext("STALE", ctx), "No se pudo consultar el RPC del atomic_xmr");
   assert.ok(meta.textContent.startsWith(timestampLabel));
   assert.match(meta.textContent, /últimos datos disponibles/);
 
   await respond(null, next().callback(), false);
-  assert.equal(rendered.length, 1);
+  assert.equal(rendered.length, 3);
+  assert.equal(vm.runInContext("STALE", ctx), "No se pudo contactar con el panel");
   assert.ok(meta.textContent.startsWith(timestampLabel));
   assert.match(meta.textContent, /No se pudo contactar con el panel/);
 
   const recovered = { generated_at: "2026-12-02T13:01:00+01:00" };
   await respond(recovered, next().callback());
-  assert.deepEqual(rendered, [first, recovered]);
+  assert.deepEqual(rendered, [first, first, first, recovered]);
+  assert.equal(vm.runInContext("STALE", ctx), null);
   assert.doesNotMatch(meta.textContent, /No se pudo|últimos datos disponibles/);
 });
 
-test("the quote card shows the live quote, the wallet balance and how old the log quote is", () => {
+test("the offer card shows the live quote and how old the log quote is; the no-XMR notice is left to the main card", () => {
   const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const ts = new Date(Date.now() - 42 * 60000).toISOString();
   const q = { ask_price: "0.00651234 BTC", unreserved_xmr_balance: "1.5 XMR", max_bitcoin_for_monero: "0.0097 BTC", timestamp: ts };
-  ctx.args = [q, { price: 651234, min_quantity: 10000, max_quantity: 977000 }, { v: { balance: 3250000000000 } }];
-  const html = vm.runInContext("quoteCard(...args)", ctx);
+  ctx.args = [q, { price: 651234, min_quantity: 10000, max_quantity: 977000 }, {}];
+  const html = vm.runInContext("offerCard(...args)", ctx);
   assert.match(html, /0\.00651234 BTC/);
   assert.match(html, /en vivo/);
   assert.match(html, /0\.00977 BTC/);
-  assert.match(html, /3\.25 XMR/);
+  assert.match(html, /1\.5 XMR/);
   assert.match(html, /hace 42 min/);
-  assert.match(html, /pill warn/);
-  assert.doesNotMatch(html, /Sin XMR disponible/);
 
-  ctx.args = [{ ...q, timestamp: new Date().toISOString(), unreserved_xmr_balance: "0 XMR" }, null, { err: "x" }];
-  const fromLog = vm.runInContext("quoteCard(...args)", ctx);
+  ctx.args = [{ ...q, timestamp: new Date().toISOString(), unreserved_xmr_balance: "0 XMR" }, null, {}];
+  const fromLog = vm.runInContext("offerCard(...args)", ctx);
   assert.match(fromLog, /del log, hace menos de 1 min/);
-  assert.match(fromLog, /Sin XMR disponible/);
-  assert.doesNotMatch(fromLog, /Saldo wallet|pill warn/);
+  assert.doesNotMatch(fromLog, /Sin XMR disponible|deposites Monero/);
 });
 
-test("a zero XMR balance shows a fixed warning with the deposit address, gone once there is balance", () => {
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+test("a zero XMR balance is told once, in the main card, with the deposit address", () => {
+  const app = { innerHTML: "", querySelectorAll: () => [] };
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const addr = "4AdUndXHHZ6cfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2684Rge";
-  const snap = (balance, address = { result: { address: addr } }) => ({ rpc: { methods: { monero_balance: { result: { balance, unlocked_balance: balance } }, monero_address: address } } });
-  ctx.d = snap(0);
-  const html = vm.runInContext("zeroXmrCard(d)", ctx);
-  assert.match(html, /Saldo XMR a 0: el atomic_xmr no puede ofrecer swaps hasta que recibas XMR/);
-  assert.match(html, new RegExp(`data-copy="${addr}"`));
-  ctx.d = snap(1);
-  assert.equal(vm.runInContext("zeroXmrCard(d)", ctx), "");
+  const snap = (bal, unl = bal, address = { result: { address: addr } }, extra = {}) => ({
+    generated_at: new Date().toISOString(),
+    service: { active: "active", sub: "running" },
+    log: { counts_in_window: { WARN: 189, ERROR: 0 }, recent: [], last_quote: null },
+    rpc: { configured: true, methods: {
+      monero_balance: { result: { balance: bal, unlocked_balance: unl, ...extra } }, monero_address: address,
+      get_current_quote: { result: { price: 651234, min_quantity: 0, max_quantity: 0 } },
+      peer_id: { result: { peer_id: "12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw" } },
+      multiaddresses: { result: { multiaddresses: [] } }, registration_status: { result: { registrations: [] } },
+      onion_service_status: { result: {} }, active_connections: { result: { connections: 0 } }, get_swaps: { result: [] },
+    } },
+  });
+  const page = (d) => { ctx.d = d; vm.runInContext("render(d)", ctx); return app.innerHTML; };
+  const cards = (html) => html.split(/<section /).slice(1);
+
+  let html = page(snap(0));
+  const hero = cards(html).filter(c => /class="hero/.test(c));
+  assert.equal(hero.length, 1);
+  assert.match(hero[0], /saldo XMR a 0/);
+  assert.match(hero[0], new RegExp(`data-copy="${addr}"`));
+  assert.match(hero[0], /unos 20 min \/ 10 confirmaciones/);
+  assert.match(hero[0], /189 avisos en el log/);
+  assert.doesNotMatch(hero[0], /tarjetas en amarillo/);
+  assert.doesNotMatch(html, /zerobal" role="alert"/);
+  assert.equal(cards(html).filter(c => /saldo XMR a 0|Saldo XMR a 0|no tiene XMR libre|Sin XMR disponible|deposites Monero/.test(c)).length, 1);
+  assert.equal(cards(html).filter(c => /data-copy="[^"]*" title="Copiar dirección XMR del atomic_xmr"/.test(c) && /Depósito/.test(c)).length, 1);
+
+  // Saldo bloqueado (tras un swap): el aviso dice hasta cuándo, sin dirección de depósito.
+  html = page(snap(5e12, 0, undefined, { blocks_to_unlock: 7 }));
+  const h2 = cards(html).find(c => /class="hero/.test(c));
+  assert.match(h2, /XMR bloqueado hasta las \d\d:\d\d \/ 7 confirmaciones/);
+  assert.doesNotMatch(h2, /Depósito|saldo XMR a 0/);
+  assert.equal(cards(html).filter(c => /XMR bloqueado|XMR está bloqueado/.test(c)).length, 1);
+
+  // Con saldo libre no hay aviso; sin dirección se dice dónde mirarla.
+  ctx.d = snap(1); assert.equal(vm.runInContext("xmrShort(d)", ctx), null);
   ctx.d = { rpc: { methods: { monero_balance: { error: "sin respuesta" } } } };
   assert.equal(vm.runInContext("zeroXmrCard(d)", ctx), "");
-  ctx.d = snap(0, { error: "x" });
-  assert.match(vm.runInContext("zeroXmrCard(d)", ctx), /No se pudo leer la dirección XMR/);
+  assert.match(page(snap(0, 0, { error: "x" })), /No se pudo leer la dirección XMR/);
+
+  // Con datos antiguos la tarjeta principal habla de otra cosa: entonces va el aviso suelto.
+  ctx.d = snap(0);
+  assert.match(vm.runInContext("zeroXmrCard(d)", ctx), /Saldo XMR a 0: el atomic_xmr no puede ofrecer swaps hasta que recibas XMR/);
 });
 
 test("rendezvous rows: disabled nodes are greyed with their last check, apply state and buttons", () => {
