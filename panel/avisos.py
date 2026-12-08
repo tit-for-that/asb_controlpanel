@@ -30,6 +30,7 @@ EVENTS = {  # clave: (texto en el panel, activo por defecto)
     "xmr_low": ("Saldo XMR bajo", True),
     "disk": ("Disco casi lleno", True),
     "gpu": ("GPU / minero GPU con fallos", True),
+    "rendezvous": ("Rendezvous desactivado que vuelve a responder", True),
 }
 DEFAULTS = {"events": {k: v[1] for k, v in EVENTS.items()}, "xmr_min": 1.0, "disk_pct": 90, "detail": True}
 LINK_SECS = 1800
@@ -243,6 +244,12 @@ class Avisos:
         self.outbox.append(text)
         self._flush()
         return not self.outbox
+
+    def notify(self, event, text):
+        """Aviso suelto de otra parte del panel, si ese tipo de aviso está activado."""
+        if self.settings()["events"].get(event, True):
+            return self.send(text)
+        return False
 
     def _on_event(self, r):
         t = r.get("type")

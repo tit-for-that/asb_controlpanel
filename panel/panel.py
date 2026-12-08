@@ -4317,6 +4317,38 @@ AVISOS = AV.Avisos(HERE, {
 }, port=AVISOS_PORT, service=AVISOS_SERVICE)
 
 
+# ------------------------------------------------------------- rendezvous ---
+# Estado → Rendezvous: activar/desactivar cada nodo sin reiniciar el atomic_xmr (ver rendezvous.py).
+import rendezvous as RV  # noqa: E402
+
+
+def _rendezvous_points():
+    import tomllib
+    eff = effective_config()
+    if eff:
+        return flatten(eff).get("network.rendezvous_point") or []
+    try:
+        return (tomllib.loads(CONFIG_FILE.read_text()).get("network") or {}).get("rendezvous_point") or []
+    except (OSError, ValueError):
+        return []
+
+
+RENDEZVOUS = RV.Rendezvous(CONFIG_FILE, HERE / "rendezvous-comprobaciones.json", _rendezvous_points,
+                           lambda text: AVISOS.notify("rendezvous", text))
+
+
+def rendezvous_action(data):
+    a, peer = data.get("action"), str(data.get("peer_id") or "").strip()
+    if a not in ("enable", "disable"):
+        raise EditError("Acción no válida")
+    try:
+        r = RENDEZVOUS.set_enabled(peer, a == "enable")
+    except RV.RendezvousError as e:
+        raise EditError(str(e)) from None
+    _log_change({"rendezvous_" + ("activado" if a == "enable" else "desactivado"): peer})
+    return r
+
+
 def avisos_data():
     st = AVISOS.status()
     st["service_active"] = SVC.is_active(AVISOS_SERVICE)
@@ -5334,6 +5366,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/compra": _compra_state,
             "/api/identity": identity_data,
             "/api/avisos": avisos_data,
+            "/api/rendezvous": RENDEZVOUS.state,
             "/api/ajustes": ajustes_data,
             "/api/gpu": gpu_remote_data,
             "/api/updates": lambda: updates_data(qs.get("force", ["0"])[0] == "1"),
@@ -5479,6 +5512,14 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             _btc_wake.set()     # historial BTC por Electrum
             _datos_wake.set()   # swaps
             return self._json(200, {"ok": True})
+        # Estado → Rendezvous: comprobar un nodo desactivado u ocultar su aviso no cambia nada del atomic_xmr.
+        if path == "/api/rendezvous" and data.get("action") in ("check", "dismiss"):
+            try:
+                if data["action"] == "check":
+                    return self._json(200, RENDEZVOUS.check_now(data.get("peer_id")))
+                return self._json(200, RENDEZVOUS.dismiss(data.get("peer_id")))
+            except RV.RendezvousError as e:
+                return self._json(400, {"error": str(e)})
         if path == "/api/avisos" and data.get("action") == "test":
             try:
                 return self._json(200, AVISOS.test())
@@ -5546,6 +5587,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, node_action(data))
             if path == "/api/avisos":
                 return self._json(200, avisos_action(data))
+            if path == "/api/rendezvous":
+                return self._json(200, rendezvous_action(data))
             if path == "/api/identity":
                 a = data.get("action")
                 if a == "start":
@@ -5604,6 +5647,7 @@ if __name__ == "__main__":
     threading.Thread(target=uptime_loop, daemon=True).start()
     threading.Thread(target=datos_loop, daemon=True).start()
     threading.Thread(target=PRECIOS.loop, daemon=True).start()
+    threading.Thread(target=RENDEZVOUS.loop, daemon=True).start()  # desactivados: comprobación cada hora
     # Vigilante de la compra de XMR: reanuda los swaps sin terminar (tras un reinicio o un corte), con margen al arrancar.
     threading.Thread(target=lambda: (CPX.ensure_bin(HERE), time.sleep(45), COMPRA.supervise()), daemon=True).start()
     threading.Thread(target=btc_loop, daemon=True).start()

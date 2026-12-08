@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const html = fs.readFileSync(path.join(__dirname, "../panel/index.html"), "utf8");
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1]
-  .replace(/\nload\(\);\nloadDetails\(\);\s*$/, "");
+  .replace(/\nloadRv\(\);\nload\(\);\nloadDetails\(\);\s*$/, "");
 
 test("the dashboard keeps its snapshot and schedules each poll after the previous one", async () => {
   const timers = new Map(), pending = [], rendered = [];
@@ -111,4 +111,62 @@ test("a zero XMR balance shows a fixed warning with the deposit address, gone on
   assert.equal(vm.runInContext("zeroXmrCard(d)", ctx), "");
   ctx.d = snap(0, { error: "x" });
   assert.match(vm.runInContext("zeroXmrCard(d)", ctx), /No se pudo leer la dirección XMR/);
+});
+
+test("rendezvous rows: disabled nodes are greyed with their last check, apply state and buttons", () => {
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  const A = "12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw", B = "12D3KooWMc39w7bZz4RLmJKuUiK9YkbKoEHACZWcL71XNns5dPuD";
+  const wa = `/dns4/discovery.eigenwallet.org/tcp/443/wss/p2p/${A}`, oa = `/onion3/3xl2zfur4tpebogsrgn3l7l2illzkhwi3755jplmycmn4q77nxsrl6qd:8888/p2p/${A}`;
+  const wb = `/dns4/rendezvous.atomicworld.fun/tcp/443/wss/p2p/${B}`;
+  const t = Math.floor(new Date(2026, 11, 8, 14, 5).getTime() / 1000);
+  ctx.adm = { nodes: [
+    { peer_id: A, name: "discovery.eigenwallet.org", addresses: [wa, oa], disabled: false, check: null },
+    { peer_id: B, name: "rendezvous.atomicworld.fun", addresses: [wb], disabled: true, checking: false,
+      check: { t, ok: false, results: [{ address: wb, ok: false, detail: "timed out" }], back: null } },
+  ] };
+  vm.runInContext("RVX = adm", ctx);
+  const reg = (disabledField) => ({ result: { registrations: [
+    { peer_id: A, address: wa, connection: "Connected", registration: "Registered", ...disabledField(false) },
+    { peer_id: A, address: null, connection: "Connected", registration: "Registered", ...disabledField(false) },
+    { peer_id: B, address: null, connection: "Disconnected", registration: "WillRegisterAfterDelay", ...disabledField(true) },
+  ] } });
+
+  ctx.r = reg(v => ({ disabled: v }));
+  const rv = vm.runInContext("rendezvousRows(r)", ctx);
+  assert.equal(rv.rows.length, 2);
+  assert.equal(rv.active.length, 1);
+  assert.equal(rv.ok, 1);
+  const [on, off] = rv.rows;
+  assert.equal(on.peer, A);
+  assert.equal(off.peer, B);
+  assert.equal(off.apply, "done");
+  ctx.row = off;
+  const html = vm.runInContext("rvRow(row)", ctx);
+  assert.match(html, /class="rvoff"/);
+  assert.match(html, /desactivado/);
+  assert.match(html, /última comprobación 14:05: no responde/);
+  assert.match(html, /Comprobar ahora/);
+  assert.match(html, /aplicado/);
+  assert.match(html, /data-rv="enable"/);
+  ctx.row = on;
+  assert.match(vm.runInContext("rvRow(row)", ctx), /data-rv="disable"[^>]*>Desactivar/);
+
+  // El atomic_xmr todavía no lo ha leído
+  ctx.r = reg(v => ({ disabled: false }));
+  assert.equal(vm.runInContext("rendezvousRows(r)", ctx).rows[1].apply, "pending");
+  // atomic_xmr anterior: no manda «disabled»
+  ctx.r = reg(() => ({}));
+  const old = vm.runInContext("rendezvousRows(r)", ctx).rows[1];
+  assert.equal(old.apply, "old");
+  ctx.row = old;
+  assert.match(vm.runInContext("rvRow(row)", ctx), /necesita la versión nueva del atomic_xmr/);
+
+  // Vuelve a responder: aviso arriba con «Activar»
+  assert.equal(vm.runInContext("rvBackCard()", ctx), "");
+  vm.runInContext("RVX.nodes[1].check = { ...RVX.nodes[1].check, ok: true, back: " + (t + 3600) + " }", ctx);
+  const back = vm.runInContext("rvBackCard()", ctx);
+  assert.match(back, /El rendezvous rendezvous\.atomicworld\.fun vuelve a responder; puedes activarlo/);
+  assert.match(back, /data-rv="enable"/);
+  assert.match(back, /data-rv="dismiss"/);
 });

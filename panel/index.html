@@ -93,6 +93,13 @@
                     color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
   .zerobal .badge .ico { width: 22px; height: 22px; }
   .zerobal h3 { margin: 0; font-size: 16px; } .zerobal p.sub { margin: 4px 0 8px; }
+  .rvoff td { color: var(--muted); } .rvoff .host { opacity: .75; }
+  .rvchk { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin-top: 2px; white-space: normal; } .rvold { color: var(--warn); }
+  .rvb { text-align: right; white-space: nowrap; } .btn.sm { padding: 3px 10px; font-size: 12px; }
+  .pill.none { color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+  .rvback { border-left-color: var(--ok); background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 12%, var(--card)), var(--card) 70%); }
+  .rvback .badge { color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+  .rvacts { display: flex; gap: 8px; flex-wrap: wrap; }
   .zerobal .idr { max-width: 720px; } .zerobal .idv { white-space: normal; overflow-wrap: anywhere; }
   .idg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; }
   @media (max-width: 900px) { .idg { grid-template-columns: minmax(0, 1fr); } }
@@ -256,23 +263,93 @@ function parseAddr(a) {
   return { host: p[2] || a, via: p.includes("wss") ? "WSS" : (p[3] || "").toUpperCase() };
 }
 // Agrupa las direcciones por nodo (mismo peer ID): cada nodo tiene una dirección web y otra .onion.
+// RVX (/api/rendezvous): los nodos de config.toml, cuáles están desactivados y la última comprobación de cada uno.
+const hhmm = (t) => new Date(t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
 function rendezvousRows(r) {
   const x = val(r);
-  if (x.err) return { err: x.err, rows: [] };
+  if (x.err) return { err: x.err, rows: [], active: [], ok: 0 };
   const nodes = new Map();
   ((x.v && x.v.registrations) || []).forEach(e => {
-    const peer = (String(e.address).match(/\/p2p\/([^/]+)/) || [])[1] || e.address;
+    const peer = e.peer_id || (String(e.address).match(/\/p2p\/([^/]+)/) || [])[1] || e.address;
     const n = nodes.get(peer) || { peer, entries: [] };
     n.entries.push(e); nodes.set(peer, n);
   });
+  const adm = new Map(((RVX && RVX.nodes) || []).map(n => [n.peer_id, n]));
+  adm.forEach((n, peer) => { if (!nodes.has(peer)) nodes.set(peer, { peer, entries: [] }); });
   const rows = [...nodes.values()].map(n => {
-    const a = n.entries.map(e => parseAddr(e.address));
+    const ad = adm.get(n.peer);
+    const addrs = n.entries.map(e => e.address).filter(Boolean);
+    const a = (addrs.length ? addrs : (ad ? ad.addresses : [])).map(parseAddr);
     const reg = n.entries.some(e => e.registration === "Registered"), con = n.entries.some(e => e.connection === "Connected");
-    return { name: (a.find(x => x.via !== "Tor") || a[0]).host, vias: [...new Set(a.map(x => x.via))], reg,
-             st: reg ? ["registrado", "ok"] : con ? ["conectado, sin registrar", "warn"] : ["sin conexión", "bad"],
-             title: n.entries.map(e => e.address).join("\n") };
-  }).sort((p, q) => q.reg - p.reg);
-  return { rows, ok: rows.filter(r => r.reg).length };
+    // El atomic_xmr dice si lo tiene desactivado (versión nueva); sin ese campo es una versión anterior.
+    const known = n.entries.length > 0 && n.entries.every(e => typeof e.disabled === "boolean");
+    const asbOff = known ? n.entries.some(e => e.disabled) : null;
+    const off = ad ? ad.disabled : !!asbOff;
+    return { peer: n.peer, name: ad ? ad.name : a.length ? (a.find(x => x.via !== "Tor") || a[0]).host : n.peer.slice(0, 16) + "…",
+             vias: [...new Set(a.map(x => x.via))], reg: reg && !off, off, admin: !!ad, check: ad && ad.check, checking: ad && ad.checking,
+             apply: !ad ? "" : !known ? (off ? "old" : "") : asbOff === off ? (off ? "done" : "") : "pending",
+             st: off ? ["desactivado", "none"] : reg ? ["registrado", "ok"] : con ? ["conectado, sin registrar", "warn"] : ["sin conexión", "bad"],
+             title: (addrs.length ? addrs : ad ? ad.addresses : []).join("\n") };
+  }).sort((p, q) => p.off - q.off || q.reg - p.reg);
+  const active = rows.filter(r => !r.off);
+  return { rows, active, ok: active.filter(r => r.reg).length };
+}
+function rvCheckText(r) {
+  if (r.checking) return "comprobando…";
+  const c = r.check;
+  if (!c) return "sin comprobar todavía";
+  const st = c.ok === true ? "responde" : c.ok === false ? "no responde" : "no se pudo comprobar";
+  return `última comprobación ${hhmm(c.t)}: ${st}`;
+}
+function rvCheckTitle(r) {
+  const c = r.check;
+  return c && c.results ? c.results.map(x => `${x.address}\n  ${x.ok === true ? "responde" : x.ok === false ? "no responde" : "sin comprobar"} (${x.detail})`).join("\n") : "";
+}
+function rvRow(r) {
+  const btn = !r.admin ? "" : r.off
+    ? `<button type="button" class="btn sm" data-rv="enable" data-peer="${esc(r.peer)}" data-name="${esc(r.name)}">Activar</button>`
+    : `<button type="button" class="btn sm" data-rv="disable" data-peer="${esc(r.peer)}" data-name="${esc(r.name)}">Desactivar</button>`;
+  const apply = r.apply === "done" ? '<span class="sub">aplicado</span>'
+    : r.apply === "pending" ? `<span class="sub">${r.off ? "desactivando…" : "activando…"}</span>`
+    : r.apply === "old" ? '<span class="sub rvold">necesita la versión nueva del atomic_xmr</span>' : "";
+  const sub = r.off ? `<div class="sub rvchk" title="${esc(rvCheckTitle(r))}">${esc(rvCheckText(r))}${r.checking ? "" : ` · <a href="#" data-rv="check" data-peer="${esc(r.peer)}">Comprobar ahora</a>`}</div>` : "";
+  return `<tr class="${r.off ? "rvoff" : ""}" title="${esc(r.title)}"><td class="mono host">${esc(r.name)}${sub}</td>
+    <td class="vias">${r.vias.map(v => `<span class="tag">${esc(v)}</span>`).join(" ")}</td>
+    <td><span class="pill ${r.st[1]}">${esc(r.st[0])}</span>${apply ? `<div>${apply}</div>` : ""}</td><td class="rvb">${btn}</td></tr>`;
+}
+// Aviso arriba: un rendezvous desactivado que no respondía vuelve a responder.
+function rvBackCard() {
+  const back = ((RVX && RVX.nodes) || []).filter(n => n.disabled && n.check && n.check.back);
+  return back.map(n => `<section class="card wide zerobal rvback" role="status"><span class="badge">${ico("nodes")}</span><div style="min-width:0">
+    <h3>El rendezvous ${esc(n.name)} vuelve a responder; puedes activarlo</h3>
+    <p class="sub">Lo desactivaste y no respondía. En la comprobación de las ${esc(hhmm(n.check.back))} ya contesta.</p>
+    <div class="rvacts"><button type="button" class="btn primary" data-rv="enable" data-peer="${esc(n.peer_id)}" data-name="${esc(n.name)}">Activar</button>
+      <button type="button" class="btn" data-rv="dismiss" data-peer="${esc(n.peer_id)}">Ocultar</button></div></div></section>`).join("");
+}
+async function rvAction(act, peer, name) {
+  if (act === "disable" && !confirm(`¿Desactivar el rendezvous ${name}?\n\nEl atomic_xmr deja de registrarse en él y cierra la conexión, sin reiniciarse. Se sigue comprobando cada hora y te avisamos si vuelve a responder.`)) return;
+  const body = { action: act, peer_id: peer };
+  if (act === "enable" || act === "disable") {
+    const pw = await askRpcPassword(act === "disable" ? "Para desactivar el rendezvous." : "Para activar el rendezvous.");
+    if (!pw) return;
+    body.password = pw;
+  }
+  try {
+    const r = await fetch("/api/rendezvous", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
+    if (!r.ok) { if (r.status !== 401 || !j.login) alert(j.error || "Error"); return; }
+    RVX = j;
+    rerender();
+    loadRv(4000);
+  } catch (e) { alert("No se pudo contactar con el panel"); }
+}
+// Cada 15 s (cada 4 s mientras se comprueba un nodo); el estado del atomic_xmr llega con /api/status.
+let rvTimer = null;
+async function loadRv(delay) {
+  clearTimeout(rvTimer);
+  if (delay) { rvTimer = setTimeout(loadRv, delay); return; }
+  try { RVX = await readJSON("/api/rendezvous"); rerender(); } catch (_) {}
+  rvTimer = setTimeout(loadRv, RVX && RVX.nodes.some(n => n.checking) ? 4000 : 15000);
 }
 
 const FINISHED = /done|complete|redeemed|refunded|punished|cancel|abort|withheld|mercy/i;
@@ -304,8 +381,10 @@ function health(d) {
     const tor = torInfo(val(m.onion_service_status));
     t.push({ k: "tor", icon: "onion", label: "Tor (.onion)", href: "/red", level: tor.level, value: tor.label, detail: tor.short });
     const rv = rendezvousRows(m.registration_status);
-    t.push({ k: "rv", icon: "nodes", label: "Rendezvous", href: "/red", level: rv.err ? "bad" : !rv.rows.length ? "warn" : rv.ok === rv.rows.length ? "ok" : rv.ok ? "warn" : "bad",
-             value: rv.err ? "Error" : rv.rows.length ? `${rv.ok} de ${rv.rows.length}` : "Ninguno", detail: rv.err || (rv.rows.length ? "nodos con registro" : "sin puntos de encuentro") });
+    const noff = rv.rows.length - rv.active.length;
+    t.push({ k: "rv", icon: "nodes", label: "Rendezvous", href: "/red", level: rv.err ? "bad" : !rv.active.length ? "warn" : rv.ok === rv.active.length ? "ok" : rv.ok ? "warn" : "bad",
+             value: rv.err ? "Error" : rv.active.length ? `${rv.ok} de ${rv.active.length}` : "Ninguno",
+             detail: rv.err || [rv.active.length ? "nodos con registro" : rv.rows.length ? "todos desactivados" : "sin puntos de encuentro", noff ? `${noff} desactivado${noff > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") });
   }
   const p = NODE && NODE.primary, l0 = p && p.last;
   const l = l0 && (!l0.t || l0.t >= Date.now() / 1000 - 900) ? l0 : null;   // una prueba de hace más de 15 min no vale
@@ -479,6 +558,7 @@ function render(d) {
       <code>panel/rpc-password</code> (permisos 600; o vuelve a ejecutar <code>install.sh</code>) para ver saldos, swaps y conexiones.</div></section>`;
   if (cfg) html += idCard(d);
   if (cfg) html += zeroXmrCard(d);
+  if (cfg) html += rvBackCard();
   html += hero(tiles, d);
   html += `<div class="tiles">${tiles.map(tile).join("")}</div>`;
 
@@ -502,11 +582,12 @@ function render(d) {
         ${tor.text ? `<p class="sub" style="margin:8px 0 0">${esc(tor.text)}</p>` : ""}
         ${tor.problem ? `<details data-k="tor"><summary>Detalle técnico</summary><div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(tor.problem)}</div></details>` : ""}
         <div class="foot"><a href="/red">Red →</a></div></section>
-      <section class="card"><h2>${ico("nodes")}Rendezvous${rv.rows.length ? `<span class="sub cnt">registrado en ${rv.ok} de ${rv.rows.length}</span>` : ""}</h2>
+      <section class="card"><h2>${ico("nodes")}Rendezvous${rv.active.length ? `<span class="sub cnt">registrado en ${rv.ok} de ${rv.active.length}</span>` : ""}</h2>
         ${rv.err ? `<span class="pill bad">error</span><div class="detail">${esc(rv.err)}</div>` : !rv.rows.length ? '<p class="empty">Sin nodos rendezvous.</p>'
-          : `<div class="scroll"><table><thead><tr><th>Nodo</th><th class="vias">Vías</th><th>Estado</th></tr></thead><tbody>
-            ${rv.rows.map(r => `<tr title="${esc(r.title)}"><td class="mono host">${esc(r.name)}</td><td class="vias">${r.vias.map(v => `<span class="tag">${esc(v)}</span>`).join(" ")}</td>
-              <td><span class="pill ${r.st[1]}">${esc(r.st[0])}</span></td></tr>`).join("")}</tbody></table></div>`}</section></div>`;
+          : `<div class="scroll"><table><thead><tr><th>Nodo</th><th class="vias">Vías</th><th>Estado</th><th></th></tr></thead><tbody>
+            ${rv.rows.map(rvRow).join("")}</tbody></table></div>
+            ${RVX && RVX.error ? `<div class="notice" style="margin-top:8px">${esc(RVX.error)}</div>` : ""}
+            <p class="sub" style="margin:8px 0 0">Desactivar no reinicia el atomic_xmr ni quita el nodo de config.toml. Los desactivados se comprueban cada hora.</p>`}</section></div>`;
   }
 
   const c = d.log.counts_in_window, rec = d.log.recent || [];
@@ -528,6 +609,7 @@ function render(d) {
   drawPrices();
 }
 
+let RVX = null;   // /api/rendezvous
 let RANGE = "24h", PRICES = null, NODE = null, LASTD = null, EUR = {}, STALE = null, PRICES_MSG = "Cargando gráfico…";
 let pricesLoading = false;
 const rerender = () => { if (LASTD) render(LASTD); };
@@ -592,6 +674,8 @@ async function loadDetails() {
 }
 
 document.addEventListener("click", (e) => {
+  const rvb = e.target.closest && e.target.closest("[data-rv]");
+  if (rvb) { e.preventDefault(); rvAction(rvb.dataset.rv, rvb.dataset.peer, rvb.dataset.name || ""); return; }
   const cp = e.target.closest && e.target.closest("[data-copy]");
   if (cp) {
     const text = cp.dataset.copy, done = () => { cp.classList.add("done"); cp.innerHTML = ico("check"); setTimeout(() => { cp.classList.remove("done"); cp.innerHTML = ico("copy"); }, 1500); };
@@ -641,6 +725,7 @@ async function load() {
   }
 }
 
+loadRv();
 load();
 loadDetails();
 </script>

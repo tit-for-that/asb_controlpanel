@@ -199,6 +199,14 @@ En Linux, vuelve a ejecutar `install.sh` al actualizar una instalación anterior
 
 Cuenta las conexiones de clientes que entraron por el .onion en la última hora y las que se quedaron a medias (rendezvous fallidos y «Incoming connection failed»). También muestra el **ping con los clientes** (mediana de los últimos 10 minutos, sacada de `tracing-libp2p*.log`). Lo normal es menos de 1 s. A partir de 3 s la tarjeta pasa a «Accesible · lento», porque la app de los clientes corta la conexión a los 10 s. Si además la carga de la CPU supera el número de núcleos, lo dice: casi siempre es un minado o una sincronización de cartera Monero.
 
+## Tarjeta «Rendezvous»
+
+Cada nodo rendezvous (sus direcciones web y .onion, con el mismo peer ID) tiene un botón **Desactivar** o **Activar**. Pide la contraseña de asb-controller igual que los demás cambios de configuración (salvo que esté desactivada en Panel para las acciones normales).
+
+- **Desactivar** no reinicia el atomic_xmr ni quita el nodo de `config.toml`. El panel escribe `rendezvous-desactivados.json` junto a `config.toml` y el atomic_xmr lo lee cada 10 s: deja de registrarse en ese nodo, se da de baja y cierra la conexión. Cuando el atomic_xmr confirma el cambio, la fila dice «aplicado». Si el atomic_xmr instalado es anterior, dice «necesita la versión nueva del atomic_xmr» y el cambio se aplica al actualizarlo.
+- **Activar** lo vuelve a llamar y a registrar al momento.
+- Los desactivados se comprueban desde el panel al desactivarlos y luego cada hora (o con **Comprobar ahora**), sin que el atomic_xmr se registre: las direcciones `/wss` con conexión TLS y saludo WebSocket, las `.onion` por el Tor del panel. No es una prueba completa del protocolo libp2p, pero basta para saber si el nodo contesta. Si un nodo que no respondía vuelve a responder, sale un aviso arriba en Estado y otro por SimpleX (tipo de aviso «Rendezvous desactivado que vuelve a responder»): se reactiva a mano.
+
 ## Altura de inicio de las carteras Monero minadas
 
 Hasta esta versión, las carteras Monero minadas se guardaban con la altura buena en `keys.json`, pero sus archivos de wallet quedaban con **altura 0**. monero-wallet-cli sin conexión pregunta «Still apply restore height?» cuando la altura es reciente, y al no recibir respuesta la ponía a 0. Esas carteras revisan la cadena entera desde 2014: horas de CPU que frenan el Tor del atomic_xmr. En **Identidad** salen con la etiqueta «revisar altura» y el botón **Corregir altura**, que rehace sus archivos con la altura guardada y corta la sincronización que estaba en curso. Las carteras nuevas ya se crean bien.

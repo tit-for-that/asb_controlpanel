@@ -1,0 +1,286 @@
+"""Rendezvous: activar o desactivar cada punto de encuentro sin reiniciar el atomic_xmr.
+
+- config.toml (network.rendezvous_point) sigue teniendo todos los puntos: desactivar no es quitar.
+  Cada nodo suele tener dos direcciones (web /wss y .onion) con el mismo peer ID: se desactiva el nodo
+  entero, por peer ID.
+- La lista de desactivados va en rendezvous-desactivados.json, junto a config.toml:
+  {"disabled": ["12D3Koo…", …]}. El atomic_xmr la vuelve a leer cada 10 s: deja de registrarse en esos
+  nodos, se da de baja (Unregister) y cierra la conexión; al reactivar uno, lo llama y se registra otra vez.
+- Los desactivados se comprueban desde el panel (sin el atomic_xmr, así no se registra) al desactivarlos y
+  luego cada hora: /wss y /ws por conexión directa con saludo TLS + WebSocket (como el atomic_xmr), /tcp con
+  nombre y .onion por el Tor del panel (SOCKS, igual que los precios), /ip4|/ip6 /tcp por TCP directo.
+  No es una prueba libp2p completa (Noise, Yamux, protocolo rendezvous): basta para saber si el nodo
+  vuelve a contestar. Cuando un nodo pasa de no responder a responder, se avisa una vez (panel y SimpleX).
+"""
+import base64
+import json
+import os
+import socket
+import ssl
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import precios as PR
+
+FILE_NAME = "rendezvous-desactivados.json"
+CHECK_EVERY = 3600       # los desactivados, cada hora
+DIRECT_TIMEOUT = 20
+TOR_TIMEOUT = 60
+UA = "Mozilla/5.0"
+
+
+class RendezvousError(Exception):
+    pass
+
+
+def peer_of(address):
+    p = str(address).split("/")
+    return p[p.index("p2p") + 1] if "p2p" in p and p.index("p2p") + 1 < len(p) else None
+
+
+def label_of(addresses):
+    """Nombre para mostrar: el host de la dirección web (si no, el .onion acortado)."""
+    for a in addresses:
+        p = a.split("/")
+        if len(p) > 2 and p[1] in ("dns", "dns4", "dns6", "ip4", "ip6"):
+            return p[2]
+    for a in addresses:
+        p = a.split("/")
+        if len(p) > 2 and p[1] == "onion3":
+            h = p[2].split(":")[0]
+            return h[:10] + "…" + h[-6:] + ".onion"
+    return addresses[0] if addresses else "?"
+
+
+def parse_target(address):
+    """multiaddr → (host, puerto, modo) con modo en direct-tcp, tor-tcp, ws, wss, onion."""
+    p = str(address).strip("/").split("/")
+    if len(p) >= 2 and p[0] == "onion3":
+        host, _, port = p[1].partition(":")
+        if not port.isdigit():
+            raise RendezvousError(f"Dirección .onion sin puerto: {address}")
+        return host + ".onion", int(port), "onion"
+    if len(p) >= 4 and p[0] in ("dns", "dns4", "dns6", "ip4", "ip6") and p[2] == "tcp" and p[3].isdigit():
+        host, port, rest = p[1], int(p[3]), p[4:]
+        if rest[:1] == ["wss"] or rest[:2] == ["tls", "ws"]:
+            return host, port, "wss"
+        if rest[:1] == ["ws"]:
+            return host, port, "ws"
+        # Sin WebSocket el atomic_xmr llama por Tor a los nombres (AddressConversion::DnsOnly) y directo a las IP
+        return host, port, "tor-tcp" if p[0].startswith("dns") else "direct-tcp"
+    raise RendezvousError(f"Tipo de dirección no soportado: {address}")
+
+
+def ws_handshake(sock, host):
+    key = base64.b64encode(os.urandom(16)).decode()
+    sock.sendall((f"GET / HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                  f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nUser-Agent: {UA}\r\n\r\n").encode())
+    buf = b""
+    while b"\r\n" not in buf and len(buf) < 4096:
+        c = sock.recv(1024)
+        if not c:
+            break
+        buf += c
+    line = buf.split(b"\r\n", 1)[0].decode(errors="replace")
+    if not line.startswith("HTTP/1.1 101"):
+        raise RendezvousError(f"el servidor no acepta WebSocket ({line[:60] or 'sin respuesta'})")
+
+
+def probe(address, proxy):
+    """Comprueba una dirección. Devuelve (ok, detalle)."""
+    host, port, mode = parse_target(address)
+    if mode in ("onion", "tor-tcp") and not (proxy and PR.tor_up(proxy)):
+        return None, "Tor del panel no disponible"
+    t0 = time.monotonic()
+    try:
+        if mode in ("onion", "tor-tcp"):
+            sock = PR.socks5_connect(proxy, host, port, timeout=TOR_TIMEOUT)
+        else:
+            sock = socket.create_connection((host, port), timeout=DIRECT_TIMEOUT)
+        try:
+            if mode == "wss":
+                sock = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
+            if mode in ("ws", "wss"):
+                ws_handshake(sock, host)
+        finally:
+            sock.close()
+    except (OSError, PR.FetchError, RendezvousError) as e:
+        return False, str(e) or e.__class__.__name__
+    return True, f"{int((time.monotonic() - t0) * 1000)} ms"
+
+
+class Rendezvous:
+    def __init__(self, config_file, state_file, points, notify, proxy=PR.tor_proxy, probe=probe, clock=time.time):
+        self.file = Path(config_file).with_name(FILE_NAME)
+        self.state_file = Path(state_file)
+        self.points_src = points      # () -> lista de multiaddrs de config.toml
+        self.notify = notify          # (texto) -> None: SimpleX
+        self.proxy, self.probe, self.clock = proxy, probe, clock
+        self.lock = threading.RLock()
+        self.running = set()
+        self.checks = self._load()
+
+    # ------------------------------------------------------------------ persistencia
+    def _load(self):
+        try:
+            v = json.loads(self.state_file.read_text())
+            return v if isinstance(v, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save(self):
+        with self.lock:
+            data = json.dumps(self.checks)
+        tmp = self.state_file.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(data)
+        os.replace(tmp, self.state_file)
+
+    def nodes(self):
+        """{peer_id: [direcciones]} en el orden de config.toml."""
+        out = {}
+        for a in self.points_src() or []:
+            peer = peer_of(a)
+            if peer:
+                out.setdefault(peer, []).append(str(a))
+        return out
+
+    def disabled(self):
+        try:
+            data = json.loads(self.file.read_text())
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError) as e:
+            raise RendezvousError(f"No se pudo leer {self.file.name}: {e}") from None
+        lst = data.get("disabled") if isinstance(data, dict) else None
+        if not isinstance(lst, list):
+            raise RendezvousError(f"{self.file.name} no tiene la lista «disabled»")
+        return [str(p) for p in lst]
+
+    def _write_disabled(self, peers):
+        tmp = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", dir=self.file.parent, delete=False) as f:
+                tmp = f.name
+                json.dump({"disabled": sorted(peers)}, f)
+            os.replace(tmp, self.file)
+        finally:
+            if tmp and os.path.exists(tmp):
+                os.unlink(tmp)
+
+    # ------------------------------------------------------------------ acciones
+    def set_enabled(self, peer, enabled):
+        peer = str(peer or "").strip()
+        nodes = self.nodes()
+        if peer not in nodes:
+            raise RendezvousError("Ese nodo no está en network.rendezvous_point de config.toml")
+        with self.lock:
+            cur = set(self.disabled())
+            new = cur - {peer} if enabled else cur | {peer}
+            if new != cur:
+                self._write_disabled(new)
+            if enabled:
+                self.checks.pop(peer, None)
+        self._save()
+        if not enabled:
+            self.check_async(peer)
+        return self.state()
+
+    def dismiss(self, peer):
+        with self.lock:
+            c = self.checks.get(str(peer))
+            if c:
+                c["back"] = None
+        self._save()
+        return self.state()
+
+    def check(self, peer):
+        addresses = self.nodes().get(peer) or []
+        results = []
+        for a in addresses:
+            try:
+                ok, detail = self.probe(a, self.proxy() if callable(self.proxy) else self.proxy)
+            except RendezvousError as e:
+                ok, detail = None, str(e)
+            results.append({"address": a, "ok": ok, "detail": detail})
+        oks = [r["ok"] for r in results]
+        ok = True if True in oks else False if False in oks else None
+        name = label_of(addresses)
+        with self.lock:
+            if peer not in self.disabled():  # se reactivó mientras se comprobaba
+                return None
+            prev = self.checks.get(peer) or {}
+            back = prev.get("back")
+            notify = ok is True and prev.get("ok") is False
+            if notify:
+                back = int(self.clock())
+            elif ok is False:
+                back = None
+            self.checks[peer] = {"t": int(self.clock()), "ok": ok, "results": results, "back": back}
+        self._save()
+        if notify:
+            try:
+                self.notify(f"🟢 El rendezvous {name} vuelve a responder; puedes activarlo en Estado → Rendezvous")
+            except Exception as e:  # noqa: BLE001
+                print("rendezvous: no se pudo avisar:", e, flush=True)
+        return self.checks[peer]
+
+    def check_async(self, peer):
+        with self.lock:
+            if peer in self.running:
+                return False
+            self.running.add(peer)
+
+        def run():
+            try:
+                self.check(peer)
+            except Exception as e:  # noqa: BLE001
+                print("rendezvous: error al comprobar", peer, e, flush=True)
+            finally:
+                with self.lock:
+                    self.running.discard(peer)
+        threading.Thread(target=run, daemon=True).start()
+        return True
+
+    def check_now(self, peer):
+        peer = str(peer or "").strip()
+        if peer not in self.nodes():
+            raise RendezvousError("Ese nodo no está en network.rendezvous_point de config.toml")
+        if peer not in self.disabled():
+            raise RendezvousError("Solo se comprueban desde el panel los nodos desactivados")
+        self.check_async(peer)
+        return self.state()
+
+    def due(self):
+        """Desactivados sin comprobar en la última hora."""
+        try:
+            dis = self.disabled()
+        except RendezvousError:
+            return []
+        now = self.clock()
+        nodes = self.nodes()
+        return [p for p in dis if p in nodes and now - (self.checks.get(p) or {}).get("t", 0) >= CHECK_EVERY]
+
+    def loop(self):
+        time.sleep(30)
+        while True:
+            for peer in self.due():
+                self.check_async(peer)
+            time.sleep(60)
+
+    def state(self):
+        out = {"file": self.file.name, "check_every": CHECK_EVERY, "nodes": []}
+        try:
+            dis = set(self.disabled())
+        except RendezvousError as e:
+            dis, out["error"] = set(), str(e)
+        with self.lock:
+            for peer, addresses in self.nodes().items():
+                c = self.checks.get(peer) if peer in dis else None
+                out["nodes"].append({"peer_id": peer, "name": label_of(addresses), "addresses": addresses,
+                                     "disabled": peer in dis, "checking": peer in self.running,
+                                     "check": {k: c.get(k) for k in ("t", "ok", "results", "back")} if c else None})
+        return out
