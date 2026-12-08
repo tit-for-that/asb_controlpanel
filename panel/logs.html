@@ -15,6 +15,8 @@
   .log .f { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 3px; }
   .log .hint { margin-top: 4px; font-size: 13px; border-left: 3px solid var(--warn); padding-left: 8px; }
   .lvl-INFO { color: var(--s1); font-weight: 600; } .lvl-DEBUG, .lvl-TRACE { color: var(--muted); font-weight: 600; }
+  .log .rep { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; white-space: nowrap;
+              color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
   mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 2px; }
 </style>
 </head>
@@ -45,6 +47,10 @@ const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const hl = (text, q) => { const t = esc(text); if (!q) return t; const qq = esc(q).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); return t.replace(new RegExp(qq, "gi"), m => `<mark>${m}</mark>`); };
 let timer = null;
+// Aviso repetido (mismo mensaje y campos, solo cambia la hora): una fila con «×N, última HH:MM».
+const hhmm = (ts) => new Date(ts).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+const rep = (e) => e.count > 1
+  ? ` <span class="rep" title="${esc(`${e.count} veces, desde ${new Date(e.first).toLocaleString("es-ES")} hasta ${new Date(e.timestamp).toLocaleString("es-ES")}`)}">×${e.count}, última ${esc(hhmm(e.timestamp))}</span>` : "";
 
 async function load() {
   const levels = [...document.querySelectorAll('.bar input[type=checkbox][value]:checked')].map(c => c.value);
@@ -55,12 +61,13 @@ async function load() {
     const rows = d.entries.map(e => {
       const f = Object.entries(e.fields || {}).map(([k, v]) => `${k}=${v}`).join("\n");
       return `<tr><td class="t">${esc(new Date(e.timestamp).toLocaleString("es-ES"))}</td><td class="lvl-${esc(e.level)}">${esc(e.level)}</td>
-        <td>${hl(e.message, q)}${e.hint ? `<div class="hint">${esc(e.hint)}</div>` : ""}${f ? `<div class="f">${hl(f, q)}</div>` : ""}</td></tr>`;
+        <td>${hl(e.message, q)}${rep(e)}${e.hint ? `<div class="hint">${esc(e.hint)}</div>` : ""}${f ? `<div class="f">${hl(f, q)}</div>` : ""}</td></tr>`;
     }).join("");
     $("#out").innerHTML = d.entries.length
       ? `<div class="scroll"><table class="log"><thead><tr><th>Hora</th><th>Nivel</th><th>Mensaje</th></tr></thead><tbody>${rows}</tbody></table></div>`
       : '<p class="empty">Nada con esos filtros en la parte reciente del log.</p>';
-    $("#meta").textContent = `${d.entries.length} entradas (más recientes primero) · ${d.file} · actualizado ${new Date().toLocaleTimeString("es-ES")} · las credenciales se ocultan`;
+    const reps = d.entries.reduce((n, e) => n + (e.count > 1 ? e.count - 1 : 0), 0);
+    $("#meta").textContent = `${d.entries.length} entradas (más recientes primero)${reps ? ` · ${reps} repeticiones agrupadas` : ""} · ${d.file} · actualizado ${new Date().toLocaleTimeString("es-ES")} · las credenciales se ocultan`;
   } catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
 }
 

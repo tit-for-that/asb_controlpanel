@@ -668,6 +668,10 @@ FEE_PROPOSAL_RE = re.compile(r"Proposed swap fee rate (\d+) sat/kvB is outside l
 
 def log_hint(text):
     """Explicación en castellano de avisos del log que se repiten y tienen arreglo conocido (o None)."""
+    if "reserve proof" in (text or "") and "Zero balance" in text:
+        return ("La wallet XMR del atomic_xmr está vacía, así que no puede generar la prueba de reserva ni ofrecer swaps. "
+                "Deposita XMR en su dirección (Estado o Wallets). Las versiones anteriores a la v1.0.31 lo repetían en "
+                "cada cotización; desde la v1.0.31 se avisa una sola vez.")
     m = FEE_PROPOSAL_RE.search(text or "")
     if not m:
         return None
@@ -716,9 +720,24 @@ def log_summary():
     return {
         "last_quote": last_quote,
         "quote_history": quotes[-120:],
-        "recent": events[-25:][::-1],
+        "recent": collapse_repeats(events[::-1])[:25],
         "counts_in_window": counts,
     }
+
+
+def collapse_repeats(events):
+    """Junta los avisos iguales (mismo nivel, mensaje y detalle; solo cambia la hora) en uno, con «count» y la
+    hora de la primera vez en «first». events va de más reciente a más antiguo; cada grupo queda donde su último."""
+    out, seen = [], {}
+    for e in events:
+        key = (e["level"], e["message"], e.get("detail", ""))
+        if key in seen:
+            seen[key]["count"] += 1
+            seen[key]["first"] = e["timestamp"]
+            continue
+        seen[key] = {**e, "count": 1, "first": e["timestamp"]}
+        out.append(seen[key])
+    return out
 
 
 def _quote_reason(err):
@@ -2514,7 +2533,7 @@ def logs_data(qs):
         limit = max(10, min(int(qs.get("limit", ["300"])[0]), 2000))
     except ValueError:
         limit = 300
-    out = []
+    out, seen = [], {}
     for line in reversed(tail_lines(LOG_FILE, 4_000_000)):
         try:
             j = json.loads(line)
@@ -2529,12 +2548,20 @@ def logs_data(qs):
         blob = scrub(msg + " " + json.dumps(extra, ensure_ascii=False))
         if text and text not in blob.lower():
             continue
-        out.append({"timestamp": j.get("timestamp"), "level": lvl, "message": scrub(msg),
-                    "fields": {k: scrub(str(v))[:800] for k, v in extra.items()},
-                    "hint": log_hint(blob),
-                    "target": j.get("target") or j.get("filename", "")})
+        fields = {k: scrub(str(v))[:800] for k, v in extra.items()}
+        key = (lvl, scrub(msg), json.dumps(fields, sort_keys=True, ensure_ascii=False))
+        if key in seen:
+            # Un aviso que se repite (mismo nivel, mensaje y campos; solo cambia la hora) va en una sola fila.
+            e = seen[key]
+            e["count"] += 1
+            e["first"] = j.get("timestamp")
+            continue
         if len(out) >= limit:
-            break
+            continue  # sigue contando las repeticiones de las filas ya listadas, pero no añade más
+        e = {"timestamp": j.get("timestamp"), "first": j.get("timestamp"), "count": 1, "level": lvl, "message": scrub(msg),
+             "fields": fields, "hint": log_hint(blob), "target": j.get("target") or j.get("filename", "")}
+        seen[key] = e
+        out.append(e)
     return {"entries": out, "file": str(LOG_FILE)}
 
 

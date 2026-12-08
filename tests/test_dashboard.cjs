@@ -95,3 +95,20 @@ test("the quote card shows the live quote, the wallet balance and how old the lo
   assert.match(fromLog, /Sin XMR disponible/);
   assert.doesNotMatch(fromLog, /Saldo wallet|pill warn/);
 });
+
+test("a zero XMR balance shows a fixed warning with the deposit address, gone once there is balance", () => {
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  const addr = "4AdUndXHHZ6cfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2684Rge";
+  const snap = (balance, address = { result: { address: addr } }) => ({ rpc: { methods: { monero_balance: { result: { balance, unlocked_balance: balance } }, monero_address: address } } });
+  ctx.d = snap(0);
+  const html = vm.runInContext("zeroXmrCard(d)", ctx);
+  assert.match(html, /Saldo XMR a 0: el atomic_xmr no puede ofrecer swaps hasta que recibas XMR/);
+  assert.match(html, new RegExp(`data-copy="${addr}"`));
+  ctx.d = snap(1);
+  assert.equal(vm.runInContext("zeroXmrCard(d)", ctx), "");
+  ctx.d = { rpc: { methods: { monero_balance: { error: "sin respuesta" } } } };
+  assert.equal(vm.runInContext("zeroXmrCard(d)", ctx), "");
+  ctx.d = snap(0, { error: "x" });
+  assert.match(vm.runInContext("zeroXmrCard(d)", ctx), /No se pudo leer la dirección XMR/);
+});

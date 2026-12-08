@@ -84,6 +84,16 @@
   @media (max-width: 860px) { .duo, .duo.rev { grid-template-columns: 1fr; } }
   /* Identidad compacta */
   .idcard { padding: 10px 14px; }
+  .logl .rep { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; white-space: nowrap;
+               color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+  /* Aviso fijo de saldo XMR a 0 */
+  .zerobal { display: flex; gap: 14px; align-items: flex-start; border-left: 4px solid var(--warn);
+             background: linear-gradient(90deg, color-mix(in srgb, var(--warn) 12%, var(--card)), var(--card) 70%); }
+  .zerobal .badge { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none;
+                    color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+  .zerobal .badge .ico { width: 22px; height: 22px; }
+  .zerobal h3 { margin: 0; font-size: 16px; } .zerobal p.sub { margin: 4px 0 8px; }
+  .zerobal .idr { max-width: 720px; } .zerobal .idv { white-space: normal; overflow-wrap: anywhere; }
   .idg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; }
   @media (max-width: 900px) { .idg { grid-template-columns: minmax(0, 1fr); } }
   .idr { display: grid; grid-template-columns: 84px minmax(0, 1fr) 28px; align-items: center; gap: 8px; min-height: 30px; }
@@ -419,6 +429,21 @@ function xmrCard(r) {
     <div class="grow"></div><div class="foot"><span>${unl != null && pct === 100 ? "todo desbloqueado" : "wallet del atomic_xmr"}</span><a href="/wallets">Wallets →</a></div></section>`;
 }
 
+// Aviso fijo mientras el saldo XMR (total, el que da el propio atomic_xmr) es 0; desaparece en cuanto hay saldo.
+function zeroXmrCard(d) {
+  const m = (d.rpc && d.rpc.methods) || {}, b = balOf(m.monero_balance);
+  if (b.err || !isFinite(b.bal) || b.bal !== 0) return "";
+  const addr = val(m.monero_address);
+  const xmr = addr.err ? null : String(addr.v && addr.v.address || (typeof addr.v === "string" ? addr.v : "")) || null;
+  return `<section class="card wide zerobal" role="alert"><span class="badge">${ico("alert")}</span><div style="min-width:0">
+    <h3>Saldo XMR a 0: el atomic_xmr no puede ofrecer swaps hasta que recibas XMR</h3>
+    <p class="sub">Envía Monero a la dirección del atomic_xmr. Se puede usar en cuanto se desbloquee (unos 20 min, 10 confirmaciones); este aviso desaparece al llegar el depósito.</p>
+    ${xmr ? `<div class="idr"><span class="idl">${COIN.xmr}Depósito</span><span class="idv mono" title="${esc(xmr)}">${esc(xmr)}</span>
+      <button type="button" class="idc" data-copy="${esc(xmr)}" title="Copiar dirección XMR del atomic_xmr" aria-label="Copiar dirección XMR del atomic_xmr">${ico("copy")}</button></div>`
+      : `<p class="sub">No se pudo leer la dirección XMR${addr.err ? ": " + esc(addr.err) : ""}. Está en Wallets.</p>`}
+  </div></section>`;
+}
+
 // ---- Identidad: arriba del todo, una tarjeta compacta ----
 function idRow(icon, label, value, opts = {}) {
   const lab = `<span class="idl" title="${esc(opts.full || label)}">${icon.startsWith("<svg") ? icon : ico(icon)}${esc(label)}</span>`;
@@ -453,6 +478,7 @@ function render(d) {
   if (!cfg) html += `<section class="card wide"><div class="notice" style="margin:0"><b>RPC sin configurar.</b> Guarda la contraseña de <code>asb-controller</code> en
       <code>panel/rpc-password</code> (permisos 600; o vuelve a ejecutar <code>install.sh</code>) para ver saldos, swaps y conexiones.</div></section>`;
   if (cfg) html += idCard(d);
+  if (cfg) html += zeroXmrCard(d);
   html += hero(tiles, d);
   html += `<div class="tiles">${tiles.map(tile).join("")}</div>`;
 
@@ -487,7 +513,7 @@ function render(d) {
   html += `<div class="sec">Log</div><section class="card wide"><h2>${ico("alert")}Avisos recientes del log
       <span class="cnt"><span class="pill warn">${c.WARN} WARN</span><span class="pill bad">${c.ERROR} ERROR</span></span></h2>
     ${rec.length ? `<ul class="logl">${rec.slice(0, 8).map(e => `<li><span class="${esc(e.level)}">${ico(e.level === "ERROR" ? "xcirc" : "alert")}</span>
-        <div style="min-width:0">${esc(e.message)}${e.hint ? `<div class="hint">${esc(e.hint)}</div>` : ""}${e.detail ? `<div class="detail">${esc(e.detail)}</div>` : ""}</div>
+        <div style="min-width:0">${esc(e.message)}${e.count > 1 ? ` <span class="rep" title="${esc(`${e.count} veces desde ${fmtTime(e.first)}`)}">×${e.count}, última ${esc(new Date(e.timestamp).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }))}</span>` : ""}${e.hint ? `<div class="hint">${esc(e.hint)}</div>` : ""}${e.detail ? `<div class="detail">${esc(e.detail)}</div>` : ""}</div>
         <time datetime="${esc(e.timestamp)}" title="${esc(fmtTime(e.timestamp))}">${esc(agoTs(e.timestamp) || fmtTime(e.timestamp))}</time></li>`).join("")}</ul>
       <div class="foot"><span>en la parte final del log</span><a href="/logs">Ver todos en Logs →</a></div>`
       : `<p class="empty">${ico("check")} Sin avisos.</p>`}</section>`;
