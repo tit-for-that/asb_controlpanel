@@ -56,6 +56,49 @@ class ReleaseUpdateTest(unittest.TestCase):
             panel.request_update("v1.0.10")
             self.assertFalse(panel.updates_data()["can_update"])
 
+    def _job(self, status, installed="v1.0.7"):
+        (self.root / "deploy/VERSION").write_text(installed)
+        status_file = self.tmp / "status.json"
+        status_file.write_text(json.dumps(status))
+        os.utime(self.tmp / "request", (1, 1))  # la solicitud es anterior: no está «en cola»
+        return panel.updates_data()
+
+    def test_old_done_is_hidden_when_another_update_is_pending(self):
+        d = self._job({"tag": "v1.0.7", "phase": "done", "message": "Actualización instalada."})
+        self.assertTrue(d["update_available"])
+        self.assertEqual(d["job"], {})
+
+    def test_done_for_another_version_is_hidden(self):
+        d = self._job({"tag": "v1.0.9", "phase": "done", "message": "Actualización instalada."}, "v1.0.10")
+        self.assertFalse(d["update_available"])
+        self.assertEqual(d["job"], {})
+
+    def test_done_matching_installed_names_the_version(self):
+        d = self._job({"tag": "v1.0.10", "phase": "done", "message": "Actualización instalada."}, "v1.0.10")
+        self.assertEqual(d["job"]["phase"], "done")
+        self.assertEqual(d["job"]["message"], "Actualización a v1.0.10 instalada.")
+
+    def test_error_about_an_older_target_is_hidden(self):
+        d = self._job({"tag": "v1.0.8", "phase": "error", "message": "falló"})
+        self.assertEqual(d["job"], {})
+
+    def test_error_about_the_offered_version_is_shown(self):
+        d = self._job({"tag": "v1.0.10", "phase": "error", "message": "falló"})
+        self.assertEqual(d["job"], {"tag": "v1.0.10", "phase": "error", "message": "falló"})
+
+    def test_running_phases_are_untouched(self):
+        for phase in ("downloading", "applying"):
+            d = self._job({"tag": "v1.0.8", "phase": phase, "message": "…"})
+            self.assertEqual(d["job"]["phase"], phase)
+            self.assertFalse(d["can_update"])
+        os.utime(self.tmp / "status.json", (1, 1))
+        d = panel.updates_data()
+        self.assertEqual(d["job"]["phase"], "error")
+        self.assertIn("interrumpió", d["job"]["message"])
+        (self.tmp / "request").write_text("v1.0.10\n")
+        os.utime(self.tmp / "request", None)
+        self.assertEqual(panel.updates_data()["job"]["phase"], "queued")
+
     def test_apply_and_rollback(self):
         with patch.object(worker, "check_swaps"), patch("time.sleep"), patch("subprocess.run") as run:
             run.return_value = Mock(returncode=0, stdout="panel RUNNING\nasb RUNNING")

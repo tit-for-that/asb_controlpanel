@@ -4299,6 +4299,16 @@ def updates_data(force=False):
             job = {"phase": "error", "message": "La actualización se interrumpió. Vuelve a comprobar la versión."}
     except (OSError, ValueError):
         pass
+    if not isinstance(job, dict):
+        job = {}
+    # status.json guarda la última ejecución para siempre: no mostrar un resultado que ya no viene al caso
+    if job.get("phase") == "done":
+        if newer or not current or ver_tuple(job.get("tag")) != current:
+            job = {}
+        else:
+            job = {**job, "message": f"Actualización a {job['tag']} instalada."}
+    elif job.get("phase") == "error" and job.get("tag") and latest.get("tag") and job["tag"] != latest["tag"]:
+        job = {}   # un error de una versión anterior a la que se ofrece ahora
     if request.exists():
         last = request.stat().st_mtime
         status_file = UPDATE_STATE / "status.json"
