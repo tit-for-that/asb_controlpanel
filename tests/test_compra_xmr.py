@@ -589,16 +589,14 @@ class CompraTest(unittest.TestCase):
 
 
 class PasswordTest(unittest.TestCase):
-    def test_free_actions_never_ask_for_the_password(self):
-        from unittest.mock import patch
+    def test_only_spending_actions_ask_for_the_panel_password(self):
         import panel as app
-        for on in (True, False):
-            with self.subTest(asb_password=on), patch.object(app.PS, "get", return_value={"asb_password": on}):
-                for a in ("buscar", "parar", "nueva_direccion", "elegir_direccion", "saldos", "saldo"):
-                    self.assertFalse(app.needs_asb_password("/api/compra", {"action": a}), a)
-                for a in ("compra", "retirar", "reanudar", "reembolso", "detener", "ajustes", None):
-                    self.assertTrue(app.needs_asb_password("/api/compra", {"action": a}), a)
-                self.assertTrue(app.needs_asb_password("/api/withdraw", {"action": "send"}))
+        for a in ("buscar", "parar", "nueva_direccion", "elegir_direccion", "saldos", "saldo",
+                  "reanudar", "reembolso", "detener", "ajustes", None):
+            self.assertFalse(app.needs_panel_password("/api/compra", {"action": a}), a)
+        for a in ("compra", "retirar"):
+            self.assertTrue(app.needs_panel_password("/api/compra", {"action": a}), a)
+        self.assertTrue(app.needs_panel_password("/api/withdraw", {"action": "send"}))
 
 
 class BinTest(unittest.TestCase):

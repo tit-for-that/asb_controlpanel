@@ -505,7 +505,7 @@ $("#v-info").addEventListener("click", async (e) => {
 
 // ------------------------------------------------------------------- Nym ---
 // Cliente NymVPN para todo el servidor. Estado cada 8 s mientras la pestaña está a la vista; cuenta y
-// dispositivos al abrirla y tras cada cambio. Ninguna acción pide la contraseña de asb-controller.
+// dispositivos al abrirla y tras cada cambio. Ninguna acción pide contraseña: basta con la sesión del panel.
 let NS = null, ND = null, NA = null, NG = null, NF = null, nymErr = "", nymMsg = null, nymBusy = "", nymTimer = null, ngMode = null;
 const region = (() => { try { const d = new Intl.DisplayNames(["es"], { type: "region" }); return (c) => { try { return d.of(c); } catch (_) { return c; } }; } catch (_) { return (c) => c; } })();
 const NSTATE = { connected: ["ok", "Conectado"], connecting: ["warn", "Conectando"], disconnecting: ["warn", "Desconectando"],

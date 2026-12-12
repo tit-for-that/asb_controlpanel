@@ -6,7 +6,7 @@ también la propia página). Contiene todo lo necesario para dejarlo tal como es
   asb-backup/manifest.json        qué hay, de dónde salió y la suma sha256 de cada archivo
   asb-backup/asb/home/            archivos pequeños de la carpeta del ASB (config.toml, rpc-auth…)
   asb-backup/asb/data/            seed.pem, base de datos de swaps, wallet BTC, wallet Monero y claves del .onion
-  asb-backup/asb/rpc-auth         el verificador de la contraseña de asb-controller, si está fuera de la carpeta del ASB
+  asb-backup/asb/rpc-auth         el verificador de la contraseña interna del RPC (asb-controller), si está fuera de la carpeta del ASB
   asb-backup/panel/               contraseñas, ajustes, libreta, avisos, nodo, minados, certificados, historial…
   asb-backup/wallets/             la colección de carteras minadas (con sus claves)
   asb-backup/simplex/             el bot de SimpleX (así no hay que volver a vincular el móvil)

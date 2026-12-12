@@ -138,7 +138,7 @@ function destBox(extAddr, err, canEdit) {
   const mode = destMode ?? (extAddr ? "ext" : "int");
   const now = extAddr
     ? `<div class="copyrow"><div class="addr mono">${esc(extAddr)}</div>${copyBtn(extAddr)}</div><div class="hint">Ahora: <b>dirección externa</b>. El BTC cobrado va directamente ahí.</div>`
-    : `<div class="addr">Esta wallet interna</div><div class="hint">Ahora: <b>wallet interna</b>. El BTC cobrado se queda en la VM. Para sacarlo: <code>asb-controller withdraw-btc</code>.</div>`;
+    : `<div class="addr">Esta wallet interna</div><div class="hint">Ahora: <b>wallet interna</b>. El BTC cobrado se queda en la VM. Para sacarlo: «Retirar» más abajo (si las retiradas están activadas).</div>`;
   if (!canEdit) return now;
   return `${now}
   <div class="dest" id="dest">
@@ -149,7 +149,6 @@ function destBox(extAddr, err, canEdit) {
       <span><b>Dirección externa</b><span class="sub">El BTC va directo a tu monedero (recomendado: una dirección nueva sin usar).</span></span></label>
     ${mode === "ext" ? `<input class="field mono" id="daddr" placeholder="bc1… / 1… / 3…" value="${esc(extAddr || "")}" autocomplete="off" spellcheck="false">` : ""}
     <div class="actions">
-      <input type="password" class="field" id="dpw" placeholder="Contraseña de asb-controller" autocomplete="new-password">
       <button class="go" id="dsave">Guardar destino</button><span id="dmsg"></span>
     </div>
     <div class="hint">Se aplica al momento, sin reiniciar, y también queda guardado en config.toml. Afecta a los swaps nuevos.</div>
@@ -161,12 +160,12 @@ async function saveDest() {
   const address = mode === "ext" ? ($("#daddr")?.value || "").trim() : "";
   const msg = $("#dmsg");
   if (mode === "ext" && !address) { msg.innerHTML = '<span class="msg-bad">Escribe la dirección.</span>'; return; }
-  const password = $("#dpw").value || await askRpcPassword();
-  if (!password) return;
   const q = mode === "ext"
     ? `¿Enviar el BTC de los swaps a esta dirección?\n\n${address.slice(0, 8)} … ${address.slice(-8)}\n\nComprueba el principio y el final en tu monedero.`
     : "¿Volver a cobrar en la wallet interna del atomic_xmr?";
   if (!confirm(q)) return;
+  const password = await askPanelPassword("Para cambiar a dónde va el BTC cobrado.");
+  if (!password) return;
   $("#dsave").disabled = true; msg.textContent = "Guardando…";
   try {
     const r = await fetch("/api/redeem-address", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
@@ -513,7 +512,7 @@ function bookCard(d) {
       <div class="row2"><input class="field" id="rllim" inputmode="decimal" placeholder="Sin límite" value="${w.daily_limit_btc ?? ""}" style="flex:0 1 140px"><span class="sub">BTC en 24 h</span>
         <input class="field" id="rllimx" inputmode="decimal" placeholder="Sin límite" value="${w.daily_limit_xmr ?? ""}" style="flex:0 1 140px"><span class="sub">XMR en 24 h (vacío = sin límite)</span>
         <button class="go" data-wd="rules">Guardar reglas</button></div><span id="rlmsg"></span>
-      <div class="hint">Cada cambio pide la contraseña de asb-controller, queda registrado y, si relajas las reglas o añades una dirección, se avisa por SimpleX.</div></div>
+      <div class="hint">Cada cambio pide confirmar la contraseña del panel, queda registrado y, si relajas las reglas o añades una dirección, se avisa por SimpleX.</div></div>
     <div class="label">Últimas retiradas y repartos desde el panel</div>
     ${hist ? `<div class="scroll"><table><thead><tr><th>Fecha</th><th>Cantidad</th><th>Destino</th><th>Transacción</th></tr></thead><tbody>${hist}</tbody></table></div>` : '<p class="empty">Ninguna.</p>'}
   </section>`;
@@ -523,8 +522,10 @@ const WD_WHY = { preview: "Para revisar la retirada (todavía no se envía nada)
   preview_split: "Para revisar el reparto del saldo XMR (todavía no se envía nada).", send_split: "Para REPARTIR el saldo XMR (vuelve a la misma cartera).",
   add_address: "Para añadir una dirección de confianza a la libreta.", remove_address: "Para quitar una dirección de la libreta.", set_rules: "Para cambiar las reglas de retirada." };
 async function wdPost(body, msgSel, wait = "…") {
-  const password = await askRpcPassword(WD_WHY[body.action] || "");
-  if (!password) return null;
+  // Revisar no mueve nada: basta con la sesión. Enviar, repartir y cambiar la libreta o las reglas
+  // piden confirmar la contraseña del panel.
+  const password = body.action.startsWith("preview") ? "" : await askPanelPassword(WD_WHY[body.action] || "");
+  if (password === null) return null;
   const m = $(msgSel); if (m) m.textContent = wait;
   const r = await fetch("/api/withdraw", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ ...body, password }) });
   const j = await r.json().catch(() => ({}));
@@ -575,7 +576,7 @@ function exportCard() {
   return `<section class="card wide" id="exportw"><h2>Exportar carteras</h2>
     <div class="wdconf"><b>⚠️ Estos archivos dan control TOTAL sobre los fondos.</b> Quien los tenga puede gastarlo todo.
       Descárgalos solo en un equipo de confianza, guárdalos sin conexión (USB cifrado, disco apagado) y bórralos de Descargas.
-      Cada descarga pide la contraseña de asb-controller, queda anotada en <code>backups/cambios.log</code> y se avisa por SimpleX.
+      Cada descarga pide confirmar la contraseña del panel, queda anotada en <code>backups/cambios.log</code> y se avisa por SimpleX.
       Son las mismas claves que usa el atomic_xmr: no gastes desde otro programa mientras funciona.</div>
     <div class="label">Monero · monero-wallet-gui / monero-wallet-cli</div>
     <div class="sub">Un zip por cartera con sus archivos (<code>.keys</code> y caché), contraseña vacía, y un README con cómo abrirla y su altura de inicio.</div>
@@ -620,8 +621,8 @@ async function exportDownload(btn) {
       body.passphrase = p1;
     }
   }
-  const password = await askRpcPassword(kind === "xmr" ? "Para descargar los archivos de la cartera Monero (dan control total sobre los fondos)."
-    : "Para descargar el wallet.dat con todas las claves BTC.", { always: true });
+  const password = await askPanelPassword(kind === "xmr" ? "Para descargar los archivos de la cartera Monero (dan control total sobre los fondos)."
+    : "Para descargar el wallet.dat con todas las claves BTC.");
   if (!password) return;
   body.password = password;
   btn.disabled = true; m.innerHTML = '<span class="sub">Preparando…</span>';
@@ -657,7 +658,7 @@ function render(d) {
   clearTimeout(prepT);
   if ((d.all || []).some(x => x.syncing)) prepT = setTimeout(() => { if (!formBusy) load(); }, 5000);
   let html = tabsNav();
-  if (!d.rpc_configured) html += `<section class="card wide"><div class="notice">RPC sin configurar: los saldos y la dirección necesitan la contraseña en <code>~/asb-panel/rpc-password</code>.</div></section>`;
+  if (!d.rpc_configured) html += `<section class="card wide"><div class="notice">RPC sin configurar: falta el archivo interno <code>panel/rpc-password</code> con el que el panel habla con el atomic_xmr. Vuelve a ejecutar <code>install.sh</code>.</div></section>`;
   // las pestañas se dibujan siempre y solo se ocultan: al cambiar de pestaña no se pierde lo escrito
   const pane = (k, inner) => `<div class="pane" data-pane="${k}"${k === tab ? "" : " hidden"}>${inner}</div>`;
   html += pane("general", `<div class="wallets">${xmrCard(d)}${btcCard(d)}</div>`);
@@ -667,7 +668,7 @@ function render(d) {
     : "Hace falta la contraseña del RPC configurada en el panel."}</div></section>`);
   html += pane("exportar", exportCard());
   html += `<section class="card wide"><div class="sub">El panel nunca muestra seeds ni claves privadas de la wallet del atomic_xmr. ${((d.withdraw || {}).enabled || (d.withdraw || {}).enabled_xmr)
-    ? "Las retiradas están activadas: van en dos pasos (revisar y enviar), con la contraseña de asb-controller, y quedan registradas y avisadas por SimpleX."
+    ? "Las retiradas están activadas: van en dos pasos (revisar y enviar), al enviar se confirma la contraseña del panel, y quedan registradas y avisadas por SimpleX."
     : "No puede mover fondos: lo único que se puede cambiar aquí es el destino del cobro BTC, con contraseña."}</div></section>`;
   $("#app").innerHTML = html;
   $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")} · se refresca cada 30 s`;

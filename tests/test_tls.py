@@ -146,9 +146,8 @@ class RenewAction(unittest.TestCase):
         self.assertEqual((self.dir / "server.crt").read_bytes(), before)
         self.assertEqual(len(calls), 2)
 
-    def test_needs_asb_password(self):
-        with patch.object(app.PS, "get", return_value={"asb_password": False}):
-            self.assertTrue(app.needs_asb_password("/api/ajustes", {"action": "tls_renew"}))
+    def test_no_password_needed(self):
+        self.assertFalse(app.needs_panel_password("/api/ajustes", {"action": "tls_renew"}))
 
 
 if __name__ == "__main__":

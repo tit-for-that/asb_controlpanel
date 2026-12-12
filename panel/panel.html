@@ -52,13 +52,13 @@
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtDate = (t) => t ? new Date(t * 1000).toLocaleString("es-ES") : "—";
-let D = null, NEWPW = null, poll = null;
+let D = null, poll = null;
 
-async function post(body, why) {
-  const password = await askRpcPassword(why, { always: true });
-  if (!password) return null;
+// Basta con la sesión. Lo que relaja la seguridad (activar retiradas, quitar el login) pide confirmar la
+// contraseña del panel: lo marca el servidor y nav.js abre el diálogo.
+async function post(body) {
   const r = await fetch("/api/ajustes", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
-    body: JSON.stringify({ ...body, password }) });
+    body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
   if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
   return j;
@@ -66,12 +66,6 @@ async function post(body, why) {
 
 const opt = (k, title, desc, extra = "") => `<div class="opt${extra}"><input type="checkbox" id="o-${k}" data-k="${k}" ${D[k] ? "checked" : ""}${extra ? " disabled" : ""}>
   <div><label for="o-${k}">${title}</label><div class="sub">${desc}</div></div></div>`;
-
-function rotationLine(r) {
-  if (!r || !r.state) return "";
-  const cls = r.state === "ok" ? "msg-ok" : r.state === "error" ? "bad" : "warn";
-  return `<div class="msg ${cls}">${r.state === "esperando" ? "⏳ " : ""}${esc(r.msg)} <span class="sub">(${fmtDate(r.at)})</span></div>`;
-}
 
 // Pestañas (alineadas a la izquierda). Se recuerda la elegida en la dirección (#explorador…).
 const TABS = [["general", "General"], ["explorador", "Explorador de bloques"], ["web", "Web pública"], ["https", "Certificado HTTPS"], ["backups", "Backups"]];
@@ -85,23 +79,22 @@ window.addEventListener("hashchange", () => {
 });
 
 function render() {
-  const both = !D.login && !D.asb_password;
   const lock = D.withdraw_locked ? " locked" : "";
   const tabs = `<div class="tabs" role="navigation" aria-label="Secciones">${TABS.map(([k, l]) => `<a href="#${k}"${k === TAB ? ' class="on"' : ""}>${esc(l)}</a>`).join("")}</div>`;
   let h = `<section class="card"><h2>Acceso</h2>
     ${opt("login", "Pedir contraseña para entrar al panel", D.has_panel_password
       ? "Si lo desactivas, cualquiera que llegue al panel desde tu red local lo verá sin contraseña."
-      : "No hay contraseña propia del panel: se entra con la de asb-controller.")}
-    ${opt("asb_password", "Pedir contraseña de asb-controller para las acciones normales",
-      "Editar la configuración, reiniciar el atomic_xmr, nodo, avisos, identidad… Aunque lo desactives, se pide <b>siempre</b> para retirar fondos, cambiar a dónde va el cobro BTC, cambiar de wallet, ver claves y cambiar esta página.")}
-    ${both ? `<div class="alert">⚠️ Con las dos desactivadas, cualquiera en tu red local puede cambiar la configuración y reiniciar el atomic_xmr (mover fondos no: eso sigue pidiendo la contraseña).</div>` : ""}
+      : "No hay contraseña propia del panel: se entra con la de <code>panel/rpc-password</code>. Ponle una propia abajo.")}
+    <div class="sub" style="margin-top:6px">Solo hay una contraseña: la del panel. Con la sesión abierta se puede editar la configuración,
+      reiniciar el atomic_xmr, el nodo, los avisos… Se pide <b>volver a escribirla</b> para retirar fondos, cambiar a dónde va el cobro BTC
+      o de wallet, ver o exportar claves, los backups, comprar XMR y activar retiradas o quitar el login.</div>
     <div class="msg" id="m-acc"></div></section>`;
 
   h += `<section class="card"><h2>Retiradas desde el panel</h2>
     ${opt("withdraw_btc", "Retiradas de BTC", "Enviar BTC de la wallet del atomic_xmr desde Wallets, y el envío del asistente de compra en Mercado.", lock)}
     ${opt("withdraw_xmr", "Retiradas de XMR", "Enviar XMR de la wallet del atomic_xmr desde Wallets (necesita monero-wallet-rpc y un nodo Monero tuyo).", lock)}
     ${D.withdraw_locked ? `<div class="alert">Bloqueadas con <code>PANEL_WITHDRAW=0</code> en el servicio del panel: quítalo para poder activarlas aquí.</div>` : ""}
-    <div class="sub" style="margin-top:6px">Cada envío pide la contraseña de asb-controller y sigue las reglas de la libreta. Activarlas avisa por SimpleX.</div>
+    <div class="sub" style="margin-top:6px">Cada envío pide confirmar la contraseña del panel y sigue las reglas de la libreta. Activarlas avisa por SimpleX.</div>
     <div class="msg" id="m-wd"></div></section>`;
 
   h += `<section class="card"><h2>Carteras</h2>
@@ -120,21 +113,13 @@ function render() {
       <div><button class="btn primary" type="submit">Cambiar contraseña</button></div>
     </form><div class="msg" id="m-pp"></div></section>`;
 
-  h += `<section class="card"><h2>Contraseña de asb-controller</h2>
-    <div class="sub">La del RPC del atomic_xmr. Se genera una nueva, aleatoria y fuerte. El panel la guarda y reinicia el atomic_xmr para usarla.
-      Si el atomic_xmr no la acepta, se vuelve a la anterior solo.${D.auth_file ? ` Verificador: <code>${esc(D.auth_file)}</code>.` : ""}</div>
-    ${NEWPW ? `<div class="newpw"><code id="npw">${esc(NEWPW)}</code><button class="btn" id="copy" type="button">Copiar</button></div>
-      <div class="sub">Solo se muestra ahora. Cópiala si usas <code>asb-controller</code> en la terminal o la tenías guardada en el navegador. También está en <code>panel/rpc-password</code>.</div>` : ""}
-    ${!D.auth_file ? `<div class="alert">El atomic_xmr no arranca con <code>--rpc-auth-file</code>: aquí no se puede cambiar (usa <code>scripts/instalar-asb.sh</code>).</div>` : ""}
-    <div style="margin-top:10px"><button class="btn" id="rotate" type="button" ${!D.auth_file || (D.rotation || {}).state === "esperando" ? "disabled" : ""}>Generar contraseña nueva</button></div>
-    ${rotationLine(D.rotation)}<div class="msg" id="m-rot"></div></section>`;
   const general = h;
   const b = D.backup || {}, pr = b.parts || {};
   const mb = (n) => n == null ? "—" : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB";
   h = `<section class="card wide"><h2>Backups</h2>
     <div class="sub">Un archivo <code>.tar.bz2</code> con todo lo necesario para dejar el atomic_xmr y el panel tal como están ahora, en este equipo o en otro.</div>
     <table class="bk"><tbody>
-      <tr><td>atomic_xmr</td><td><code>config.toml</code>, <code>seed.pem</code> (de ahí salen sus claves), base de datos de swaps, wallet BTC, wallet Monero, claves del .onion y el verificador de la contraseña de asb-controller</td><td class="num">${mb(pr.asb)}</td></tr>
+      <tr><td>atomic_xmr</td><td><code>config.toml</code>, <code>seed.pem</code> (de ahí salen sus claves), base de datos de swaps, wallet BTC, wallet Monero, claves del .onion y el verificador de la contraseña interna del RPC</td><td class="num">${mb(pr.asb)}</td></tr>
       <tr><td>Panel</td><td>contraseñas, ajustes, libreta y reglas de retirada, avisos, nodo de reserva, minados, certificados HTTPS, historial de cambios y copias de las wallets Monero sincronizadas</td><td class="num">${mb(pr.panel)}</td></tr>
       <tr><td>Carteras minadas</td><td>la colección completa, con sus claves</td><td class="num">${mb(pr.wallets)}</td></tr>
       <tr><td>SimpleX</td><td>${b.simplex ? "el bot de avisos (no hay que volver a vincular el móvil)" : "no hay bot instalado"}</td><td class="num">${b.simplex ? mb(pr.simplex) : "—"}</td></tr>
@@ -142,7 +127,7 @@ function render() {
     <div class="sub">No van los logs ni la caché de Tor (se rehacen solos). Sin comprimir: ${mb(b.total)}; el archivo ocupa bastante menos.</div>
     <div class="alert">⚠️ El archivo <b>no está cifrado</b>: quien lo tenga puede vaciar las wallets. Guárdalo en un sitio seguro (un USB cifrado, por ejemplo) y no lo subas a la nube ni lo envíes por correo.</div>
     <div style="margin-top:10px"><button class="btn primary" id="bkdl" type="button">Descargar backup</button>
-      <span class="sub">Pide la contraseña de asb-controller, queda registrado y avisa por SimpleX. Para restaurarlo: <code>scripts/restaurar-backup.sh</code>.</span></div>
+      <span class="sub">Pide confirmar la contraseña del panel, queda registrado y avisa por SimpleX. Para restaurarlo: <code>scripts/restaurar-backup.sh</code>.</span></div>
     <div class="msg" id="m-bk"></div></section>`;
   h += `<section class="card wide" id="rs"><h2>Restaurar backup</h2>${restoreBox()}</section>`;
   $("#app").innerHTML = tabs + pane("general", general)
@@ -193,7 +178,7 @@ document.addEventListener("submit", async (e) => {
   if (!code) { $("#m-gpu").innerHTML = '<span class="bad">Pega el enlace asbgpu://…</span>'; return; }
   $("#m-gpu").innerHTML = '<span class="sub">Comprobando el enlace…</span>';
   try {
-    const j = await post({ action: "gpu_link", code }, "Para enlazar la GPU remota.");
+    const j = await post({ action: "gpu_link", code });
     if (!j) { $("#m-gpu").textContent = ""; return; }
     GPU = j; await gpuLoad(); $("#m-gpu").innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`;
   } catch (err) { $("#m-gpu").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
@@ -213,7 +198,7 @@ document.addEventListener("click", async (e) => {
   }
   if (e.target.id === "gpuunlink") {
     if (!confirm("¿Desvincular la GPU remota? El minado irá por CPU hasta que enlaces otra.")) return;
-    try { const j = await post({ action: "gpu_unlink" }, "Para desvincular la GPU remota."); if (j) { GPU = j; await gpuLoad(); $("#m-gpu").innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`; } }
+    try { const j = await post({ action: "gpu_unlink" }); if (j) { GPU = j; await gpuLoad(); $("#m-gpu").innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`; } }
     catch (err) { $("#m-gpu").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
   }
 });
@@ -251,7 +236,7 @@ document.addEventListener("input", (e) => {
 async function exSave(changes) {
   const m = $("#m-ex");
   try {
-    const j = await post({ action: "explorers_set", changes }, "Para cambiar los exploradores de bloques.");
+    const j = await post({ action: "explorers_set", changes });
     if (!j) return;
     // Lo guardado vuelve del servidor; lo que se estaba escribiendo en la otra moneda (sin guardar) se mantiene.
     const keep = EXF; D = { ...D, ...j }; EXF = JSON.parse(JSON.stringify(D.explorers || {}));
@@ -313,7 +298,7 @@ document.addEventListener("input", (e) => {
 async function webSave(changes, okText) {
   const m = $("#m-web");
   try {
-    const j = await post({ action: "web_set", changes }, "Para cambiar la web pública de la .onion.");
+    const j = await post({ action: "web_set", changes });
     if (!j) return false;
     D = { ...D, ...j }; WEBF = null; webRepaint();
     $("#m-web").innerHTML = `<span class="msg-ok">${okText}</span>`;
@@ -387,7 +372,7 @@ function tlsBox() {
       La anterior deja de valer: hay que descargar la nueva e instalarla otra vez en el Mac, el móvil… (la de ahora queda guardada en <code>tls/ca.crt.old</code>).</div></div></div>`;
   const off = !entries.length || (needCa && !TLSF.newca) || !t.can_sign && !!t.ca && !TLSF.newca;
   h += `<div style="margin-top:10px"><button class="btn primary" id="tlsgo" type="button" ${off ? "disabled" : ""}>Generar certificado nuevo</button>
-    <span class="sub">Pide la contraseña de asb-controller, queda registrado y avisa por SimpleX.</span></div>`;
+    <span class="sub">Queda registrado y avisa por SimpleX.</span></div>`;
   if (t.ca && !t.can_sign) h += `<div class="alert">Falta <code>tls/ca.key</code>: solo se puede generar con una autoridad nueva.</div>`;
   h += `<div class="msg" id="m-tls">${tlsResult()}</div>`;
   return h;
@@ -430,7 +415,7 @@ document.addEventListener("click", async (e) => {
   const btn = e.target, m = $("#m-tls");
   btn.disabled = true; m.innerHTML = '<span class="sub">Generando…</span>';
   try {
-    const j = await post({ action: "tls_renew", names, new_ca: TLSF.newca }, "Para generar el certificado HTTPS del panel.");
+    const j = await post({ action: "tls_renew", names, new_ca: TLSF.newca });
     if (!j) { btn.disabled = false; m.innerHTML = ""; return; }
     TLSR = j; D = { ...D, ...j }; TLSF = null;
     render();
@@ -512,11 +497,17 @@ document.addEventListener("click", async (e) => {
   if (e.target.id === "rsup") {
     const f = $("#rsfile")?.files?.[0];
     if (!f) return void ($("#m-rs").innerHTML = '<span class="bad">Elige el archivo del backup.</span>');
-    const password = await askRpcPassword("Para subir y revisar un backup (todavía no se cambia nada).", { always: true });
-    if (!password) return;
-    RS_UP = 0; rsRender();
-    const r = await rsUpload(f, password);
-    RS_UP = null;
+    // Va por XMLHttpRequest (no por fetch): la confirmación de la contraseña del panel se pide aquí.
+    let r = null, wrong = false;
+    for (;;) {
+      const password = await askPanelPassword("Para subir y revisar un backup (todavía no se cambia nada).", wrong);
+      if (!password) { RS_UP = null; rsRender(); return; }
+      RS_UP = 0; rsRender();
+      r = await rsUpload(f, password);
+      RS_UP = null;
+      if (!(r.status === 401 && r.j.need_password && r.j.wrong)) break;
+      wrong = true;
+    }
     if (!r.ok) { rsRender(); $("#m-rs").innerHTML = `<span class="bad">${esc(r.j.error || "HTTP " + r.status)}</span>`; return; }
     RS = r.j; rsRender(); $("#rs")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -526,7 +517,7 @@ document.addEventListener("click", async (e) => {
   }
   if (e.target.id === "rsgo") {
     if (($("#rsconf")?.value || "").trim().toLowerCase() !== "restaurar") return void ($("#m-rs").innerHTML = '<span class="bad">Escribe «restaurar» para confirmar.</span>');
-    const password = await askRpcPassword("Para RESTAURAR el backup (se para el atomic_xmr y se cambian sus archivos).", { always: true });
+    const password = await askPanelPassword("Para RESTAURAR el backup (se para el atomic_xmr y se cambian sus archivos).");
     if (!password) return;
     e.target.disabled = true; $("#m-rs").innerHTML = '<span class="sub">Restaurando…</span>';
     try {
@@ -547,7 +538,6 @@ async function load() {
   render();
   gpuLoad();
   clearTimeout(poll);
-  if ((D.rotation || {}).state === "esperando") poll = setTimeout(load, 4000);
 }
 
 document.addEventListener("change", async (e) => {
@@ -557,12 +547,11 @@ document.addEventListener("change", async (e) => {
   if (!v && k === "login" && !confirm("¿Dejar entrar al panel sin contraseña desde tu red local?")) { e.target.checked = true; return; }
   if (v && k.startsWith("withdraw") && !confirm(`¿Activar las retiradas de ${k === "withdraw_btc" ? "BTC" : "XMR"} desde el panel?`)) { e.target.checked = false; return; }
   try {
-    const j = await post({ action: "set", changes: { [k]: v } }, "Para cambiar los ajustes del panel.");
+    const j = await post({ action: "set", changes: { [k]: v } });
     if (!j) { e.target.checked = !v; return; }
     D = { ...D, ...j };
     render();
     $(box).innerHTML = '<span class="msg-ok">Guardado ✓</span>';
-    if (k === "asb_password") setTimeout(() => location.reload(), 900);
   } catch (err) { e.target.checked = !v; $(box).innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
 });
 
@@ -573,8 +562,7 @@ document.addEventListener("submit", async (e) => {
   if ($("#p-new").value !== $("#p-new2").value) { m.innerHTML = '<span class="bad">Las contraseñas nuevas no coinciden</span>'; return; }
   try {
     const r = await fetch("/api/ajustes", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
-      body: JSON.stringify({ action: "panel_password", current: $("#p-cur").value, new: $("#p-new").value, new2: $("#p-new2").value,
-        password: await askRpcPassword("Para cambiar la contraseña del panel.", { always: true }) || "" }) });
+      body: JSON.stringify({ action: "panel_password", current: $("#p-cur").value, new: $("#p-new").value, new2: $("#p-new2").value }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
     m.innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`;
@@ -583,13 +571,9 @@ document.addEventListener("submit", async (e) => {
 });
 
 document.addEventListener("click", async (e) => {
-  if (e.target.id === "copy") {
-    try { await navigator.clipboard.writeText(NEWPW); e.target.textContent = "Copiada ✓"; }
-    catch (_) { getSelection().selectAllChildren($("#npw")); }
-  }
   if (e.target.id === "bkdl") {
     const m = $("#m-bk"), btn = e.target;
-    const password = await askRpcPassword("Para descargar el backup completo (lleva las claves de las wallets).", { always: true });
+    const password = await askPanelPassword("Para descargar el backup completo (lleva las claves de las wallets).");
     if (!password) return;
     btn.disabled = true; m.innerHTML = '<span class="sub">Creando el backup… (puede tardar un minuto)</span>';
     try {
@@ -602,23 +586,6 @@ document.addEventListener("click", async (e) => {
       m.innerHTML = `<span class="msg-ok">Descargado ✓ ${esc(name)} · ${(blob.size / 1048576).toFixed(1)} MB · ${esc(r.headers.get("X-Backup-Files") || "?")} archivos</span>`;
     } catch (err) { m.innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
     btn.disabled = false;
-  }
-  if (e.target.id === "rotate") {
-    if (!confirm("¿Generar otra contraseña de asb-controller? El atomic_xmr se reiniciará (unos segundos sin servicio) y la actual dejará de valer.")) return;
-    e.target.disabled = true;
-    const m = $("#m-rot");
-    m.textContent = "Generando…";
-    try {
-      let j;
-      try { j = await post({ action: "rotate_asb" }, "La actual, para generar otra."); }
-      catch (err) {
-        if (!/swap/.test(err.message) || !confirm(err.message + "\n\n¿Hacerlo igualmente?")) throw err;
-        j = await post({ action: "rotate_asb", force: true }, "La actual, para generar otra.");
-      }
-      if (!j) { e.target.disabled = false; m.textContent = ""; return; }
-      NEWPW = j.password;
-      await load();
-    } catch (err) { e.target.disabled = false; m.innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
   }
 });
 

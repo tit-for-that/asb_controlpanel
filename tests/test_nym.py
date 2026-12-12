@@ -793,7 +793,7 @@ class AsbPanelTests(Base):
 
 
 class PolicyTests(unittest.TestCase):
-    """Red → Nym no pide nunca la contraseña de asb-controller: basta con la sesión del panel."""
+    """Red → Nym no pide nunca contraseña: basta con la sesión del panel."""
     ACTIONS = ({"action": "install"}, {"action": "connect"}, {"action": "disconnect"},
                {"action": "config", "mode": "dvpn", "allow_lan": True, "killswitch": False},
                {"action": "login", "mnemonic": PHRASE}, {"action": "logout"},
@@ -820,14 +820,13 @@ class PolicyTests(unittest.TestCase):
         c.close()
         return r.status, d
 
-    def test_no_asb_password_needed_with_or_without_the_global_setting(self):
-        for on in (True, False):
-            with patch.object(self.app.PS, "get", return_value={"asb_password": on}):
-                self.assertFalse(self.app.needs_asb_password("/api/red/nym", {"action": "connect"}))
+    def test_no_password_needed(self):
+        for body in self.ACTIONS:
+            self.assertFalse(self.app.needs_panel_password("/api/red/nym", body))
 
     def test_every_action_works_without_password(self):
         with patch.object(self.app.NYM, "act", side_effect=lambda d: {"ok": True, "message": d["action"]}) as act, \
-                patch.object(self.app, "check_password", side_effect=AssertionError("no debe mirarse")):
+                patch.object(self.app, "login_ok", side_effect=AssertionError("no debe mirarse")):
             for body in self.ACTIONS:
                 self.assertEqual(self.post(body), (200, {"ok": True, "message": body["action"]}))
         self.assertEqual([c.args[0] for c in act.call_args_list], list(self.ACTIONS))
@@ -851,7 +850,7 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(st, 403)
         act.assert_not_called()
 
-    def test_page_does_not_ask_for_asb_password(self):
+    def test_page_does_not_ask_for_a_password(self):
         html = (ROOT / "panel" / "conexiones.html").read_text()
         js = html[html.index("// ------------------------------------------------------------------- Nym ---"):html.index("function show()")]
         self.assertNotIn("askRpcPassword", js)

@@ -165,8 +165,9 @@ function buyCard(d) {
 }
 
 async function buyPost(body, msgSel, why) {
-  const password = await askRpcPassword(why);
-  if (!password) return null;
+  // Revisar no mueve nada; enviar pide confirmar la contraseña del panel.
+  const password = String(body.action || "").startsWith("preview") ? "" : await askPanelPassword(why);
+  if (password === null) return null;
   const r = await fetch("/api/withdraw", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ ...body, password }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { if ($(msgSel)) $(msgSel).innerHTML = `<span class="msg-bad">${esc(j.error || "HTTP " + r.status)}</span>`; return null; }

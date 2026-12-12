@@ -31,13 +31,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 const fmtDate = (t) => t ? new Date(t * 1000).toLocaleString("es-ES") : "—";
 let D = null, editing = false;
 
-async function post(body, needPw = true) {
-  if (needPw) {
-    const pw = $("#pw").value || await askRpcPassword();
-    if (!pw) return null;
-    $("#pw").value = pw;
-    body.password = pw;
-  }
+async function post(body) {
   const r = await fetch("/api/avisos", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
   if (!r.ok) { msg(j.error || "Error", false); return null; }
@@ -103,12 +97,10 @@ function historyCard(d) {
 }
 
 function render(d) {
-  const pw = $("#pw") ? $("#pw").value : "";
   $("#app").innerHTML = botCard(d) + phoneCard(d) + settingsCard(d)
-    + `<section class="card wide"><div class="frm" style="margin-top:0"><input type="password" class="field" id="pw" placeholder="Contraseña de asb-controller (para vincular, desvincular o guardar)" style="min-width:320px" autocomplete="new-password">
+    + `<section class="card wide"><div class="frm" style="margin-top:0">
        <button class="btn primary" id="save">Guardar avisos</button><span id="msg"></span></div></section>`
     + historyCard(d);
-  $("#pw").value = pw;
   const on = (id, fn) => { const e = $("#" + id); if (e) e.onclick = fn; };
   on("link", async () => { const j = await post({ action: "link" }); if (j) load(); });
   on("relink", async () => {
@@ -125,7 +117,7 @@ function render(d) {
     const j = await post({ action: "rename", name });
     if (j) { BOTNAME = null; msg("Nombre cambiado a «" + j.name + "»"); load(); }
   });
-  on("test", async () => { const j = await post({ action: "test" }, false); if (j) msg(j.message, j.ok); });
+  on("test", async () => { const j = await post({ action: "test" }); if (j) msg(j.message, j.ok); });
   on("save", async () => {
     const events = {};
     document.querySelectorAll("[data-ev]").forEach(c => events[c.dataset.ev] = c.checked);
@@ -143,7 +135,7 @@ async function load() {
   } catch (e) { $("#meta").textContent = "Error: " + e; }
 }
 let BOTNAME = null;   // lo escrito en el campo del nombre (sobrevive al refresco)
-$("#app").addEventListener("input", (e) => { if (e.target.id === "botname") { BOTNAME = e.target.value; return; } if (e.target.id !== "pw") editing = true; });
+$("#app").addEventListener("input", (e) => { if (e.target.id === "botname") { BOTNAME = e.target.value; return; } editing = true; });
 load();
 // Mientras se espera a que el móvil escanee, o el bot arranca, refresca solo (sin pisar lo que estés editando).
 setInterval(() => { if (!editing && D && (D.pending || !D.connected)) load(); }, 3000);

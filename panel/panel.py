@@ -1350,14 +1350,6 @@ def btc_8_decimals(v):
     return d.is_finite() and d == d.quantize(Decimal("0.00000001"))
 
 
-def check_password(pw):
-    """La contraseña de edición es la misma del RPC (la de asb-controller)."""
-    if not pw or not PASSWORD_FILE.exists():
-        return False
-    import hmac
-    return hmac.compare_digest(pw.encode(), PASSWORD_FILE.read_text().strip().encode())
-
-
 def coerce(key, value, spec):
     kind, lo, hi = spec
     if kind in ("urls", "maddrs", "list"):
@@ -1891,7 +1883,8 @@ def retired_keys_loop():
 
 # ------------------------------------------- config.toml como texto ---
 # Configuración → «Editar config.toml»: el archivo entero en un editor de código. Lleva credenciales
-# (nodo, claves de API), así que leerlo y guardarlo pide SIEMPRE la contraseña de asb-controller.
+# (nodo, claves de API): basta con la sesión del panel; si el guardado cambia la dirección de cobro,
+# pide confirmar la contraseña del panel (needs_panel_password).
 # Al guardar: TOML válido, sin tocar la carpeta de datos ni las redes, `asb config` lo acepta,
 # nadie lo cambió mientras tanto, copia del anterior, registro en cambios.log y aviso por SimpleX.
 RAW_MAX_BYTES = 40 * 1024  # cabe de sobra en el máximo de 64 KB de una petición, aun con el JSON escapado
@@ -3805,7 +3798,7 @@ def trash_wallet(kind, wid):
 
 # --------------------------------------------------- Wallets → Exportar ---
 # Monero en los archivos de monero-wallet-cli/GUI y todas las claves BTC en un wallet.dat de Bitcoin Core
-# (exportar.py, wallet_export.py). Siempre con la sesión del panel y la contraseña de asb-controller.
+# (exportar.py, wallet_export.py). Siempre con la sesión del panel y la contraseña del panel confirmada.
 import exportar as XE  # noqa: E402
 
 EXPORT = XE.Exporter(
@@ -4483,31 +4476,55 @@ def login_ok(pw):
 
 
 # ------------------------------------------------- ajustes del panel ---
-NO_PW = "sin-contraseña"  # lo que manda la página cuando no se pide la de asb-controller
+# Una sola contraseña: la de entrar al panel. La de asb-controller (rpc-password / rpc-auth) es interna:
+# el panel la usa para hablar con el RPC del atomic_xmr y nunca la pide ni la enseña.
+# Las acciones normales bastan con la sesión (más X-Panel contra CSRF); las críticas piden volver a escribir
+# la contraseña del panel, que se comprueba igual que en el login (login_ok, con el mismo bloqueo por intentos).
+NO_PW = "sin-contraseña"  # lo que mandan las páginas cuando no hay contraseña que confirmar
 _rot = {"state": None, "msg": "", "at": None}
 _rot_lock = threading.Lock()
 
+# Acciones de /api/identity que cambian a dónde va el dinero, enseñan claves o borran una cartera.
+IDENTITY_CRITICAL = ("use_wallet", "use_internal_btc", "reveal", "trash")
+# /api/compra: las que gastan BTC de la cartera de compra.
+COMPRA_CRITICAL = ("compra", "retirar")
 
-def needs_asb_password(path, data):
-    """Acciones que piden SIEMPRE la contraseña de asb-controller, aunque esté desactivada para el resto:
-    mover fondos, cambiar a dónde van, cambiar de wallet, ver claves y los ajustes del panel.
-    Buscar makers y crear, elegir o ver el saldo de las direcciones de compra no la piden nunca: no mueven nada.
-    Red → Nym tampoco la pide nunca."""
-    if path == "/api/compra" and data.get("action") in CPX.FREE_ACTIONS:
-        return False
-    if path == "/api/red/nym":  # Red → Nym: basta con la sesión del panel
-        return False
-    if not PS.get()["asb_password"]:
-        if path in ("/api/withdraw", "/api/redeem-address", "/api/ajustes", "/api/backup", "/api/backup/restore", "/api/config/raw",
-                    "/api/compra", "/api/updates/apply", "/api/wallets/export"):
-            return True
-        if path == "/api/identity" and data.get("action") in ("use_wallet", "use_internal_btc", "reveal", "trash", "fix_height"):
-            return True
-        if path == "/api/config" and isinstance(data.get("changes"), dict) and \
-                any("redeem_address" in str(k) for k in data["changes"]):
-            return True
-        return False
-    return True
+
+def _raw_changes_redeem(data):
+    """config.toml a mano: ¿el texto que se guarda cambia la dirección de cobro?"""
+    try:
+        _old, _new, changed = _raw_candidate(data.get("text"), data.get("base_sha"))
+    except EditError:
+        return False  # el guardado fallará igual, con su propio mensaje
+    return any("redeem_address" in k for k in changed)
+
+
+def needs_panel_password(path, data):
+    """Acciones críticas, que piden volver a escribir la contraseña del panel:
+    enviar o retirar fondos (BTC/XMR) y sus reglas, cambiar a dónde va el BTC cobrado, comprar XMR,
+    ver o exportar claves (Wallets → Exportar, revelar, backups), borrar una cartera, restaurar un backup
+    y relajar la seguridad del panel (activar retiradas, quitar el login).
+    Todo lo demás (config, reiniciar/detener/iniciar, rendezvous, nodo, updates, precios…) basta con la sesión."""
+    a = data.get("action")
+    if path in ("/api/wallets/export", "/api/backup", "/api/backup/restore", "/api/redeem-address"):
+        return True
+    if path == "/api/withdraw":
+        return not str(a or "").startswith("preview")
+    if path == "/api/identity":
+        return a in IDENTITY_CRITICAL
+    if path == "/api/compra":
+        return a in COMPRA_CRITICAL
+    if path == "/api/config":
+        ch = data.get("changes")
+        return isinstance(ch, dict) and any("redeem_address" in str(k) for k in ch)
+    if path == "/api/config/raw":
+        return a == "save" and _raw_changes_redeem(data)
+    if path == "/api/ajustes" and a == "panel_password":
+        return True  # la contraseña actual («current») es la confirmación
+    if path == "/api/ajustes" and a == "set":
+        ch = data.get("changes") or {}
+        return ch.get("withdraw_btc") is True or ch.get("withdraw_xmr") is True or ch.get("login") is False
+    return False
 
 
 def ajustes_data():
@@ -4542,7 +4559,7 @@ def change_panel_password(current, new, new2):
     if len(new) < 10:
         raise EditError("La contraseña nueva tiene que tener al menos 10 caracteres")
     if PASSWORD_FILE.exists() and hmac.compare_digest(new.encode(), PASSWORD_FILE.read_text().strip().encode()):
-        raise EditError("Usa una contraseña distinta de la de asb-controller")
+        raise EditError("Usa otra contraseña")
     AJ.write_secret(PANEL_PASSWORD_FILE, new)
     _sessions.clear()  # cierra todas las sesiones abiertas (también en otros navegadores)
     _log_change({"panel": "contraseña del panel cambiada"})
@@ -4551,7 +4568,8 @@ def change_panel_password(current, new, new2):
 
 
 def rotate_asb_password(force=False):
-    """Genera otra contraseña de asb-controller: nuevo rpc-auth para el ASB, rpc-password para el panel y reinicio del ASB.
+    """Genera otra contraseña interna del RPC (asb-controller): nuevo rpc-auth para el ASB, rpc-password para el
+    panel y reinicio del ASB. Ya no se ofrece en la página (es interna y no se enseña); queda para uso interno.
     Si el ASB vuelve y acepta la nueva, listo; si la rechaza y acepta la anterior, se deshace solo."""
     with _rot_lock:
         if _rot["state"] == "esperando":
@@ -4581,9 +4599,9 @@ def rotate_asb_password(force=False):
         _rot.update(state="esperando", msg="reiniciando el atomic_xmr con la contraseña nueva…", at=int(time.time()))
         os.kill(pid, 15)
         STATUS.invalidate()
-        _log_change({"panel": "contraseña de asb-controller regenerada", "copia": f"backups/rpc-*-{stamp}"})
+        _log_change({"panel": "contraseña interna del RPC regenerada", "copia": f"backups/rpc-*-{stamp}"})
     threading.Thread(target=_rot_verify, args=(pid, pw, old_pw, auth, old_auth), daemon=True).start()
-    return {"ok": True, "password": pw, "message": "Contraseña nueva generada. El atomic_xmr se está reiniciando para usarla."}
+    return {"ok": True, "message": "Contraseña interna del RPC regenerada. El atomic_xmr se está reiniciando para usarla."}
 
 
 def _rot_verify(old_pid, pw, old_pw, auth, old_auth, secs=900):
@@ -4596,7 +4614,7 @@ def _rot_verify(old_pid, pw, old_pw, auth, old_auth, secs=900):
         r = rpc_call("peer_id", pw)
         if "result" in r:
             _rot.update(state="ok", msg="El atomic_xmr ya usa la contraseña nueva", at=int(time.time()))
-            _notify("🔑 Se ha generado una contraseña nueva de asb-controller desde el panel.")
+            _notify("🔑 Se ha regenerado la contraseña interna del RPC del atomic_xmr desde el panel.")
             return
         if "401" in r.get("error", "") and "result" in rpc_call("peer_id", old_pw):
             # el ASB sigue con la anterior: se deja todo como estaba
@@ -4656,18 +4674,18 @@ def gpu_remote_action(a, data):
 def ajustes_action(data):
     a = data.get("action")
     if a == "set":
-        ch = {k: v for k, v in (data.get("changes") or {}).items() if k in ("login", "asb_password", "xmr_sync", "withdraw_btc", "withdraw_xmr") and isinstance(v, bool)}
+        ch = {k: v for k, v in (data.get("changes") or {}).items() if k in ("login", "xmr_sync", "withdraw_btc", "withdraw_xmr") and isinstance(v, bool)}
         before = PS.get()
         if before["withdraw_locked"] and (ch.get("withdraw_btc") or ch.get("withdraw_xmr")):
             raise EditError("Las retiradas están bloqueadas con PANEL_WITHDRAW=0 en el servicio del panel: quítalo para poder activarlas aquí")
         after = PS.set(ch)
-        names = {"login": "pedir contraseña del panel", "asb_password": "pedir contraseña de asb-controller", "xmr_sync": "sincronizar carteras Monero",
+        names = {"login": "pedir contraseña del panel", "xmr_sync": "sincronizar carteras Monero",
                  "withdraw_btc": "retiradas BTC", "withdraw_xmr": "retiradas XMR"}
         diff = {k: after[k] for k in ch if after[k] != before[k]}
         if diff:
             _log_change({"ajustes_panel": diff})
             txt = ", ".join(f"{names[k]}: {'sí' if v else 'no'}" for k, v in diff.items())
-            relaxed = any((k.startswith("withdraw") and v) or (k in ("login", "asb_password") and not v) for k, v in diff.items())
+            relaxed = any((k.startswith("withdraw") and v) or (k == "login" and not v) for k, v in diff.items())
             if "xmr_sync" in diff:
                 XP.sync_now()
             _notify(("⚠️ " if relaxed else "") + "Ajustes del panel cambiados: " + txt)
@@ -5487,7 +5505,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         return self._send(404, b"not found", "text/plain")
 
     def _upload_backup(self):
-        """Subida del backup a restaurar: el cuerpo es el archivo; la contraseña de asb-controller va en X-Password."""
+        """Subida del backup a restaurar: el cuerpo es el archivo; la contraseña del panel (confirmada) va en X-Password."""
         self.close_connection = True
         if self.headers.get("X-Panel") != "1" or self.headers.get("Content-Type") != "application/octet-stream":
             return self._json(403, {"error": "Petición no permitida"})
@@ -5496,10 +5514,14 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         ip = self.client_address[0]
         if blocked(ip):
             return self._json(429, {"error": "Demasiados intentos. Espera 10 minutos."})
-        if not check_password(self.headers.get("X-Password", "")):
+        pw = self.headers.get("X-Password", "")
+        if not pw or pw == NO_PW:
+            return self._json(401, {"error": "Confirma la contraseña del panel", "need_password": True})
+        if not login_ok(pw):
             _fails.setdefault(ip, []).append(time.time())
             time.sleep(1.5)
-            return self._json(401, {"error": "Contraseña de asb-controller incorrecta"})
+            return self._json(401, {"error": "Contraseña del panel incorrecta", "need_password": True, "wrong": True})
+        _fails.pop(ip, None)
         try:
             n = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -5587,7 +5609,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             return self._json(200, RI.external(bool(data.get("force"))))
         if path == "/api/red/test":
             return self._json(200, RI.SPEED.start())
-        # Red → Nym: basta con la sesión del panel; nunca pide la contraseña de asb-controller.
+        # Red → Nym: basta con la sesión del panel.
         if path == "/api/red/nym":
             try:
                 return self._json(200, NYM.act(data))
@@ -5614,18 +5636,19 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(400, {"error": str(e)})
         if blocked(ip):
             return self._json(429, {"error": "Demasiados intentos. Espera 10 minutos."})
-        if not needs_asb_password(path, data):
-            pass
-        elif data.get("password") == NO_PW:
-            return self._json(401, {"error": "Esto pide siempre la contraseña de asb-controller", "need_password": True})
-        elif not check_password(data.get("password", "")):
-            _fails.setdefault(ip, []).append(time.time())
-            time.sleep(1.5)
-            if not PASSWORD_FILE.exists():
-                return self._json(401, {"error": "No hay contraseña de asb-controller guardada en el panel (rpc-password): vuelve a ejecutar install.sh"})
-            if login_ok(str(data.get("password", ""))):
-                return self._json(401, {"error": "Esa es la contraseña para entrar al panel. Aquí hace falta la de asb-controller (la del RPC del atomic_xmr)"})
-            return self._json(401, {"error": "Contraseña de asb-controller incorrecta"})
+        if needs_panel_password(path, data):
+            # Cambiar la contraseña del panel: la actual («current») hace de confirmación y la pide su formulario.
+            own_form = path == "/api/ajustes" and data.get("action") == "panel_password"
+            pw = data.get("current" if own_form else "password")
+            ask = {} if own_form else {"need_password": True}
+            if not isinstance(pw, str) or not pw or pw == NO_PW:
+                return self._json(401, {"error": "Esta acción pide confirmar la contraseña del panel", **ask})
+            if not login_ok(pw):
+                _fails.setdefault(ip, []).append(time.time())
+                time.sleep(1.5)
+                return self._json(401, {"error": "La contraseña actual del panel no es correcta" if own_form
+                                        else "Contraseña del panel incorrecta", **ask, "wrong": True})
+            _fails.pop(ip, None)
         try:
             if path == "/api/config":
                 return self._json(200, save_config(data.get("changes")))

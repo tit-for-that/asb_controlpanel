@@ -565,9 +565,12 @@ class EndpointTest(unittest.TestCase):
         self.here = self.root / "panel"
         (self.here / "backups").mkdir(parents=True, mode=0o700)
         self.pwf = self.here / "rpc-password"
-        self.pwf.write_text("clave-asb-controller\n")
+        self.pwf.write_text("clave-interna-rpc\n")
+        self.ppf = self.here / "panel-password"
+        self.ppf.write_text("clave-del-panel\n")
         self.notes = []
         for p in (patch.object(app, "HERE", self.here), patch.object(app, "PASSWORD_FILE", self.pwf),
+                  patch.object(app, "PANEL_PASSWORD_FILE", self.ppf),
                   patch.object(app, "EXPORT", self.env.exporter()), patch.object(app, "_notify", self.notes.append),
                   patch.object(app, "btc_network", lambda: "mainnet"), patch.object(app.Handler, "_session", lambda h: True),
                   patch.object(app, "blocked", lambda ip: False)):
@@ -616,13 +619,13 @@ class EndpointTest(unittest.TestCase):
     def test_needs_session(self):
         with patch.object(app.Handler, "_session", lambda h: False):
             self.assertEqual(self.req("GET")[0], 401)
-            self.assertEqual(self.req("POST", {"kind": "xmr", "id": "all", "password": "clave-asb-controller"})[0], 401)
+            self.assertEqual(self.req("POST", {"kind": "xmr", "id": "all", "password": "clave-del-panel"})[0], 401)
         self.assertEqual(self.log(), "")
 
-    def test_needs_asb_password_always(self):
-        with patch.dict(app.PS.get(), {"asb_password": False}):
-            self.assertTrue(app.needs_asb_password("/api/wallets/export", {}))
-        for pw in (None, "mala", app.NO_PW):
+    def test_needs_panel_password_always(self):
+        self.assertTrue(app.needs_panel_password("/api/wallets/export", {}))
+        # la interna del RPC (la antigua de asb-controller) ya no vale: solo la del panel
+        for pw in (None, "mala", app.NO_PW, "clave-interna-rpc"):
             body = {"kind": "btc", "passphrase": "contraseña-larga"} | ({"password": pw} if pw else {})
             st, _h, d = self.req("POST", body)
             self.assertEqual(st, 401, pw)
@@ -630,7 +633,7 @@ class EndpointTest(unittest.TestCase):
         self.assertEqual(self.notes, [])
 
     def test_btc_download(self):
-        st, h, body = self.req("POST", {"kind": "btc", "passphrase": "contraseña-larga", "password": "clave-asb-controller"})
+        st, h, body = self.req("POST", {"kind": "btc", "passphrase": "contraseña-larga", "password": "clave-del-panel"})
         self.assertEqual(st, 200)
         self.assertEqual(h["Content-Type"], "application/zip")
         self.assertRegex(h["Content-Disposition"], r'^attachment; filename="bitcoin-core-atomic_market-\d{8}-\d{6}\.zip"$')
@@ -644,7 +647,7 @@ class EndpointTest(unittest.TestCase):
         self.assertEqual(entry["exportar_wallets"], "btc")
         self.assertTrue(entry["cifrado"])
         self.assertEqual(entry["ip"], "127.0.0.1")
-        for s in self.env.secrets() + ["contraseña-larga", "clave-asb-controller"]:
+        for s in self.env.secrets() + ["contraseña-larga", "clave-del-panel"]:
             self.assertNotIn(s, log)
             self.assertNotIn(s, " ".join(self.notes))
         self.assertEqual(len(self.notes), 1)
@@ -652,22 +655,22 @@ class EndpointTest(unittest.TestCase):
 
     def test_btc_passphrase_rules(self):
         for body in ({"kind": "btc"}, {"kind": "btc", "passphrase": "corta"}, {"kind": "btc", "passphrase": 5}):
-            st, _h, d = self.req("POST", dict(body, password="clave-asb-controller"))
+            st, _h, d = self.req("POST", dict(body, password="clave-del-panel"))
             self.assertEqual(st, 400, body)
-        st, _h, body = self.req("POST", {"kind": "btc", "unencrypted": True, "password": "clave-asb-controller"})
+        st, _h, body = self.req("POST", {"kind": "btc", "unencrypted": True, "password": "clave-del-panel"})
         self.assertEqual(st, 200)
         self.assertIn('"cifrado": false', self.log())
 
     def test_xmr_download_and_bad_id(self):
-        st, h, body = self.req("POST", {"kind": "xmr", "id": "20261129-025903-AXMR", "password": "clave-asb-controller"})
+        st, h, body = self.req("POST", {"kind": "xmr", "id": "20261129-025903-AXMR", "password": "clave-del-panel"})
         self.assertEqual(st, 200)
         with zipfile.ZipFile(io.BytesIO(body)) as z:
             self.assertIn("xmr-AXMR-4AXMRexa/xmr-AXMR.keys", z.namelist())
         self.assertIn('"exportar_wallets": "xmr"', self.log())
         for bad in ("../x", "", "nada"):
-            st, _h, d = self.req("POST", {"kind": "xmr", "id": bad, "password": "clave-asb-controller"})
+            st, _h, d = self.req("POST", {"kind": "xmr", "id": bad, "password": "clave-del-panel"})
             self.assertEqual(st, 400, bad)
-        self.assertEqual(self.req("POST", {"kind": "otro", "password": "clave-asb-controller"})[0], 400)
+        self.assertEqual(self.req("POST", {"kind": "otro", "password": "clave-del-panel"})[0], 400)
         self.assertNoWork()
 
 

@@ -71,7 +71,6 @@ function render() {
       : '<p class="empty">Sin nodo de respaldo.</p>'}</div>
   </div>
   ${d.can_edit ? `<div style="margin-top:18px">
-    <div class="form"><input type="password" class="field" id="npw" placeholder="Contraseña de asb-controller" autocomplete="new-password"><span class="sub">para cualquier cambio de esta tarjeta</span></div>
     <h2 style="margin-top:16px">Cambiar el nodo principal</h2>
     <div class="form"><input class="field url" id="purl" placeholder="http://usuario:clave@host:18089 (o http://host:18081)" autocomplete="off" spellcheck="false">
       <button class="btn" data-act="test" data-src="purl">Probar</button></div>
@@ -112,13 +111,7 @@ document.addEventListener("click", async (e) => {
   const url = act === "test" ? (($("#" + e.target.dataset.src) || {}).value || "").trim()
             : act === "set_primary" ? (($("#purl") || {}).value || "").trim() : (($("#burl") || {}).value || "").trim();
   if ((act === "test" || act === "set_primary") && !url) { out.innerHTML = '<span class="msg-bad">Escribe la URL del nodo.</span>'; return; }
-  if (!($("#npw") || {}).value) {
-    const p2 = await askRpcPassword();
-    if (!p2) return;
-    $("#npw") && ($("#npw").value = p2);
-  }
-  const password = ($("#npw") || {}).value;
-  const body = { password, action: act === "clear_backup" ? "set_backup" : act, url: act === "clear_backup" || act === "set_pool" ? "" : url };
+  const body = { action: act === "clear_backup" ? "set_backup" : act, url: act === "clear_backup" || act === "set_pool" ? "" : url };
   if (act === "set_primary") body.trusted = !!($("#ptrust") || {}).checked;
   const what = act === "set_pool" ? "quita daemon_url de config.toml (el atomic_xmr usará nodos públicos)" : "edita config.toml";
   if (RESTARTS.includes(act) && !confirm(`Esto ${what} y reinicia el atomic_xmr (unos segundos sin servicio). ¿Seguir?`)) return;
@@ -134,7 +127,7 @@ document.addEventListener("click", async (e) => {
 
 async function load() {
   const a = document.activeElement;
-  if (a && ["burl", "purl", "npw", "ptrust"].includes(a.id)) return;
+  if (a && ["burl", "purl", "ptrust"].includes(a.id)) return;
   try { D = await (await fetch("/api/node", { cache: "no-store" })).json(); render(); }
   catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
 }

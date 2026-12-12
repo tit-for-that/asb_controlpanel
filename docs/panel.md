@@ -1,20 +1,25 @@
 # Ajustes del panel
 
-En **Configuración → Panel** están los ajustes del propio panel. Todos los cambios de esta página piden la **contraseña de asb-controller**, quedan en `panel/backups/cambios.log` y se avisa por SimpleX si tienes el bot vinculado. Se guardan en `panel/ajustes.json`, con permisos 600.
+En **Configuración → Panel** están los ajustes del propio panel. Los cambios de esta página quedan en `panel/backups/cambios.log` y se avisa por SimpleX si tienes el bot vinculado. Se guardan en `panel/ajustes.json`, con permisos 600.
 
 ## Acceso
 
 - **Pedir contraseña para entrar al panel.** Si lo desactivas, cualquiera que llegue al panel desde tu red local lo ve sin contraseña. El filtro de red (`PANEL_ALLOW`) sigue funcionando.
-- **Pedir contraseña de asb-controller para las acciones normales**: editar la configuración, reiniciar el atomic_xmr, nodo, avisos, identidad… Si lo desactivas, esas acciones ya no la piden.
+### Una sola contraseña
 
-Aunque desactives la segunda, la contraseña de asb-controller se pide **siempre** para:
-- retirar fondos;
-- cambiar la dirección de cobro BTC (también desde la configuración);
-- cambiar de wallet;
-- ver claves y borrar wallets;
-- cambiar esta página.
+Solo hay una contraseña que escribir: **la del panel**. Con la sesión abierta se puede editar la configuración, reiniciar, detener o iniciar el atomic_xmr, activar o desactivar rendezvous, instalar actualizaciones, el nodo, los avisos, los precios, la identidad…
 
-Así nadie puede mover tus fondos sin ella.
+Para lo crítico el panel pide **volver a escribirla** (se comprueba igual que al entrar, con el mismo bloqueo tras 5 intentos fallidos):
+- enviar o retirar fondos BTC/XMR (también repartir el saldo XMR, la compra de XMR y su retirada), y cambiar la libreta o las reglas de retirada;
+- cambiar la dirección de cobro BTC (también desde la configuración o el editor de `config.toml`) o de wallet;
+- ver o exportar claves (**Wallets → Exportar**, revelar claves), borrar wallets;
+- descargar, subir o restaurar un backup;
+- activar las retiradas o quitar la contraseña de entrada;
+- cambiar la contraseña del panel (ahí hace de confirmación la actual).
+
+Así nadie puede mover tus fondos ni ver tus claves con solo una sesión abierta.
+
+La contraseña de `asb-controller` (`panel/rpc-password` y el `rpc-auth` del atomic_xmr) es **interna**: el panel la usa para hablar con el RPC del atomic_xmr y no la pide ni la enseña nunca.
 
 ## Carteras
 
@@ -34,7 +39,7 @@ La página **Wallets** tiene cuatro pestañas: **General** (las wallets del atom
 
 ### Exportar las carteras
 
-**Wallets → Exportar** descarga las carteras para abrirlas con los clientes oficiales. Cada descarga pide la sesión del panel y **siempre** la contraseña de asb-controller, queda anotada en `backups/cambios.log` (qué, cuándo y desde qué IP; nunca claves ni contraseñas) y se avisa por SimpleX. El zip se prepara en una carpeta `0700` que se borra al terminar y se envía sin caché.
+**Wallets → Exportar** descarga las carteras para abrirlas con los clientes oficiales. Cada descarga pide la sesión del panel y **siempre** volver a escribir la contraseña del panel, queda anotada en `backups/cambios.log` (qué, cuándo y desde qué IP; nunca claves ni contraseñas) y se avisa por SimpleX. El zip se prepara en una carpeta `0700` que se borra al terminar y se envía sin caché.
 
 - **Monero**: un zip por cartera (o todas en uno) con sus archivos tal como los abre monero-wallet-gui / monero-wallet-cli (`.keys` y caché, contraseña vacía) y un `README.txt` con la dirección, la altura de inicio y cómo abrirla. Se copia la versión que sincroniza el panel con su `monero-wallet-rpc` bloqueado (y guardada antes con `store` si está abierta), así la caché nunca sale a medio escribir. De la wallet en uso por el atomic_xmr sin copia del panel solo va el `.keys` (la caché se rehace al abrirla). Una minada sin archivos se crea al descargarla; si falta monero-wallet-cli, va su clave en `claves.txt`.
 - **Bitcoin**: un solo `wallet.dat` de Bitcoin Core (cartera de descriptores, 0.21 o posterior; probado con 25.2 y 32.1) con la wallet interna del atomic_xmr y la del atomic_btc (recepción y cambio BIP84, sacadas de su `seed.pem` y comprobadas contra el descriptor público de su base de datos BDK) y las direcciones minadas. La del atomic_xmr es la activa. Cada descriptor lleva su fecha de nacimiento, y Bitcoin Core revisa la cadena desde ahí al abrirla. Por defecto va **cifrado** con la contraseña que se pone al descargar (el mismo cifrado que `encryptwallet`); sin cifrar hay que marcarlo expresamente. Lleva también los descriptores en formato `importdescriptors` (sin claves privadas si va cifrado). La dirección de cobro externa, si no es una minada, no va: el panel no tiene su clave.
@@ -47,7 +52,7 @@ En **Wallets → Carteras**, al elegir una cartera Monero hay dos pestañas: **R
 
 Sirve para que el atomic_xmr pueda atender varios swaps seguidos. Cuando bloquea XMR en un swap, la salida que gasta y su cambio quedan bloqueados 10 bloques (unos 20 min). Si todo el saldo está en una sola salida, durante ese rato no puede ofrecer más swaps; repartido, solo se bloquea esa parte. Cada parte debería cubrir el swap más grande que aceptes.
 
-Va en dos pasos, como una retirada: **Revisar** prepara la transacción sin enviarla (comisión real, salidas antes y después) y **Repartir** la envía, con la contraseña de asb-controller. El destino lo pone la propia cartera, no se puede cambiar. No cuenta para el límite diario ni necesita la libreta, pero sí que las retiradas de XMR estén activadas. Queda en el historial y en `cambios.log`, y se avisa por SimpleX.
+Va en dos pasos, como una retirada: **Revisar** prepara la transacción sin enviarla (comisión real, salidas antes y después) y **Repartir** la envía, confirmando la contraseña del panel. El destino lo pone la propia cartera, no se puede cambiar. No cuenta para el límite diario ni necesita la libreta, pero sí que las retiradas de XMR estén activadas. Queda en el historial y en `cambios.log`, y se avisa por SimpleX.
 
 Al repartir, **todo el saldo queda bloqueado unos 20 min** y el atomic_xmr no puede hacer swaps durante ese rato. Con swaps en curso no deja repartir la wallet del atomic_xmr.
 
@@ -78,20 +83,11 @@ Si ya tenías `PANEL_WITHDRAW=1` de antes, se usa como valor inicial hasta que c
 
 ## Contraseña del panel
 
-Escribe la actual y la nueva dos veces (mínimo 10 caracteres, distinta de la de asb-controller). Al cambiarla se cierran **todas las sesiones abiertas**, también las de otros navegadores.
+Escribe la actual y la nueva dos veces (mínimo 10 caracteres). Al cambiarla se cierran **todas las sesiones abiertas**, también las de otros navegadores.
 
-## Contraseña de asb-controller
+## Contraseña interna del RPC
 
-**Generar contraseña nueva** hace esto:
-1. crea una contraseña aleatoria y fuerte;
-2. guarda su verificador en el `rpc-auth` del atomic_xmr y la contraseña en `panel/rpc-password`, con copia de los dos anteriores en `panel/backups/`;
-3. reinicia el atomic_xmr para que la use.
-
-La contraseña nueva se muestra **una sola vez**. Cópiala si usas `asb-controller` en la terminal o la tenías guardada en el navegador.
-
-Si hay swaps en curso, el panel avisa antes de reiniciar. Cuando el atomic_xmr vuelve:
-- si acepta la nueva, listo;
-- si la rechaza y sigue aceptando la anterior, el panel **deshace el cambio solo**.
+La de `asb-controller` ya no se ve en el panel: se generó al instalar (`panel/rpc-password` y el `rpc-auth` del atomic_xmr) y el panel la usa por dentro. Si necesitas usar `asb-controller` en la terminal, la tienes en `panel/rpc-password`.
 
 Solo funciona si el atomic_xmr arranca con `--rpc-auth-file`, como lo deja `scripts/instalar-asb.sh`. Si no, la página lo indica y la contraseña se cambia volviendo a ejecutar ese script.
 
@@ -123,7 +119,7 @@ El tiempo online lo apunta el panel cada minuto, mirando si el servicio del atom
 
 Muestra para qué IPs y nombres vale el certificado del panel, cuándo caduca, la IP actual del equipo y qué puede firmar la autoridad propia (con su huella y el enlace para descargarla). Si el equipo ha cambiado de IP y el certificado no la cubre, avisa en naranja.
 
-Para generar uno nuevo, marca las IPs por las que entras (la del equipo viene marcada) y añade, separados por comas, otras IPs privadas o nombres de tu DNS (`asb.casa`). Pide la contraseña de asb-controller, queda en el historial de cambios, avisa por SimpleX y **se carga sin reiniciar el panel**: basta con recargar la página desde la dirección nueva. El certificado anterior queda en `tls/server.crt.old`.
+Para generar uno nuevo, marca las IPs por las que entras (la del equipo viene marcada) y añade, separados por comas, otras IPs privadas o nombres de tu DNS (`asb.casa`). Queda en el historial de cambios, avisa por SimpleX y **se carga sin reiniciar el panel**: basta con recargar la página desde la dirección nueva. El certificado anterior queda en `tls/server.crt.old`.
 
 La autoridad solo puede firmar para las redes privadas y los nombres que tenía al crearla. Con una IP de la misma red (192.168.x.x → otra 192.168.x.x) se conserva y no hay que instalar nada. Para un nombre nuevo o una red distinta (10.x.x.x) la tarjeta ofrece **Crear una autoridad nueva**: la anterior deja de valer (queda en `tls/ca.crt.old`) y hay que descargar la nueva e instalarla otra vez en cada equipo, comprobando la huella. Si la IP nueva no está en `PANEL_ALLOW`, la tarjeta también lo avisa: el panel no dejaría entrar a los equipos de esa red.
 
@@ -135,7 +131,7 @@ La página **Configuración** tiene cuatro pestañas:
 
 - **Configuración**: lo que usa el atomic_xmr, con sus valores por defecto. Las credenciales se ocultan.
 - **Editar configuración**: un formulario para cambiar cualquier parámetro, uno a uno.
-- **Editar config.toml**: el archivo entero en un editor de código (colores, números de línea, `Ctrl+S` / `⌘S` para guardar), comentarios incluidos. Muestra las credenciales tal cual, así que abrirlo pide siempre la contraseña de asb-controller.
+- **Editar config.toml**: el archivo entero en un editor de código (colores, números de línea, `Ctrl+S` / `⌘S` para guardar), comentarios incluidos. Muestra las credenciales tal cual (basta con la sesión del panel); si al guardar cambias la dirección de cobro, pide confirmar la contraseña del panel.
 - **Backup**: descargar `config.toml`, subir uno para reemplazar el actual, y descargar o restaurar las copias que guarda el panel en `panel/backups/` (las 30 más recientes).
 
 Al guardar desde el editor o al subir un archivo, el panel comprueba que sea TOML válido (si no, marca la línea del fallo), que no cambien `data.dir`, `bitcoin.network` ni `monero.network` (el atomic_xmr se quedaría sin sus wallets) y que el atomic_xmr lo acepte (`asb config`). Si otra pestaña cambió el archivo mientras tanto, no se guarda. Antes de escribir se guarda copia del anterior en `panel/backups/config-FECHA.toml`. El cambio queda en `cambios.log` (sin credenciales) y se avisa por SimpleX. Como siempre, se aplica al reiniciar el atomic_xmr.
@@ -144,7 +140,7 @@ Al guardar desde el editor o al subir un archivo, el panel comprueba que sea TOM
 
 **Descargar backup** crea un archivo `.tar.bz2` con todo lo necesario para dejar el atomic_xmr y el panel tal como están, en este equipo o en otro:
 
-- **atomic_xmr**: `config.toml`, `seed.pem` (de ahí salen sus claves), la base de datos de swaps, la wallet BTC, la wallet Monero, las claves del .onion y el verificador de la contraseña de asb-controller (`rpc-auth`).
+- **atomic_xmr**: `config.toml`, `seed.pem` (de ahí salen sus claves), la base de datos de swaps, la wallet BTC, la wallet Monero, las claves del .onion y el verificador de la contraseña interna del RPC (`rpc-auth`).
 - **Panel**: contraseñas, ajustes, libreta y reglas de retirada, avisos, nodo de reserva, minados, certificados HTTPS, historial de cambios y las copias de las wallets Monero sincronizadas.
 - **Carteras minadas**: la colección completa, con sus claves.
 - **SimpleX**: el bot de avisos, para no tener que volver a vincular el móvil.
@@ -153,7 +149,7 @@ Al guardar desde el editor o al subir un archivo, el panel comprueba que sea TOM
 
 No van los logs ni la caché de Tor (se rehacen solos), ni los programas ni el código del panel. Las bases de datos se copian de forma coherente aunque el atomic_xmr esté funcionando. Cada archivo lleva su suma sha256 en `manifest.json`.
 
-Pide la contraseña de asb-controller, queda en `cambios.log` y se avisa por SimpleX.
+Pide confirmar la contraseña del panel, queda en `cambios.log` y se avisa por SimpleX.
 
 > ⚠️ **El archivo no está cifrado.** Quien lo tenga puede vaciar las wallets. Guárdalo en un sitio seguro, como un USB cifrado, y no lo subas a la nube ni lo envíes por correo.
 
@@ -161,7 +157,7 @@ Pide la contraseña de asb-controller, queda en `cambios.log` y se avisa por Sim
 
 En **Configuración → Panel → Restaurar backup**, sube un archivo descargado en **Backups**:
 
-1. **Subir y revisar** (con la contraseña de asb-controller): el panel comprueba la suma de cada archivo y te enseña qué contiene comparado con lo que hay ahora (equipo, fecha, red, Peer ID, wallet Monero, carteras minadas). Avisa si es de otro equipo o de otra identidad, si es de otra red o si hay swaps en curso. **Todavía no cambia nada.**
+1. **Subir y revisar** (confirmando la contraseña del panel): el panel comprueba la suma de cada archivo y te enseña qué contiene comparado con lo que hay ahora (equipo, fecha, red, Peer ID, wallet Monero, carteras minadas). Avisa si es de otro equipo o de otra identidad, si es de otra red o si hay swaps en curso. **Todavía no cambia nada.**
 2. Escribe «restaurar» y pulsa **Restaurar** (otra vez con la contraseña).
    - Se paran el atomic_xmr y el bot de SimpleX.
    - Lo que hay ahora se mueve a `~/restaurar-anterior-FECHA/`: no se borra nada.
@@ -201,7 +197,7 @@ Cuenta las conexiones de clientes que entraron por el .onion en la última hora 
 
 ## Tarjeta «Rendezvous»
 
-Cada nodo rendezvous (sus direcciones web y .onion, con el mismo peer ID) tiene un botón **Desactivar** o **Activar**. Pide la contraseña de asb-controller igual que los demás cambios de configuración (salvo que esté desactivada en Panel para las acciones normales).
+Cada nodo rendezvous (sus direcciones web y .onion, con el mismo peer ID) tiene un botón **Desactivar** o **Activar**. Basta con la sesión del panel, como los demás cambios de configuración.
 
 - **Desactivar** no reinicia el atomic_xmr ni quita el nodo de `config.toml`. El panel escribe `rendezvous-desactivados.json` junto a `config.toml` y el atomic_xmr lo lee cada 10 s: deja de registrarse en ese nodo, se da de baja y cierra la conexión. Cuando el atomic_xmr confirma el cambio, la fila dice «aplicado». Si el atomic_xmr instalado es anterior, dice «necesita la versión nueva del atomic_xmr» y el cambio se aplica al actualizarlo.
 - **Activar** lo vuelve a llamar y a registrar al momento.

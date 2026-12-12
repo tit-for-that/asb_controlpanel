@@ -215,7 +215,7 @@ function viewConfig() {
     `Ahora: <b>${fmtAge(D.validity)}</b> (<code>maker.price_ticker_validity_duration_secs</code>${v.in_file == null ? ", por defecto" : ""}).
      Entre ${v.min ?? 10} y ${v.max ?? 86400} s (por defecto 3600 = 1 h). Si el precio es más viejo, el atomic_xmr deja de cotizar.`,
     v.in_file != null && canAsb("validity") ? '<button class="btn" id="vdef">Por defecto</button>' : "");
-  if (D.can_edit === false) html = `<div class="wide notice">Para cambiar algo hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</div>` + html;
+  if (D.can_edit === false) html = `<div class="wide notice">Para cambiar algo falta el archivo interno <code>panel/rpc-password</code> (con el que el panel habla con el atomic_xmr): vuelve a ejecutar <code>install.sh</code>.</div>` + html;
   return html;
 }
 

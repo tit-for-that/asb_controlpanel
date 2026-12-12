@@ -148,7 +148,6 @@ function render() {
       ].join("");
       const raw = Object.entries(s).filter(([key]) => key !== "_panel").map(([key, v]) => `<div><span>${esc(key)}</span><code>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</code></div>`).join("");
       const mercy = k === "retenido" ? `<div class="mercy"><b>Depósito anti-spam retenido.</b>
-          <input type="password" class="field" id="pw-${esc(id)}" placeholder="Contraseña de asb-controller" autocomplete="new-password">
           <button class="btn primary" data-mercy="${esc(id)}">Devolver depósito</button><span id="m-${esc(id)}"></span></div>` : "";
       return row + `<tr class="detail"><td colspan="6"><div class="grid-detail">${fields}</div>
         <details class="raw" data-raw="${esc(id)}"${rawOpen.has(id) ? " open" : ""}><summary>Todos los datos que da el atomic_xmr</summary><div class="grid-detail">${raw}</div></details>${mercy}</td></tr>`;
@@ -166,12 +165,11 @@ document.addEventListener("click", async (e) => {
   if (f) { filter = f; return render(); }
   const m = e.target.dataset.mercy;
   if (m) {
-    const pw = $("#pw-" + CSS.escape(m)).value || await askRpcPassword(), out = $("#m-" + CSS.escape(m));
-    if (!pw) return;
+    const out = $("#m-" + CSS.escape(m));
     if (!confirm(`¿Devolver el depósito anti-spam del swap ${m.slice(0, 8)}…?\n\nEl BTC retenido se libera para el cliente. No se puede deshacer.`)) return;
     e.target.disabled = true; out.textContent = "Enviando…";
     try {
-      const r = await fetch("/api/grant-mercy", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ password: pw, swap_id: m }) });
+      const r = await fetch("/api/grant-mercy", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ swap_id: m }) });
       const j = await r.json(); if (!r.ok) throw new Error(j.error);
       out.innerHTML = '<span class="msg-ok">Depósito devuelto ✓</span>'; setTimeout(load, 2000);
     } catch (err) { out.innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; e.target.disabled = false; }

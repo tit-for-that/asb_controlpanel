@@ -350,11 +350,6 @@ function rvBackCard() {
 async function rvAction(act, peer, name) {
   if (act === "disable" && !confirm(`¿Desactivar el rendezvous ${name}?\n\nEl atomic_xmr deja de registrarse en él y cierra la conexión, sin reiniciarse. Se sigue comprobando cada hora y te avisamos si vuelve a responder.`)) return;
   const body = { action: act, peer_id: peer };
-  if (act === "enable" || act === "disable") {
-    const pw = await askRpcPassword(act === "disable" ? "Para desactivar el rendezvous." : "Para activar el rendezvous.");
-    if (!pw) return;
-    body.password = pw;
-  }
   try {
     const r = await fetch("/api/rendezvous", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
@@ -364,21 +359,19 @@ async function rvAction(act, peer, name) {
     loadRv(4000);
   } catch (e) { alert("No se pudo contactar con el panel"); }
 }
-// Estado → «Detener» / «Iniciar» el atomic_xmr (con la contraseña de asb-controller, como «Reiniciar»).
+// Estado → «Detener» / «Iniciar» el atomic_xmr (basta con la sesión del panel, como «Reiniciar»).
 let ASBMSG = "", asbMsgTimer = null;
 const asbMsg = (m) => { ASBMSG = m; rerender(); clearTimeout(asbMsgTimer); asbMsgTimer = setTimeout(() => { ASBMSG = ""; rerender(); }, 30000); };
-async function asbAction(act, force = false, pw = null) {
+async function asbAction(act, force = false) {
   if (act === "stop" && !force && !confirm("¿Detener el atomic_xmr?\n\nDeja de ofrecer swaps y no vuelve a arrancar solo (ni al reiniciar el panel ni al actualizar) hasta que pulses «Iniciar». No se detiene si hay swaps en curso.")) return;
-  pw = pw || await askRpcPassword(act === "stop" ? "Para detener el atomic_xmr." : "Para iniciar el atomic_xmr.");
-  if (!pw) return;
   asbMsg(act === "stop" ? "Deteniendo el atomic_xmr…" : "Iniciando el atomic_xmr…");
   try {
-    const r = await fetch(`/api/asb/${act}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ password: pw, force }) });
+    const r = await fetch(`/api/asb/${act}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ force }) });
     const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
     if (!r.ok) { asbMsg(""); if (r.status !== 401 || !j.login) alert(j.error || "Error"); return; }
     if (j.need_force) {
       asbMsg("");
-      if (confirm(`${j.message}\n\n¿Detener el atomic_xmr de todas formas?`)) return asbAction("stop", true, pw);
+      if (confirm(`${j.message}\n\n¿Detener el atomic_xmr de todas formas?`)) return asbAction("stop", true);
       return;
     }
     asbMsg(j.message || "");
@@ -666,8 +659,8 @@ function render(d) {
   if (d.service && d.service.held && d.service.active !== "active")
     tiles = tiles.map(t => ["quote", "tor", "rv", "conn", "swaps"].includes(t.k) ? { ...t, level: "none", value: "—", detail: "atomic_xmr detenido" } : t);
   let html = "";
-  if (!cfg) html += `<section class="card wide"><div class="notice" style="margin:0"><b>RPC sin configurar.</b> Guarda la contraseña de <code>asb-controller</code> en
-      <code>panel/rpc-password</code> (permisos 600; o vuelve a ejecutar <code>install.sh</code>) para ver saldos, swaps y conexiones.</div></section>`;
+  if (!cfg) html += `<section class="card wide"><div class="notice" style="margin:0"><b>RPC sin configurar.</b> Falta el archivo interno <code>panel/rpc-password</code>
+      con el que el panel habla con el atomic_xmr: vuelve a ejecutar <code>install.sh</code> para ver saldos, swaps y conexiones.</div></section>`;
   if (cfg) html += idCard(d);
   if (cfg && STALE) html += zeroXmrCard(d);   // si no, lo dice la tarjeta principal
   if (cfg) html += rvBackCard();

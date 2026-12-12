@@ -231,10 +231,8 @@ class Routes(unittest.TestCase):
         import avisos as AV
         import panel as app
         self.assertIn("rendezvous", AV.EVENTS)
-        with patch.object(app.PS, "get", return_value={"asb_password": False}):
-            self.assertFalse(app.needs_asb_password("/api/rendezvous", {"action": "disable"}))
-        with patch.object(app.PS, "get", return_value={"asb_password": True}):
-            self.assertTrue(app.needs_asb_password("/api/rendezvous", {"action": "disable"}))
+        for a in ("disable", "enable", "check", "dismiss"):  # basta con la sesión del panel
+            self.assertFalse(app.needs_panel_password("/api/rendezvous", {"action": a, "peer_id": A}), a)
         with self.assertRaises(app.EditError):
             app.rendezvous_action({"action": "borrar", "peer_id": A})
 

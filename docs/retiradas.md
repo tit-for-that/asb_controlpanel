@@ -34,7 +34,7 @@ Elige una fila y aparece debajo el formulario para retirar sus fondos.
    - si sales de la wallet del atomic_xmr, que **no haya swaps en curso**.
 
    Te enseña la **comisión**, la dirección en grupos de 4 caracteres (compara al menos los del principio y del final con tu monedero) y el saldo antes y después.
-3. **Enviar**: con la contraseña de asb-controller y en los 5 minutos siguientes. Se envía exactamente la transacción revisada, que no sale del servidor. Si cambias algo, hay que volver a revisar.
+3. **Enviar**: confirmando la contraseña del panel y en los 5 minutos siguientes. Se envía exactamente la transacción revisada, que no sale del servidor. Si cambias algo, hay que volver a revisar.
 
 Quién construye cada envío:
 - **BTC interna**: el propio atomic_xmr (`withdraw_btc`), igual que `asb-controller withdraw-btc`. La comisión la calcula el atomic_xmr.
@@ -67,11 +67,11 @@ En la tarjeta **Retiradas: libreta y reglas**:
 - **Solo permitir retiradas a la libreta**: si está marcado, no se puede escribir otra dirección. Es lo más seguro. Añade tus direcciones una vez, comprobándolas bien, y deja la opción activada.
 - **Límite en 24 horas**, en BTC y en XMR por separado.
 
-Cada cambio pide la contraseña de asb-controller y queda registrado. Si añades una dirección o relajas las reglas, también se avisa por SimpleX. Así, si alguien consiguiera la contraseña, te enterarías.
+Cada cambio pide confirmar la contraseña del panel y queda registrado. Si añades una dirección o relajas las reglas, también se avisa por SimpleX. Así, si alguien consiguiera la contraseña, te enterarías.
 
 ## Activarlo
 
-En **Configuración → Panel → Retiradas desde el panel**, marca **Retiradas de BTC**, **Retiradas de XMR** o las dos. Pide la contraseña de asb-controller, queda registrado y se avisa por SimpleX. Para desactivarlas, desmárcalas.
+En **Configuración → Panel → Retiradas desde el panel**, marca **Retiradas de BTC**, **Retiradas de XMR** o las dos. Pide confirmar la contraseña del panel, queda registrado y se avisa por SimpleX. Para desactivarlas, desmárcalas.
 
 Si quieres que nadie pueda activarlas desde la web, ni siquiera con las contraseñas, bloquéalas en el servicio del panel con `PANEL_WITHDRAW=0` (ver [panel.md](panel.md#bloquear-las-retiradas)).
 
@@ -80,4 +80,4 @@ Si quieres que nadie pueda activarlas desde la web, ni siquiera con las contrase
 - Pruébalo primero con un **atomic_xmr de pruebas** (Bitcoin testnet + Monero stagenet): `scripts/instalar-asb.sh` puede instalarlo eligiendo la red de pruebas.
 - Con mainnet, empieza por una **cantidad pequeña** a una dirección tuya y comprueba que llega.
 - Activa **solo libreta** y un **límite** razonable.
-- Recuerda que el panel ya exige estar en tu red local, entrar con la contraseña del panel y, para retirar, la contraseña de asb-controller. No expongas el panel a internet.
+- Recuerda que el panel ya exige estar en tu red local, entrar con la contraseña del panel y, para retirar, volver a escribirla. No expongas el panel a internet.

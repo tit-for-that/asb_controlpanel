@@ -55,7 +55,7 @@ En instalaciones LXC anteriores a **v1.0.7**, ejecuta una vez el comando de inst
 
 La página compara la versión del paquete Atomic Market con la última publicación estable. El binario incluido (atomic_xmr) sigue identificándose como `asb 5.1.0`. **Comprobar ahora** consulta GitHub en ese momento. Cuando hay un paquete más reciente disponible, aparece **Actualizar ahora**. [Publicaciones oficiales](https://github.com/tit-for-that/asb_controlpanel/releases)
 
-Al autorizar la operación con la contraseña de asb-controller, el panel comprueba que atomic_xmr puede confirmar que no hay swaps activos. El actualizador verifica el SHA-256 del paquete, comprueba de nuevo los swaps y reinicia el servicio. Si la comprobación de arranque falla, restaura el paquete anterior. En Docker, la página muestra la versión disponible y la actualización se hace desde el host, recreando el contenedor con el mismo volumen.
+Al pulsar «Instalar y reiniciar» (basta con la sesión del panel), el panel comprueba que atomic_xmr puede confirmar que no hay swaps activos. El actualizador verifica el SHA-256 del paquete, comprueba de nuevo los swaps y reinicia el servicio. Si la comprobación de arranque falla, restaura el paquete anterior. En Docker, la página muestra la versión disponible y la actualización se hace desde el host, recreando el contenedor con el mismo volumen.
 
 ## Nombres
 

@@ -131,7 +131,7 @@ function fmt(v) {
 }
 
 // ---- estado de edición
-let DATA = null, editing = false, changes = {}, lastSaved = null, password = "";
+let DATA = null, editing = false, changes = {}, lastSaved = null;
 
 const LISTS = ["urls", "maddrs", "list"], HIDDEN = ["secret", "nodeurl"];
 const inFile = (full) => { let o = DATA.config; for (const p of full.split(".")) o = o?.[p]; return o !== undefined; };
@@ -229,7 +229,6 @@ function renderBar() {
     h += `<div class="toolbar"><b>${n ? `${n} cambio${n > 1 ? "s" : ""} sin guardar` : "Modo edición"}</b>
       <span class="sub">${n ? "" : "Los campos con ✎ se pueden cambiar. «↺ por defecto» quita la clave del archivo."}</span>
       <span style="flex:1"></span>
-      <input type="password" class="edit" id="pw" placeholder="Contraseña de asb-controller" autocomplete="new-password" value="${esc(password)}">
       <button class="primary" id="save" ${n ? "" : "disabled"}>Guardar</button><button id="cancel">Cancelar</button></div>
       ${w.map(x => `<div class="alert">${esc(x)}</div>`).join("")}<div id="smsg" class="msg-bad" style="margin-top:6px"></div>`;
   }
@@ -243,7 +242,7 @@ async function post(url, body) {
   return j;
 }
 
-// ---- editor de config.toml (el archivo tal cual, con credenciales: pide siempre la contraseña de asb-controller)
+// ---- editor de config.toml (el archivo tal cual, con credenciales; basta con la sesión del panel)
 let RAW = null;          // {text, sha, file, modified, readonly} tal como está en disco
 let rawText = "", rawErrLine = null, rawMsg = "", rawSaved = null;
 const rawDirty = () => RAW && rawText !== RAW.text;
@@ -336,32 +335,23 @@ function gotoLine(n) {
   src.scrollTop = Math.max(0, (n - 4) * lh);
   syncScroll();
 }
-// config.toml lleva credenciales: su contraseña va aparte de la del resto de la página (que puede ser «sin-contraseña»)
-// y se olvida al salir de las pestañas «Editar config.toml» y «Backup».
-let rawPw = "";
-async function rawPassword(why) {
-  if (rawPw) return rawPw;
-  const pw = await askRpcPassword(why, { always: true });
-  return pw || "";
-}
-const rawFail = (err) => { if (err.status === 401) rawPw = ""; };
+// config.toml basta con la sesión del panel. Si un guardado cambia la dirección de cobro, el servidor pide
+// confirmar la contraseña del panel (nav.js abre el diálogo y repite la petición).
 async function rawOpen() {
-  const pw = await rawPassword("Para ver config.toml entero (lleva credenciales).");
-  if (!pw || tab !== "toml") return;
+  if (tab !== "toml") return;
   try {
-    const r = await post("/api/config/raw", { action: "load", password: pw });
-    rawPw = pw;
+    const r = await post("/api/config/raw", { action: "load" });
     if (tab !== "toml") return;
     RAW = r; rawText = r.text; rawErrLine = null; rawSaved = null; rawMsg = "";
     render(DATA);
-  } catch (err) { rawFail(err); alert(err.message); }
+  } catch (err) { alert(err.message); }
 }
 function rawClosedView(d) {
   return `<section class="card wide"><h2>config.toml</h2>
-    <div class="sub">El archivo entero en un editor de código, comentarios incluidos. Lleva credenciales (nodo, claves de API),
-      así que para abrirlo hace falta la contraseña de asb-controller.</div>
+    <div class="sub">El archivo entero en un editor de código, comentarios incluidos. Lleva credenciales (nodo, claves de API).
+      Si cambias la dirección de cobro, al guardar se pide confirmar la contraseña del panel.</div>
     <div class="toolbar" style="margin-top:12px">${d.can_edit ? '<button class="primary" id="rawedit">Abrir config.toml</button>'
-      : '<span class="sub">Hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span>'}</div></section>`;
+      : '<span class="sub">Falta el archivo interno <code>panel/rpc-password</code> (con el que el panel habla con el atomic_xmr): vuelve a ejecutar <code>install.sh</code>.</span>'}</div></section>`;
 }
 
 // ---- pestañas (como en Logs): #ver, #editar, #toml, #backup
@@ -380,7 +370,6 @@ async function enterTab(next) {
   tab = next;
   if (prev === "toml") { RAW = null; rawText = ""; rawMsg = ""; rawSaved = null; rawErrLine = null; }  // no dejar el archivo (con credenciales) en memoria
   if (prev === "backup") BK = { text: null, name: "", msg: "", sha: null };
-  if ((prev === "toml" || prev === "backup") && next !== "toml" && next !== "backup") rawPw = "";
   bkGen++;
   editing = tab === "editar" && !!(DATA && DATA.can_edit);
   changes = {}; lastSaved = null;
@@ -405,13 +394,10 @@ const restartBar = (target) => `<div class="toolbar" style="margin-top:10px"><bu
 async function doRestart(btn) {
   if (!confirm("¿Reiniciar el atomic_xmr ahora? Estará sin servicio unos segundos.")) return;
   const out = document.getElementById(btn.dataset.restart);
-  const pw = rawPw || password || await askRpcPassword();
-  if (!pw) return;
   btn.disabled = true;
   if (out) out.textContent = " Reiniciando…";
   try {
-    const r = await post("/api/restart", { password: pw });
-    if (pw !== rawPw) password = pw;
+    const r = await post("/api/restart", {});
     if (out) out.innerHTML = ` <span class="msg-ok">${esc(r.message)}</span>`;
   } catch (err) { btn.disabled = false; if (out) out.innerHTML = ` <span class="msg-bad">${esc(err.message)}</span>`; }
 }
@@ -432,9 +418,9 @@ function backupView(d) {
   const list = (d.config_backups || []);
   const rows = list.map(b => `<tr><td class="mono">${esc(b.name)}</td><td>${esc(b.date)}</td><td class="sub">${(b.size / 1024).toFixed(1)} KB</td>
     <td style="white-space:nowrap"><button class="mini" data-bkget="${esc(b.name)}">Descargar</button><button class="mini" data-bkuse="${esc(b.name)}">Restaurar…</button></td></tr>`).join("");
-  const no = d.can_edit ? "" : '<div class="alert">Hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</div>';
+  const no = d.can_edit ? "" : '<div class="alert">Falta el archivo interno <code>panel/rpc-password</code> (con el que el panel habla con el atomic_xmr): vuelve a ejecutar <code>install.sh</code>.</div>';
   return `<section class="card"><h2>Descargar config.toml</h2>
-      <div class="sub">El archivo actual tal cual, comentarios y credenciales incluidos. Pide la contraseña de asb-controller.</div>
+      <div class="sub">El archivo actual tal cual, comentarios y credenciales incluidos.</div>
       <div class="toolbar" style="margin-top:12px"><button class="primary" id="bkdown" ${d.can_edit ? "" : "disabled"}>Descargar config.toml</button></div>${no}</section>
     <section class="card"><h2>Subir un config.toml</h2>
       <div class="sub">Reemplaza el actual. Antes de nada se comprueba que sea TOML válido, que no cambie la carpeta de datos ni las redes
@@ -447,13 +433,10 @@ function backupView(d) {
 }
 async function bkPreview(text, name) {
   const gen = bkGen;
-  const pw = await rawPassword("Para comprobar y reemplazar config.toml.");
-  if (!pw || gen !== bkGen) return;
   setBkMsg('<span class="sub">Comprobando con el atomic_xmr…</span>');
   try {
-    const cur = await post("/api/config/raw", { action: "load", password: pw });
-    rawPw = pw;
-    const r = await post("/api/config/raw", { action: "check", password: pw, text, base_sha: cur.sha });
+    const cur = await post("/api/config/raw", { action: "load" });
+    const r = await post("/api/config/raw", { action: "check", text, base_sha: cur.sha });
     if (gen !== bkGen) return;
     if (r.same) { BK = { text: null, name: "", msg: "", sha: null }; setBkMsg(`<span class="sub">${esc(name)} es igual que el config.toml actual: no hay nada que cambiar.</span>`); return; }
     BK = { ...BK, text, name, sha: cur.sha };
@@ -462,7 +445,6 @@ async function bkPreview(text, name) {
       <div class="toolbar" style="margin-top:10px"><button class="primary" id="bkapply">Reemplazar config.toml</button><button id="bkcancel">Cancelar</button>
       <span class="sub">Se guarda copia del actual. Se aplica al reiniciar el atomic_xmr.</span></div>`);
   } catch (err) {
-    rawFail(err);
     if (gen !== bkGen) return;
     BK = { text: null, name: "", msg: "", sha: null };
     setBkMsg(`<span class="msg-bad">No se puede usar ${esc(name)}: ${esc(err.message)}</span>`);
@@ -471,21 +453,16 @@ async function bkPreview(text, name) {
 async function bkClick(e) {
   const t = e.target, id = t.id;
   if (id === "bkdown") {
-    const pw = await rawPassword("Para descargar config.toml (lleva credenciales).");
-    if (!pw) return;
-    try { const r = await post("/api/config/raw", { action: "load", password: pw }); rawPw = pw; saveFile(`config-${stampNow()}.toml`, r.text); }
-    catch (err) { rawFail(err); alert(err.message); }
+    try { const r = await post("/api/config/raw", { action: "load" }); saveFile(`config-${stampNow()}.toml`, r.text); }
+    catch (err) { alert(err.message); }
     return true;
   }
   if (t.dataset.bkget || t.dataset.bkuse) {
-    const pw = await rawPassword("Para leer la copia (lleva credenciales).");
-    if (!pw) return true;
     try {
-      const r = await post("/api/config/raw", { action: "backup_get", password: pw, name: t.dataset.bkget || t.dataset.bkuse });
-      rawPw = pw;
+      const r = await post("/api/config/raw", { action: "backup_get", name: t.dataset.bkget || t.dataset.bkuse });
       if (t.dataset.bkget) saveFile(r.name, r.text);
       else if (tab === "backup") { await bkPreview(r.text, r.name); const m = $("#bkmsg"); if (m && tab === "backup") m.scrollIntoView({ behavior: "smooth", block: "center" }); }
-    } catch (err) { rawFail(err); alert(err.message); }
+    } catch (err) { alert(err.message); }
     return true;
   }
   if (id === "bkcancel") { BK = { text: null, name: "", msg: "", sha: null }; setBkMsg(""); const f = $("#bkfile"); if (f) f.value = ""; return true; }
@@ -493,7 +470,7 @@ async function bkClick(e) {
     if (!BK.text) return true;
     t.disabled = true;
     try {
-      const r = await post("/api/config/raw", { action: "save", password: rawPw, text: BK.text, base_sha: BK.sha });
+      const r = await post("/api/config/raw", { action: "save", text: BK.text, base_sha: BK.sha });
       const name = BK.name;
       BK = { text: null, name: "", msg: "", sha: null };
       const f = $("#bkfile"); if (f) f.value = "";
@@ -501,7 +478,7 @@ async function bkClick(e) {
       render(DATA);
       setBkMsg(`<div class="msg-ok"><b>config.toml reemplazado por ${esc(name)}.</b> Copia del anterior en <code>panel/${esc(r.backup)}</code>. Los cambios no se aplican hasta reiniciar el atomic_xmr.</div>
         <div class="diff">${changedList(r.changed)}</div>${restartBar("bkrmsg")}`);
-    } catch (err) { rawFail(err); t.disabled = false; setBkMsg(BK.msg + `<div class="msg-bad" style="margin-top:8px">${esc(err.message)}</div>`); }
+    } catch (err) { t.disabled = false; setBkMsg(BK.msg + `<div class="msg-bad" style="margin-top:8px">${esc(err.message)}</div>`); }
     return true;
   }
   return false;
@@ -522,7 +499,7 @@ async function rawAction(id, btn) {
   if (id === "rawreload") {
     if (rawDirty() && !confirm("Se perderán los cambios sin guardar. ¿Recargar config.toml del disco?")) return;
     try {
-      const r = await post("/api/config/raw", { action: "load", password: rawPw });
+      const r = await post("/api/config/raw", { action: "load" });
       RAW = r; rawText = r.text; rawErrLine = null; $("#src").value = rawText; setRawMsg('<span class="sub">Recargado del disco.</span>'); paintCode();
     } catch (err) { setRawMsg(`<span class="msg-bad">${esc(err.message)}</span>`); }
     return;
@@ -535,7 +512,7 @@ async function rawAction(id, btn) {
   setRawMsg(`<span class="sub">${save ? "Comprobando con el atomic_xmr y guardando…" : "Comprobando con el atomic_xmr…"}</span>`);
   const sent = rawText;  // lo que se escriba mientras tanto sigue contando como cambio sin guardar
   try {
-    const r = await post("/api/config/raw", { action: save ? "save" : "check", password: rawPw, text: sent, base_sha: RAW.sha });
+    const r = await post("/api/config/raw", { action: save ? "save" : "check", text: sent, base_sha: RAW.sha });
     rawErrLine = null;
     if (save && RAW) {
       RAW = { ...RAW, text: sent.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n").replace(/([^\n])$/, "$1\n"), sha: r.sha };
@@ -548,7 +525,6 @@ async function rawAction(id, btn) {
         : `<div class="msg-ok"><b>Correcto:</b> es TOML válido y el atomic_xmr lo acepta. Al guardar cambiaría:</div><div class="diff">${changedList(r.changed)}</div>`);
     }
   } catch (err) {
-    rawFail(err);
     rawErrLine = err.data && err.data.line || null;
     setRawMsg(`<span class="msg-bad">${esc(err.message)}</span>${rawErrLine ? ` <button class="mini" id="rawgoto">ir a la línea ${rawErrLine}</button>` : ""}`);
     if (rawErrLine) gotoLine(rawErrLine);
@@ -570,12 +546,9 @@ async function onClick(e) {
   if (e.target.dataset.undo) { delete changes[e.target.dataset.undo]; render(DATA); return; }
   if (id === "cancel") { changes = {}; location.hash = "#ver"; return; }
   if (id === "save") {
-    password = $("#pw").value || await askRpcPassword() || "";
-    if (!password) return;
-    $("#pw").value = password;
     e.target.disabled = true; $("#smsg").textContent = "Guardando…";
     try {
-      lastSaved = await post("/api/config", { password, changes });
+      lastSaved = await post("/api/config", { changes });
       changes = {};
       DATA = await (await fetch("/api/config", { cache: "no-store" })).json();
       render(DATA);
@@ -586,7 +559,7 @@ async function onClick(e) {
     if (!confirm("¿Reiniciar el atomic_xmr ahora? Estará sin servicio unos segundos.")) return;
     e.target.disabled = true; $("#rmsg").textContent = "Reiniciando…";
     try {
-      const r = await post("/api/restart", { password });
+      const r = await post("/api/restart", {});
       $("#rmsg").innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
       setTimeout(() => { if (tab === "editar" && lastSaved) { lastSaved = null; location.hash = "#ver"; } }, 4000);
     } catch (err) { $("#rmsg").innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; e.target.disabled = false; }
@@ -619,7 +592,7 @@ function render(d) {
     return;
   }
   if (tab === "editar" && !d.can_edit) {
-    $("#app").innerHTML = tabsNav() + `<section class="card wide"><span class="sub">Para editar hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span></section>`;
+    $("#app").innerHTML = tabsNav() + `<section class="card wide"><span class="sub">Para editar falta el archivo interno <code>panel/rpc-password</code> (con el que el panel habla con el atomic_xmr): vuelve a ejecutar <code>install.sh</code>.</span></section>`;
     return;
   }
   if (d.error) { $("#app").innerHTML = tabsNav() + `<section class="card wide"><span class="pill bad">error</span><div class="detail">${esc(d.error)}</div></section>`; return; }
@@ -663,7 +636,7 @@ function render(d) {
       <div class="toolbar" style="margin-top:8px"><button class="primary" id="restart2" data-restart="r2msg">Reiniciar atomic_xmr ahora</button><span class="sub">Unos segundos sin servicio. No se reinicia si hay swaps en curso.</span><span id="r2msg"></span></div></div></section>` : "");
   const head = editing ? `<section class="card wide"><div class="sub">Se puede cambiar cualquier parámetro, esté o no en config.toml (salvo la carpeta de datos y las redes).
       El atomic_xmr comprueba el cambio antes de guardarlo y se hace una copia del archivo. Para tocar el archivo entero, con sus comentarios, usa «Editar config.toml».</div></section>`
-    : notices + (d.can_edit ? "" : `<section class="card wide"><span class="sub">Para editar hace falta la contraseña RPC guardada en <code>panel/rpc-password</code> (o vuelve a ejecutar <code>install.sh</code>).</span></section>`);
+    : notices + (d.can_edit ? "" : `<section class="card wide"><span class="sub">Para editar falta el archivo interno <code>panel/rpc-password</code> (con el que el panel habla con el atomic_xmr): vuelve a ejecutar <code>install.sh</code>.</span></section>`);
   html = head + html + (editing ? `<section class="savebar" id="savebar"></section>` : "");
 
   const y = window.scrollY;

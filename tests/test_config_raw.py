@@ -179,10 +179,16 @@ class RawConfig(unittest.TestCase):
                 self.act(action="save", text=CONFIG.replace('dir = "/home/atomic/asb/data"', 'dir = "/otra"'), base_sha=app._sha(broken))
         self.assertTrue(good["ok"])
 
-    def test_password_always_required(self):
-        with patch.object(app.PS, "get", return_value={"asb_password": False}):
-            self.assertTrue(app.needs_asb_password("/api/config/raw", {"action": "load"}))
-            self.assertFalse(app.needs_asb_password("/api/config", {"changes": {"maker.ask_spread": 0.03}}))
+    def test_panel_password_only_when_the_redeem_address_changes(self):
+        for a in ("load", "check", "backup_get"):
+            self.assertFalse(app.needs_panel_password("/api/config/raw", {"action": a, "text": CONFIG}), a)
+        self.assertFalse(app.needs_panel_password("/api/config", {"changes": {"maker.ask_spread": 0.03}}))
+        self.assertTrue(app.needs_panel_password("/api/config", {"changes": {"maker.external_bitcoin_redeem_address": "bc1q"}}))
+        sha = app._sha(self.cfg.read_text())
+        same = CONFIG.replace("[maker]", "[maker]\n# comentario", 1)
+        self.assertFalse(app.needs_panel_password("/api/config/raw", {"action": "save", "text": same, "base_sha": sha}))
+        redeem = CONFIG.replace("[maker]", '[maker]\nexternal_bitcoin_redeem_address = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"', 1)
+        self.assertTrue(app.needs_panel_password("/api/config/raw", {"action": "save", "text": redeem, "base_sha": sha}))
 
 
 if __name__ == "__main__":

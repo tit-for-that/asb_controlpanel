@@ -291,14 +291,8 @@ echo "  Para que el navegador no avise, instala la autoridad en tus equipos: htt
 echo "  (huella: $("$OPENSSL" x509 -in "$APP/tls/ca.crt" -noout -fingerprint -sha256 | cut -d= -f2))"
 echo "  Instrucciones: README.md → «Instalar la autoridad en tus equipos»"
 echo
-if [ "$ASB_JUST_INSTALLED" = 1 ] && [ -s "$APP/rpc-password" ]; then
-  echo "  Contraseña de asb-controller (la piden los cambios en el panel: configuración, nodo, swaps…):"
-  echo
-  echo "    $(cat "$APP/rpc-password")"
-  echo
-  warn "Es distinta de la contraseña para entrar al panel. Guárdala en tu gestor de contraseñas."
-fi
-echo "  Para ver la contraseña de asb-controller más tarde:  cat $APP/rpc-password"
+echo "  En el panel solo se escribe la contraseña del panel. La de asb-controller (RPC) es interna:"
+echo "  el panel la usa por dentro y no la pide. Para usar asb-controller en la terminal:  cat $APP/rpc-password"
 if es_mac; then
   echo
   [ "$(pmset -g 2>/dev/null | awk '$1=="sleep"{print $2}')" = 0 ] \

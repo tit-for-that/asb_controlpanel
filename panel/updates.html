@@ -43,8 +43,6 @@
     <button class="btn" id="check">Comprobar ahora</button>
   </div>
   <form id="confirm" class="confirm" hidden>
-    <label for="update-password">Contraseña de asb-controller
-      <input class="field" id="update-password" type="password" required autocomplete="off"></label>
     <div class="sub">Se descarga el paquete, se comprueba su SHA-256 y se reinicia el servicio. Si hay swaps en curso, no se instala.</div>
     <div class="actions"><button class="btn primary">Instalar y reiniciar</button> <button class="btn" type="button" id="cancel">Cancelar</button></div>
   </form>
@@ -94,20 +92,20 @@ async function load(force = false) {
   }
 }
 el("check").onclick = () => load(true);
-el("apply").onclick = () => { el("apply").hidden = true; el("confirm").hidden = false; el("update-password").focus(); };
-el("cancel").onclick = () => { el("update-password").value = ""; el("confirm").hidden = true; load(); };
+el("apply").onclick = () => { el("apply").hidden = true; el("confirm").hidden = false; el("confirm").querySelector("button.primary").focus(); };
+el("cancel").onclick = () => { el("confirm").hidden = true; load(); };
 el("confirm").onsubmit = async event => {
   event.preventDefault();
   const button = event.submitter;
   button.disabled = true;
   try {
     const r = await fetch("/api/updates/apply",{method:"POST", headers:{"Content-Type":"application/json","X-Panel":"1"},
-      body:JSON.stringify({tag,password:el("update-password").value})});
+      body:JSON.stringify({tag})});
     const d = await r.json();
     if (!r.ok) throw Error(d.error || "No se pudo solicitar la actualización.");
     el("confirm").hidden = true; installing = true; el("job").textContent = d.message; await load();
   } catch(error) { el("job").textContent = error.message; }
-  finally { button.disabled = false; el("update-password").value = ""; }
+  finally { button.disabled = false; }
 };
 load();
 </script></body></html>

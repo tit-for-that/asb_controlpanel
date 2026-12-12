@@ -276,7 +276,7 @@ function render() {
           : r.wallet ? '<span class="pill ok">guardada en Carteras</span>' : r.wallet_error ? `<span class="pill bad" title="${esc(r.wallet_error)}">error al guardar</span>` : ""}
           <button class="btn" data-act="delete" data-id="${esc(r.id)}">Borrar</button></td></tr>`).join("")}
       </tbody></table></div>` : '<p class="empty">Todavía no has minado nada.</p>'}
-    <div class="frm"><input type="password" class="field" id="pw" placeholder="Contraseña de asb-controller (para aplicar, borrar o restaurar)" style="min-width:320px" autocomplete="new-password"><span id="msg"></span></div>
+    <div class="frm"><span id="msg"></span></div>
   </section>`;
 
   html += walletsCard(d.wallets);
@@ -291,12 +291,9 @@ function render() {
 
   const keepFocus = document.activeElement && document.activeElement.dataset ? [document.activeElement.dataset.k, document.activeElement.dataset.f, document.activeElement.selectionStart] : null;
   const keepId = document.activeElement && document.activeElement.id && document.activeElement.id.startsWith("g-") ? [document.activeElement.id, document.activeElement.selectionStart] : null;
-  const pw = $("#pw") ? $("#pw").value : "";
-  const keepPw = ($("#pw") || {}).value || "", keepMsg = ($("#msg") || {}).innerHTML || "";
+  const keepMsg = ($("#msg") || {}).innerHTML || "";
   $("#app").innerHTML = html;
-  if ($("#pw")) $("#pw").value = keepPw;
   if ($("#msg")) $("#msg").innerHTML = keepMsg;
-  if (pw) $("#pw").value = pw;
   if (keepFocus && keepFocus[0]) { const el = document.querySelector(`[data-k="${keepFocus[0]}"][data-f="${keepFocus[1]}"]`); if (el) { el.focus(); if (el.setSelectionRange && keepFocus[2] != null) el.setSelectionRange(keepFocus[2], keepFocus[2]); } }
   if (keepId) { const el = document.getElementById(keepId[0]); if (el) { el.focus(); if (el.setSelectionRange && keepId[1] != null) try { el.setSelectionRange(keepId[1], keepId[1]); } catch (_) {} } }
   renderEst("peer"); renderEst("onion"); renderEst("btc"); renderEst("xmr");
@@ -311,15 +308,9 @@ document.addEventListener("input", (e) => {
   clearTimeout(form[k]._t); form[k]._t = setTimeout(() => updateEst(k), 250);
 });
 
-async function post(body, needPw) {
-  if (needPw) {
-    body.password = $("#pw").value;
-    if (!body.password) {
-      body.password = await askRpcPassword() || "";
-      if (!body.password) throw new Error("Hace falta la contraseña de asb-controller.");
-      $("#pw").value = body.password;
-    }
-  }
+// Las acciones críticas (usar otra cartera, revelar claves, borrar una cartera) piden confirmar la
+// contraseña del panel: lo marca el servidor y nav.js abre el diálogo.
+async function post(body) {
   const r = await fetch("/api/identity", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
   const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status); return j;
 }
@@ -353,7 +344,7 @@ document.addEventListener("click", async (e) => {
       msg.innerHTML = `<span class="msg-ok">Reintentando ${esc(KLABEL[e.target.dataset.kind] || "")}: si sale, se añade al grupo.</span>`;
     } else if (act === "delete_group") {
       if (!confirm("¿Borrar este grupo? Sus resultados y carteras se conservan.")) return;
-      const r = await post({ action: "delete_group", id: e.target.dataset.id }, true);
+      const r = await post({ action: "delete_group", id: e.target.dataset.id });
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
     } else if (act === "apply_group") {
       const g = D.groups.find(x => x.id === e.target.dataset.id), f = Object.fromEntries(g.items.filter(i => i.status === "found").map(i => [i.kind, i]));
@@ -365,13 +356,13 @@ document.addEventListener("click", async (e) => {
       if (!confirm(`¿Aplicar el grupo «${g.word}»?\n\n${lines.join("\n")}\n\nSe comprueba todo antes de cambiar nada, se guarda copia de lo anterior y el atomic_xmr se para una vez (unos 10 s).`)) return;
       msg.innerHTML = "Aplicando…";
       e.target.disabled = true; e.target.textContent = "Aplicando…";
-      const r = await post({ action: "apply_group", id: g.id }, true);
+      const r = await post({ action: "apply_group", id: g.id });
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
     } else if (act === "cancel") {
       await post({ action: "cancel" });
     } else if (act === "delete") {
       if (!confirm("¿Borrar este resultado? Se elimina también su clave.")) return;
-      await post({ action: "delete", id: e.target.dataset.id }, true);
+      await post({ action: "delete", id: e.target.dataset.id });
     } else if (act === "apply") {
       const kind = e.target.dataset.kind, val = e.target.dataset.val;
       const txt = kind === "peer"
@@ -379,7 +370,7 @@ document.addEventListener("click", async (e) => {
         : `¿Cambiar la dirección .onion a\n${val}.onion?\n\nSe guarda copia de la clave anterior y el atomic_xmr se reinicia. Tor puede tardar unos minutos en publicar la nueva dirección.`;
       if (!confirm(txt)) return;
       msg.innerHTML = "Aplicando…";
-      const r = await post({ action: "apply", id: e.target.dataset.id }, true);
+      const r = await post({ action: "apply", id: e.target.dataset.id });
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
     } else if (act === "use_wallet") {
       const kind = e.target.dataset.kind, addr = e.target.dataset.addr;
@@ -387,22 +378,22 @@ document.addEventListener("click", async (e) => {
         ? `¿Cobrar el BTC de los swaps en\n${addr}?\n\nAntes, importa su clave en tu monedero (botón «Ver claves») para poder gastarlo.`
         : `¿Poner esta wallet como wallet Monero del atomic_xmr?\n${addr}\n\nEl atomic_xmr se para unos segundos. La wallet actual vuelve a la colección (nada se borra). El XMR de la wallet actual deja de estar a la venta hasta que vuelvas a ella.`;
       if (!confirm(txt)) return;
-      const r = await post({ action: "use_wallet", kind, id: e.target.dataset.id }, true);
+      const r = await post({ action: "use_wallet", kind, id: e.target.dataset.id });
       msg.innerHTML = `<span class="msg-ok">${esc(r.message || "Hecho ✓")}</span>`;
     } else if (act === "fix_height") {
       const txt = "¿Corregir la altura de inicio de esta cartera?\n\nSus archivos de wallet pueden tener altura 0 (un fallo de versiones anteriores del panel): entonces revisa la cadena Monero entera desde 2014, lo que tarda horas y usa mucha CPU sin poder encontrar nada, porque la clave no existía antes de minarla. Se rehacen sus archivos para empezar en el bloque en que se minó."
         + (e.target.dataset.active ? "\n\nLa usa el atomic_xmr: se para unos segundos y vuelve a arrancar solo (se guarda copia de los archivos actuales)." : "");
       if (!confirm(txt)) return;
       msg.innerHTML = "Corrigiendo…";
-      const r = await post({ action: "fix_height", kind: "xmr", id: e.target.dataset.id }, true);
+      const r = await post({ action: "fix_height", kind: "xmr", id: e.target.dataset.id });
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
       alert(r.message);
     } else if (act === "use_internal_btc") {
       if (!confirm("¿Volver a cobrar en la wallet interna del atomic_xmr?")) return;
-      await post({ action: "use_internal_btc" }, true);
+      await post({ action: "use_internal_btc" });
       msg.innerHTML = '<span class="msg-ok">Destino de cobro: wallet interna ✓</span>';
     } else if (act === "reveal") {
-      const r = await post({ action: "reveal", kind: e.target.dataset.kind, id: e.target.dataset.id }, true);
+      const r = await post({ action: "reveal", kind: e.target.dataset.kind, id: e.target.dataset.id });
       const k = r.keys, box = $("#reveal");
       box.innerHTML = !k ? `<div class="warnbox">${esc(r.note)}</div>` : `<div class="warnbox" style="margin-top:14px">
         <b>Claves privadas de ${esc(r.info.address.slice(0, 14))}…</b> Quien las vea puede gastar los fondos. No hagas captura ni las pegues en sitios online.
@@ -418,11 +409,11 @@ document.addEventListener("click", async (e) => {
       $("#reveal").innerHTML = ""; HOLD = false; return;
     } else if (act === "trash") {
       if (!confirm("¿Quitar esta cartera de la lista? Se mueve a la papelera de la colección; no se borra.")) return;
-      const r = await post({ action: "trash", kind: e.target.dataset.kind, id: e.target.dataset.id }, true);
+      const r = await post({ action: "trash", kind: e.target.dataset.kind, id: e.target.dataset.id });
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
     } else if (act === "restore") {
       if (!confirm("¿Restaurar esta identidad anterior? Se guarda copia de la actual y se reinicia el atomic_xmr.")) return;
-      const r = await post({ action: "restore", name: e.target.dataset.name }, true);
+      const r = await post({ action: "restore", name: e.target.dataset.name });
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
     }
     // Las acciones de grupo están lejos del mensaje: el resultado se avisa también en una ventana.

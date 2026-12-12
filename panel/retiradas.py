@@ -2,7 +2,7 @@
 
 - Desactivadas por defecto: se activan con PANEL_WITHDRAW=1 en el servicio del panel.
 - Cada retirada va en dos pasos: «revisar» (valida y devuelve un resumen con un código de un solo uso,
-  válido 5 minutos) y «enviar» (exige ese código, los mismos datos y la contraseña de asb-controller).
+  válido 5 minutos) y «enviar» (exige ese código, los mismos datos y la contraseña del panel confirmada).
 - Libreta de direcciones de confianza; opcionalmente, solo se puede retirar a ellas.
 - Límite opcional por 24 horas.
 - Todo queda en backups/retiradas.jsonl (y se avisa por SimpleX desde panel.py).

@@ -16,7 +16,7 @@
 | **Updates** | Avisa de versiones nuevas del atomic_xmr y da los pasos para actualizar (con verificación de firma) |
 | **Avisos** | Notificaciones en el móvil por **SimpleX** (cifradas de extremo a extremo) |
 | **Configuración** | Edición segura de una lista cerrada de parámetros del `config.toml` |
-| **Panel** | Ajustes del propio panel: activar las retiradas de BTC y XMR, pedir o no las contraseñas, cambiar la del panel, generar otra de `asb-controller` y **descargar un backup completo** y **restaurarlo subiéndolo** (o con `scripts/restaurar-backup.sh`) → [docs/panel.md](panel.md) |
+| **Panel** | Ajustes del propio panel: activar las retiradas de BTC y XMR, pedir o no la contraseña de entrada (la única: lo crítico pide volver a escribirla), cambiarla y **descargar un backup completo** y **restaurarlo subiéndolo** (o con `scripts/restaurar-backup.sh`) → [docs/panel.md](panel.md) |
 
 Diseño de seguridad:
 - **Nunca muestra seeds ni claves del atomic_xmr.** Las únicas claves que se pueden ver son las de las direcciones que mines tú, con contraseña.
@@ -185,7 +185,7 @@ En Proxmox 8.1 o posterior basta con `dev0: /dev/net/tun`. Después reinicia el 
 
 La frase de recuperación se escribe en un campo oculto, viaja por HTTPS y se entrega a `nym-vpnd`, que la guarda en su almacén de root (`/var/lib/nym-vpnd`). El panel no la guarda ni la registra. `nym-vpnc` solo la acepta como argumento, así que durante el instante que tarda la orden es visible en la lista de procesos del equipo. **Cerrar sesión** da de baja este servidor y borra la frase. Para eliminar otro dispositivo, `nym-vpnc` no tiene orden propia: el panel vuelve a pedir la frase, firma con ella la misma petición que usan las aplicaciones de Nym (`PATCH …/device/ID` a `nymvpn.com/api`) y la olvida.
 
-Todas las acciones de la pestaña piden la contraseña de asb-controller.
+Ninguna acción de la pestaña pide contraseña: basta con la sesión del panel.
 
 ## Seguridad: lo que conviene saber
 
