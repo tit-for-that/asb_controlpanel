@@ -761,11 +761,68 @@ def log_hint(text):
                    "Configuración → Editar configuración.")
 
 
+# Avisos por servidor del Electrum del atomic_xmr (llevan server_url): fallos y la vuelta a responder.
+ELECTRUM_SERVER_FAIL = ("Electrum no responde", "Conexión con Electrum perdida", "Electrum lento")
+ELECTRUM_SERVER_OK = "Electrum vuelve a responder"
+ELECTRUM_SERVER_WINDOW = 1800   # segundos: solo los fallos de la última media hora
+ELECTRUM_SERVER_MIN_FAILS = 3   # a partir de cuántos fallos se señala el servidor
+
+
+def electrum_server_why(text):
+    """El motivo de un fallo de un servidor Electrum concreto, en corto."""
+    e = (text or "").lower()
+    if "unknownissuer" in e or "certificate" in e or "invalidcertificate" in e:
+        return "su certificado TLS no es de confianza"
+    if "lento" in e:
+        return "tarda demasiado en responder"
+    if "timed out" in e or "timeout" in e or "wouldblock" in e or "resource temporarily unavailable" in e:
+        return "no responde a tiempo"
+    if "name resolution" in e or "name or service not known" in e or "dns" in e:
+        return "no se resuelve su nombre"
+    if "refused" in e:
+        return "rechaza la conexión"
+    if "reset" in e or "broken pipe" in e or "eof" in e:
+        return "corta la conexión"
+    return "falla al conectar"
+
+
+def electrum_server_health(entries, urls, now):
+    """Servidores de electrum_rpc_urls que fallan una y otra vez según el log del atomic_xmr.
+
+    entries: (unix_ts, message, server_url, detail) de más antiguo a más reciente. Un servidor se señala con
+    ELECTRUM_SERVER_MIN_FAILS fallos o más en ELECTRUM_SERVER_WINDOW y si no ha vuelto a responder después
+    del último. Devuelve [{url, failures, last, why}], el que más falla primero."""
+    wanted = set(urls or [])
+    stats = {}
+    for ts, msg, url, detail in entries:
+        if url not in wanted or ts is None or now - ts > ELECTRUM_SERVER_WINDOW:
+            continue
+        st = stats.setdefault(url, {"url": url, "failures": 0, "last": None, "why": "", "recovered": False})
+        if msg.startswith(ELECTRUM_SERVER_OK):
+            st["recovered"] = True
+        elif msg.startswith(ELECTRUM_SERVER_FAIL):
+            st.update(failures=st["failures"] + 1, last=ts, recovered=False,
+                      why=electrum_server_why(f"{msg} {detail}"))
+    bad = [{k: v for k, v in st.items() if k != "recovered"} for st in stats.values()
+           if st["failures"] >= ELECTRUM_SERVER_MIN_FAILS and not st["recovered"]]
+    return sorted(bad, key=lambda st: -st["failures"])
+
+
+def log_time(ts):
+    """Segundos unix de la hora de una línea del log (tracing escribe hasta nanosegundos y «Z»)."""
+    try:
+        ts = re.sub(r"(\.\d{6})\d+", r"\1", ts).replace("Z", "+00:00")
+        return datetime.fromisoformat(ts).timestamp()
+    except (AttributeError, ValueError):
+        return None
+
+
 def log_summary():
     last_quote = None
     events = []
     counts = {"WARN": 0, "ERROR": 0}
     quotes = []
+    electrum_entries = []
     for line in tail_lines(LOG_FILE):
         try:
             j = json.loads(line)
@@ -775,6 +832,8 @@ def log_summary():
         msg = f.get("message", "")
         lvl = j.get("level", "")
         ts = j.get("timestamp", "")
+        if f.get("server_url") and msg.startswith(ELECTRUM_SERVER_FAIL + (ELECTRUM_SERVER_OK,)):
+            electrum_entries.append((log_time(ts), msg, f["server_url"], str(f.get("error") or "")))
         if msg == "Computed quote":
             last_quote = {"timestamp": ts, **{k: v for k, v in f.items() if k != "message"}}
             m = re.match(r"([\d.]+)", f.get("ask_price", ""))
@@ -795,6 +854,8 @@ def log_summary():
         "quote_history": quotes[-120:],
         "recent": collapse_repeats(events[::-1])[:25],
         "counts_in_window": counts,
+        "electrum_servers": electrum_server_health(
+            electrum_entries, flatten(effective_config() or {}).get("bitcoin.electrum_rpc_urls") or [], time.time()),
     }
 
 

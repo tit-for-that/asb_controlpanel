@@ -682,3 +682,31 @@ test("Electrum failures go to the Electrum tile and the hero; «Tu oferta» only
   el = tiles(snap({ result: { price: 600000, min_quantity: 0, max_quantity: 977000 } }, { redeem: { address: "bc1qx", confirmed: 1000, error: "[Errno -3] Temporary failure in name resolution" } })).find(x => x.k === "electrum");
   assert.deepEqual([el.level, el.value, el.detail], ["warn", "Dato antiguo", "DNS no resuelve"]);
 });
+
+test("Electrum servers that keep failing in the atomic_xmr log are flagged on the Electrum tile with a hint to remove them", () => {
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}), getElementById: () => null }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  const snap = (servers, redeem = null) => ({
+    generated_at: new Date().toISOString(), service: { active: "active", sub: "running" },
+    log: { counts_in_window: { WARN: 0, ERROR: 0 }, recent: [], electrum_servers: servers,
+           last_quote: { ask_price: "0.006 BTC", max_bitcoin_for_monero: "0.01 BTC", unreserved_xmr_balance: "1 XMR", timestamp: new Date().toISOString() } },
+    btc_redeem: redeem,
+    rpc: { configured: true, methods: {
+      monero_balance: { result: { balance: 3.6e12, unlocked_balance: 3.6e12 } }, monero_address: { result: { address: "4ASB" } },
+      bitcoin_balance: { result: { balance: 0 } }, get_current_quote: { result: { price: 600000, min_quantity: 0, max_quantity: 977000 } },
+      registration_status: { result: { registrations: [] } }, onion_service_status: { result: { reachable: true, state: "Running" } },
+      active_connections: { result: { connections: 0 } }, get_swaps: { result: [] } } } });
+  const tiles = (d) => { ctx.d = d; return vm.runInContext("health(d)", ctx); };
+  // Sin fallos: nada cambia (sin dirección de cobro, no hay tarjeta Electrum)
+  assert.equal(tiles(snap([])).find(x => x.k === "electrum"), undefined);
+  // Un servidor con el certificado no reconocido: tarjeta en amarillo que dice cuál quitar
+  const bad = [{ url: "ssl://fulcrum.example:50002", failures: 7, last: Date.now() / 1000, why: "su certificado TLS no es de confianza" }];
+  let el = tiles(snap(bad)).find(x => x.k === "electrum");
+  assert.equal(el.level, "warn");
+  assert.equal(el.value, "Un servidor falla");
+  assert.equal(el.detail, "quita de electrum_rpc_urls: fulcrum.example:50002");
+  assert.match(el.tip, /fulcrum\.example:50002 \(su certificado TLS no es de confianza, 7 fallos en 30 min\)/);
+  // Con la dirección de cobro al día, la tarjeta existente pasa a amarillo con la misma pista
+  el = tiles(snap(bad, { address: "bc1qx", confirmed: 1000 })).find(x => x.k === "electrum");
+  assert.deepEqual([el.level, el.value], ["warn", "Un servidor falla"]);
+});

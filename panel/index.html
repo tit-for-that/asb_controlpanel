@@ -530,6 +530,19 @@ function health(d) {
     // Si por él no cotiza, en rojo aunque el panel tenga un saldo anterior
     const qt = t.find(x => x.k === "quote"), et = t.find(x => x.k === "electrum");
     if (qt && qt.by === "electrum" && et) Object.assign(et, { level: "bad", value: "Sin conexión" });
+    // Servidores de electrum_rpc_urls que fallan una y otra vez (log del atomic_xmr): cada intento puede retrasar
+    // la cotización hasta 15 s, así que conviene quitarlos de la lista.
+    const bs = (d.log && d.log.electrum_servers) || [];
+    if (bs.length) {
+      let et = t.find(x => x.k === "electrum");
+      if (!et) t.push(et = { k: "electrum", icon: "bolt", label: "Electrum (BTC)", href: "/wallets", level: "ok", value: "", detail: "", tip: "" });
+      const host = (u) => String(u).replace(/^[a-z]+:\/\//, "");
+      const what = bs.map(x => `${host(x.url)} (${x.why}, ${x.failures} fallos en 30 min)`).join("; ");
+      if (et.level !== "bad") Object.assign(et, { level: "warn", value: bs.length === 1 ? "Un servidor falla" : `${bs.length} servidores fallan` });
+      if (et.level !== "bad") et.detail = `quita de electrum_rpc_urls: ${bs.map(x => host(x.url)).join(", ")}`;
+      et.tip = `Fallan una y otra vez: ${what}. Quítalos en Configuración → Editar configuración (bitcoin.electrum_rpc_urls)${et.tip ? `. ${et.tip}` : ""}`;
+      if (et.level === "warn") et.what = `Electrum: ${bs.length === 1 ? "un servidor de la lista falla" : "varios servidores de la lista fallan"} (${bs.map(x => host(x.url)).join(", ")})`;
+    }
     const ac = val(m.active_connections), n = ac.err ? null : Number(typeof ac.v === "object" && ac.v ? ac.v.connections ?? Object.values(ac.v)[0] : ac.v);
     t.push({ k: "conn", icon: "plug", label: "Conexiones", href: "/red", level: "info", value: n == null || !isFinite(n) ? "—" : String(n), detail: "pares conectados ahora" });
     const sw = swapList(m.get_swaps);
