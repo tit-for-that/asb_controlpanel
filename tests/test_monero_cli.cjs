@@ -66,3 +66,43 @@ test("follow: stops on error and leaves the button", async () => {
   assert.equal(end.found, false);
   assert.match(painted.at(-1), /data-monero-cli="install"/);
 });
+
+// Identidad → Carteras: la columna Estado de una cartera Monero minada sin archivos.
+const idHtml = fs.readFileSync(path.join(__dirname, "../panel/identity.html"), "utf8");
+const cardSrc = idHtml.slice(idHtml.indexOf("function walletsCard(w)"));
+const card = cardSrc.slice(0, cardSrc.indexOf("\n}\n") + 3);
+const idCtx = vm.createContext({});
+vm.runInContext(idHtml.match(/const esc = .*\n/)[0] + "const mark = a => a;\n" + part + card + "this.walletsCard = walletsCard;", idCtx);
+const xmrRow = (x, extra = {}) => idCtx.walletsCard({ xmr: [{ id: "AXMR", label: "AXMR", address: "4AXMR", mined: true, ...x }],
+  btc: [], monero_cli: true, dir: "/w", ...extra });
+
+test("mined wallet without files: «sin archivos» + «revisar altura» while the CLI is missing", () => {
+  const h = xmrRow({ files: false }, { monero_cli: false, monero_cli_setup: { found: false, auto: true, job: {} } });
+  assert.match(h, />sin archivos</);
+  assert.match(h, />revisar altura</);
+  assert.match(h, /se crearán solos en cuanto esté instalado, sin cambiar la wallet del atomic_xmr/);
+  assert.doesNotMatch(h, /al usar o aplicar/);
+});
+
+test("mined wallet without files: «creando archivos…» once the CLI is there", () => {
+  const h = xmrRow({ files: false, files_pending: true });
+  assert.match(h, />creando archivos…</);
+  assert.doesNotMatch(h, />sin archivos</);
+});
+
+test("files created in the background: both chips gone, no fix button", () => {
+  const h = xmrRow({ files: true, height_ok: true });
+  assert.doesNotMatch(h, /sin archivos|creando archivos|revisar altura|Corregir altura/);
+  assert.match(h, /Usar en el atomic_xmr/);
+});
+
+test("failed creation shows the error (escaped) in the chip's title", () => {
+  const h = xmrRow({ files: false, files_error: 'monero-wallet-cli no creó la wallet: <x>"' });
+  assert.match(h, /title="No se pudieron crear: monero-wallet-cli no creó la wallet: &lt;x&gt;&quot;">sin archivos</);
+});
+
+test("download progress from the updater is shown as is", () => {
+  const h = ctx.moneroCliAction({ found: false, auto: true, job: { phase: "running",
+    message: "Descargando monero-linux-x64-v0.18.4.4.tar.bz2: 68/85 MB (80 %) · 240 KB/s" } });
+  assert.match(h, /instalando<\/span> Descargando monero-linux-x64-v0\.18\.4\.4\.tar\.bz2: 68\/85 MB \(80 %\) · 240 KB\/s/);
+});

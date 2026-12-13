@@ -135,11 +135,49 @@ def monero_report(phase, message, **extra):
         pass  # p. ej. al construir la imagen Docker: no hay carpeta del actualizador
 
 
-def _download(url, dest, timeout=60):
+MONERO_DOWNLOAD_LIMIT = 30 * 60  # tiempo total máximo de la descarga del paquete de Monero
+PROGRESS_EVERY = 3  # segundos entre avisos de progreso al panel
+
+
+def _mb(n):
+    return f"{n / 1e6:.0f}" if n >= 10e6 else f"{n / 1e6:.1f}"
+
+
+def _speed(bps):
+    return f"{bps / 1e6:.1f} MB/s" if bps >= 1e6 else f"{bps / 1e3:.0f} KB/s"
+
+
+def progress_text(name, done, total, bps):
+    """«Descargando monero-linux-x64-v0.18.4.4.tar.bz2: 68/85 MB (80 %) · 240 KB/s»."""
+    size = f"{_mb(done)}/{_mb(total)} MB ({done * 100 // total} %)" if total else f"{_mb(done)} MB"
+    return f"Descargando {name}: {size} · {_speed(bps)}"
+
+
+def _download(url, dest, timeout=60, progress=None, limit=None, clock=time.monotonic):
+    """Descarga url en dest. progress(hechos, total, bytes/s) cada PROGRESS_EVERY s; limit: tiempo total máximo."""
     req = urllib.request.Request(url, headers={"User-Agent": "Atomic-Market"})
+    start = last = clock()
+    done = last_done = 0
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response, open(dest, "wb") as out:
-            shutil.copyfileobj(response, out)
+            try:
+                total = int(response.headers.get("Content-Length") or 0)
+            except (AttributeError, ValueError):
+                total = 0
+            while True:
+                chunk = response.read(64 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                done += len(chunk)
+                now = clock()
+                if limit and now - start > limit:
+                    got = _mb(done) + ("/" + _mb(total) if total else "")
+                    raise ValueError(f"La descarga de {url.rsplit('/', 1)[-1]} superó el límite de {limit // 60:.0f} min "
+                                     f"({got} MB): la conexión es demasiado lenta. Vuelve a intentarlo más tarde.")
+                if progress and now - last >= PROGRESS_EVERY:
+                    progress(done, total, (done - last_done) / (now - last))
+                    last, last_done = now, done
     except OSError as exc:
         raise ValueError(f"No se pudo descargar {url} ({getattr(exc, 'reason', exc)}). ¿Hay conexión a internet?") from None
 
@@ -210,7 +248,9 @@ def prepare_monero_cli():
                 return True
             monero_report("running", f"Descargando {name} (unos 85 MB)…", version=ver)
             archive = Path(work) / name
-            _download(MONERO_DOWNLOAD + name, archive, timeout=120)
+            _download(MONERO_DOWNLOAD + name, archive, timeout=120, limit=MONERO_DOWNLOAD_LIMIT,
+                      progress=lambda done, total, bps: monero_report("running", progress_text(name, done, total, bps),
+                                                                      version=ver))
             with archive.open("rb") as f:
                 if hashlib.file_digest(f, "sha256").hexdigest() != digest:
                     raise ValueError(f"El SHA-256 de {name} no coincide con hashes.txt. No se instala nada.")

@@ -3498,6 +3498,9 @@ def monero_cli_setup():
             and job.get("phase") != "running":
         job = {"phase": "queued", "message": "Instalación solicitada…"}
     job = {k: job[k] for k in ("phase", "message", "version", "t") if k in job}
+    if found and not _mcli.get("seen"):  # recién instalado: crear ya los archivos de las carteras minadas
+        _xmr_fill_wake.set()
+    _mcli["seen"] = found
     return {"found": found, "auto": auto, "docker": Path("/.dockerenv").exists(), "job": job,
             "hint": MONERO_SCRIPT_HINT}
 
@@ -3647,23 +3650,103 @@ def _save_xmr_height(d, k, h):
     (d / "info.json").write_text(json.dumps(info))
 
 
+_xmr_files_lock = threading.RLock()  # la creación en segundo plano y «Usar»/aplicar no comparten .gen a la vez
+
+
 def ensure_xmr_files(wid):
     """Crea los archivos de wallet de una cartera Monero que se guardó sin ellos (faltaba monero-wallet-cli)."""
     d = _wdir("xmr", wid)
-    if (d / "asb-wallet.keys").exists():
-        return
-    if not (d / "keys.json").exists():
-        raise EditError("Esta cartera Monero no tiene archivos de wallet ni claves para crearlos")
-    k = _xmr_keys_checked(d)
-    h = _xmr_fixed_height(d, k)
-    xmr_wallet_files(d, k["spend_key"], h)
-    if h != int(k.get("restore_height") or 0):
-        _save_xmr_height(d, k, h)
-    info = json.loads((d / "info.json").read_text())
-    info["files"] = True
-    info["height_ok"] = True
-    info.pop("files_error", None)
-    (d / "info.json").write_text(json.dumps(info))
+    with _xmr_files_lock:
+        if (d / "asb-wallet.keys").exists():
+            return False
+        if not (d / "keys.json").exists():
+            raise EditError("Esta cartera Monero no tiene archivos de wallet ni claves para crearlos")
+        k = _xmr_keys_checked(d)
+        h = _xmr_fixed_height(d, k)
+        xmr_wallet_files(d, k["spend_key"], h)
+        if h != int(k.get("restore_height") or 0):
+            _save_xmr_height(d, k, h)
+        info = json.loads((d / "info.json").read_text())
+        info["files"] = True
+        info["height_ok"] = True
+        info.pop("files_error", None)
+        (d / "info.json").write_text(json.dumps(info))
+        return True
+
+
+_xmr_fill = {"busy": None, "failed": {}}  # cartera que se está creando ahora; fallos recientes (id → hora)
+_xmr_fill_wake = threading.Event()
+XMR_FILL_RETRY = 3600  # tras un fallo, no se reintenta esa cartera hasta pasada una hora
+
+
+def xmr_missing_files():
+    """Carteras Monero de la colección con claves guardadas y sin archivos de wallet, salvo la que usa el
+    atomic_xmr (sus archivos están en la carpeta del atomic_xmr y no se tocan)."""
+    active = wallets_state().get("xmr_active")
+    out = []
+    for d in sorted((WALLETS_DIR / "xmr").glob("*")):
+        if d.name == active or not (d / "keys.json").exists() or (d / "asb-wallet.keys").exists():
+            continue
+        try:
+            info = json.loads((d / "info.json").read_text())
+        except (OSError, ValueError):
+            continue
+        if info.get("id", d.name) != active:
+            out.append(d.name)
+    return out
+
+
+def fill_xmr_files(now=None):
+    """Con monero-wallet-cli disponible, crea los archivos que faltan de las carteras Monero guardadas solo como
+    claves (minadas cuando faltaba), con la altura de inicio de cada una; así desaparecen «sin archivos» y
+    «revisar altura» sin aplicar ni cambiar nada. Nunca toca la wallet activa del atomic_xmr. Devuelve
+    {id: "ok" | mensaje de error}; en el registro, solo ids y alturas (nunca claves)."""
+    now = now or time.time()
+    if not Path(monero_cli()).exists():
+        return {}
+    done = {}
+    for wid in xmr_missing_files():
+        if now - _xmr_fill["failed"].get(wid, 0) < XMR_FILL_RETRY:
+            continue
+        if wallets_state().get("xmr_active") == wid:  # se acaba de aplicar: sus archivos son del atomic_xmr
+            continue
+        _xmr_fill["busy"] = wid
+        try:
+            if ensure_xmr_files(wid):
+                h = json.loads((_wdir("xmr", wid) / "info.json").read_text()).get("restore_height")
+                print(f"Carteras: creados los archivos de la wallet Monero {wid} (altura de inicio {h})", flush=True)
+                done[wid] = "ok"
+                _xmr_fill["failed"].pop(wid, None)
+        except Exception as e:  # noqa: BLE001
+            msg = scrub(str(e))[:200] or e.__class__.__name__
+            _xmr_fill["failed"][wid] = now
+            done[wid] = msg
+            try:
+                d = _wdir("xmr", wid)
+                info = json.loads((d / "info.json").read_text())
+                info["files_error"] = msg
+                (d / "info.json").write_text(json.dumps(info))
+            except (OSError, ValueError, EditError):
+                pass
+            print(f"Carteras: no se pudieron crear los archivos de la wallet Monero {wid}: {msg}", flush=True)
+        finally:
+            _xmr_fill["busy"] = None
+    if any(v == "ok" for v in done.values()):
+        STATUS.invalidate()
+    return done
+
+
+def xmr_files_loop(period=120, wait=None):
+    """Al arrancar, cada `period` s y en cuanto el panel ve monero-wallet-cli (p. ej. al terminar el botón de
+    instalarlo), crea los archivos que falten de las carteras Monero guardadas solo como claves."""
+    wait = wait or _xmr_fill_wake.wait
+    while True:
+        try:
+            fill_xmr_files()
+        except Exception as e:  # noqa: BLE001
+            print("Carteras: creación de archivos Monero:", scrub(str(e))[:200], flush=True)
+        wait(period)
+        _xmr_fill_wake.clear()
 
 
 def fix_xmr_height(wid):
@@ -3797,6 +3880,9 @@ def list_wallets():
             else:
                 info["active"] = st.get("xmr_active") == info["id"]
                 info["files"] = info["active"] or (d / "asb-wallet.keys").exists()
+                if not info["files"] and (d / "keys.json").exists() and Path(monero_cli()).exists() \
+                        and (_xmr_fill["busy"] == info["id"] or info["id"] not in _xmr_fill["failed"]):
+                    info["files_pending"] = True  # se están creando en segundo plano (fill_xmr_files)
             out[kind].append(info)
     out["btc_external"] = ext
     out["xmr_active"] = st.get("xmr_active")
@@ -5870,6 +5956,7 @@ if __name__ == "__main__":
     threading.Thread(target=NYM.setup_loop, daemon=True).start()  # Red → Nym: ayudante root vía el actualizador
     threading.Thread(target=links_loop, daemon=True).start()  # /usr/local/bin/atomic_xmr tras el cambio de nombre
     threading.Thread(target=monero_cli_loop, daemon=True).start()  # monero-wallet-cli en el paquete LXC
+    threading.Thread(target=xmr_files_loop, daemon=True).start()  # archivos de las carteras minadas sin ellos
     threading.Thread(target=NYM.asb_loop, daemon=True).start()  # Red → Nym: «asb fuera de Nym» al día
     if PUBLIC_PORT:
         threading.Thread(target=public_server, daemon=True).start()
