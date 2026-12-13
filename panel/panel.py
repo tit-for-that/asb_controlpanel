@@ -740,9 +740,11 @@ FEE_PROPOSAL_RE = re.compile(r"Proposed swap fee rate (\d+) sat/kvB is outside l
 def log_hint(text):
     """Explicación en castellano de avisos del log que se repiten y tienen arreglo conocido (o None)."""
     if "reserve proof" in (text or "") and "Zero balance" in text:
-        return ("La wallet XMR del atomic_xmr está vacía, así que no puede generar la prueba de reserva ni ofrecer swaps. "
-                "Deposita XMR en su dirección (Estado o Wallets). Las versiones anteriores a la v1.0.31 lo repetían en "
-                "cada cotización; desde la v1.0.31 se avisa una sola vez.")
+        return ("La wallet XMR del atomic_xmr no tiene saldo desbloqueado: está vacía, o todo su XMR está bloqueado "
+                "(p. ej. el cambio de un envío reciente, unos 10 bloques ≈ 20 min). Sin saldo desbloqueado no puede "
+                "generar la prueba de reserva ni ofrecer swaps. No es un fallo del nodo Monero. Si está vacía, deposita "
+                "XMR en su dirección (Estado o Wallets); si está bloqueado, se arregla solo. Desde la v1.0.47 el "
+                "atomic_xmr ya no lo da como error: lo avisa una vez y espera a que se desbloquee.")
     m = FEE_PROPOSAL_RE.search(text or "")
     if not m:
         return None
@@ -2314,6 +2316,21 @@ def iso_to_epoch(ts):
         return None
 
 
+# Fallos del monedero del atomic_xmr que no son del nodo: la prueba de reserva sin saldo desbloqueado
+# («Zero balance»), el saldo, la wallet BTC… No cuentan como fallos del nodo Monero.
+NOT_NODE_FAILURE = ("reserve proof", "Zero balance", "Bitcoin wallet health check failed", "Experienced wallet error")
+
+
+def is_node_failure(fields):
+    """¿Esta línea del log es un fallo del nodo Monero? Solo «Monero daemon RPC health check failed» (no pudo
+    pedirle la altura), no los avisos de la wallet (prueba de reserva, «Zero balance») ni la wallet BTC, que
+    antes también se contaban por llevar «health check failed» o salir junto a ellos."""
+    err = " ".join(str(fields.get(k) or "") for k in ("err", "error"))
+    if "Monero daemon RPC health check failed" not in err:
+        return False
+    return not any(x in err for x in NOT_NODE_FAILURE)
+
+
 class LogIndex:
     """Lee swap-all.log de forma incremental y guarda precios y fallos del nodo."""
     KEEP = 8 * 86400
@@ -2361,7 +2378,7 @@ class LogIndex:
                     m = re.match(r"([\d.]+)", f_.get("ask_price", ""))
                     if m:
                         self.ask.append((t, float(m.group(1))))
-                if "health check failed" in str(f_.get("err", "")):
+                if is_node_failure(f_):
                     self.health.append(t)
             cut = time.time() - self.KEEP
             for dq in (self.market, self.ask):
@@ -4776,11 +4793,109 @@ def rendezvous_action(data):
     return r
 
 
+# simplex-chat en el paquete LXC/Docker: lo instala el actualizador (root) en esta carpeta (deploy/update.py simplex) y
+# el programa simplex-bot de Supervisor (deploy/simplex-start) arranca solo en cuanto está.
+SIMPLEX_PACKAGE_DIR = Path("/opt/atomic-market-simplex")
+_sxi = {"asked": 0.0}
+
+
+def simplex_setup():
+    """¿Está simplex-chat? Solo cuenta en el paquete (Supervisor); en una instalación normal lo deja
+    scripts/instalar-simplex-bot.sh junto a su servicio. auto: el panel puede pedírselo al actualizador."""
+    package = SVC.MANAGER == "supervisor"
+    found = (SIMPLEX_PACKAGE_DIR / "simplex-chat").is_file() if package else True
+    auto = package and not Path("/.dockerenv").exists() and os.access(UPDATE_STATE / "request", os.W_OK)
+    job = {}
+    try:
+        report = UPDATE_STATE / "simplex.json"
+        job = json.loads(report.read_text())
+        if not isinstance(job, dict):
+            job = {}
+        elif job.get("phase") == "running" and time.time() - report.stat().st_mtime > 1200:
+            job = dict(job, phase="error", message="La instalación se interrumpió. Vuelve a intentarlo.")
+    except (OSError, ValueError):
+        pass
+    if auto and not found and time.time() - _sxi["asked"] < 90 and job.get("t", 0) < int(_sxi["asked"]) \
+            and job.get("phase") != "running":
+        job = {"phase": "queued", "message": "Instalación solicitada…"}
+    job = {k: job[k] for k in ("phase", "message", "version", "t") if k in job}
+    return {"package": package, "found": found, "auto": auto, "job": job}
+
+
+def request_simplex():
+    """Pide al actualizador (root) que instale simplex-chat (versión y SHA-256 fijados). Basta con la sesión."""
+    s = simplex_setup()
+    if s["found"]:
+        return {"ok": True, "message": "simplex-chat ya está instalado.", "setup": s}
+    if not s["auto"]:
+        raise EditError("Aquí el panel no puede instalar el bot de SimpleX.")
+    if s["job"].get("phase") in ("queued", "running"):
+        return {"ok": True, "message": "La instalación del bot ya está en marcha.", "setup": s}
+    if NYM.update_busy(time.time(), UPDATE_STATE):
+        raise EditError("Hay una actualización en curso: vuelve a intentarlo cuando termine.")
+    try:
+        (UPDATE_STATE / "request").write_text("simplex\n")
+    except OSError as e:
+        raise EditError(f"No se pudo pedir la instalación: {e}") from None
+    _sxi["asked"] = time.time()
+    return {"ok": True, "message": "Instalando el bot de SimpleX: arranca solo en cuanto esté (un par de minutos).",
+            "setup": simplex_setup()}
+
+
+def simplex_start():
+    """Configuración → Avisos, «Iniciar el bot»: si falta simplex-chat en el paquete, lo pide (el programa arranca
+    solo al terminar); si no, arranca el servicio con su gestor (Supervisor, systemd o launchd)."""
+    s = simplex_setup()
+    if not s["found"]:
+        return request_simplex()
+    if SVC.is_active(AVISOS_SERVICE) == "active":
+        return {"ok": True, "message": "El bot de SimpleX ya está en marcha."}
+    try:
+        if not SVC.managed(AVISOS_SERVICE):
+            raise EditError("El bot de SimpleX no está instalado en este equipo (scripts/instalar-simplex-bot.sh).")
+        SVC.set_running(AVISOS_SERVICE, True)
+    except RuntimeError as e:
+        raise EditError(f"No se pudo arrancar el bot de SimpleX: {e}") from None
+    return {"ok": True, "message": "Bot de SimpleX arrancando: se conecta en unos segundos."}
+
+
+def simplex_loop(waits=(30, 120, 600, 1800, 3600), sleep=None):
+    """Al arrancar el panel del paquete (p. ej. justo después de actualizar desde una versión cuyo actualizador aún
+    no instalaba simplex-chat), si falta, se pide sin que nadie toque nada; si el programa simplex-bot está parado
+    (FATAL tras fallar, o parado sin querer), se vuelve a arrancar. Tras un fallo reciente de la instalación no se
+    insiste: queda el botón."""
+    sleep = sleep or time.sleep
+    for w in waits:
+        sleep(w)
+        s = simplex_setup()
+        if not s["package"]:
+            return False
+        if s["found"]:
+            if SVC.is_active(AVISOS_SERVICE) != "active":
+                try:
+                    SVC.set_running(AVISOS_SERVICE, True)
+                except RuntimeError:
+                    continue
+            return True
+        if not s["auto"]:
+            return False
+        job = s["job"]
+        if job.get("phase") in ("queued", "running"):
+            continue
+        if job.get("phase") == "error" and time.time() - job.get("t", 0) < 6 * 3600:
+            return False
+        try:
+            request_simplex()
+        except EditError:
+            pass
+    return (SIMPLEX_PACKAGE_DIR / "simplex-chat").is_file()
+
+
 def avisos_data():
     st = AVISOS.status()
     st["service_active"] = SVC.is_active(AVISOS_SERVICE)
     st["host"] = socket.gethostname()
-    st["start_cmd"] = SVC.commands(AVISOS_SERVICE)["start"]
+    st["simplex"] = simplex_setup()
     if st["pending"]:
         st["pending"]["qr"] = qr_svg(st["pending"]["link"]).decode()
     return st
@@ -4788,6 +4903,8 @@ def avisos_data():
 
 def avisos_action(data):
     a = data.get("action")
+    if a == "start":
+        return simplex_start()
     try:
         if a == "link":
             return AVISOS.link()
@@ -6125,6 +6242,7 @@ if __name__ == "__main__":
     threading.Thread(target=NYM.setup_loop, daemon=True).start()  # Red → Nym: ayudante root vía el actualizador
     threading.Thread(target=links_loop, daemon=True).start()  # /usr/local/bin/atomic_xmr tras el cambio de nombre
     threading.Thread(target=monero_cli_loop, daemon=True).start()  # monero-wallet-cli en el paquete LXC
+    threading.Thread(target=simplex_loop, daemon=True).start()  # bot de avisos (simplex-chat) en el paquete LXC
     threading.Thread(target=xmr_files_loop, daemon=True).start()  # archivos de las carteras minadas sin ellos
     threading.Thread(target=NYM.asb_loop, daemon=True).start()  # Red → Nym: «asb fuera de Nym» al día
     if PUBLIC_PORT:

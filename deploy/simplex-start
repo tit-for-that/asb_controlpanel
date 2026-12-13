@@ -1,0 +1,18 @@
+#!/bin/sh
+# Bot de SimpleX de los avisos (Configuración → Avisos) en el paquete LXC/Docker: programa simplex-bot de Supervisor,
+# que lo arranca solo y lo vuelve a arrancar si termina. simplex-chat lo instala el actualizador (root) en
+# /opt/atomic-market-simplex (update.py simplex: install.sh, cada actualización y el panel si falta). Hasta que esté,
+# se espera aquí y arranca en cuanto aparezca, sin tocar nada.
+# La API escucha solo en 127.0.0.1:5225; los datos (y el vínculo con el móvil) van en ~/simplex-bot/data, que
+# entra en los backups.
+set -eu
+bin=/opt/atomic-market-simplex/simplex-chat
+if [ ! -x "$bin" ]; then
+  echo "simplex-chat todavía no está instalado: se espera a que lo instale el actualizador"
+  while [ ! -x "$bin" ]; do sleep 15; done
+fi
+data="$HOME/simplex-bot/data"
+mkdir -p "$data"
+chmod 700 "$HOME/simplex-bot" "$data"
+cd "$data"
+exec "$bin" -d "$data/bot" -p 5225 --create-bot-display-name "ASB Panel" --smp-proxy always </dev/null

@@ -51,8 +51,22 @@ function botCard(d) {
     ${d.connected ? `<div class="frm"><input class="field" id="botname" maxlength="50" placeholder="${esc("atomic_xmr " + (d.host || ""))}" value="${esc(BOTNAME ?? "")}" style="min-width:180px">
       <button class="btn" id="rename">Cambiar nombre</button></div>
       <div class="sub">Así aparece el bot en tu móvil. Útil si tienes varios atomic_xmr (por ejemplo «atomic_xmr Ubuntu», «atomic_xmr Debian»).</div>` : ""}
-    ${!svc ? `<div class="notice" style="margin-top:10px">El servicio no está en marcha. Arráncalo en el terminal:<pre>${esc(d.start_cmd || "sudo systemctl start simplex-bot")}</pre></div>` : ""}
+    ${!svc ? botStart(d) : ""}
   </section>`;
+}
+
+// Bot parado: se arranca (o, en el paquete sin simplex-chat, se instala) con un botón; nunca con el terminal.
+let BOTMSG = "";
+function botStart(d) {
+  const sx = d.simplex || {}, job = sx.job || {};
+  const installing = !sx.found && ["queued", "running"].includes(job.phase);
+  const text = installing ? `Instalando el bot de SimpleX: ${esc(job.message || "en marcha…")} Arranca solo al terminar.`
+    : !sx.found ? (job.phase === "error" ? `No se pudo instalar el bot de SimpleX: ${esc(job.message)}` : "El bot de SimpleX todavía no está instalado.")
+    : "El bot de SimpleX no está en marcha. Normalmente arranca solo; si sigue parado, arráncalo aquí.";
+  const label = sx.found ? "Iniciar el bot" : job.phase === "error" ? "Reintentar la instalación" : "Instalar e iniciar el bot";
+  return `<div class="notice" style="margin-top:10px">${text}
+    ${installing ? "" : `<div class="frm"><button class="btn primary" id="botstart">${label}</button></div>`}
+    ${BOTMSG ? `<div class="sub">${esc(BOTMSG)}</div>` : ""}</div>`;
 }
 
 function phoneCard(d) {
@@ -116,6 +130,11 @@ function render(d) {
     if (!name) return msg("Escribe el nombre nuevo", false);
     const j = await post({ action: "rename", name });
     if (j) { BOTNAME = null; msg("Nombre cambiado a «" + j.name + "»"); load(); }
+  });
+  on("botstart", async () => {
+    const b = $("#botstart"); b.disabled = true;
+    const j = await post({ action: "start" });
+    BOTMSG = j ? j.message : ""; load();
   });
   on("test", async () => { const j = await post({ action: "test" }); if (j) msg(j.message, j.ok); });
   on("save", async () => {

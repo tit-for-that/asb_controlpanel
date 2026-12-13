@@ -279,7 +279,26 @@ test("rendezvous rows: disabled nodes are greyed with their last check, apply st
   assert.match(html, /aplicado/);
   assert.match(html, /data-rv="enable"/);
   ctx.row = on;
-  assert.match(vm.runInContext("rvRow(row)", ctx), /data-rv="disable"[^>]*>Desactivar/);
+  const onHtml = vm.runInContext("rvRow(row)", ctx);
+  assert.match(onHtml, /data-rv="disable"[^>]*>Desactivar/);
+  // El atomic_xmr solo da la dirección web (la última usada): la .onion de config.toml también sale
+  assert.deepEqual([...on.vias], ["WSS", "Tor"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(on.points.map(p => [p.address, p.via, p.cur]))), [[wa, "WSS", true], [oa, "Tor", false]]);
+  assert.match(onHtml, /3xl2zfur4t…srl6qd\.onion <span class="tag">Tor<\/span>/);
+  assert.match(onHtml, /discovery\.eigenwallet\.org <span class="tag">WSS<\/span> conectado por aquí/);
+  assert.doesNotMatch(onHtml, /Tor<\/span> conectado por aquí/);
+  assert.match(on.title, /onion3/);
+
+  // Nodo solo .onion (sin dirección web) y sin entradas del atomic_xmr: sale igual, con su .onion
+  const C = "12D3KooWA6cnqJpVnreBVnoro8midDL9Lpzmg8oJPoAGi7YYaamE";
+  const oc = `/onion3/av2jauifny7dgpvzhsnhra3cwivf6ofaefxvwhhuh5y7hsolabehhaad:8888/p2p/${C}`;
+  vm.runInContext(`RVX.nodes.push({ peer_id: "${C}", name: "av2jauifny…ehhaad.onion", addresses: ["${oc}"], disabled: false, check: null })`, ctx);
+  ctx.r = reg(v => ({ disabled: v }));
+  const onion = vm.runInContext("rendezvousRows(r)", ctx).rows.find(x => x.peer === C);
+  assert.deepEqual([...onion.vias], ["Tor"]);
+  assert.equal(onion.name, "av2jauifny…ehhaad.onion");
+  assert.equal(onion.st[0], "sin conexión");
+  vm.runInContext("RVX.nodes.pop()", ctx);
 
   // El atomic_xmr todavía no lo ha leído
   ctx.r = reg(v => ({ disabled: false }));

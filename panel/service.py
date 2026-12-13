@@ -18,6 +18,8 @@ from pathlib import Path
 
 MANAGER = os.environ.get("ASB_SERVICE_MANAGER") or ("launchd" if sys.platform == "darwin" else "systemd")
 LAUNCHD_PREFIX = os.environ.get("ASB_LAUNCHD_PREFIX", "org.asb-panel.")
+# Programas de deploy/supervisord.conf que el panel puede consultar, parar y arrancar (simplex-bot desde v1.0.47).
+SUPERVISED = ("asb", "simplex-bot")
 NAME = {"systemd": "systemd", "launchd": "launchd", "supervisor": "Supervisor"}[MANAGER]  # para los mensajes («systemd lo vuelve a arrancar…»)
 
 _C = dict(os.environ, LC_ALL="C", LANG="C")  # salida de ps/launchctl en inglés, para poder leerla
@@ -104,12 +106,14 @@ def info(name):
     (active «active»/«inactive»…, sub «running»…) para que las páginas y los avisos no dependan del gestor."""
     try:
         if MANAGER == "supervisor":
-            if name != "asb":
+            if name not in SUPERVISED:
                 return {"active": "inactive", "pid": None}
             out = _run(["supervisorctl", "-c", "/opt/atomic-market/deploy/supervisord.conf", "status", name])
             match = re.search(r"RUNNING\s+pid (\d+)", out.stdout)
-            return {"active": "active" if match else "inactive", "sub": "running" if match else "stopped",
-                    "pid": int(match[1]) if match else None, "exec": f"atomic_xmr --rpc-auth-file {Path.home()}/asb/rpc-auth"}
+            state = (out.stdout.split() + ["", ""])[1].lower() if out.stdout.strip() else ""
+            return {"active": "active" if match else "inactive", "sub": "running" if match else (state or "stopped"),
+                    "pid": int(match[1]) if match else None,
+                    "exec": f"atomic_xmr --rpc-auth-file {Path.home()}/asb/rpc-auth" if name == "asb" else None}
         return _launchd(name) if MANAGER == "launchd" else _systemd(name)
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         return {"error": str(e), "active": None, "sub": None, "restarts": None, "since": None, "pid": None, "started": None, "exec": None}
@@ -166,7 +170,7 @@ def _service_command(cmd):
 def managed(name):
     """Indica si existe la unidad o si el LaunchAgent está cargado."""
     if MANAGER == "supervisor":
-        return name == "asb"
+        return name in SUPERVISED
     if MANAGER == "systemd":
         result = _run(["systemctl", "show", "--property=LoadState", "--value", "--", name])
         state = result.stdout.strip()

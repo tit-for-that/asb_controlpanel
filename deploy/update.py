@@ -40,6 +40,21 @@ MONERO_DOWNLOAD = "https://downloads.getmonero.org/cli/"
 MONERO_ARCH = {"x86_64": "linux-x64", "aarch64": "linux-armv8"}
 MONERO_KEEP = ("monero-wallet-cli", "monero-wallet-rpc", "LICENSE")
 LAST_MONERO = {}  # último estado (también sin carpeta del actualizador, p. ej. en la imagen Docker)
+# simplex-chat para el bot de avisos (Configuración → Avisos), programa simplex-bot de Supervisor. Versión y SHA-256
+# fijados, los mismos que scripts/instalar-simplex-bot.sh. Fuera de ROOT, como monero-cli.
+SIMPLEX_REQUEST = "simplex"
+SIMPLEX_DIR = Path("/opt/atomic-market-simplex")
+SIMPLEX_VERSION = "v7.1.5"
+SIMPLEX_SHA256 = {
+    "ubuntu-22_04-x86_64": "85a7ef602f208206103d8c072adb37b575ecc68b42fe68dad8c97afc3e510bf5",
+    "ubuntu-24_04-x86_64": "c390d77490a8233ef7ddd83c755258df5b2f8b91e80da77847f70a74dc39e26d",
+    "ubuntu-22_04-aarch64": "6e1fc12fbfd819e05de872fe29472f6be6553c4ee7ee223e4a1ed8bedf5038a0",
+    "ubuntu-24_04-aarch64": "508ea0c8f98eaa3b44fcc3250e085909d4ba46655f040404cac637f29d238365",
+}
+SIMPLEX_DOWNLOAD = "https://github.com/simplex-chat/simplex-chat/releases/download/"
+SIMPLEX_LIBS = ("libgmp10", "zlib1g", "libzstd1", "openssl")  # lo que enlaza simplex-chat (ldd)
+OS_RELEASE = Path("/etc/os-release")
+LAST_SIMPLEX = {}
 
 
 def version(tag):
@@ -285,6 +300,111 @@ def prepare_monero_cli():
     return True
 
 
+def simplex_report(phase, message, **extra):
+    """Estado de la instalación de simplex-chat para el panel (simplex.json, legible por su usuario)."""
+    LAST_SIMPLEX.clear()
+    LAST_SIMPLEX.update(phase=phase, message=message)
+    try:
+        tmp = STATE / "simplex.tmp"
+        tmp.write_text(json.dumps(dict(phase=phase, message=message, t=int(time.time()), **extra)))
+        tmp.chmod(0o644)
+        tmp.replace(STATE / "simplex.json")
+    except OSError:
+        pass
+
+
+def simplex_asset(os_release=None, machine=None):
+    """Binario de la release de simplex-chat para este sistema, como en scripts/instalar-simplex-bot.sh: Ubuntu
+    24.04+ y Debian 13+ usan el de 24.04; los anteriores, el de 22.04. None si no hay para esta arquitectura."""
+    info = {}
+    try:
+        for line in (os_release or OS_RELEASE).read_text().splitlines():
+            k, _, v = line.partition("=")
+            info[k.strip()] = v.strip().strip('"')
+    except OSError:
+        pass
+    try:
+        major = int(info.get("VERSION_ID", "0").split(".")[0])
+    except ValueError:
+        major = 0
+    new = major >= 13 if info.get("ID") == "debian" else major >= 24
+    arch = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}.get(machine or os.uname().machine)
+    return f"ubuntu-{'24_04' if new else '22_04'}-{arch}" if arch else None
+
+
+def _simplex_runs(exe):
+    try:
+        r = subprocess.run([str(exe), "-v"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0 and "SimpleX" in r.stdout
+
+
+def simplex_installed():
+    """Versión instalada en SIMPLEX_DIR (la que dejó este instalador) o None."""
+    try:
+        if (SIMPLEX_DIR / "simplex-chat").is_file():
+            return (SIMPLEX_DIR / "VERSION").read_text().strip() or None
+    except OSError:
+        pass
+    return None
+
+
+def prepare_simplex():
+    """Instala simplex-chat (versión y SHA-256 fijados) en SIMPLEX_DIR, como root. El programa simplex-bot de
+    Supervisor espera a que esté y arranca solo. Si ya está esa versión, no descarga nada. Si el binario no arranca
+    por una biblioteca que falta, la instala con apt. Deja el resultado en simplex.json. True si queda instalado."""
+    if os.geteuid() != 0:
+        return False
+    asset = simplex_asset()
+    digest = SIMPLEX_SHA256.get(asset or "")
+    if not digest:
+        simplex_report("error", f"No hay simplex-chat para este sistema ({asset or os.uname().machine}).")
+        return False
+    if simplex_installed() == SIMPLEX_VERSION:
+        simplex_report("done", f"simplex-chat {SIMPLEX_VERSION} ya está instalado.", version=SIMPLEX_VERSION)
+        return True
+    name = f"simplex-chat-{asset}"
+    simplex_report("running", f"Descargando {name} {SIMPLEX_VERSION}…", version=SIMPLEX_VERSION)
+    try:
+        SIMPLEX_DIR.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=SIMPLEX_DIR.parent) as work:
+            new = Path(work) / "new"
+            new.mkdir(mode=0o755)
+            exe = new / "simplex-chat"
+            _download(f"{SIMPLEX_DOWNLOAD}{SIMPLEX_VERSION}/{name}", exe, timeout=120, limit=MONERO_DOWNLOAD_LIMIT,
+                      progress=lambda done, total, bps: simplex_report("running", progress_text(name, done, total, bps),
+                                                                       version=SIMPLEX_VERSION))
+            with exe.open("rb") as f:
+                if hashlib.file_digest(f, "sha256").hexdigest() != digest:
+                    raise ValueError(f"El SHA-256 de {name} no coincide con el fijado. No se instala nada.")
+            exe.chmod(0o755)
+            if not _simplex_runs(exe):
+                simplex_report("running", "Instalando las bibliotecas que necesita simplex-chat…", version=SIMPLEX_VERSION)
+                env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+                for cmd in (["apt-get", "update", "-qq"], ["apt-get", "install", "-y", "--no-install-recommends", *SIMPLEX_LIBS]):
+                    subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=600)
+                if not _simplex_runs(exe):
+                    raise ValueError("simplex-chat no arranca en este sistema.")
+            (new / "VERSION").write_text(SIMPLEX_VERSION + "\n")
+            (new / "VERSION").chmod(0o644)
+            new.chmod(0o755)
+            old = Path(work) / "old"
+            if SIMPLEX_DIR.exists():
+                SIMPLEX_DIR.rename(old)
+            try:
+                new.rename(SIMPLEX_DIR)
+            except OSError:
+                if old.exists():
+                    old.rename(SIMPLEX_DIR)
+                raise
+    except Exception as exc:  # noqa: BLE001  (sin conexión, suma…: el panel lo muestra)
+        simplex_report("error", str(exc)[:300] or exc.__class__.__name__)
+        return False
+    simplex_report("done", f"simplex-chat {SIMPLEX_VERSION} instalado: el bot de avisos arranca solo.", version=SIMPLEX_VERSION)
+    return True
+
+
 def check_release():
     """Consulta la última publicación como root (el bloqueo sin VPN de Nym deja salir a root) y la deja en
     release.json para el panel: solo lo que este necesita para ofrecer la actualización."""
@@ -372,12 +492,20 @@ def apply(tag):
         prepare_monero_cli()  # si falta o hay versión nueva firmada; si falla, Identidad y Wallets lo dicen
     except Exception:
         pass
+    try:
+        prepare_simplex()  # el bot de avisos; si falla, Configuración → Avisos lo dice y lo vuelve a pedir
+    except Exception:
+        pass
 
 
 def main():
     if sys.argv[1:2] == [MONERO_REQUEST]:  # deploy/install.sh y la imagen Docker, como root
         ok = prepare_monero_cli()
         print("monero-wallet-cli: " + LAST_MONERO.get("message", "hay que ejecutarlo como root."))
+        sys.exit(0 if ok or "--strict" not in sys.argv else 1)
+    if sys.argv[1:2] == [SIMPLEX_REQUEST]:  # deploy/install.sh y la imagen Docker, como root
+        ok = prepare_simplex()
+        print("simplex-chat: " + LAST_SIMPLEX.get("message", "hay que ejecutarlo como root."))
         sys.exit(0 if ok or "--strict" not in sys.argv else 1)
     with (STATE / "request").open() as f:
         tag = f.read(64).strip()
@@ -392,6 +520,9 @@ def main():
         return
     if tag == MONERO_REQUEST:
         prepare_monero_cli()
+        return
+    if tag == SIMPLEX_REQUEST:
+        prepare_simplex()
         return
     if tag == CHECK_REQUEST:
         check_release()

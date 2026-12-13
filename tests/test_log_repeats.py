@@ -42,7 +42,8 @@ class LogRepeatTests(unittest.TestCase):
         self.assertEqual(rep["timestamp"], "2026-12-08T10:04:00Z")
         self.assertEqual(rep["first"], "2026-12-08T10:00:00Z")
         self.assertEqual(entries[0]["count"], 1)
-        self.assertIn("wallet XMR del atomic_xmr está vacía", rep["hint"])
+        self.assertIn("wallet XMR del atomic_xmr no tiene saldo desbloqueado", rep["hint"])
+        self.assertIn("No es un fallo del nodo Monero", rep["hint"])
 
     def test_different_fields_stay_separate_rows(self):
         lines = [line("2026-12-08T10:00:00Z", "WARN", message="Swap setup failed", error="a"),
