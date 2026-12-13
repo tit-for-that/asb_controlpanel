@@ -453,7 +453,13 @@ class Avisos:
             try:
                 self.check()
             except Exception as e:  # noqa: BLE001
-                print("avisos: error en la comprobación:", e, flush=True)
+                print("avisos: error en la comprobación:", repr(e), flush=True)
+                # Un fallo en otra comprobación no debe dejar sin avisos de los swaps
+                try:
+                    self.check_swaps()
+                    self._save_state()
+                except Exception as e2:  # noqa: BLE001
+                    print("avisos: error al mirar los swaps:", repr(e2), flush=True)
             # Con un swap en curso, sus estados se miran cada 15 s (algunos pasos duran menos de un minuto)
             for _ in range(3):
                 time.sleep(15)
@@ -518,7 +524,9 @@ class Avisos:
 
         # ASB
         sv = self.src["service"]()
-        self._flag("asb", sv.get("active") != "active" and not sv.get("held"), 2,  # detenido a mano: no es un fallo f"🔴 El atomic_xmr está parado ({sv.get('active')}/{sv.get('sub')})",
+        # Detenido a mano (held): no es un fallo
+        self._flag("asb", sv.get("active") != "active" and not sv.get("held"), 2,
+                   f"🔴 El atomic_xmr está parado ({sv.get('active')}/{sv.get('sub')})",
                    "🟢 El atomic_xmr vuelve a estar en marcha", "asb")
 
         # Nodo
