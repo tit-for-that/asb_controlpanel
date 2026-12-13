@@ -466,3 +466,20 @@ test("Wallets → Movimientos: XMR entries show N/10 conf., 0/10 · mempool or �
   // En el mempool la etiqueta sustituye a «sin confirmar»; la columna Transacción la añade.
   assert.match(src, /\$\{t\.mempool \? "" : st\[t\.status\] \|\| ""\} \$\{movConf\(t\)\}/);
 });
+
+test("a wallet that stays behind the panel's copy shows «no avanza» and the rescan button; a short lag does not", () => {
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  const now = Math.floor(Date.now() / 1000);
+  const base = { copy_balance: 405e12, unlocked: 0, locked: 405e12, incoming: [], age: 0, synced: now, asb_missing: 5e12 };
+  ctx.det = { ...base, asb_stuck: null };
+  const brief = vm.runInContext("xmrPendingHtml(det)", ctx);
+  assert.match(brief, /al día en breve/);
+  assert.doesNotMatch(brief, /data-xmrscan/);
+  ctx.det = { ...base, asb_stuck: { since: now - 9 * 60, cycles: 4, missing: 5e12 } };
+  const stuck = vm.runInContext("xmrPendingHtml(det)", ctx);
+  assert.match(stuck, /no avanza/);
+  assert.match(stuck, /hace 9 min/);
+  assert.match(stuck, /data-xmrscan="1"[^>]*>Reescanear cartera del atomic_xmr/);
+  assert.doesNotMatch(stuck, /al día en breve/);
+});

@@ -58,7 +58,7 @@ def scrub(text):
     return SECRET_URL.sub(r"\1***:***@", text)
 
 
-def rpc_call(method, password, params=None):
+def rpc_call(method, password, params=None, timeout=15):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params if params is not None else {}}).encode()
     req = urllib.request.Request(
         RPC_URL,
@@ -66,7 +66,7 @@ def rpc_call(method, password, params=None):
         headers={"Content-Type": "application/json", "Authorization": "Bearer " + password},
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             resp = json.loads(r.read().decode())
     except urllib.error.HTTPError as e:
         if e.code == 401:
@@ -1253,7 +1253,82 @@ def asb_xmr_detail(methods):
         st = (XP.snapshot().get("wallets") or {}).get("asb")
     except Exception:  # noqa: BLE001
         return None
-    return xmr_detail(total if isinstance(total, int) else None, st, addr)
+    det = xmr_detail(total if isinstance(total, int) else None, st, addr)
+    stuck = ASB_GAP.observe(det)
+    if det is not None:
+        det["asb_stuck"] = stuck
+    return det
+
+
+# ------------------------------------- la cartera del atomic_xmr se queda atrás ---
+# Si la cartera del atomic_xmr sigue sin contar algo que la copia del panel ya ve tras varias sincronizaciones
+# de la copia (cada INTERVAL_ASB, 2 min), no es que «vaya unos bloques por detrás»: su refresco en segundo plano
+# se ha parado. Estado lo avisa con el botón «Reescanear cartera del atomic_xmr», y la primera vez el panel le
+# pide al atomic_xmr que despierte su refresco (refresh_monero_wallet sin reescaneo: no cambia nada).
+ASB_STUCK_CYCLES = 3
+
+
+class AsbGap:
+    def __init__(self, cycles=ASB_STUCK_CYCLES, kick=None, spawn=None):
+        self.cycles = cycles
+        self.kick = kick              # función() que pide al atomic_xmr que despierte su refresco
+        self.spawn = spawn or (lambda f: threading.Thread(target=f, daemon=True).start())
+        self.lock = threading.Lock()
+        self.seen = set()             # horas de sincronización de la copia con algo que falta en el atomic_xmr
+        self.since = None
+        self.kicked = False
+
+    def observe(self, det, now=None):
+        """→ None o {"since", "cycles", "missing"} si la falta dura ya `cycles` sincronizaciones de la copia."""
+        now = int(now or time.time())
+        with self.lock:
+            if not det or not det.get("asb_missing"):
+                self.seen, self.since, self.kicked = set(), None, False
+                return None
+            self.seen.add(det.get("synced"))
+            self.since = self.since or now
+            if len(self.seen) < self.cycles:
+                return None
+            kick, self.kicked = (self.kick if not self.kicked else None), True
+        if kick:
+            self.spawn(kick)
+        return {"since": self.since, "cycles": len(self.seen), "missing": det["asb_missing"]}
+
+
+def _asb_wake_refresh():
+    if PASSWORD_FILE.exists():
+        r = rpc_call("refresh_monero_wallet", PASSWORD_FILE.read_text().strip(), {"rescan": False}, timeout=90)
+        print("atomic_xmr: cartera XMR por detrás de la copia del panel; refresco despertado:",
+              "ok" if "result" in r else r.get("error"), flush=True)
+        XP.sync_asb()
+
+
+ASB_GAP = AsbGap(kick=_asb_wake_refresh)
+
+
+def xmr_rescan_action():
+    """Estado → «Reescanear cartera del atomic_xmr»: que vuelva a leer la cadena desde la altura de inicio de su
+    cartera. Con swaps en curso el atomic_xmr no reescanea; entonces solo despierta su refresco."""
+    if not PASSWORD_FILE.exists():
+        raise EditError("El atomic_xmr no tiene configurado el acceso RPC")
+    pw = PASSWORD_FILE.read_text().strip()
+    r = rpc_call("refresh_monero_wallet", pw, {"rescan": True}, timeout=120)
+    note = "Reescaneada desde su altura de inicio."
+    if "error" in r and "swaps are in progress" in r["error"]:
+        r = rpc_call("refresh_monero_wallet", pw, {"rescan": False}, timeout=120)
+        note = "Hay swaps en curso: no se reescanea; se ha despertado su refresco."
+    if "error" in r:
+        if "Method not found" in r["error"] or "-32601" in r["error"]:
+            raise EditError("El atomic_xmr instalado no tiene esta función (llega en v1.0.45). Reinícialo desde Estado: "
+                            "al arrancar vuelve a sincronizar su cartera.")
+        raise EditError("El atomic_xmr no pudo reescanear su cartera: " + r["error"][:300])
+    res = r.get("result") or {}
+    XP.sync_asb()
+    STATUS.invalidate()
+    lag = (res.get("daemon_height") or 0) - (res.get("wallet_height") or 0)
+    msg = f"{note} Saldo del atomic_xmr: {res.get('balance', 0) / 1e12:.12g} XMR"
+    msg += f" (su cartera va {lag} bloques por detrás del nodo; sigue en segundo plano)." if lag > 0 else " (al día con el nodo)."
+    return {"ok": True, "message": msg, "status": res}
 
 
 def withdraw_action(data):
@@ -4779,7 +4854,7 @@ def needs_panel_password(path, data):
     y relajar la seguridad del panel (activar retiradas, quitar el login).
     Todo lo demás (config, reiniciar/detener/iniciar, rendezvous, nodo, updates, precios…) basta con la sesión."""
     a = data.get("action")
-    if path in ("/api/wallets/export", "/api/backup", "/api/backup/restore", "/api/redeem-address"):
+    if path in ("/api/wallets/export", "/api/backup", "/api/backup/restore", "/api/redeem-address", "/api/asb/xmr-rescan"):
         return True
     if path == "/api/withdraw":
         return not str(a or "").startswith("preview")
@@ -5975,6 +6050,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, asb_stop(bool(data.get("force"))))
             if path == "/api/asb/start":
                 return self._json(200, asb_start())
+            if path == "/api/asb/xmr-rescan":
+                return self._json(200, xmr_rescan_action())
             if path == "/api/grant-mercy":
                 return self._json(200, grant_mercy(str(data.get("swap_id") or "").strip()))
             if path == "/api/node":

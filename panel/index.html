@@ -359,6 +359,22 @@ async function rvAction(act, peer, name) {
     loadRv(4000);
   } catch (e) { alert("No se pudo contactar con el panel"); }
 }
+// Estado → «Reescanear cartera del atomic_xmr» (pide la contraseña del panel): sale cuando su cartera lleva varias
+// sincronizaciones de la copia del panel sin contar algo que la copia ya ve.
+let XMRSCANMSG = "";
+async function xmrRescan() {
+  if (!confirm("¿Reescanear la cartera del atomic_xmr?\n\nVuelve a leer la cadena desde la altura de inicio de su cartera (unos minutos). No mueve fondos. Con swaps en curso no reescanea: solo le pide que se ponga al día.")) return;
+  XMRSCANMSG = "Reescaneando… (hasta 2 min)"; rerender();
+  try {
+    const r = await fetch("/api/asb/xmr-rescan", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: "{}" });
+    const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
+    XMRSCANMSG = "";
+    if (!r.ok) { rerender(); if (r.status !== 401 || !j.login) alert(j.error || "Error"); return; }
+    XMRSCANMSG = j.message || "";
+    try { const data = await readJSON("/api/status"); if (data.generated_at) LASTD = data; } catch (_) {}
+    rerender();
+  } catch (e) { XMRSCANMSG = ""; rerender(); alert("No se pudo contactar con el panel"); }
+}
 // Estado → «Detener» / «Iniciar» el atomic_xmr (basta con la sesión del panel, como «Reiniciar»).
 let ASBMSG = "", asbMsgTimer = null;
 const asbMsg = (m) => { ASBMSG = m; rerender(); clearTimeout(asbMsgTimer); asbMsgTimer = setTimeout(() => { ASBMSG = ""; rerender(); }, 30000); };
@@ -598,7 +614,10 @@ function xmrPendingHtml(det) {
   const rows = inc.map(t => `<div class="sub">+${x(t.amount)} · ${t.conf != null ? `${t.conf}/10 conf.` : "confirmándose"}${t.unlock_at ? ` · desbloqueo ~${hhmm(t.unlock_at)}` : ""}</div>`);
   if (det.pool) rows.push(`<div class="sub">+${x(det.pool)} · pendiente en mempool (0 conf.): se desbloquea unos 20 min después de confirmarse</div>`);
   const lk = det.locked ? `<div class="sub" style="margin-top:4px">bloqueado ${x(det.locked)}${det.last_unlock_at ? ` · desbloqueo ~${hhmm(det.last_unlock_at)}${det.last_unlock_blocks ? ` / faltan ${det.last_unlock_blocks} conf.` : ""}` : ""}</div>` : "";
-  const miss = det.asb_missing > 0 ? `<div class="sub" style="margin-top:4px"><span class="pill warn">al día en breve</span> la cartera del atomic_xmr aún no cuenta ${x(det.asb_missing)} que ya ve la copia del panel</div>` : "";
+  const st = det.asb_stuck;
+  const miss = st ? `<div class="sub" style="margin-top:4px"><span class="pill bad">no avanza</span> la cartera del atomic_xmr sigue sin contar ${x(st.missing)} que la copia del panel ve desde ${ago(Math.max(0, Math.floor(Date.now() / 1000) - st.since))} (${st.cycles} sincronizaciones). Ya se le ha pedido que se ponga al día; si sigue igual, reescanéala.
+      <div style="margin-top:6px"><button type="button" class="btn" data-xmrscan="1">Reescanear cartera del atomic_xmr</button>${XMRSCANMSG ? ` <span class="sub">${esc(XMRSCANMSG)}</span>` : ""}</div></div>`
+    : det.asb_missing > 0 ? `<div class="sub" style="margin-top:4px"><span class="pill warn">al día en breve</span> la cartera del atomic_xmr aún no cuenta ${x(det.asb_missing)} que ya ve la copia del panel</div>` : "";
   const old = det.age > 600 && (rows.length || lk) ? `<div class="sub">(desglose de la copia del panel, ${ago(det.age)})</div>` : "";
   return lk + rows.join("") + miss + old;
 }
@@ -809,6 +828,8 @@ async function loadDetails() {
 document.addEventListener("click", (e) => {
   const rvb = e.target.closest && e.target.closest("[data-rv]");
   if (rvb) { e.preventDefault(); rvAction(rvb.dataset.rv, rvb.dataset.peer, rvb.dataset.name || ""); return; }
+  const xs = e.target.closest && e.target.closest("[data-xmrscan]");
+  if (xs) { e.preventDefault(); xmrRescan(); return; }
   const ab = e.target.closest && e.target.closest("[data-asb]");
   if (ab) { e.preventDefault(); asbAction(ab.dataset.asb); return; }
   const cp = e.target.closest && e.target.closest("[data-copy]");

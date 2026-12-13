@@ -106,7 +106,8 @@ function xmrPending(det) {
   if (det.locked) out.push(`bloqueado ${x(det.locked)}${det.last_unlock_at ? ` · desbloqueo ~${hm(det.last_unlock_at)}${det.last_unlock_blocks ? ` / faltan ${det.last_unlock_blocks} conf.` : ""}` : ""}`);
   for (const t of det.incoming || []) out.push(`+${x(t.amount)} · ${t.conf != null ? `${t.conf}/10 conf.` : "confirmándose"}${t.unlock_at ? ` · desbloqueo ~${hm(t.unlock_at)}` : ""}`);
   if (det.pool) out.push(`+${x(det.pool)} · pendiente en mempool (0 conf.)`);
-  if (det.asb_missing > 0) out.push(`<span class="pill warn">al día en breve</span> la cartera del atomic_xmr aún no cuenta ${x(det.asb_missing)} que ya ve la copia del panel`);
+  if (det.asb_stuck) out.push(`<span class="pill bad">no avanza</span> la cartera del atomic_xmr sigue sin contar ${x(det.asb_stuck.missing)} que la copia del panel ya ve: en <a href="/">Estado</a> puedes reescanearla`);
+  else if (det.asb_missing > 0) out.push(`<span class="pill warn">al día en breve</span> la cartera del atomic_xmr aún no cuenta ${x(det.asb_missing)} que ya ve la copia del panel`);
   return out.map(l => `<div class="sub">${l}</div>`).join("");
 }
 
