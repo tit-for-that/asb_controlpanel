@@ -28,6 +28,7 @@
   .grp { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
   .grp:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
   td.v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+  .pill.chk::before { content: "✓"; width: auto; height: auto; background: none; border-radius: 0; }
 </style>
 </head>
 <body>
@@ -209,10 +210,18 @@ document.addEventListener("input", (e) => {
 
 function walletsCard(w) {
   if (!w) return "";
+  // Sin avisos: check verde con lo que de verdad está comprobado (null si hay algo pendiente).
+  const okTitle = (x, kind) => {
+    if (kind === "btc") return x.mined ? "Clave privada guardada; al guardarla se comprobó que corresponde a la dirección" : null;
+    if (x.files === false || (x.mined && !x.height_ok)) return null;
+    if (!x.mined) return x.active ? "Wallet del atomic_xmr con sus propios archivos" : "Archivos de wallet presentes";
+    return `Archivos creados y altura de inicio comprobada${x.restore_height ? ` (${x.restore_height})` : ""}`;
+  };
   const row = (x, kind) => `<tr>
     <td>${esc(x.label || "")}${x.original ? ' <span class="tag">original</span>' : ""}</td>
     <td class="v">${mark(x.address || "—", { kind, text: x.mined ? x.label : "", pos: "start", icase: true })}</td>
-    <td>${x.active ? `<span class="pill ok">${kind === "btc" ? "destino de cobro" : "en uso por el atomic_xmr"}</span>` : ""}
+    <td style="white-space:nowrap">${x.active ? `<span class="pill ok">${kind === "btc" ? "destino de cobro" : "en uso por el atomic_xmr"}</span>` : ""}
+        ${okTitle(x, kind) ? `<span class="pill ok chk" title="${esc(okTitle(x, kind))}">OK</span>` : ""}
         ${kind === "xmr" && !x.active && x.files === false ? (x.files_pending
           ? '<span class="pill warn" title="El panel los está creando con monero-wallet-cli y su altura de inicio, sin cambiar la wallet del atomic_xmr">creando archivos…</span>'
           : `<span class="pill warn" title="${esc(x.files_error ? "No se pudieron crear: " + x.files_error : "Se crearán solos en cuanto esté instalado monero-wallet-cli, sin cambiar la wallet del atomic_xmr")}">sin archivos</span>`) : ""}

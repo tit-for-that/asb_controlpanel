@@ -106,3 +106,33 @@ test("download progress from the updater is shown as is", () => {
     message: "Descargando monero-linux-x64-v0.18.4.4.tar.bz2: 68/85 MB (80 %) · 240 KB/s" } });
   assert.match(h, /instalando<\/span> Descargando monero-linux-x64-v0\.18\.4\.4\.tar\.bz2: 68\/85 MB \(80 %\) · 240 KB\/s/);
 });
+
+// Columna Estado: check verde «OK» cuando no hay ningún aviso, con lo comprobado en el title.
+const okChip = h => (h.match(/<span class="pill ok chk" title="([^"]*)">OK<\/span>/) || [])[1];
+
+test("all fine: green OK with what was checked (files + start height)", () => {
+  const h = xmrRow({ files: true, height_ok: true, restore_height: 3291500 });
+  assert.equal(okChip(h), "Archivos creados y altura de inicio comprobada (3291500)");
+});
+
+test("active wallet: «en uso» and the check together on one line", () => {
+  const h = xmrRow({ files: true, height_ok: true, restore_height: 3291500, active: true });
+  assert.match(h, /<td style="white-space:nowrap"><span class="pill ok">en uso por el atomic_xmr<\/span>\s*<span class="pill ok chk"/);
+});
+
+test("no check while files are being created or with any warning", () => {
+  for (const x of [{ files: false, files_pending: true }, { files: false }, { files: false, files_error: "x" },
+                   { files: true, height_ok: false }]) {
+    const h = xmrRow(x);
+    assert.equal(okChip(h), undefined, JSON.stringify(x));
+    assert.match(h, /pill warn/);
+  }
+});
+
+test("original wallet: no height claim; BTC: key saved and checked", () => {
+  const orig = idCtx.walletsCard({ xmr: [{ id: "o", label: "Wallet original", address: "4o", mined: false, original: true, active: true, files: true }],
+    btc: [], monero_cli: true, dir: "/w" });
+  assert.equal(okChip(orig), "Wallet del atomic_xmr con sus propios archivos");
+  const btc = idCtx.walletsCard({ xmr: [], btc: [{ id: "b", label: "b", address: "bc1qb", mined: true }], monero_cli: true, dir: "/w" });
+  assert.equal(okChip(btc), "Clave privada guardada; al guardarla se comprobó que corresponde a la dirección");
+});
