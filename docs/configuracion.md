@@ -31,7 +31,7 @@ Contraseñas, en la carpeta `panel/` con permisos 600:
 - `ajustes.json`: lo que eliges en **Configuración → Panel** (retiradas, contraseña de entrada y sincronización de carteras Monero).
 - `xmr-sync/`: copias de las wallets Monero que sincroniza el panel para la tabla «Todas las carteras» (permisos 700).
 
-Las dos contraseñas se cambian desde **Configuración → Panel** ([panel.md](panel.md)).
+En **Configuración → Panel** solo cambias la contraseña de acceso al panel. El panel gestiona internamente la credencial RPC de `atomic_xmr`. [Ajustes del panel](panel.md)
 
 ## atomic_xmr
 
