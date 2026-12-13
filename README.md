@@ -26,28 +26,37 @@ La consola muestra el enlace del asistente. Se puede salir de los logs con Ctrl+
 
 ## Primera configuración
 
-1. Genera dos contraseñas distintas en el asistente, una para entrar al panel y otra para autorizar operaciones de atomic_xmr. El generador del navegador crea claves de 32 caracteres. El icono del ojo permite revisarlas antes de guardarlas en tu gestor.
+1. Genera dos contraseñas distintas en el asistente, una para entrar al panel y otra para el RPC de atomic_xmr. El generador del navegador crea claves de 32 caracteres. El icono del ojo permite revisarlas antes de guardarlas en tu gestor. Desde **v1.0.38**, después del alta solo se escribe la del panel; la del RPC queda interna (ver [Una sola contraseña](#una-sola-contraseña)).
 2. Introduce los servidores Electrum de Bitcoin (uno por línea, con `tcp://` o `ssl://` y puerto) y la URL HTTP(S) del daemon Monero. Marca el daemon como de confianza solo si confías en ese nodo. Si dejas las direcciones vacías, se usan la lista Electrum incluida y la selección automática de nodos Monero.
-3. Define mínimo, máximo y margen del maker. Las opciones avanzadas incluyen confirmaciones BTC/XMR, estimación de comisiones, escucha P2P, rendezvous, servicio onion con Arti, wormholes, dirección BTC de cobro, propina y URL de precio alternativa.
+3. Define mínimo, máximo y margen del maker. Las opciones avanzadas incluyen confirmaciones BTC/XMR, escucha P2P, rendezvous, servicio onion con Arti, wormholes, dirección BTC de cobro y propina. Las fuentes de precio se eligen después en **Estado → Precios**.
 4. Si ya tienes un `config.toml` de Mainnet, puedes subirlo en el mismo formulario. El asistente adapta `data.dir` al LXC y comprueba el archivo con el binario de atomic_xmr antes de guardar. El TOML contiene ajustes; las carteras se guardan aparte.
 
-Tras el alta, cambia los parámetros en **Configuración → Editar configuración** o usa **Editar config.toml** para modificar el archivo completo. **Configuración → Backup → Subir un config.toml** muestra las diferencias y conserva una copia del anterior. En esta importación posterior al alta, el archivo debe mantener la carpeta de datos y las redes de la instalación. Los cambios de atomic_xmr se aplican al reiniciar el servicio desde el panel.
+Tras el alta, cambia los parámetros en **Configuración → Editar configuración** (las listas, como rendezvous, `listen` o servidores Electrum, se editan entrada a entrada) o usa **Editar config.toml** para modificar el archivo completo. **Configuración → Backup → Subir un config.toml** muestra las diferencias y conserva una copia del anterior. En esta importación posterior al alta, el archivo debe mantener la carpeta de datos y las redes de la instalación. Los cambios de atomic_xmr se aplican al reiniciar el servicio con **Reiniciar** en la tarjeta principal de **Estado**, que también ofrece **Detener** e **Iniciar**. Con swaps en curso, Reiniciar no actúa y Detener pide una segunda confirmación. Un atomic_xmr detenido a mano no lo vuelve a arrancar nadie: ni el panel, ni el lanzador, ni el actualizador.
 
 En el LXC, la configuración está en `/var/lib/atomic-market/asb/config.toml` y los datos del maker en `/var/lib/atomic-market/asb/data/`. La página **Logs** muestra el registro de atomic_xmr. Si falla el arranque del propio panel, Supervisor escribe su salida en `/var/lib/atomic-market/panel.log`.
 
 ## Precio de atomic_xmr
 
-El panel consulta CoinGecko cada 20 minutos y escribe `coingecko-price.json` junto a `config.toml`. atomic_xmr no pide precios a nadie: solo lee ese archivo. Formato:
+atomic_xmr no pide precios a nadie: solo lee el archivo `coingecko-price.json` que el panel escribe junto a `config.toml` (el nombre se mantiene aunque el precio venga de otra fuente). Formato:
 
 ```json
 {"sats_per_xmr": 660000, "observed_at": 1800000000, "source": "coingecko"}
 ```
 
-El primer entero expresa satoshis por un XMR. El segundo es la hora Unix en segundos de la observación original. atomic_xmr aplica el margen del maker y admite muestras de hasta una hora por defecto, configurable con `maker.price_ticker_validity_duration_secs`. Si falta un precio válido, deja de emitir cotizaciones nuevas hasta recibirlo.
+El primer entero expresa satoshis por un XMR. El segundo es la hora Unix en segundos de la observación original y `source` dice de qué fuente es. atomic_xmr aplica su comisión (`maker.ask_spread`) y admite muestras de hasta una hora por defecto (`maker.price_ticker_validity_duration_secs`). Si falta un precio válido, deja de emitir cotizaciones nuevas y la portada explica por qué.
 
-Para usar un servidor propio, pon su URL en **Estado → Precios → Configuración**, en «URL propia»: el panel la consulta (por defecto cada 15 minutos, de 10 s a 1 día; tras un fallo, a los 30 s) y escribe lo que devuelve en el mismo archivo, con `source` indicando el servidor. La URL tiene que devolver `{"sats_per_xmr": …, "observed_at": …}` (como mucho 4 KB, sin redirecciones). Va por Tor si está en marcha, salvo las direcciones de la red local. Vacía, no se usa (queda CoinGecko y las demás fuentes). En la misma pestaña se cambian la fuente y el orden de respaldo, cada cuánto se pide cada fuente (CoinGecko, como mínimo cada minuto), la comisión (`maker.ask_spread`, en %), las cantidades mínima y máxima por swap (`maker.min_buy_btc`, `maker.max_buy_btc`) y la antigüedad máxima del precio (`maker.price_ticker_validity_duration_secs`); las de `config.toml` se aplican al reiniciar el atomic_xmr. La pestaña «Precios» enseña el precio de mercado que usa el atomic_xmr, el que ofrece con la comisión (mercado × (1 + `ask_spread`)) y, si el RPC responde, su cotización en vivo. Las antiguas `maker.get_price_url` y `maker.time_interval_price` de `config.toml` pasan solas a ese ajuste y después se quitan del archivo.
+Todo se configura en **Estado → Precios**:
 
-El panel reemplaza el archivo de precio de forma atómica y lo crea con permisos `0600`. atomic_xmr conserva el instante de la observación original al evaluar su caducidad. Las claves antiguas de Kraken, Bitfinex, HTX, Hyperliquid y Exolix se ignoran al leer un TOML existente.
+- **Fuentes**: URL propia, CoinGecko, Kraken, Wagyu y ChangeNOW (ninguna pide clave). atomic_xmr usa la primera de la lista con un precio reciente; si falla o se queda vieja, pasa sola a la siguiente. Si una fuente se separa más de un 3 % de la mediana, aparece un aviso.
+- **Configuración**: orden y fuentes activas, intervalo de cada una (CoinGecko, como mínimo cada minuto; Kraken, 30 s), comisión en %, cantidades mínima y máxima por swap (`maker.min_buy_btc`, `maker.max_buy_btc`) y antigüedad máxima del precio. Lo que vive en `config.toml` se aplica al reiniciar atomic_xmr.
+- **URL propia**: el panel la consulta (por defecto cada 15 minutos, de 10 s a 1 día; tras un fallo, a los 30 s). Tiene que devolver `{"sats_per_xmr": …, "observed_at": …}`, como mucho 4 KB y sin redirecciones. Va por Tor si está en marcha, salvo las direcciones de la red local. Las antiguas `maker.get_price_url` y `maker.time_interval_price` de `config.toml` pasan solas a este ajuste y se quitan del archivo.
+- La pestaña muestra el precio de mercado que usa atomic_xmr, el que ofrece con la comisión (mercado × (1 + `ask_spread`)) y, si el RPC responde, su cotización en vivo. Las tarjetas de saldo de **Estado** enseñan también el precio de cada fuente activa.
+
+Las consultas a las fuentes van por Tor si está en marcha. El panel reemplaza el archivo de forma atómica, con permisos `0600`. Las claves antiguas de Kraken, Bitfinex, HTX, Hyperliquid y Exolix (`maker.price_ticker_*`) se ignoran y se quitan de un TOML existente.
+
+## Una sola contraseña
+
+Desde **v1.0.38** solo hay una contraseña que escribir: la del panel. Con la sesión abierta se configura, se reinicia atomic_xmr, se activan rendezvous o se instalan actualizaciones. Para lo crítico (mover fondos o cambiar a dónde van, ver o exportar claves, backups, activar retiradas o quitar el login) el panel pide volver a escribirla. La contraseña de `asb-controller` queda interna: el panel la usa para el RPC de atomic_xmr y no la pide ni la enseña. Detalles en [Ajustes del panel](docs/panel.md#una-sola-contraseña).
 
 ## Actualizar Atomic Market
 
@@ -55,7 +64,7 @@ En instalaciones LXC anteriores a **v1.0.7**, ejecuta una vez el comando de inst
 
 La página compara la versión del paquete Atomic Market con la última publicación estable. El binario incluido (atomic_xmr) sigue identificándose como `asb 5.1.0`. **Comprobar ahora** consulta GitHub en ese momento. Cuando hay un paquete más reciente disponible, aparece **Actualizar ahora**. [Publicaciones oficiales](https://github.com/tit-for-that/asb_controlpanel/releases)
 
-Al pulsar «Instalar y reiniciar» (basta con la sesión del panel), el panel comprueba que atomic_xmr puede confirmar que no hay swaps activos. El actualizador verifica el SHA-256 del paquete, comprueba de nuevo los swaps y reinicia el servicio. Si la comprobación de arranque falla, restaura el paquete anterior. En Docker, la página muestra la versión disponible y la actualización se hace desde el host, recreando el contenedor con el mismo volumen.
+Al pulsar «Instalar y reiniciar» (basta con la sesión del panel), el panel comprueba que atomic_xmr puede confirmar que no hay swaps activos. El actualizador verifica el SHA-256 del paquete, comprueba de nuevo los swaps y reinicia el servicio. Si la comprobación de arranque falla, restaura el paquete anterior. Si atomic_xmr está detenido a mano, el actualizador no lo arranca ni da la actualización por fallida. Tras cada actualización en el LXC, el actualizador también instala o revisa `monero-wallet-cli`/`monero-wallet-rpc` oficiales (firma GPG de binaryFate y SHA-256, en `/opt/atomic-market-monero-cli`) y `simplex-chat` para el bot de avisos (SHA-256 fijado, en `/opt/atomic-market-simplex`). En Docker, la página muestra la versión disponible y la actualización se hace desde el host, recreando el contenedor con el mismo volumen; la imagen ya trae esas herramientas.
 
 ## Nombres
 
@@ -64,11 +73,29 @@ Desde **v1.0.24** el panel usa estos nombres:
 - **atomic_xmr**: el maker que vende XMR por BTC (antes «ASB»). En el LXC y en Docker el binario es `/opt/atomic-market/bin/atomic_xmr`, con enlaces `/usr/local/bin/atomic_xmr` y, por compatibilidad, `/usr/local/bin/asb`. Al actualizar desde el panel, el propio actualizador rehace esos enlaces poco después del reinicio.
 - **atomic_btc**: la herramienta para comprar XMR con BTC (antes «swap-compra»), en **Swaps → BTC → XMR**.
 
-Lo interno no cambia: la configuración y los datos siguen en `/var/lib/atomic-market/asb/`, el programa de Supervisor sigue llamándose `asb`, y las variables `ASB_*`, las claves de `config.toml` y la contraseña de `asb-controller` (la herramienta oficial de eigenwallet para el RPC) son las de siempre. En una instalación a mano el maker sigue siendo el `asb` oficial de eigenwallet; el panel lo llama igualmente atomic_xmr.
+Lo interno no cambia: la configuración y los datos siguen en `/var/lib/atomic-market/asb/`, el programa de Supervisor sigue llamándose `asb` (el lanzador es `deploy/atomic_xmr-start`), y las variables `ASB_*` y las claves de `config.toml` son las de siempre. El paquete trae los binarios comprimidos `bin/atomic_xmr-amd64.xz` y `bin/atomic_btc-5.1.0.xz`, cada uno con su suma SHA-256. En una instalación a mano el maker sigue siendo el `asb` oficial de eigenwallet; el panel lo llama igualmente atomic_xmr.
+
+## atomic_xmr del paquete
+
+El binario incluido es el `asb` 5.1.0 de eigenwallet con cambios propios (sigue diciendo `asb 5.1.0`). Además de leer el precio del archivo del panel:
+
+- Estima las comisiones de Bitcoin solo con Electrum (sin mempool.space) y nunca propone menos de `maker.btc_swap_fee_rate_floor_sat_per_vb` (3 sat/vB por defecto), para que los clientes no rechacen el swap.
+- **Estado → Rendezvous** activa o desactiva cada punto de encuentro sin reiniciar (`rendezvous-desactivados.json`, leído cada 10 s) y lista sus direcciones web y .onion. Sin XMR que ofrecer, atomic_xmr no se registra («En pausa: sin XMR para ofrecer») y vuelve solo cuando lo tiene.
+- Si Electrum se cae, vuelve a conectar sin reiniciar; si arranca con Electrum caído, espera en lugar de entrar en bucle.
+- Su cartera Monero no se queda parada: un vigilante compara cada minuto su altura con la del nodo y despierta el refresco. El RPC añade `monero_wallet_status` y `refresh_monero_wallet`, y **Estado** ofrece **Reescanear cartera del atomic_xmr** cuando su saldo no avanza.
+- Con el saldo a 0 o todo el XMR bloqueado no repite avisos ni pruebas de reserva fallidas en cada cotización: avisa una vez. **Estado** y **Wallets** desglosan lo bloqueado, lo que está en el mempool y las confirmaciones N/10 de cada entrada.
+- La web pública del panel se sirve en el puerto 80 de la misma .onion (`ASB_ONION_HTTP_FORWARD`), con estadísticas de visitas en **Red → Onion website**.
+- Usa usuario y contraseña del nodo Monero si van en `monero.daemon_url` (`http://usuario:contraseña@host:puerto`).
+
+## Herramientas que instala el paquete
+
+- **monero-wallet-cli** se instala solo en el LXC y en la imagen Docker (v1.0.41). Con él, las carteras Monero minadas solo como claves reciben sus archivos y su altura de inicio en segundo plano. **Identidad → Carteras** marca con «✓ OK» las carteras sin avisos.
+- **Bot de SimpleX**: en el LXC y en Docker es el programa `simplex-bot` de Supervisor (v1.0.47). **Configuración → Avisos** ofrece «Instalar e iniciar el bot» sin terminal. Ver [Avisos por SimpleX](docs/guia-panel.md#avisos-por-simplex).
+- **Wallets → Exportar** descarga las carteras Monero (para monero-wallet-gui/cli, con su altura de inicio) y todas las claves BTC en un `wallet.dat` de Bitcoin Core, cifrado por defecto.
 
 ## NymVPN para todo el servidor
 
-**Red → Nym** instala el cliente oficial de NymVPN y conecta todo el servidor en modo dVPN o Mixnet. Por defecto permite la red local y bloquea la salida a internet sin VPN. En un LXC de Proxmox hay que pasar `/dev/net/tun` al contenedor. En el LXC, el ayudante root de Nym se prepara solo al actualizar desde el panel. Detalles en la [guía del panel](docs/guia-panel.md#nymvpn-red--nym).
+**Red → Nym** instala el cliente oficial de NymVPN y conecta todo el servidor en modo dVPN o Mixnet. Por defecto permite la red local y bloquea la salida a internet sin VPN. En un LXC de Proxmox hay que pasar `/dev/net/tun` al contenedor. En el LXC, el ayudante root de Nym se prepara solo al actualizar desde el panel. Por defecto atomic_xmr sale fuera de Nym (Tor directo) y la red local nunca se corta; si el navegador deja de llegar al panel tras conectar, el cambio se deshace solo. **Red** reúne además Conexiones, Logs de conexión, Onion website e Información (IP pública, DNS, red local y test de conexión). Detalles en la [guía del panel](docs/guia-panel.md#nymvpn-red--nym).
 
 ## Historial de la distribución
 
@@ -81,12 +108,56 @@ Lo interno no cambia: la configuración y los datos siguen en `/var/lib/atomic-m
 | v1.0.5 | Configuración de nodos BTC/XMR y red desde el alta. Corrección del indicador de estado con Supervisor. |
 | v1.0.6 | Binario ASB con CoinGecko por archivo local y `maker.get_price_url` opcional. |
 | v1.0.7 | Página Updates conectada al repositorio de Atomic Market y actualización desde el navegador en LXC. |
+| v1.0.8 | Asistente de alta con el diseño del panel. Nueva sección **Red** con Conexiones y Logs de conexión. |
+| v1.0.9 | Página Updates con el diseño del panel. **Red → Onion website** con estadísticas de visitas. Fuera los proveedores de precio retirados. ASB con `maker.time_interval_price` y sin `withdraw_btc` con swaps en curso. |
+| v1.0.10 | ASB sin mempool.space: estima las comisiones solo con Electrum. |
+| v1.0.11 | La web pública de la .onion funciona también en el paquete LXC/Docker. |
+| v1.0.12 | **Red → Onion website** visible siempre; registra visitas aunque la web esté desactivada. |
+| v1.0.13 | **Red → Información**: red local, IP pública, DNS vistos desde fuera y test de conexión. |
+| v1.0.14 | Sin etiqueta propia; publicada dentro de v1.0.15. «Red» sin desplegable: sus secciones son pestañas. |
+| v1.0.15 | **Swaps → BTC → XMR**: direcciones de depósito automáticas, saldos por dirección y búsqueda de makers continua. |
+| v1.0.16 | Paginación numerada en BTC → XMR y Onion website. |
+| v1.0.17 | BTC → XMR: rendezvous configurables, nodos visibles y estado de cada punto de encuentro. |
+| v1.0.18 | Nodo Monero con usuario y contraseña en ASB y en BTC → XMR. |
+| v1.0.19 | **Red → Nym**: cliente NymVPN para todo el servidor; el ayudante root se prepara solo al actualizar. |
+| v1.0.20 | Sin etiqueta propia; publicada dentro de v1.0.21. Nym sin contraseña de `asb-controller`. |
+| v1.0.21 | Nym: ASB fuera de Nym (Tor directo) por defecto. El precio por URL lo consulta el panel, no ASB. |
+| v1.0.22 | Nym: la red local nunca se corta, el kill switch se quita de verdad y vuelta atrás automática si se pierde el panel. |
+| v1.0.23 | Nym: la red local tampoco se corta cuando Nym reconecta. |
+| v1.0.24 | Nombres nuevos: **atomic_xmr** (antes ASB) y **atomic_btc** (antes swap-compra). Migración automática. |
+| v1.0.25 | **Estado → Precios**: varias fuentes (URL propia, CoinGecko, Kraken, Wagyu, ChangeNOW) con respaldo automático. atomic_xmr dice por qué no tiene precio. |
+| v1.0.26 | La URL de precio propia y la antigüedad máxima se configuran en Estado → Precios. |
+| v1.0.27 | Estado → Precios: pestaña Configuración (comisión, mínimo y máximo por swap) y precio ofrecido con la comisión. |
+| v1.0.28 | **Wallets → Exportar**: carteras Monero y `wallet.dat` de Bitcoin Core. |
+| v1.0.29 | Exportar: altura de inicio de todas las carteras Monero, también la del atomic_xmr. |
+| v1.0.30 | atomic_xmr: comisión de red BTC con mínimo (`maker.btc_swap_fee_rate_floor_sat_per_vb`) y estimación del mempool corregida. Aviso claro si un cliente la rechaza. |
+| v1.0.31 | Sin etiqueta propia; publicada dentro de v1.0.32. Avisos repetidos agrupados («×N») y aviso fijo de saldo XMR a 0. |
+| v1.0.32 | Activar y desactivar cada rendezvous sin reiniciar atomic_xmr, con comprobación periódica de los desactivados. |
+| v1.0.33 | Un solo aviso cuando no hay XMR. Botones **Detener** e **Iniciar** de atomic_xmr. |
+| v1.0.34 | atomic_xmr no se registra en los rendezvous sin XMR que ofrecer. |
+| v1.0.35 | Updates: el resultado de la última actualización no se mezcla con otra pendiente. |
+| v1.0.36 | Aviso de saldo XMR a 0 más compacto. |
+| v1.0.37 | Las tarjetas de saldo muestran el precio de cada fuente. |
+| v1.0.38 | **Una sola contraseña**, la del panel. atomic_xmr reconecta con Electrum sin reiniciar. |
+| v1.0.39 | Configuración: listas editables entrada a entrada (rendezvous, `listen`, Electrum…). |
+| v1.0.40 | Configuración: cada entrada de lista en una línea. |
+| v1.0.41 | `monero-wallet-cli` se instala solo en LXC y Docker. Configuración con la descripción bajo el nombre. |
+| v1.0.42 | Las carteras minadas reciben sus archivos al tener `monero-wallet-cli`. |
+| v1.0.43 | Carteras: «✓ OK» cuando todo está bien. |
+| v1.0.44 | Sin etiqueta propia; publicada dentro de v1.0.45. Saldo XMR con todas las entradas pendientes y confirmaciones N/10 en Movimientos. |
+| v1.0.45 | La cartera Monero de atomic_xmr no se queda parada (vigilante y RPC de refresco); botón **Reescanear cartera del atomic_xmr**. |
+| v1.0.46 | Botón **Reiniciar** junto a **Detener** en Estado. |
+| v1.0.47 | Sin prueba de reserva mientras todo el XMR está bloqueado. Rendezvous con sus direcciones .onion. Bot de SimpleX como programa de Supervisor, instalable desde el panel. |
 
 ## Documentación
 
 - [Guía del panel e instalación manual](docs/guia-panel.md)
-- [Configuración y copias de seguridad](docs/panel.md)
+- [Ajustes del panel, contraseña y copias de seguridad](docs/panel.md)
+- [Configuración por pestañas](docs/configuracion.md)
 - [Retiradas](docs/retiradas.md)
+- [Minado en GPU](docs/gpu.md)
+- [macOS](docs/macos.md)
+- [Importar una dirección BTC en Bitcoin Core](docs/importar-btc-en-bitcoin-core.md)
 - [Preparar una versión](docs/distribucion.md)
 
 Proyecto independiente de eigenwallet. [Licencia del panel](LICENSE).
