@@ -41,8 +41,8 @@ def swap_cat(state):
     s = str(state or "").lower()
     if "withheld" in s:
         return "retenido"
-    if "mercy" in s:
-        return "depósito devuelto"
+    if "mercy" in s:  # concedida y publicada: la devolución sigue en marcha; confirmada: devuelto
+        return "depósito devuelto" if "confirmed" in s else "en curso"
     if re.search(r"redeemed|done|complete", s) and "refund" not in s:
         return "completado"
     if re.search(r"refund|cancel", s):
@@ -52,7 +52,45 @@ def swap_cat(state):
     return "en curso"
 
 
-# Estados del ASB (texto de get_swaps) → qué significa, en orden: el primero que encaja.
+# Estados del ASB (texto exacto de get_swaps: Display de AliceState) → qué significa. Cada aviso que ve el usuario
+# sale de un solo estado: antes «xmr is ready to lock» y «xmr lock transaction constructed» también caían en
+# «XMR enviado al bloqueo» y el aviso llegaba dos veces.
+STATE_TEXTS = {
+    "started": "preparando el swap",
+    "bitcoin lock transaction in mempool": "BTC del cliente visto en la red, sin confirmar",
+    "btc is locked": "BTC del cliente confirmado",
+    "xmr is ready to lock": "preparando el envío del XMR al bloqueo",
+    "xmr lock transaction constructed": "preparando el envío del XMR al bloqueo",
+    "xmr lock transaction sent": "XMR enviado al bloqueo",
+    "xmr is locked": "XMR bloqueado y confirmado: esperando la firma del cliente",
+    "xmr lock transfer proof sent": "prueba del bloqueo XMR enviada al cliente",
+    "encrypted signature is learned": "firma del cliente recibida: cobrando el BTC",
+    "bitcoin redeem transaction published": "cobro del BTC enviado",
+    "btc is redeemed": "BTC cobrado",
+    "waiting for cancel timelock expiration": "esperando el plazo de cancelación",
+    "cancel timelock is expired": "plazo de cancelación vencido: se cancela el swap",
+    "btc is cancelled": "swap cancelado: en reembolso",
+    "btc is refunded": "BTC devuelto al cliente",
+    "btc is partially refunded": "BTC devuelto al cliente, salvo el depósito anti-spam",
+    "btc is early refundable": "reembolso anticipado al cliente: en marcha",
+    "btc is early refunded": "BTC devuelto al cliente (reembolso anticipado)",
+    "btc is punishable": "se puede penalizar al cliente",
+    "btc is punished": "cliente penalizado: el BTC es tuyo",
+    "safely aborted": "abortado sin riesgo (no se movió nada)",
+    "xmr is refundable": "se puede recuperar el XMR",
+    "xmr refund tx is constructed": "recuperando el XMR",
+    "xmr refund tx is published": "recuperando el XMR: transacción enviada",
+    "xmr is refunded": "XMR recuperado (swap reembolsado)",
+    "btc withhold published": "reteniendo el depósito anti-spam",
+    "btc withheld": "depósito anti-spam retenido",
+    "btc mercy granted": "devolviendo el depósito anti-spam",
+    "btc mercy published": "devolviendo el depósito anti-spam",
+    "btc mercy confirmed": "depósito anti-spam devuelto",
+}
+# Pasos internos de unos segundos: salen en /swaps pero no dan aviso de «cambio de estado» (el siguiente sí).
+QUIET_STATES = {"xmr is ready to lock", "xmr lock transaction constructed", "xmr refund tx is constructed"}
+
+# Estados que no están arriba (otra versión del ASB): en orden, el primero que encaja.
 STATE_LABELS = [
     (r"withheld", "depósito anti-spam retenido"),
     (r"mercy", "depósito anti-spam devuelto"),
@@ -82,6 +120,8 @@ def state_label(state):
     """Explica un estado del ASB en castellano; si no se conoce, devuelve el texto tal cual."""
     s = str(state or "").strip()
     low = s.lower()
+    if low in STATE_TEXTS:
+        return STATE_TEXTS[low]
     for rx, label in STATE_LABELS:
         if re.search(rx, low):
             return label
@@ -119,6 +159,7 @@ class Avisos:
         self.client, self.uid = None, None
         self.bot_name = None
         self.lock = threading.RLock()
+        self.flush_lock = threading.Lock()
         self.pending_link = None  # {"link", "pcc", "until"}
         self.outbox = deque(maxlen=30)
         self.counters = {}
@@ -225,13 +266,16 @@ class Avisos:
         return {"ok": True, "name": name}
 
     def _flush(self):
-        while self.outbox and self.connected() and self.owner():
-            text = self.outbox[0]
-            try:
-                self.client.send_text(self.owner()["id"], text)
-                self.outbox.popleft()
-            except (OSError, WSError):
-                return
+        # Un solo hilo envía a la vez: si dos (la comprobación, una orden del móvil, la reconexión) cogían el
+        # mismo outbox[0], el mensaje salía dos veces y el siguiente se perdía.
+        with self.flush_lock:
+            while self.outbox and self.connected() and self.owner():
+                text = self.outbox[0]
+                try:
+                    self.client.send_text(self.owner()["id"], text)
+                    self.outbox.popleft()
+                except (OSError, WSError):
+                    return
 
     def send(self, text, record=True):
         if record:
@@ -472,51 +516,71 @@ class Avisos:
             time.sleep(15)
 
     def check_swaps(self):
-        """Avisa de cada cambio de estado de un swap. Guarda el último estado visto de cada uno."""
+        """Avisa de cada cambio de estado de un swap. Guarda el último estado visto de cada uno y el último aviso
+        dado (swap_notified: {swap: texto}), y no repite un aviso con el mismo texto para el mismo swap.
+
+        Lo llaman el bucle de cada minuto, el de 15 s con swaps en curso y el de reserva si check() falla: todo bajo
+        self.lock, y el estado se guarda en disco antes de enviar, para que ninguna vuelta (ni un reinicio del panel
+        a medias) mande otra vez el mismo aviso."""
         s = self.settings()
         ev, det = s["events"], s["detail"]
         d = self.src["swaps"]()
         if not (isinstance(d, dict) and "swaps" in d):
             return
-        legacy = self.state.get("seen_swaps")  # versión anterior del panel: solo guardaba la categoría
-        first = "swap_states" not in self.state and legacy is None  # primera vez: se apunta sin avisar
-        upgrade = "swap_states" not in self.state and legacy is not None
-        seen = self.state.setdefault("swap_states", {})
-        active = False
-        for sw in d["swaps"]:
-            sid = str(pick(sw, "swap_id", "id") or "")
-            if not sid:
-                continue
-            st = str(self._state_of(sw) or "")
-            cat = swap_cat(st)
-            active = active or cat == "en curso"
-            old = seen.get(sid)
-            seen[sid] = st
-            if first or old == st:
-                continue
-            if upgrade:  # se compara con la categoría que guardaba la versión anterior
-                old_cat = legacy.get(sid)
-                if old_cat == cat:
+        out = []
+        with self.lock:
+            legacy = self.state.get("seen_swaps")  # versión anterior del panel: solo guardaba la categoría
+            first = "swap_states" not in self.state and legacy is None  # primera vez: se apunta sin avisar
+            upgrade = "swap_states" not in self.state and legacy is not None
+            seen = self.state.setdefault("swap_states", {})
+            notified = self.state.setdefault("swap_notified", {})
+            active = False
+            for sw in d["swaps"]:
+                sid = str(pick(sw, "swap_id", "id") or "")
+                if not sid:
                     continue
-            else:
-                old_cat = swap_cat(old) if old is not None else None
-            amt = f" · {amounts(sw)}" if det else ""
-            label = state_label(st)
-            if cat != old_cat and cat in ("completado", "depósito devuelto"):
-                ev["swap_end"] and self.send(f"✅ Swap {sid[:8]} {cat}: {label}{amt}")
-            elif cat != old_cat and cat in ("reembolsado", "fallido", "retenido"):
-                ev["swap_problem"] and self.send(f"⚠️ Swap {sid[:8]} {cat}: {label}{amt}. Míralo en el panel.")
-            elif old is None and old_cat is None:
-                ev["swap_new"] and self.send(f"🔄 Swap nuevo {sid[:8]}: {label}{amt}")
-            else:  # otro paso dentro de la misma categoría (p. ej. del reembolso: cancelado → BTC devuelto → XMR recuperado)
-                ev["swap_step"] and self.send(f"➡️ Swap {sid[:8]}: {label}")
-        if upgrade:
-            self.state.pop("seen_swaps", None)
-        if len(seen) > 500:  # no crecer sin fin: se quedan los que siguen en la lista del ASB
-            ids = {str(pick(sw, "swap_id", "id") or "") for sw in d["swaps"]}
-            for k in [k for k in seen if k not in ids]:
-                del seen[k]
-        self.swaps_active = active
+                st = str(self._state_of(sw) or "")
+                cat = swap_cat(st)
+                active = active or cat == "en curso"
+                old = seen.get(sid)
+                seen[sid] = st
+                if first or old == st:
+                    continue
+                if upgrade:  # se compara con la categoría que guardaba la versión anterior
+                    old_cat = legacy.get(sid)
+                    if old_cat == cat:
+                        continue
+                else:
+                    old_cat = swap_cat(old) if old is not None else None
+                amt = f" · {amounts(sw)}" if det else ""
+                label = state_label(st)
+                if cat != old_cat and cat in ("completado", "depósito devuelto"):
+                    kind, text = "swap_end", f"✅ Swap {sid[:8]} {cat}: {label}{amt}"
+                elif cat != old_cat and cat in ("reembolsado", "fallido", "retenido"):
+                    kind, text = "swap_problem", f"⚠️ Swap {sid[:8]} {cat}: {label}{amt}. Míralo en el panel."
+                elif old is None and old_cat is None:
+                    kind, text = "swap_new", f"🔄 Swap nuevo {sid[:8]}: {label}{amt}"
+                elif st.strip().lower() in QUIET_STATES:
+                    continue
+                else:  # otro paso dentro de la misma categoría (p. ej. del reembolso: cancelado → BTC devuelto → XMR recuperado)
+                    kind, text = "swap_step", f"➡️ Swap {sid[:8]}: {label}"
+                if notified.get(sid) == label:  # ese mismo aviso ya se dio (dos estados con el mismo texto)
+                    continue
+                notified[sid] = label
+                if ev.get(kind, True):
+                    out.append(text)
+            if upgrade:
+                self.state.pop("seen_swaps", None)
+            if len(seen) > 500:  # no crecer sin fin: se quedan los que siguen en la lista del ASB
+                ids = {str(pick(sw, "swap_id", "id") or "") for sw in d["swaps"]}
+                for k in [k for k in seen if k not in ids]:
+                    del seen[k]
+                for k in [k for k in notified if k not in ids]:
+                    del notified[k]
+            self.swaps_active = active
+            self._save_state()  # antes de enviar
+        for text in out:  # fuera del lock: enviar espera a simplex-chat
+            self.send(text)
 
     def check(self):
         s = self.settings()

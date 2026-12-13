@@ -1,6 +1,7 @@
 """Bot de SimpleX: aviso en cada cambio de estado de un swap y /swaps con el estado y las cantidades."""
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -112,6 +113,125 @@ class Alerts(unittest.TestCase):
         self.assertIn("0.0105 BTC ↔ 6.997 XMR", out)
         with patch.object(self.bot, "settings", return_value={"detail": False, "events": {}}):
             self.assertNotIn("XMR ↔", self.bot._swaps().replace("BTC ↔", "XMR ↔"))
+
+class NoDuplicates(unittest.TestCase):
+    """Cada aviso de un swap llega una sola vez (antes «XMR enviado al bloqueo» llegaba dos)."""
+
+    def setUp(self):
+        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.swaps = []
+        self.sent = []
+        self.bot = self.make()
+
+    def make(self):
+        bot = AV.Avisos(self.dir, {"swaps": lambda: {"swaps": list(self.swaps)}})
+        self.enterContext(patch.object(bot, "send", side_effect=lambda t, **k: self.sent.append(t)))
+        return bot
+
+    def sw(self, state, sid=SID):
+        return {"swap_id": sid, "state": state, "btc_amount": 1_050_000, "xmr_amount": 6_997_000_000_000}
+
+    def run_path(self, path, start=None):
+        self.swaps = [self.sw(start)] if start else []
+        self.bot.check_swaps()  # primera vez: se apunta sin avisar
+        for st in path:
+            self.swaps = [self.sw(st)]
+            self.bot.check_swaps()
+            self.bot.check_swaps()  # el bucle de 15 s y el de cada minuto ven el mismo estado
+        self.assertEqual(len(self.sent), len(set(self.sent)), self.sent)
+        return self.sent
+
+    def test_every_asb_state_has_its_own_text(self):
+        import recogida
+        for st in recogida.STATE_TEXT.values():
+            self.assertIn(st, AV.STATE_TEXTS, st)
+        labels = [AV.state_label(st) for st in AV.STATE_TEXTS if st not in AV.QUIET_STATES]
+        dup = {x for x in labels if labels.count(x) > 1}
+        self.assertEqual(dup, {"devolviendo el depósito anti-spam"})  # concedida y publicada: un solo aviso
+
+    def test_xmr_lock_sent_once(self):
+        path = ["bitcoin lock transaction in mempool", "btc is locked", "xmr is ready to lock",
+                "xmr lock transaction constructed", "xmr lock transaction sent", "xmr is locked",
+                "xmr lock transfer proof sent", "encrypted signature is learned",
+                "bitcoin redeem transaction published", "btc is redeemed"]
+        sent = self.run_path(path)
+        self.assertEqual(sum("XMR enviado al bloqueo" in m for m in sent), 1, sent)
+        self.assertEqual(len(sent), len(path) - 2)  # los dos pasos internos no avisan
+        self.assertTrue(sent[-1].startswith("✅"))
+
+    def test_same_text_from_unknown_states_once(self):
+        # Estados de otra versión del ASB que caen en la misma explicación: un solo aviso
+        self.run_path(["btc is locked", "xmr lock queued", "xmr lock transaction sent"])
+        self.assertEqual(sum("XMR enviado al bloqueo" in m for m in self.sent), 1, self.sent)
+
+    def test_refund_paths(self):
+        self.run_path(["btc is locked", "xmr lock transaction sent", "xmr is locked", "waiting for cancel timelock expiration",
+                       "cancel timelock is expired", "btc is cancelled", "btc is refunded", "xmr is refundable",
+                       "xmr refund tx is constructed", "xmr refund tx is published", "xmr is refunded"])
+        self.assertEqual(sum(m.startswith("⚠️") for m in self.sent), 1)
+        self.assertEqual(sum("XMR recuperado" in m for m in self.sent), 1, self.sent)
+        self.sent.clear()
+        self.bot.state.pop("swap_states")  # otro arranque desde cero
+        self.run_path(["btc is early refundable", "btc is early refunded"], start="btc is locked")
+        self.assertEqual(len(self.sent), 2, self.sent)  # «en marcha» y «devuelto»: dos avisos distintos
+
+    def test_mercy_path(self):
+        self.run_path(["btc withhold published", "btc withheld", "btc mercy granted", "btc mercy published",
+                       "btc mercy confirmed"], start="xmr is refunded")
+        want = ["➡️ Swap a1b2c3d4: reteniendo", "⚠️ Swap a1b2c3d4 retenido", "➡️ Swap a1b2c3d4: devolviendo",
+                "✅ Swap a1b2c3d4 depósito devuelto"]
+        self.assertEqual(len(self.sent), len(want), self.sent)
+        for m, w in zip(self.sent, want):
+            self.assertTrue(m.startswith(w), m)
+
+    def test_all_paths_share_one_lock(self):
+        # check() que falla + reserva + bucle de 15 s a la vez: el mismo cambio se avisa una vez
+        import threading
+        self.bot.check_swaps()
+        self.swaps = [self.sw("xmr lock transaction sent")]
+        gate = threading.Barrier(4)
+
+        def run():
+            gate.wait()
+            self.bot.check_swaps()
+        ts = [threading.Thread(target=run) for _ in range(4)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(len(self.sent), 1, self.sent)
+
+    def test_saved_before_sending(self):
+        self.bot.check_swaps()
+        self.swaps = [self.sw("btc is locked")]
+        self.bot.check_swaps()
+        self.swaps = [self.sw("xmr lock transaction sent")]
+        with patch.object(self.bot, "send", side_effect=RuntimeError("se cae el panel mientras envía")):
+            with self.assertRaises(RuntimeError):
+                self.bot.check_swaps()
+        n = len(self.sent)
+        self.bot = self.make()  # panel reiniciado: lee avisos-state.json
+        self.bot.check_swaps()
+        self.assertEqual(len(self.sent), n)
+
+
+class Flush(unittest.TestCase):
+    def test_two_threads_do_not_send_the_same_message(self):
+        import threading
+        bot = AV.Avisos(Path(self.enterContext(tempfile.TemporaryDirectory())), {})
+        bot.state["owner"] = {"id": 7, "name": "m", "since": 0}
+        got = []
+
+        class C:
+            alive = True
+
+            def send_text(self, cid, text):
+                time.sleep(0.02)
+                got.append(text)
+        bot.client = C()
+        bot.outbox.extend(["a", "b", "c"])
+        ts = [threading.Thread(target=bot._flush) for _ in range(3)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(got, ["a", "b", "c"])
 
 
 if __name__ == "__main__":
