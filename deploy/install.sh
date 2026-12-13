@@ -10,7 +10,7 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   apt-get install -y --no-install-recommends curl ca-certificates openssl iproute2 python3 python3-tomlkit python3-cryptography supervisor xz-utils procps </dev/null
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  base="https://github.com/$repo/releases/download/v1.0.39"
+  base="https://github.com/$repo/releases/download/v1.0.40"
   if [ "$#" -eq 1 ]; then
     cp "$1" "$tmp/atomic-market-amd64.tar.gz"
     cp "$1.sha256" "$tmp/atomic-market-amd64.tar.gz.sha256"
@@ -36,7 +36,7 @@ else
   setup_hashes='fb73680699053025c43c38f10260b62456e7c0f6513c45458aadc9cd5f23c285  deploy/setup.html
 89bd069932909ebf9d10a4f64a3646cd23461db513e2207acfacc962e7ffb0ab  deploy/firstboot.py
 fce4f9054e032f78e077e8d0c69fa60077acbbe189e75070e2eebe0aeb4e15d0  panel/service.py
-e3f0e3c429277718ee863a841326e2f0aa1e19b1a54b16c7eeb0b977aebaa048  panel/config.html
+3a381626f96d05fd4a8d2000e811eb745cd06b3374b816b595025abb7465e99d  panel/config.html
 f630e4175e727b46c3c2210ccae8c9e75fee8553bb1370d28ccb31dd9b9413fb  panel/conexiones.py
 3e2f4a31b71c082a18d799dd73391f183cb64f27c6a0a2ec636c3777ea643dd6  panel/panel.py
 44e96dd24fa2e758ab9d60d00cc8148f304470bdb20b48b882b9910d3c2fc4b1  panel/precios.py
@@ -47,7 +47,7 @@ f630e4175e727b46c3c2210ccae8c9e75fee8553bb1370d28ccb31dd9b9413fb  panel/conexion
 5937f21c5252a19bbdee976fef27782be14c5478c33832694d6a9cac0de471c5  panel/conexiones.html
 344fa9050c0a93cc528a8dab961f95216c532fb0662fd1ec15604665640df8e2  panel/logs.html
 8ff995b5dc014b4fadb660d61fc32a011d14590dea4791cde6216764b76df93f  panel/index.html
-cacf5c4a5948f4ad33a722546d73a80881859ad80c572aa3ce26220612464dc7  deploy/VERSION
+781c8658e74d66eef6bc00ab42ce63f38f1653166ae42f7e70e3f0b047704662  deploy/VERSION
 6b2b7e23a053ee50e9ecf90a8ba67488a80172ddbf84b52367b5e44672553b90  deploy/update.py
 1b184f475e3b9fef812bee899571cc9197bf693c30105d8000462abddc7c5b34  deploy/atomic-market-update.path
 5fbc06fde9ea85020508b76a1a384924bee7bb97401da6001f76448cd3254cf0  deploy/atomic-market-update.service
@@ -90,7 +90,7 @@ ecd6603c782697b9725d67a1bd352f14e36649cd83a353d6440af6889b430632  panel/swaps.ht
   if ! (cd "$target" && printf '%s\n' "$setup_hashes" | sha256sum --check --status); then
     mkdir "$tmp/deploy" "$tmp/panel" "$tmp/scripts" "$tmp/bin"
     for file in $files; do
-      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.39/$file" -o "$tmp/$file"
+      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.40/$file" -o "$tmp/$file"
     done
     (cd "$tmp" && printf '%s\n' "$setup_hashes" | sha256sum --check --status)
     for file in $files; do
@@ -111,7 +111,7 @@ ecd6603c782697b9725d67a1bd352f14e36649cd83a353d6440af6889b430632  panel/swaps.ht
   done
   asb_hash='5f58bae16656478fc5c143e61f9422869398d5ce808e8d055b037ebc8261405c  atomic_xmr'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
-    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.39/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
+    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.40/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
     xz -dc "$tmp/atomic_xmr.xz" > "$tmp/atomic_xmr"
     (cd "$tmp" && printf '%s\n' "$asb_hash" | sha256sum --check --status)
     install -m 755 "$tmp/atomic_xmr" "$target/bin/atomic_xmr.new"
