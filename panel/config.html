@@ -30,22 +30,21 @@
   input.edit.wide { width: min(460px, 100%); }
   /* Listas (rendezvous, listen, Electrum…): una fila por entrada, con su papelera, y debajo un campo para añadir */
   .lst { width: min(560px, 100%); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  .lrows { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; border-radius: 7px; }
-  .lrows.changed { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); padding: 4px; }
-  .lrow { display: flex; align-items: flex-start; gap: 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
-  .lrow.new { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
-  .lrow .lmain { flex: 1; min-width: 0; }
-  .lrow .ltit { font-size: 13px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
-  .lrow .ltit .lsub { font-weight: 400; color: var(--muted); font-size: 12px; }
-  .lrow .lval { display: block; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.4;
-                color: var(--muted); overflow-wrap: anywhere; word-break: break-all; user-select: all; }
-  .lrow .tag { margin-left: 4px; font-weight: 500; }
+  .lrows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); overflow: hidden; }
+  .lrows.changed { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+  /* Una línea por entrada: etiqueta corta, la dirección recortada con «…» (completa en el tooltip) y la papelera */
+  .lrow { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 2px 0 8px; white-space: nowrap; }
+  .lrow + .lrow { border-top: 1px solid var(--line); }
+  .lrow.new { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
+  .lrow .ltit { flex: 0 1 auto; max-width: 45%; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .lrow .lval { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--muted); }
+  .lrow .tag { flex: none; margin: 0; padding: 0 4px; font-size: 10.5px; line-height: 15px; font-weight: 500; }
   .lrow .tag.newt { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
-  button.ldel { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-color: transparent; background: transparent; color: var(--muted); }
+  button.ldel { flex: none; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border-color: transparent; background: transparent; color: var(--muted); }
   button.ldel:hover, button.ldel:focus-visible { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, transparent); }
   button.ldel:focus-visible, button.ladd:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); }
   button.ldel svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-  .lempty { color: var(--muted); font-style: italic; font-size: 12px; padding: 4px 2px; }
+  .lempty { color: var(--muted); font-style: italic; font-size: 12px; padding: 5px 8px; }
   .laddrow { display: flex; gap: 6px; margin-top: 8px; }
   .laddrow input.edit { flex: 1; min-width: 0; width: auto; }
   .laddrow input.edit.bad { border-color: var(--bad); }
@@ -53,7 +52,6 @@
   .lerr { color: var(--bad); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
   .lfoot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
   .lfoot button.mini { margin-left: 0; }
-  .lrow .ltit .lsub { white-space: nowrap; }
   /* En pantallas estrechas cada parámetro ocupa su propio bloque (clave, valor, descripción) en vez de tres columnas apretadas */
   @media (max-width: 720px) {
     table.kv, table.kv tbody, table.kv tr, table.kv td { display: block; width: auto; max-width: none; }
@@ -239,7 +237,7 @@ function listCheck(key, v, items) {
   if (kind === "urls") return urlCheck(v, key);
   return /[\s"\\]/.test(v) || v.includes("***") ? "Sin espacios, comillas ni barras invertidas." : "";
 }
-// Etiqueta corta de cada entrada: {title, sub} (el valor completo se enseña siempre debajo).
+// Etiqueta corta de cada entrada: {title, sub} (el valor completo va al lado, recortado, y entero en el tooltip).
 function entryLabel(kind, v) {
   if (kind === "maddrs" && v.startsWith("/")) {
     const parts = maParts(v), get = (...ps) => (parts.find(([p]) => ps.includes(p)) || [])[1];
@@ -276,9 +274,8 @@ function listEditor(full, reset) {
   const k = esc(full), err = listErr[full] || "", eid = "lerr-" + full.replace(/[^a-z0-9]/gi, "-");
   const rows = items.map((v, i) => {
     const { title, sub } = entryLabel(kind, v), isNew = Array.isArray(o) && !o.includes(v);
-    return `<li class="lrow${isNew ? " new" : ""}"><div class="lmain"><div class="ltit">${esc(title)}${sub ? ` <span class="lsub">· ${esc(sub)}</span>` : ""}${isNew ? '<span class="tag newt">nueva</span>' : ""}</div>
-      <code class="lval">${esc(v)}</code></div>
-      <button type="button" class="ldel" data-ldel="${k}" data-i="${i}" aria-label="Quitar ${esc(title)}${sub ? " (" + esc(sub) + ")" : ""}" title="Quitar">${TRASH}</button></li>`;
+    const tip = v + (sub ? "\n" + sub : "");
+    return `<li class="lrow${isNew ? " new" : ""}" title="${esc(tip)}"><span class="ltit">${esc(title)}</span><code class="lval">${esc(v)}</code>${isNew ? '<span class="tag newt">nueva</span>' : ""}<button type="button" class="ldel" data-ldel="${k}" data-i="${i}" aria-label="Quitar ${esc(title)}: ${esc(v)}" title="Quitar">${TRASH}</button></li>`;
   }).join("");
   return `<div class="lst" data-list="${k}">
     ${items.length ? `<ul class="lrows${full in changes ? " changed" : ""}" aria-label="${k}">${rows}</ul>` : `<div class="lrows lempty${full in changes ? " changed" : ""}">Lista vacía.</div>`}

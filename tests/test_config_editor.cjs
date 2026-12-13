@@ -87,7 +87,7 @@ function editing() {
   return { ...t, run, add: (key, v) => { run(`listDraft[${JSON.stringify(key)}] = ${JSON.stringify(v)}`); return run(`listAdd(${JSON.stringify(key)})`); } };
 }
 
-test("each list entry is one row: short label, the full value and a trash button; no textarea left", () => {
+test("each list entry is one line: short label, the value (ellipsis) and a trash button; no textarea left", () => {
   const { app } = editing();
   const h = app.innerHTML;
   assert.doesNotMatch(h, /<textarea/);
@@ -96,17 +96,20 @@ test("each list entry is one row: short label, the full value and a trash button
   const rv = h.slice(h.indexOf('data-list="network.rendezvous_point"'), h.indexOf('data-list="network.listen"'));
   assert.equal((rv.match(/<li class="lrow/g) || []).length, 3);
   assert.equal((rv.match(/data-ldel="network.rendezvous_point"/g) || []).length, 3);
-  assert.match(rv, /discovery\.eigenwallet\.org <span class="lsub">· puerto 443 · wss · 12D3KooW…PvxL4mw/);
-  assert.match(rv, /onion 3xl2zf…6qd <span class="lsub">· puerto 8888 · 12D3KooW…PvxL4mw/);
+  // una sola línea: etiqueta, valor y papelera seguidos, sin segunda línea de detalles
+  assert.doesNotMatch(h, /lsub|lmain|<div class="ltit"/);
+  assert.match(rv, /<li class="lrow" title="\/dns4\/discovery\.eigenwallet\.org\/tcp\/443\/wss\/p2p\/[^"]*\npuerto 443 · wss · 12D3KooW…PvxL4mw"><span class="ltit">discovery\.eigenwallet\.org<\/span><code class="lval">\/dns4\/discovery[^<]*<\/code><button type="button" class="ldel"/);
+  assert.match(rv, /<span class="ltit">onion 3xl2zf…6qd<\/span>/);
+  assert.match(rv, /title="\/onion3\/[^"]*\npuerto 8888 · 12D3KooW…PvxL4mw"/);
   assert.match(rv, /rendezvous\.atomicworld\.fun/);
-  assert.match(rv, /aria-label="Quitar discovery\.eigenwallet\.org \(puerto 443 · wss · 12D3KooW…PvxL4mw\)"/);
+  assert.match(rv, /aria-label="Quitar discovery\.eigenwallet\.org: \/dns4\/discovery\.eigenwallet\.org\/tcp\/443\/wss\/p2p\/12D3KooW[^"]*"/);
   assert.match(rv, /<svg viewBox="0 0 24 24" aria-hidden="true">/);
   assert.match(rv, /data-ladd="network.rendezvous_point"/);
   assert.match(rv, /data-laddbtn="network.rendezvous_point">Añadir</);
   assert.match(rv, /data-reset="network.rendezvous_point" title="[^"]*">↺ por defecto</);
-  assert.match(h, /todas las IPv4 \(0\.0\.0\.0\) <span class="lsub">· puerto 9939/);
-  assert.match(h, /electrum\.blockstream\.info <span class="lsub">· ssl \(cifrado\) · puerto 50002/);
-  assert.match(h, /bitcoin\.lu\.ke <span class="lsub">· tcp \(sin cifrar\) · puerto 50001/);
+  assert.match(h, /title="\/ip4\/0\.0\.0\.0\/tcp\/9939\npuerto 9939"><span class="ltit">todas las IPv4 \(0\.0\.0\.0\)<\/span>/);
+  assert.match(h, /\nssl \(cifrado\) · puerto 50002"><span class="ltit">electrum\.blockstream\.info<\/span>/);
+  assert.match(h, /\ntcp \(sin cifrar\) · puerto 50001"><span class="ltit">bitcoin\.lu\.ke<\/span>/);
   // external_addresses no está en el archivo: lista vacía y sin «por defecto»
   const ex = h.slice(h.indexOf('data-list="network.external_addresses"'));
   assert.match(ex.slice(0, 1500), /Lista vacía/);
@@ -120,7 +123,7 @@ test("adding and removing entries edits the list, marks it changed and saves it 
   assert.equal(t.add("network.rendezvous_point", "  " + NEW + "  "), "");
   assert.deepEqual(JSON.parse(t.run("JSON.stringify(changes)")), { "network.rendezvous_point": [...RV, NEW] });
   assert.match(t.app.innerHTML, /<ul class="lrows changed"/);
-  assert.match(t.app.innerHTML, /rv\.example\.org <span class="lsub">[^<]*<\/span><span class="tag newt">nueva/);
+  assert.match(t.app.innerHTML, /<li class="lrow new" title="[^"]*"><span class="ltit">rv\.example\.org<\/span><code class="lval">[^<]*<\/code><span class="tag newt">nueva<\/span><button/);
   assert.equal(t.run('listDraft["network.rendezvous_point"]'), "");
   t.run('listRemove("network.rendezvous_point", 1)');
   assert.deepEqual(JSON.parse(t.run("JSON.stringify(changes)"))["network.rendezvous_point"], [RV[0], RV[2], NEW]);
