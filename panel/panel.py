@@ -5418,6 +5418,13 @@ def _service_texts():
     return out
 
 
+def backup_filename(host=None, stamp=None):
+    """Nombre del backup que se descarga. Hasta v1.0.54 era asb-backup-…: la restauración no mira el nombre,
+    así que esos archivos se siguen pudiendo restaurar. Dentro, la carpeta sigue siendo asb-backup/."""
+    host = re.sub(r"[^A-Za-z0-9-]", "", socket.gethostname() if host is None else host)[:24] or "asb"
+    return f"atomicmarket-backup-{host}-{stamp or time.strftime('%Y%m%d-%H%M%S')}.tar.bz2"
+
+
 def make_backup():
     """Crea el .tar.bz2 en backups/.tmp y devuelve (ruta, nombre para descargar, manifiesto)."""
     if not _backup_lock.acquire(blocking=False):
@@ -5427,8 +5434,7 @@ def make_backup():
         tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
         for old in tmp.glob("*.tar.bz2"):
             old.unlink(missing_ok=True)
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        name = f"asb-backup-{re.sub(r'[^A-Za-z0-9-]', '', socket.gethostname())[:24] or 'asb'}-{stamp}.tar.bz2"
+        name = backup_filename()
         pw = PASSWORD_FILE.read_text().strip() if PASSWORD_FILE.exists() else ""
         meta = {"btc_network": btc_network(), "xmr_network": xmr_network(),
                 "peer_id": ((rpc_call("peer_id", pw).get("result") or {}).get("peer_id") if pw else None),

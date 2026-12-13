@@ -1,7 +1,7 @@
 #!/bin/bash
 # Restaura un backup descargado desde el panel (Configuración → Panel → Backups).
 #
-# Uso:  scripts/restaurar-backup.sh asb-backup-….tar.bz2
+# Uso:  scripts/restaurar-backup.sh atomicmarket-backup-….tar.bz2
 #
 # En un equipo con el panel y el ASB ya instalados (install.sh). Hace esto:
 #   1. comprueba el archivo (suma sha256 de cada pieza) y enseña de dónde es;
@@ -20,7 +20,7 @@ warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 die()  { printf '  \033[31m✗ %s\033[0m\n' "$*"; exit 1; }
 
 [ "$(id -u)" -ne 0 ] || die "Ejecútalo con tu usuario normal, no como root."
-[ $# -eq 1 ] && [ -f "$1" ] || die "Uso: $0 asb-backup-….tar.bz2"
+[ $# -eq 1 ] && [ -f "$1" ] || die "Uso: $0 atomicmarket-backup-….tar.bz2 (o asb-backup-… de versiones anteriores)"
 FILE="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 ASB_SERVICE="${ASB_SERVICE:-asb}"
 

@@ -237,7 +237,7 @@ def _readme(meta, kw, has_import):
         lines += ["Carteras Monero en este backup:", ""] + [f"- **{l}** · `{a[:12]}…{a[-8:]}` (`wallets/xmr/{i}/`)" for l, a, i in xmr] + [""]
     lines += ["## Restaurarlo todo en un atomic_xmr", "",
               "En un equipo con el panel y el atomic_xmr instalados (`install.sh` del repositorio asb_controlpanel):", "",
-              "```bash", "scripts/restaurar-backup.sh asb-backup-….tar.bz2", "```", "",
+              "```bash", "scripts/restaurar-backup.sh atomicmarket-backup-….tar.bz2", "```", "",
               "Comprueba el archivo, para los servicios, guarda lo que hubiera en `~/restaurar-anterior-FECHA/` y lo pone todo "
               "en su sitio. Si restauras en otro equipo, para el atomic_xmr del original: dos atomic_xmr con las mismas claves se pisan.", ""]
     return "\n".join(lines)

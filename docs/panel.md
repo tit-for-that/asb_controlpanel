@@ -174,7 +174,7 @@ La subida desde el panel admite hasta 2 GiB comprimidos. El restaurador admite h
 En un equipo con el panel y el atomic_xmr instalados (`install.sh`):
 
 ```bash
-scripts/restaurar-backup.sh asb-backup-….tar.bz2
+scripts/restaurar-backup.sh atomicmarket-backup-….tar.bz2
 ```
 
 El script:
