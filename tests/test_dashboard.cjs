@@ -448,3 +448,21 @@ test("Wallets: the Monero card and the Carteras row show every pending entry", (
   assert.match(src, /\$\{amt\(x, x\.locked\)\} bloqueado\$\{x\.incoming > 1 \? ` \(\$\{x\.incoming\} entradas\)` : ""\}/);
   assert.match(src, /x\.kind === "xmr" \? "en mempool" : "sin confirmar"/);
 });
+
+test("Wallets → Movimientos: XMR entries show N/10 conf., 0/10 · mempool or ✓", () => {
+  const w = fs.readFileSync(path.join(__dirname, "../panel/wallets.html"), "utf8");
+  const src = w.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const pick = (name) => src.slice(src.indexOf(`function ${name}(`), src.indexOf("\n}\n", src.indexOf(`function ${name}(`)) + 2);
+  const head = src.slice(0, src.indexOf("function copyBtn"));
+  const ctx = vm.createContext({ document: { querySelector: () => null } });
+  vm.runInContext(head + pick("movConf"), ctx);
+  const c = (t) => vm.runInContext(`movConf(${JSON.stringify(t)})`, ctx);
+  assert.match(c({ direction: "in", status: "ok", conf: 7, blocks_left: 3, unlock_at: 1800000000 }), /7\/10 conf\.<\/span> <span class="sub">desbloqueo ~\d\d:\d\d/);
+  assert.match(c({ direction: "in", status: "ok", conf: 1, blocks_left: 9 }), /1\/10 conf\./);
+  assert.match(c({ direction: "in", status: "pool", conf: 0, mempool: true }), /0\/10 · mempool/);
+  assert.match(c({ direction: "in", status: "ok", conf: 1000, unlocked: true }), /✓/);
+  assert.equal(c({ direction: "out", status: "ok", conf: 3, blocks_left: 7 }), "");
+  assert.equal(c({ direction: "in", status: "ok" }), "");
+  // En el mempool la etiqueta sustituye a «sin confirmar»; la columna Transacción la añade.
+  assert.match(src, /\$\{t\.mempool \? "" : st\[t\.status\] \|\| ""\} \$\{movConf\(t\)\}/);
+});

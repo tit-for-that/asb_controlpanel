@@ -3058,11 +3058,52 @@ def wallet_db_key(row_key):
     return None
 
 
+def xmr_tx_confs(txs, st, now=None):
+    """Confirmaciones de cada entrada XMR de Movimientos, con lo que vio la última sincronización de la copia
+    (st = XP.snapshot()["wallets"][wid]): las bloqueadas salen de pending_summary (vía xmr_detail, con su hora de
+    desbloqueo); las demás, de la altura de la copia. Añade a cada entrada «conf» y, según el caso, «mempool»,
+    «blocks_left»/«unlock_at» (aún bloqueada) o «unlocked». Las salidas y las filas sin datos quedan como estaban."""
+    det = xmr_detail(None, st, now=now) if st else None
+    locked = {t.get("txid"): t for t in (det or {}).get("incoming") or [] if t.get("txid")}
+    tip = st.get("height") if st and isinstance(st.get("height"), int) else None
+    for t in txs:
+        if t.get("direction") != "in":
+            continue
+        if t.get("status") == "pool":
+            t.update(conf=0, mempool=True)
+        elif t.get("status") != "ok":
+            continue
+        elif t.get("txid") in locked:
+            p = locked[t["txid"]]
+            t.update(conf=p.get("conf"), blocks_left=p.get("blocks_left"), unlock_at=p.get("unlock_at"))
+        elif tip and isinstance(t.get("height"), int) and t["height"] > 0:
+            conf = max(0, tip - t["height"])
+            if conf >= XR.UNLOCK_CONF:
+                t.update(conf=conf, unlocked=True)
+            else:   # bloqueada pero fuera de la lista (solo se guardan 20) o la lista no llegó
+                left = max(1, XR.UNLOCK_CONF - conf)
+                t.update(conf=conf, blocks_left=left,
+                         unlock_at=int(st.get("synced") or time.time()) + left * XMR_BLOCK_SECS)
+    return txs
+
+
+def xmr_state_for(addr):
+    """La copia sincronizada (estado de XP) de la cartera con esa dirección, o None."""
+    try:
+        ws = XP.snapshot().get("wallets") or {}
+    except Exception:  # noqa: BLE001
+        return None
+    return next((w for w in ws.values() if addr and w.get("address") == addr), None)
+
+
 def movimientos_data(qs):
     key = wallet_db_key(qs.get("wallet", [""])[0])
     if not key:
         return {"txs": [], "balances": [], "note": "Esta cartera aún no tiene dirección conocida."}
-    return {"wallet": key, "kind": key.split(":")[0], "txs": DATOS.txs(key),
+    txs = DATOS.txs(key)
+    if key.startswith("xmr:"):
+        xmr_tx_confs(txs, xmr_state_for(key[4:]))
+    return {"wallet": key, "kind": key.split(":")[0], "txs": txs,
             "balances": DATOS.balances(key, time.time() - 90 * 86400),
             "btc_at": _datos["btc_at"] or None, "btc_error": _datos["btc_error"], "explorers": EXPLORERS.get()}
 

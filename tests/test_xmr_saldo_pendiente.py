@@ -103,5 +103,41 @@ class DetailTest(unittest.TestCase):
                          (TOTAL, 1000000000000, 3100000000000, 500000000000, 2))
 
 
+class MovimientosConfTest(unittest.TestCase):
+    """Wallets → Movimientos: cada entrada XMR con sus confirmaciones (N/10, 0/10 en el mempool, ✓ desbloqueada)."""
+    def state(self):
+        ps = XR.pending_summary(FIX["transfers"])
+        return {"address": "4ASB", "balance": TOTAL, "unlocked": 1000000000000, "synced": 1000, "height": FIX["height"],
+                "pool": ps["pool"], "incoming": ps["incoming"]}
+
+    def test_each_incoming_gets_its_confirmations(self):
+        txs = app.xmr_tx_confs(app.DB.xmr_transfers(FIX["transfers"]), self.state(), now=1060)
+        by = {(t["txid"], t["direction"]): t for t in txs}
+        self.assertEqual((by["aa01", "in"]["conf"], by["aa01", "in"].get("unlocked")), (1000, True))
+        self.assertEqual((by["bb02", "in"]["conf"], by["bb02", "in"]["blocks_left"], by["bb02", "in"]["unlock_at"]), (7, 3, 1360))
+        self.assertEqual((by["cc03", "in"]["conf"], by["cc03", "in"]["blocks_left"], by["cc03", "in"]["unlock_at"]), (3, 7, 1840))
+        self.assertEqual((by["ee05", "in"]["conf"], by["ee05", "in"]["mempool"]), (0, True))
+        self.assertNotIn("conf", by["dd04", "out"])   # las salidas no cambian
+
+    def test_locked_beyond_the_stored_list_uses_the_height(self):
+        st = {**self.state(), "incoming": []}
+        txs = app.xmr_tx_confs([{"txid": "ff", "direction": "in", "status": "ok", "height": FIX["height"] - 4}], st)
+        self.assertEqual((txs[0]["conf"], txs[0]["blocks_left"], txs[0]["unlock_at"]), (4, 6, 1000 + 6 * 120))
+
+    def test_without_a_synced_copy_only_the_mempool_is_known(self):
+        txs = app.xmr_tx_confs([{"txid": "a", "direction": "in", "status": "ok", "height": 5},
+                                {"txid": "b", "direction": "in", "status": "pool"}], None)
+        self.assertNotIn("conf", txs[0])
+        self.assertEqual(txs[1]["conf"], 0)
+
+    def test_movimientos_api_adds_them_for_xmr_wallets(self):
+        rows = app.DB.xmr_transfers(FIX["transfers"])
+        with patch.object(app, "wallet_db_key", return_value="xmr:4ASB"), \
+             patch.object(app.DATOS, "txs", return_value=rows), patch.object(app.DATOS, "balances", return_value=[]), \
+             patch.object(app.XP, "snapshot", return_value={"wallets": {"asb": self.state()}}):
+            d = app.movimientos_data({"wallet": ["xmr:asb"]})
+        self.assertEqual(sorted(t["conf"] for t in d["txs"] if "conf" in t), [0, 3, 7, 1000])
+
+
 if __name__ == "__main__":
     unittest.main()

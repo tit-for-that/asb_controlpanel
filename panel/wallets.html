@@ -289,6 +289,17 @@ function allCard(d) {
   </section>`;
 }
 
+// Confirmaciones de una entrada XMR en Movimientos (las calcula el panel con la última sincronización de la copia):
+// en el mempool «0/10 · mempool», bloqueada «N/10 conf.» y su desbloqueo aproximado, desbloqueada un «✓» discreto.
+function movConf(t) {
+  if (t.direction !== "in") return "";
+  if (t.mempool) return '<span class="pill warn">0/10 · mempool</span>';
+  if (t.unlocked) return `<span class="sub" title="Desbloqueada: ${esc(String(t.conf))} confirmaciones">✓</span>`;
+  if (t.blocks_left == null || t.conf == null) return "";
+  const hm = t.unlock_at ? new Date(t.unlock_at * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "";
+  return `<span class="pill warn" title="Faltan ${esc(String(t.blocks_left))} bloques para poder gastarla">${esc(String(t.conf))}/10 conf.</span>${hm ? ` <span class="sub">desbloqueo ~${hm}</span>` : ""}`;
+}
+
 // Movimientos de la cartera elegida: los guarda el panel en su base de datos (copias Monero y Electrum).
 let MOV = { key: null, d: null, at: 0, all: false };
 function movBox(x) {
@@ -303,7 +314,7 @@ function movBox(x) {
       <td class="${t.direction}">${t.direction === "in" ? "Entrada" : "Salida"}</td>
       <td class="num mono ${t.direction}">${t.direction === "in" ? "+" : "−"}${amt(x, t.amount)}</td>
       <td class="num mono sub">${t.fee != null ? amt(x, t.fee) : ""}</td>
-      <td>${link(t.txid)} ${copyBtn(t.txid)} ${st[t.status] || ""}</td></tr>`).join("");
+      <td>${link(t.txid)} ${copyBtn(t.txid)} ${t.mempool ? "" : st[t.status] || ""} ${movConf(t)}</td></tr>`).join("");
   const bal = d.balances || [], cut = Date.now() / 1000 - 30 * 86400;
   const at30 = bal.filter(b => b.at <= cut).pop();   // el saldo que tenía hace 30 días (el último punto anterior)
   const since = at30 ? ` Hace 30 días el saldo era ${amt(x, at30.balance)} ${U(x.kind)}.`
