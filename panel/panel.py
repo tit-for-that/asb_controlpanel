@@ -114,6 +114,22 @@ def track_onion(r):
         _onion.update(key=key, since=int(time.time()))
     res["since"] = _onion["since"]
     res["incoming"] = tor_incoming()
+    res["working"] = onion_working(res)
+
+
+# Si ha entrado una conexión por el .onion en los últimos 10 min, el servicio funciona aunque arti diga
+# «Bootstrapping» o «DegradedReachable» (lo dice cada vez que renueva su publicación; ver más abajo).
+ONION_WORKING_WINDOW = 600
+
+
+def onion_working(res, now=None):
+    """True si el .onion recibe conexiones de verdad (entrada aceptada reciente) y arti no lo da por roto."""
+    if not isinstance(res, dict) or res.get("state") == "Broken":
+        return False
+    if res.get("state") == "Running" and res.get("reachable") and not res.get("problem"):
+        return True
+    acc = (((res.get("incoming") or {}).get("latest") or {}).get("accepted") or {}).get("t")
+    return bool(acc) and (now or time.time()) - acc < ONION_WORKING_WINDOW
 
 
 # Conexiones que de verdad llegan por Tor. El estado de arti («Bootstrapping», «DegradedReachable»…) no basta:
@@ -562,7 +578,7 @@ def conexiones_data(public=False):
         "asb": {"peer_id": (res("peer_id") or {}).get("peer_id"),
                 "multiaddresses": (res("multiaddresses") or {}).get("multiaddresses") or [],
                 "active_connections": (res("active_connections") or {}).get("connections"),
-                "onion": {"state": on.get("state"), "reachable": on.get("reachable"), "incoming": on.get("incoming")},
+                "onion": {"state": on.get("state"), "reachable": on.get("reachable"), "working": on.get("working"), "incoming": on.get("incoming")},
                 "listen": [{"ip": h, "port": p, "what": "RPC del atomic_xmr (asb-controller)" if p == rpc_port else "P2P (conexiones directas, sin Tor)",
                             "local_only": h in ("127.0.0.1", "::1")} for h, p in listen]},
         "rendezvous": [{"address": r.get("address"), "connection": r.get("connection"), "registration": r.get("registration"),

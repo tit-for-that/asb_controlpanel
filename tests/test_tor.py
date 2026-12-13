@@ -94,6 +94,47 @@ class TorIncoming(unittest.TestCase):
         self.assertEqual([b["rtt"] for b in d["buckets"] if b["rtt"]], [2.5])
 
 
+class OnionWorking(unittest.TestCase):
+    """arti dice «Bootstrapping» al renovar su publicación, pero los clientes siguen entrando: la tarjeta
+    debe decir «En marcha» (caso de LXC 117: entrada aceptada 16:18:11, fallo 16:18:04 «saludo cifrado · el cliente cerró»)."""
+
+    def track(self, state, lines, now, reachable=False):
+        res = {"state": state, "reachable": reachable, "problem": None}
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "tracing-libp2p.2026-12-13-15.log").write_text("\n".join(lines) + "\n")
+            app._tin.update(pos={}, ok=app.deque(), fail=app.deque(), inc_fail=app.deque(), rtt=app.deque(), conn=app.deque(), t=0,
+                            open={}, since=None, latest={})
+            with patch.object(app, "LOG_DIR", Path(d)), patch.object(app.time, "time", return_value=now), \
+                    patch.object(app.SVC, "started", return_value=None):
+                app.track_onion({"result": res})
+        return res
+
+    def test_bootstrapping_con_entradas_recientes(self):
+        now = 1796220000
+        lines = [line(now - 9, "Incoming connection failed: Transport(Apply(Right(Io(Custom { kind: Other, error: EndReceived(MISC) }))))"),
+                 line(now - 2, "Connection established", peer="12D3KooWtaker",
+                      endpoint=f"Listener {{ local_addr: {ONION}, send_back_addr: {ONION} }}")]
+        res = self.track("Bootstrapping", lines, now)
+        self.assertEqual(res["incoming"]["latest"]["failed"]["reason"], "saludo cifrado · el cliente cerró")
+        self.assertEqual(res["incoming"]["latest"]["accepted"]["t"], now - 2)
+        self.assertTrue(res["working"])
+
+    def test_bootstrapping_sin_entradas_recientes(self):
+        now = 1796220000
+        lines = [line(now - 3600 + 60, "Connection established", peer="12D3KooWtaker",
+                      endpoint=f"Listener {{ local_addr: {ONION}, send_back_addr: {ONION} }}")]
+        self.assertFalse(self.track("Bootstrapping", lines, now)["working"])
+
+    def test_broken_nunca_cuenta_como_en_marcha(self):
+        now = 1796220000
+        lines = [line(now - 2, "Connection established", peer="12D3KooWtaker",
+                      endpoint=f"Listener {{ local_addr: {ONION}, send_back_addr: {ONION} }}")]
+        self.assertFalse(self.track("Broken", lines, now)["working"])
+
+    def test_running_alcanzable(self):
+        self.assertTrue(app.onion_working({"state": "Running", "reachable": True, "problem": None}))
+
+
 class XmrWalletFiles(unittest.TestCase):
     def test_altura_como_argumento_y_confirmada(self):
         """monero-wallet-cli sin conexión pregunta «Still apply restore height?» con una altura reciente;

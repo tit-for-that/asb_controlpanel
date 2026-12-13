@@ -290,7 +290,10 @@ function dur(sec) {
 function torInfo(on) {
   if (on.err) return { level: "bad", label: "Error", short: on.err, text: on.err };
   const v = on.v || {}, inc = v.incoming, latest = inc?.latest || {};
-  const level = !v.state ? "none" : v.state === "Broken" ? "bad" : !v.reachable || v.problem || inc?.rtt_slow ? "warn" : "ok";
+  // «working»: el panel ha visto entrar conexiones por el .onion hace poco. arti dice «Bootstrapping» cada vez
+  // que renueva su publicación aunque los clientes sigan llegando: eso no es un fallo.
+  const working = v.working === true;
+  const level = !v.state ? "none" : v.state === "Broken" ? "bad" : (!v.reachable || v.problem) && !working || inc?.rtt_slow ? "warn" : "ok";
   const accepted = latest.accepted?.t;
   const failed = latest.failed;
   const quote = latest.quote?.t;
@@ -301,10 +304,11 @@ function torInfo(on) {
     `Último fallo entrante: ${when(failed?.t)}${failed?.reason ? " (" + failed.reason + ")" : ""}.`,
     `Última petición P2P de cotización recibida: ${when(quote)}.`,
   ];
+  if (working && v.state !== "Running") text.push(`arti informa «${v.state}» (renueva su publicación), pero siguen entrando conexiones.`);
   if (inc?.rtt_med != null) text.push(`Ping mediano: ${inc.rtt_med.toLocaleString("es-ES")} s.`);
   if (inc?.cpu?.busy) text.push("Carga de CPU elevada.");
   return { level: recentFailure && level === "ok" ? "warn" : level,
-           label: recentFailure ? "Fallo entrante reciente" : v.state === "Running" ? "En marcha" : v.state || "Sin datos",
+           label: recentFailure ? "Fallo entrante reciente" : v.state === "Running" || working ? "En marcha" : v.state || "Sin datos",
            short: accepted ? "Última entrada " + when(accepted) : "Sin entrada registrada",
            text: text.join("\n"), problem: v.problem || "" };
 }
