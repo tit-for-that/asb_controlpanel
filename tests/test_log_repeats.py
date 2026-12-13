@@ -58,6 +58,28 @@ class LogRepeatTests(unittest.TestCase):
         self.assertEqual(entries[0]["message"], "m11")
         self.assertEqual(entries[0]["count"], 4)
 
+    def test_reverse_reader_handles_long_utf8_records_and_window_boundary(self):
+        lines = ["inicio", "é" * 100000, "final"]
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "asb.log"
+            log.write_bytes("\r\n".join(lines).encode())
+            self.assertEqual(list(app.newest_log_lines(log)), lines[::-1])
+            self.assertEqual(list(app.newest_log_lines(log, 100000)), ["final"])
+
+    def test_latest_quote_matches_summary_with_incomplete_tail(self):
+        lines = self.lines() + [line("latest", "INFO", message="Computed quote", extra=3), '{"fields":']
+        quote, summary = self.run_with(lines, lambda: (app.latest_log_quote(), app.log_summary()))
+        self.assertEqual(quote, {"timestamp": "latest", "extra": 3})
+        self.assertEqual(quote, summary["last_quote"])
+
+    def test_search_masks_credentials_and_groups_fields_independent_of_order(self):
+        url = "https://user:password@example.org"
+        lines = [line("1", "WARN", message="url", a=url, b="x"), line("2", "WARN", message="url", b="x", a=url)]
+        def search(q):
+            return self.run_with(lines, lambda: app.logs_data({"q": [q]})["entries"])
+        self.assertEqual(search("password"), [])
+        self.assertEqual(search("example.org")[0]["count"], 2)
+
     def test_dashboard_recent_collapses_too(self):
         summary = self.run_with(self.lines(), app.log_summary)
         self.assertEqual(summary["counts_in_window"]["WARN"], 6)

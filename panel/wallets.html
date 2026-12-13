@@ -329,9 +329,12 @@ function movBox(x) {
         ${txs.length > 25 ? `<button class="btn" data-w="movall">${MOV.all ? "Ver solo los últimos 25" : `Ver los ${txs.length}`}</button>` : ""}`}
     <div class="sub">Guardados por el panel, ${src}.${since}</div></div>`;
 }
+const movementsLoading = new Set();
 async function loadMov(force) {
   const key = SEL;
-  if (!key || (!force && MOV.key === key && Date.now() - MOV.at < 30000)) return;
+  if (document.hidden || tab !== "carteras" || !key || movementsLoading.has(key)) return;
+  if (!force && MOV.key === key && Date.now() - MOV.at < 30000) return;
+  movementsLoading.add(key);
   try {
     const d = await (await fetch("/api/movimientos?wallet=" + encodeURIComponent(key), { cache: "no-store" })).json();
     if (key !== SEL) return;
@@ -339,6 +342,7 @@ async function loadMov(force) {
     const el = $("#movs"), x = ((LAST || {}).all || []).find(r => r.key === key);
     if (el && x) el.outerHTML = movBox(x);
   } catch { /* se reintenta en el próximo refresco */ }
+  finally { movementsLoading.delete(key); }
 }
 
 // Falta monero-wallet-rpc: el botón de instalar (paquete LXC) o el script. Si monero-wallet-cli está pero sin
@@ -459,9 +463,17 @@ document.addEventListener("click", async (e) => {
   if (!act) return;
   if (act === "movall") { MOV.all = !MOV.all; const x = ((LAST || {}).all || []).find(r => r.key === SEL); const el = $("#movs"); if (el && x) el.outerHTML = movBox(x); return; }
   if (act === "sync") {
-    e.target.disabled = true;
-    await fetch("/api/wallets/sync", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: "{}" });
-    setTimeout(() => { load(); loadMov(true); }, 3000);
+    const button = e.target;
+    button.disabled = true;
+    try {
+      const response = await fetch("/api/wallets/sync", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: "{}" });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+    } catch (e) {
+      button.disabled = false;
+      $("#meta").textContent = "No se pudo solicitar la sincronización: " + e.message;
+      return;
+    }
+    setTimeout(() => { button.disabled = false; load(true); loadMov(true); }, 3000);
     setTimeout(() => loadMov(true), 20000);   // el historial BTC por Electrum tarda algo más
   } else if (act === "preview") {
     wfSave();
@@ -628,14 +640,18 @@ function exportCard() {
     </div>` : ""}
   </section>`;
 }
+let exportLoading = false;
 async function loadExp() {
+  if (document.hidden || exportLoading) return;
+  exportLoading = true;
   try {
     const r = await fetch("/api/wallets/export", { cache: "no-store" }), j = await r.json();
     if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
     EXP = j; EXPERR = "";
   } catch (e) { EXPERR = "No se pudo cargar: " + e.message; }
+  exportLoading = false;
   const el = $("#exportw");
-  if (el && !formBusy) el.outerHTML = exportCard();
+  if (el && (!formBusy || !el.querySelector("input"))) el.outerHTML = exportCard();
 }
 async function exportDownload(btn) {
   const kind = btn.dataset.exp, m = $("#expmsg-" + kind), body = { kind };
@@ -680,15 +696,14 @@ const tabsNav = () => `<nav class="tabs">${TABS.map(([k, l]) => `<a href="#${k}"
 window.addEventListener("hashchange", () => {
   tab = tabOf();
   if (tab === "exportar") loadExp();
+  if (tab === "carteras") loadMov();
   document.querySelectorAll("[data-pane]").forEach(p => { p.hidden = p.dataset.pane !== tab; });
   document.querySelectorAll(".tabs a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + tab));
 });
 
-let LAST = null, prepT = null;
+let LAST = null;
 function render(d) {
   LAST = d;
-  clearTimeout(prepT);
-  if ((d.all || []).some(x => x.syncing)) prepT = setTimeout(() => { if (!formBusy) load(); }, 5000);
   let html = tabsNav();
   if (!d.rpc_configured) html += `<section class="card wide"><div class="notice">RPC sin configurar: falta el archivo interno <code>panel/rpc-password</code> con el que el panel habla con el atomic_xmr. Vuelve a ejecutar <code>install.sh</code>.</div></section>`;
   // las pestañas se dibujan siempre y solo se ocultan: al cambiar de pestaña no se pierde lo escrito
@@ -716,15 +731,47 @@ document.addEventListener("click", async (e) => {
   const b = e.target, old = b.textContent; b.textContent = "Copiado ✓"; setTimeout(() => b.textContent = old, 1500);
 });
 
-async function load() {
-  try { render(await (await fetch("/api/wallets", { cache: "no-store" })).json()); }
-  catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
+let walletRequest = null, refreshTimer;
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  if (document.hidden) return;
+  const syncing = !formBusy && LAST?.all?.some(x => x.syncing);
+  refreshTimer = setTimeout(refresh, syncing ? 5000 : 30000);
 }
-load();
-loadExp();
+
+async function load(background = false) {
+  if (document.hidden || (background && formBusy)) return;
+  if (walletRequest) {
+    if (background) return;
+    await walletRequest;  // Una acción manual necesita saldos posteriores a la acción.
+    return load();
+  }
+  clearTimeout(refreshTimer);
+  walletRequest = (async () => {
+    try {
+      const d = await (await fetch("/api/wallets", { cache: "no-store" })).json();
+      if (!document.hidden && !(background && formBusy)) render(d);
+    } catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
+  })();
+  try { await walletRequest; }
+  finally { walletRequest = null; scheduleRefresh(); }
+}
+
+async function refresh() {
+  if (document.hidden) return;
+  if (!formBusy) return load(true);
+  await loadMov(true);
+  scheduleRefresh();
+}
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(refreshTimer);
+  if (document.hidden) return;
+  if (tab === "exportar" && !EXP) loadExp();
+  refresh();
+});
 document.addEventListener("monero-cli-ready", () => { formBusy = false; load(); });
-setInterval(() => { if (!formBusy) load(); }, 30000);
-setInterval(() => { if (formBusy) loadMov(true); }, 30000);   // con el formulario abierto la página no se redibuja, los movimientos sí
+refresh();
+if (tab === "exportar") loadExp();
 </script>
 </body>
 </html>

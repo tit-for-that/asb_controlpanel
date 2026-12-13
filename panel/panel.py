@@ -55,6 +55,8 @@ SECRET_URL = re.compile(r"(://)[^/@\s\"]+:[^/@\s\"]+@")
 
 
 def scrub(text):
+    if "://" not in text:
+        return text
     return SECRET_URL.sub(r"\1***:***@", text)
 
 
@@ -120,7 +122,7 @@ def track_onion(r):
 # conexiones al .onion: el ASB (5.0.x) las anota en tracing-libp2p*.log como «Connection established» con
 # «Listener … /onion3/». Esos archivos ocupan ~65 MB por hora, así que se leen por partes y solo lo nuevo.
 _tin = {"pos": {}, "ok": deque(), "fail": deque(), "inc_fail": deque(), "rtt": deque(), "conn": deque(), "t": 0, "has_logs": False,
-        "open": {}, "events": deque(maxlen=60), "since": None}
+        "open": {}, "events": deque(maxlen=60), "since": None, "latest": {}}
 _tin_lock = threading.Lock()
 TOR_WINDOW = 3600
 # Ping de libp2p con los clientes conectados por Tor: la mediana de los últimos 10 min dice lo lenta que va
@@ -165,6 +167,10 @@ def _conn_ev(t, cat, why="", who=""):
     """Apunta un evento para la página Logs → Conexiones (con _tin_lock tomado)."""
     if t:
         _tin["conn"].append((t, cat, why, who))
+        if cat in ("in_ok", "in_fail", "rend_fail"):
+            key = "accepted" if cat == "in_ok" else "failed"
+            if t >= _tin["latest"].get(key, {}).get("t", 0):
+                _tin["latest"][key] = {"t": t, "reason": why}
 
 
 def _fail_reason(msg):
@@ -199,7 +205,16 @@ def _dial_reason(msg):
 
 def _libp2p_line(ln):
     """Procesa una línea de tracing-libp2p*.log que interese (con _tin_lock tomado)."""
-    if b'"Connection established"' in ln:
+    if b'"P2P quote request received"' in ln:
+        try:
+            if json.loads(ln)["fields"].get("message") != "P2P quote request received":
+                return
+        except (ValueError, KeyError):
+            return
+        t = _iso_epoch(ln)
+        if t and t >= _tin["latest"].get("quote", {}).get("t", 0):
+            _tin["latest"]["quote"] = {"t": t}
+    elif b'"Connection established"' in ln:
         t = _iso_epoch(ln)
         try:
             fl = json.loads(ln)["fields"]
@@ -244,6 +259,11 @@ def _libp2p_line(ln):
         if t:
             _tin["inc_fail"].append(t)
             _conn_ev(t, "in_fail", _fail_reason(ln.decode("utf-8", "replace")))
+    elif b"Rendezvous handshake timed out" in ln:
+        t = _iso_epoch(ln)
+        if t:
+            _tin["fail"].append(t)
+            _conn_ev(t, "rend_fail", "tiempo agotado al abrir el circuito Tor")
     elif b"Problem while accepting rendezvous request" in ln:
         t = _iso_epoch(ln)
         if t:
@@ -285,10 +305,10 @@ def _libp2p_scan():
             pos = _tin["pos"].get(f.name) or 0
             if st.st_size < pos:
                 pos = 0
-            if _tin["since"] is None:
-                _tin["since"] = _iso_epoch(f.open("rb").readline()) if st.st_size else None
             try:
                 with open(f, "rb") as fh:
+                    if _tin["since"] is None and st.st_size:
+                        _tin["since"] = _iso_epoch(fh.readline())
                     fh.seek(pos)
                     rest = b""
                     while True:
@@ -301,7 +321,8 @@ def _libp2p_scan():
                             if (b"Connection " in ln or b"rendezvous request" in ln or b"ping succeeded" in ln
                                     or b"Incoming connection failed" in ln or b"Ping failure" in ln
                                     or b"Failed to upgrade inbound" in ln or b"Dial error: " in ln
-                                    or b"Onion service status changed" in ln):
+                                    or b"Onion service status changed" in ln or b"Rendezvous handshake timed out" in ln
+                                    or b"P2P quote request received" in ln):
                                 _libp2p_line(ln)
                     _tin["pos"][f.name] = fh.tell() - len(rest)
             except OSError:
@@ -317,6 +338,7 @@ def _libp2p_scan():
         # Si el ASB se reinició, las conexiones de antes ya no existen
         started = SVC.started(SERVICE)
         if started:
+            _tin["latest"] = {k: v for k, v in _tin["latest"].items() if v["t"] >= int(started)}
             for k in [k for k, v in _tin["open"].items() if v[-1] < started - 5]:
                 del _tin["open"][k]
 
@@ -341,7 +363,7 @@ def tor_incoming():
         since = time.time() - RTT_WINDOW
         rtts = sorted(v for t, v in _tin["rtt"] if t >= since)
         med = rtts[len(rtts) // 2] if rtts else None
-        return {"count": len(_tin["ok"]), "last": _tin["ok"][-1] if _tin["ok"] else None,
+        return {"latest": dict(_tin["latest"]), "count": len(_tin["ok"]), "last": _tin["ok"][-1] if _tin["ok"] else None,
                 "rend_fail": len(_tin["fail"]), "inc_fail": len(_tin["inc_fail"]), "window": TOR_WINDOW,
                 "rtt_med": round(med, 2) if med is not None else None, "rtt_n": len(rtts),
                 "rtt_slow": med is not None and med >= RTT_SLOW, "rtt_window": RTT_WINDOW,
@@ -734,6 +756,48 @@ def tail_lines(path, max_bytes=600_000):
     return lines
 
 
+def newest_log_lines(path, max_bytes=600_000):
+    """Recorre registros JSONL desde el final sin cargar toda la ventana en memoria."""
+    try:
+        with open(path, "rb") as f:
+            end = f.seek(0, os.SEEK_END)
+            start = max(0, end - max_bytes)
+            fragments = []
+            while end > start:
+                size = min(65536, end - start)
+                end -= size
+                f.seek(end)
+                parts = f.read(size).split(b"\n")
+                fragments.append(parts.pop())
+                if parts:
+                    raw = b"".join(reversed(fragments))
+                    if raw:
+                        yield raw.rstrip(b"\r").decode("utf-8", "replace")
+                    fragments = [parts[0]]
+                    for raw in reversed(parts[1:]):
+                        yield raw.rstrip(b"\r").decode("utf-8", "replace")
+            if not start and fragments:
+                yield b"".join(reversed(fragments)).rstrip(b"\r").decode("utf-8", "replace")
+    except OSError:
+        return
+
+
+def latest_log_quote():
+    for line in newest_log_lines(LOG_FILE):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        fields = event.get("fields", {})
+        if fields.get("message") == "Computed quote":
+            return quote_fields(fields, event.get("timestamp", ""))
+    return None
+
+
+def quote_fields(fields, timestamp):
+    return {"timestamp": timestamp, **{k: v for k, v in fields.items() if k != "message"}}
+
+
 FEE_PROPOSAL_RE = re.compile(r"Proposed swap fee rate (\d+) sat/kvB is outside local limits (\d+)\.\.=(\d+) sat/kvB")
 
 
@@ -835,7 +899,7 @@ def log_summary():
         if f.get("server_url") and msg.startswith(ELECTRUM_SERVER_FAIL + (ELECTRUM_SERVER_OK,)):
             electrum_entries.append((log_time(ts), msg, f["server_url"], str(f.get("error") or "")))
         if msg == "Computed quote":
-            last_quote = {"timestamp": ts, **{k: v for k, v in f.items() if k != "message"}}
+            last_quote = quote_fields(f, ts)
             m = re.match(r"([\d.]+)", f.get("ask_price", ""))
             if m:
                 quotes.append([ts, float(m.group(1))])
@@ -966,10 +1030,12 @@ def market_from_log():
 def config_data():
     import tomllib
     out = {"file": str(CONFIG_FILE)}
+    cur = {}
     try:
         st = CONFIG_FILE.stat()
         out["modified"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))
-        out["config"] = mask(tomllib.loads(CONFIG_FILE.read_text()))
+        cur = tomllib.loads(CONFIG_FILE.read_text())
+        out["config"] = mask(cur)
     except Exception as e:  # noqa: BLE001
         out["error"] = scrub(str(e))
     ex = SVC.exec_line(SERVICE)
@@ -977,10 +1043,6 @@ def config_data():
     out["market"] = market_from_log()
     eff = effective_config()
     out["effective"] = mask(eff) if eff else None
-    try:
-        cur = tomllib.loads(CONFIG_FILE.read_text())
-    except Exception:  # noqa: BLE001
-        cur = {}
     out["editable"] = {k: list(v) for k, v in edit_specs(eff, cur).items()}
     out["readonly"] = sorted(READONLY)
     out["pending_restart"] = config_pending_restart()
@@ -1037,7 +1099,7 @@ def xmr_from_logs(since=None):
     out = {}
     files = sorted(LOG_DIR.glob("tracing-monero-wallet.*"), key=lambda p: p.stat().st_mtime, reverse=True)
     for f in files[:2]:
-        for line in reversed(tail_lines(f, 400_000)):
+        for line in newest_log_lines(f, 400_000):
             if "Refresh done" in line and "refresh" not in out:
                 m = re.search(r"balance \(all accounts\): ([\d.]+), unlocked: ([\d.]+)", line)
                 ts = re.search(r'"timestamp":"([^"]+)"', line)
@@ -1098,7 +1160,7 @@ def wallets_data():
     changed = wallets_state().get("xmr_changed_at")
     out["xmr_log"] = xmr_from_logs(changed)
     out["btc_db"] = btc_from_db()
-    q = log_summary().get("last_quote") or {}
+    q = latest_log_quote() or {}
     def finfo(p):
         p = Path(p)
         try:
@@ -2875,8 +2937,8 @@ def logs_data(qs):
         limit = max(10, min(int(qs.get("limit", ["300"])[0]), 2000))
     except ValueError:
         limit = 300
-    out, seen = [], {}
-    for line in reversed(tail_lines(LOG_FILE, 4_000_000)):
+    seen = {}
+    for line in newest_log_lines(LOG_FILE, 4_000_000):
         try:
             j = json.loads(line)
         except ValueError:
@@ -2887,24 +2949,28 @@ def logs_data(qs):
         f_ = j.get("fields", {})
         msg = f_.get("message", "")
         extra = {k: v for k, v in f_.items() if k != "message"}
-        blob = scrub(msg + " " + json.dumps(extra, ensure_ascii=False))
-        if text and text not in blob.lower():
-            continue
+        if text:
+            blob = scrub(msg + " " + json.dumps(extra, ensure_ascii=False))
+            if text not in blob.lower():
+                continue
         fields = {k: scrub(str(v))[:800] for k, v in extra.items()}
-        key = (lvl, scrub(msg), json.dumps(fields, sort_keys=True, ensure_ascii=False))
+        message = scrub(msg)
+        key = (lvl, message, tuple(sorted(fields.items())))
         if key in seen:
             # Un aviso que se repite (mismo nivel, mensaje y campos; solo cambia la hora) va en una sola fila.
             e = seen[key]
             e["count"] += 1
             e["first"] = j.get("timestamp")
             continue
-        if len(out) >= limit:
+        if len(seen) >= limit:
             continue  # sigue contando las repeticiones de las filas ya listadas, pero no añade más
-        e = {"timestamp": j.get("timestamp"), "first": j.get("timestamp"), "count": 1, "level": lvl, "message": scrub(msg),
-             "fields": fields, "hint": log_hint(blob), "target": j.get("target") or j.get("filename", "")}
-        seen[key] = e
-        out.append(e)
-    return {"entries": out, "file": str(LOG_FILE)}
+        if not text:
+            blob = scrub(msg + " " + json.dumps(extra, ensure_ascii=False))
+        seen[key] = {
+            "timestamp": j.get("timestamp"), "first": j.get("timestamp"), "count": 1, "level": lvl,
+            "message": message, "fields": fields, "hint": log_hint(blob), "target": j.get("target") or j.get("filename", ""),
+        }
+    return {"entries": list(seen.values()), "file": str(LOG_FILE)}
 
 
 # --------------------------------------------------------------------- QR ---
@@ -4890,7 +4956,7 @@ AVISOS = AV.Avisos(HERE, {
     "balances": lambda: {"xmr": _rpc_num("monero_balance"), "btc": _rpc_num("bitcoin_balance")},
     "btc_redeem": btc_redeem_balance,
     "node": lambda: _node_hist["primary"][-1] if _node_hist["primary"] else None,
-    "quote": lambda: log_summary().get("last_quote"),
+    "quote": latest_log_quote,
     "quote_health": quote_health,
     "job": job_state,
     "vanity": vanity_results,
@@ -5585,7 +5651,7 @@ def public_data():
             _wp_cache["ident_t"] = now
         d.update({k: v for k, v in _wp_cache["ident"].items() if k in ("onion", "peer_id")})
         ask = maxq = ver = None
-        for line in reversed(tail_lines(LOG_FILE, 3_000_000)):
+        for line in newest_log_lines(LOG_FILE, 3_000_000):
             if ask is None and "Computed quote" in line:
                 try:
                     f = json.loads(line).get("fields", {})
@@ -5662,7 +5728,7 @@ def onion_forward_state(pid=None, now=None):
             state = "on" if PUBLIC_PORT and want in env else "off"
     if state is None:
         state = "unknown"
-        for line in reversed(tail_lines(LOG_FILE, 2_000_000)):
+        for line in newest_log_lines(LOG_FILE, 2_000_000):
             if FORWARD_ON_LOG in line:
                 state = "on"
                 break

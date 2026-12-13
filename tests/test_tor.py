@@ -22,13 +22,13 @@ def line(ts, msg, **extra):
 
 
 class TorIncoming(unittest.TestCase):
-    def scan(self, lines, now):
+    def scan(self, lines, now, started=None):
         with tempfile.TemporaryDirectory() as d:
             Path(d, "tracing-libp2p.2026-12-02-05.log").write_text("\n".join(lines) + "\n")
             app._tin.update(pos={}, ok=app.deque(), fail=app.deque(), inc_fail=app.deque(), rtt=app.deque(), conn=app.deque(), t=0,
-                            open={}, since=None)
+                            open={}, since=None, latest={})
             with patch.object(app, "LOG_DIR", Path(d)), patch.object(app.time, "time", return_value=now), \
-                    patch.object(app.SVC, "started", return_value=None):
+                    patch.object(app.SVC, "started", return_value=started):
                 return app.tor_incoming()
 
     def test_ping_lento_y_fallos(self):
@@ -46,6 +46,21 @@ class TorIncoming(unittest.TestCase):
         self.assertEqual(r["rtt_n"], 3)
         self.assertEqual(r["rtt_med"], 4.61)
         self.assertTrue(r["rtt_slow"])
+
+    def test_distingue_peticion_p2p_timeout_y_ultimo_arranque(self):
+        now = 1796190000
+        lines = [line(now - 100, "Connection established", peer="peer",
+                      endpoint=f"Listener {{ local_addr: {ONION}, send_back_addr: {ONION} }}"),
+                 line(now - 10, "P2P quote request received"),
+                 line(now - 8, "Computed quote"),
+                 line(now - 7, "Rendezvous handshake timed out, dropping it"),
+                 line(now - 5, "Other", detail="P2P quote request received")]
+        result = self.scan(lines, now)
+        self.assertEqual(result["latest"]["accepted"]["t"], now - 100)
+        self.assertEqual(result["latest"]["quote"]["t"], now - 10)
+        self.assertEqual(result["latest"]["failed"], {"t": now - 7, "reason": "tiempo agotado al abrir el circuito Tor"})
+        self.assertEqual(result["rend_fail"], 1)
+        self.assertEqual(self.scan(lines, now, started=now - 3)["latest"], {})
 
     def test_ping_normal(self):
         now = 1796190000

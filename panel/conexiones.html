@@ -112,11 +112,12 @@ function kpis(d) {
     <section class="card kpi"><h2>Conexiones P2P</h2><div class="big">${d.asb.active_connections ?? open.length}</div>
       <div class="sub">${open.length ? `${torOpen} por Tor · ${open.length - torOpen} directas` : "según el atomic_xmr"}</div></section>
     <section class="card kpi"><h2>Entrantes por Tor · 1 h</h2><div class="big">${inc ? inc.count : (p.incoming_1h ?? "—")}</div>
-      <div class="sub">${inc && inc.last ? `última ${ago(inc.last)}` : "clientes que llegaron al .onion"}${inc && (inc.inc_fail || inc.rend_fail) ? ` · ${(inc.inc_fail || 0) + (inc.rend_fail || 0)} fallidas` : ""}${inc && inc.rtt_med != null ? ` · ping ${inc.rtt_med.toLocaleString("es-ES", { maximumFractionDigits: 1 })} s` : ""}</div></section>
+      <div class="sub">Última conexión aceptada: ${inc?.latest?.accepted ? esc(ago(inc.latest.accepted.t)) : "sin registro"}${inc && (inc.inc_fail || inc.rend_fail) ? ` · ${(inc.inc_fail || 0) + (inc.rend_fail || 0)} fallidas` : ""}${inc && inc.rtt_med != null ? ` · ping ${inc.rtt_med.toLocaleString("es-ES", { maximumFractionDigits: 1 })} s` : ""}</div></section>
     <section class="card kpi"><h2>Conexiones de red</h2><div class="big">${s.length}</div>
       <div class="sub">${torS} a relés de Tor · ${s.length - torS} directas</div></section>
-    <section class="card kpi"><h2>Servicio .onion</h2><div class="big" style="font-size:18px;margin-top:8px">${inc && inc.count ? '<span class="pill ok">accesible</span>' : d.asb.onion.reachable ? '<span class="pill ok">accesible</span>' : d.asb.onion.state ? '<span class="pill warn">' + esc(d.asb.onion.state) + "</span>" : "—"}</div>
-      <div class="sub">${d.asb.onion.state ? "Tor dice: " + esc(d.asb.onion.state) : ""}</div></section>
+    <section class="card kpi"><h2>Servicio .onion</h2><div class="big" style="font-size:18px;margin-top:8px">${esc(d.asb.onion.state === "Running" ? "En marcha" : d.asb.onion.state || "Sin datos")}</div>
+      <div class="sub">Último fallo entrante: ${inc?.latest?.failed ? esc(ago(inc.latest.failed.t) + " · " + inc.latest.failed.reason) : "sin registro"}</div>
+      <div class="sub">Última petición P2P de cotización: ${inc?.latest?.quote ? esc(ago(inc.latest.quote.t)) : "sin registro"}</div></section>
   </div>`;
 }
 

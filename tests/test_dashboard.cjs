@@ -710,3 +710,19 @@ test("Electrum servers that keep failing in the atomic_xmr log are flagged on th
   el = tiles(snap(bad, { address: "bc1qx", confirmed: 1000 })).find(x => x.k === "electrum");
   assert.deepEqual([el.level, el.value], ["warn", "Un servidor falla"]);
 });
+
+test("Tor distinguishes recent inbound failures from historical connections and local quotes", () => {
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  const now = Math.floor(Date.now() / 1000);
+  ctx.on = {v: {state: "Running", reachable: true, incoming: {count: 1, latest: {
+    accepted: {t: now - 2700}, failed: {t: now - 30, reason: "tiempo agotado al abrir el circuito Tor"}
+  }}}};
+  const info = vm.runInContext("torInfo(on)", ctx);
+  assert.equal(info.label, "Fallo entrante reciente");
+  assert.match(info.text, /45 min/);
+  assert.match(info.text, /tiempo agotado/);
+  assert.match(info.text, /cotización recibida: sin registro/);
+  ctx.on.v.incoming.latest.accepted.t = now;
+  assert.equal(vm.runInContext("torInfo(on).level", ctx), "ok");
+});

@@ -289,42 +289,24 @@ function dur(sec) {
 // ---- Tor: un resumen claro; el error técnico de arti queda plegado ----
 function torInfo(on) {
   if (on.err) return { level: "bad", label: "Error", short: on.err, text: on.err };
-  const v = on.v || {}, p = String(v.problem || "");
-  const mins = v.since ? Math.floor((Date.now() / 1000 - v.since) / 60) : null;
-  const inc = v.incoming;  // conexiones que de verdad entraron por Tor en la última hora (null si el atomic_xmr no las anota)
-  const agoTxt = inc && inc.last ? ago(Date.now() / 1000 - inc.last) : "";
-  const fails = inc ? (inc.rend_fail || 0) + (inc.inc_fail || 0) : 0;
-  const failTxt = fails ? ` ${fails} intentos de clientes no llegaron a completarse${fails > (inc.count || 0) ? "" : " (algunos son normales: el cliente lo reintenta)"}.` : "";
-  const cpu = inc && inc.cpu, cpuBusy = cpu && (cpu.busy || cpu.load15 > cpu.cpus);
-  const slow = inc && (inc.rtt_slow || (cpuBusy && fails > 0));
-  const fmtS = (x) => x.toLocaleString("es-ES", { maximumFractionDigits: 1 });
-  const slowTxt = !slow ? "" :
-    (inc.rtt_slow ? ` Tor va muy lento: el ping con los clientes tarda ${fmtS(inc.rtt_med)} s (lo normal es menos de 1 s) y su app corta la conexión a los 10 s, así que muchos no llegan.` : "")
-    + (cpuBusy ? ` La CPU está saturada (carga ${fmtS(cpu.load1)} ahora, ${fmtS(cpu.load15)} en 15 min, con ${cpu.cpus} núcleos) y eso frena el Tor del atomic_xmr: si hay un minado u otra tarea pesada, párala o bájale la prioridad.`
-               : inc.rtt_slow ? " La CPU no está saturada: revisa la conexión a internet de este equipo." : "");
-  const rtt = inc && inc.rtt_med != null ? `ping ${fmtS(inc.rtt_med)} s` : "";
-  let o;
-  if (inc && inc.count > 0) {
-    o = { level: slow ? "warn" : "ok", label: slow ? "Accesible · lento" : "Accesible", short: `${inc.count} conexiones en 1 h${rtt ? " · " + rtt : ""}`,
-          text: `Los clientes llegan al atomic_xmr por Tor; la última conexión entró ${agoTxt}.${failTxt}${slowTxt}`
-            + (!v.reachable || p ? ` Tor dice «${v.state || "?"}» porque está renovando su publicación (pasa a menudo); las anteriores siguen valiendo y la gente sigue entrando.` : "") };
-  } else if (!v.reachable) {
-    o = { level: "bad", label: "No accesible", short: inc ? "ninguna conexión en 1 h" : (v.state || ""),
-          text: inc ? `Ninguna conexión ha entrado por Tor en la última hora y Tor dice «${v.state || "?"}».${failTxt}${slowTxt} Si sigue así, revisa la conexión a internet y el log del atomic_xmr.`
-                    : "Los clientes no pueden encontrar el atomic_xmr por Tor ahora mismo. Si dura más de unos minutos, revisa la conexión a internet y el log del atomic_xmr." };
-  } else if (v.state === "Running" && !p) {
-    o = { level: slow ? "warn" : "ok", label: slow ? "Accesible · lento" : "Funcionando", short: rtt || "accesible", text: slowTxt.trim() };
-  } else {
-    const tries = (p.match(/Single\(\d+\)/g) || []).length;
-    const what = /DescriptorUpload/.test(p) ? "La última publicación del .onion en la red Tor no se completó" : "Tor avisa de un problema";
-    const why = /CircTimeout|Timeout/.test(p) ? " porque los circuitos tardaron demasiado" : "";
-    const long = mins !== null && mins >= 30;
-    o = { level: long || slow ? "warn" : "ok", label: "Accesible · con avisos", short: `${v.state || ""}${mins !== null ? " · " + dur(mins * 60) : ""}`,
-          text: `${what}${why}${tries ? ` (${tries} intentos)` : ""}. El servicio sigue accesible y lo reintenta solo; las publicaciones anteriores siguen valiendo.`
-            + (long ? " Lleva así más de 30 minutos: si sigue, revisa la conexión y que la hora del equipo esté sincronizada." : "") + slowTxt };
-  }
-  o.problem = p;
-  return o;
+  const v = on.v || {}, inc = v.incoming, latest = inc?.latest || {};
+  const level = !v.state ? "none" : v.state === "Broken" ? "bad" : !v.reachable || v.problem || inc?.rtt_slow ? "warn" : "ok";
+  const accepted = latest.accepted?.t;
+  const failed = latest.failed;
+  const quote = latest.quote?.t;
+  const when = t => t ? new Date(t * 1000).toLocaleTimeString("es-ES") + " · " + ago(Date.now() / 1000 - t) : "sin registro";
+  const recentFailure = failed && failed.t > (accepted || 0) && Date.now() / 1000 - failed.t < 600;
+  const text = [
+    `Última conexión aceptada por Tor: ${when(accepted)}.`,
+    `Último fallo entrante: ${when(failed?.t)}${failed?.reason ? " (" + failed.reason + ")" : ""}.`,
+    `Última petición P2P de cotización recibida: ${when(quote)}.`,
+  ];
+  if (inc?.rtt_med != null) text.push(`Ping mediano: ${inc.rtt_med.toLocaleString("es-ES")} s.`);
+  if (inc?.cpu?.busy) text.push("Carga de CPU elevada.");
+  return { level: recentFailure && level === "ok" ? "warn" : level,
+           label: recentFailure ? "Fallo entrante reciente" : v.state === "Running" ? "En marcha" : v.state || "Sin datos",
+           short: accepted ? "Última entrada " + when(accepted) : "Sin entrada registrada",
+           text: text.join("\n"), problem: v.problem || "" };
 }
 
 // "/dns4/host/tcp/443/wss/p2p/..." o "/onion3/abc...:8891/p2p/..." -> {host, via}
@@ -583,7 +565,7 @@ function hero(tiles, d) {
   const lvl = bad.length ? "bad" : warn.length || !cfg ? "warn" : "ok";
   // Qué pasa, dicho en corto (si no, el nombre de la tarjeta).
   const WHAT = { asb: { bad: "el servicio atomic_xmr no está en marcha" }, quote: { bad: "el atomic_xmr no tiene precio para cotizar", warn: "el atomic_xmr no tiene XMR libre para ofrecer" },
-                 tor: { bad: "no se llega al atomic_xmr por Tor", warn: "Tor va lento o con avisos" }, rv: { bad: "sin registro en los puntos de encuentro", warn: "falta registro en algún punto de encuentro" },
+                 tor: { bad: "no se llega al atomic_xmr por Tor", warn: "hay avisos en el servicio Tor" }, rv: { bad: "sin registro en los puntos de encuentro", warn: "falta registro en algún punto de encuentro" },
                  node: { bad: "el nodo Monero no responde", warn: "el nodo Monero da avisos" }, electrum: { bad: "Electrum no responde", warn: "el saldo BTC no está al día" } };
   if (z) WHAT.quote.warn = z.kind === "zero" ? "el atomic_xmr tiene el saldo XMR a 0 y no puede ofrecer swaps" : "el XMR del atomic_xmr está bloqueado y no puede ofrecerlo";
   // Sin cotización por Electrum: se dice una vez, con Electrum como causa (no «sin precio» más «Electrum no responde»).
@@ -598,7 +580,7 @@ function hero(tiles, d) {
   const only = told && !bad.length && warn.length === 1;   // el XMR es lo único: sobra la frase genérica
   const sub = only ? "" : bad.length ? (warn.length ? `Además: ${names(warn)}. ` : "") + "Pulsa en las tarjetas en rojo para ver el detalle."
     : warn.length ? "El atomic_xmr sigue dando servicio. Las tarjetas en amarillo dicen qué mirar."
-    : cfg ? "El atomic_xmr está en marcha, cotiza y se puede llegar a él por Tor." : "Sin el RPC no se puede comprobar la oferta, Tor ni los rendezvous.";
+    : cfg ? "El atomic_xmr está en marcha. El detalle de las conexiones entrantes está en Servicio Tor." : "Sin el RPC no se puede comprobar la oferta, Tor ni los rendezvous.";
   const c = (d.log && d.log.counts_in_window) || { WARN: 0, ERROR: 0 };
   const q = d.rpc && d.rpc.methods && val(d.rpc.methods.get_current_quote);
   const swaps = tiles.find(t => t.k === "swaps");
@@ -897,7 +879,7 @@ function render(d) {
     const rv = rendezvousRows(m.registration_status);
     html += `<div class="sec">Red</div><div class="duo">
       <section class="card"><h2>${ico("onion")}Servicio Tor</h2><span class="pill ${tor.level}">${esc(tor.label)}</span>
-        ${tor.text ? `<p class="sub" style="margin:8px 0 0">${esc(tor.text)}</p>` : ""}
+        ${tor.text ? `<p class="sub" style="margin:8px 0 0;white-space:pre-line">${esc(tor.text)}</p>` : ""}
         ${tor.problem ? `<details data-k="tor"><summary>Detalle técnico</summary><div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(tor.problem)}</div></details>` : ""}
         <div class="foot"><a href="/red">Red →</a></div></section>
       <section class="card"><h2>${ico("nodes")}Rendezvous${rv.paused ? '<span class="sub cnt">en pausa: sin XMR para ofrecer</span>' : rv.active.length ? `<span class="sub cnt">registrado en ${rv.ok} de ${rv.active.length}</span>` : ""}</h2>
