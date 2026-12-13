@@ -28,9 +28,39 @@
   input.edit.changed, label.changed { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 5px; }
   input[type=password].edit { width: 220px; font-family: inherit; }
   input.edit.wide { width: min(460px, 100%); }
-  textarea.edit { font: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; width: min(560px, 100%);
-                  padding: 5px 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg); color: var(--text); resize: vertical; }
-  textarea.edit.changed { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+  /* Listas (rendezvous, listen, Electrum…): una fila por entrada, con su papelera, y debajo un campo para añadir */
+  .lst { width: min(560px, 100%); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .lrows { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; border-radius: 7px; }
+  .lrows.changed { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); padding: 4px; }
+  .lrow { display: flex; align-items: flex-start; gap: 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  .lrow.new { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+  .lrow .lmain { flex: 1; min-width: 0; }
+  .lrow .ltit { font-size: 13px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .lrow .ltit .lsub { font-weight: 400; color: var(--muted); font-size: 12px; }
+  .lrow .lval { display: block; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.4;
+                color: var(--muted); overflow-wrap: anywhere; word-break: break-all; user-select: all; }
+  .lrow .tag { margin-left: 4px; font-weight: 500; }
+  .lrow .tag.newt { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+  button.ldel { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-color: transparent; background: transparent; color: var(--muted); }
+  button.ldel:hover, button.ldel:focus-visible { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, transparent); }
+  button.ldel:focus-visible, button.ladd:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+  button.ldel svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .lempty { color: var(--muted); font-style: italic; font-size: 12px; padding: 4px 2px; }
+  .laddrow { display: flex; gap: 6px; margin-top: 8px; }
+  .laddrow input.edit { flex: 1; min-width: 0; width: auto; }
+  .laddrow input.edit.bad { border-color: var(--bad); }
+  button.ladd { flex: none; padding: 5px 12px; font-size: 12px; }
+  .lerr { color: var(--bad); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+  .lfoot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+  .lfoot button.mini { margin-left: 0; }
+  .lrow .ltit .lsub { white-space: nowrap; }
+  /* En pantallas estrechas cada parámetro ocupa su propio bloque (clave, valor, descripción) en vez de tres columnas apretadas */
+  @media (max-width: 720px) {
+    table.kv, table.kv tbody, table.kv tr, table.kv td { display: block; width: auto; max-width: none; }
+    table.kv tr { border-bottom: 1px solid var(--line); padding: 6px 0; }
+    table.kv td { border: 0; padding: 3px 2px; }
+    .lst { width: 100%; }
+  }
   .tag.def { color: var(--muted); border-color: var(--line); font-weight: 500; }
   .nullv { color: var(--muted); font-style: italic; }
   button.mini { font-size: 11px; font-weight: 500; padding: 2px 7px; margin-left: 6px; }
@@ -146,11 +176,7 @@ function editor(full, v) {
     return `<span class="nullv">se quitará del archivo (valor por defecto del atomic_xmr)</span><button class="mini" data-undo="${esc(full)}">deshacer</button>`;
   if (kind === "bool")
     return `<label class="${cls.trim()}" style="padding:2px 4px"><input type="checkbox" data-key="${esc(full)}" ${cur ? "checked" : ""}> ${cur ? "sí" : "no"}</label>${reset}`;
-  if (LISTS.includes(kind)) {
-    const txt = Array.isArray(cur) ? cur.join("\n") : String(cur ?? "");
-    return `<textarea class="edit${cls}" data-key="${esc(full)}" rows="${Math.min(10, Math.max(2, txt.split("\n").length + 1))}" spellcheck="false">${esc(txt)}</textarea>
-      <div class="sub">uno por línea</div>${reset}`;
-  }
+  if (LISTS.includes(kind)) return listEditor(full, reset);
   if (HIDDEN.includes(kind)) {
     const now = v === null || v === undefined ? "sin valor" : (v === "*** oculto ***" ? "oculto" : v);
     return `<input class="edit wide${cls}" data-key="${esc(full)}" value="${has ? esc(cur) : ""}" placeholder="actual: ${esc(now)} · escribe uno nuevo para cambiarlo" autocomplete="off" spellcheck="false">${reset}`;
@@ -159,6 +185,126 @@ function editor(full, v) {
   const hint = spec[1] !== null && spec[1] !== undefined ? `${spec[1]} – ${spec[2] ?? "∞"}` : "";
   return `<input class="edit${wide}${cls}" data-key="${esc(full)}" value="${esc(cur ?? "")}" ${wide ? 'spellcheck="false"' : 'inputmode="decimal"'} ${hint ? `title="Rango: ${esc(hint)}"` : ""}>
     ${hint ? `<span class="sub">${esc(hint)}</span>` : ""}${reset}`;
+}
+
+// ---- editor de listas: una fila por entrada (etiqueta corta + valor completo) con papelera, y un campo para añadir
+let listDraft = {}, listErr = {}, listFocus = null;
+const TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+const short = (s, a = 8, b = 7) => s.length > a + b + 1 ? s.slice(0, a) + "…" + s.slice(-b) : s;
+const PEER = /^(12D3KooW|Qm)[1-9A-HJ-NP-Za-km-z]{30,60}$/;
+
+// "/dns4/host/tcp/443/wss/p2p/12D3…" → [["dns4","host"],["tcp","443"],["wss",null],["p2p","12D3…"]]
+const MA_ARG = { ip4: 1, ip6: 1, dns: 1, dns4: 1, dns6: 1, dnsaddr: 1, onion: 1, onion3: 1, tcp: 1, udp: 1, p2p: 1, ipfs: 1, sni: 1, ipcidr: 1, ip6zone: 1, certhash: 1, garlic64: 1, garlic32: 1, unix: 1 };
+function maParts(v) {
+  const seg = v.split("/").slice(1), out = [];
+  for (let i = 0; i < seg.length; i++) {
+    const p = seg[i];
+    if (MA_ARG[p]) { out.push([p, seg[i + 1] ?? null]); i++; } else out.push([p, null]);
+  }
+  return out;
+}
+function maCheck(v, key) {
+  if (!v.startsWith("/")) return "Una multiaddr empieza por / (por ejemplo /ip4/0.0.0.0/tcp/9939).";
+  if (/[\s"'\\]/.test(v) || v.includes("***")) return "Sin espacios, comillas ni barras invertidas.";
+  if (v.includes("//") || v.endsWith("/")) return "Sobra una barra: no puede haber partes vacías.";
+  const parts = maParts(v);
+  for (const [p, a] of parts) {
+    if (!/^[a-z0-9-]+$/.test(p)) return `«${p}» no es un protocolo de multiaddr.`;
+    if (MA_ARG[p] && (a === null || a === "")) return `Falta el valor después de /${p}/.`;
+    if ((p === "tcp" || p === "udp") && !(/^\d{1,5}$/.test(a) && +a <= 65535)) return `Puerto no válido: /${p}/${a}.`;
+    if (p === "ip4" && !/^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(a)) return `IPv4 no válida: ${a}.`;
+    if (p === "onion3" && !/^[a-z2-7]{56}:\d{1,5}$/.test(a)) return "Una /onion3/ es la dirección .onion (56 letras, sin «.onion») y el puerto: /onion3/abc…xyz:8888.";
+    if ((p === "p2p" || p === "ipfs") && !PEER.test(a)) return `Id de nodo no válido después de /${p}/ (empieza por 12D3KooW…).`;
+  }
+  if (!["ip4", "ip6", "dns", "dns4", "dns6", "dnsaddr", "onion3", "p2p"].includes(parts[0][0])) return `Tiene que empezar por /ip4/, /ip6/, /dns4/, /dns/, /onion3/…, no /${parts[0][0]}/.`;
+  if (key === "network.rendezvous_point" && !parts.some(([p]) => p === "p2p")) return "A un rendezvous hay que darle también su id: …/p2p/12D3KooW… al final.";
+  return "";
+}
+function urlCheck(v, key) {
+  if (/[\s"'\\]/.test(v) || v.includes("***")) return "Sin espacios, comillas ni barras invertidas.";
+  if (key === "bitcoin.electrum_rpc_urls") {
+    if (!/^(tcp|ssl):\/\//.test(v)) return "Un servidor Electrum es ssl://máquina:puerto (cifrado) o tcp://máquina:puerto.";
+    if (!/^(tcp|ssl):\/\/(\[[0-9A-Fa-f:.]+\]|[^\s"'\\/:\[\]]+):\d{1,5}\/?$/.test(v)) return "Falta el puerto o sobra algo: ssl://electrum.ejemplo.org:50002.";
+    if (+v.match(/:(\d+)\/?$/)[1] > 65535) return "Puerto no válido.";
+    return "";
+  }
+  return /^(https?|wss?|tcp|ssl):\/\/[^\s"'\\]+$/.test(v) ? "" : "Tiene que ser una URL (https://, wss://, tcp:// o ssl://).";
+}
+function listCheck(key, v, items) {
+  if (!v) return "Escribe una entrada.";
+  if (v.length > 600) return "Demasiado larga.";
+  if (items.includes(v)) return "Ya está en la lista.";
+  const kind = DATA.editable[key][0];
+  if (kind === "maddrs") return maCheck(v, key);
+  if (kind === "urls") return urlCheck(v, key);
+  return /[\s"\\]/.test(v) || v.includes("***") ? "Sin espacios, comillas ni barras invertidas." : "";
+}
+// Etiqueta corta de cada entrada: {title, sub} (el valor completo se enseña siempre debajo).
+function entryLabel(kind, v) {
+  if (kind === "maddrs" && v.startsWith("/")) {
+    const parts = maParts(v), get = (...ps) => (parts.find(([p]) => ps.includes(p)) || [])[1];
+    let host = get("dns", "dns4", "dns6", "dnsaddr", "ip4", "ip6"), port = get("tcp", "udp");
+    const onion = get("onion3"), peer = get("p2p", "ipfs");
+    if (onion) { const [h, pt] = onion.split(":"); host = "onion " + short(h, 6, 3); port = pt; }
+    if (host === "0.0.0.0") host = "todas las IPv4 (0.0.0.0)";
+    else if (host === "::") host = "todas las IPv6 (::)";
+    const tr = parts.some(([p]) => p === "wss") ? "wss" : parts.some(([p]) => p === "ws") ? "ws" : parts.some(([p]) => p === "quic-v1" || p === "quic") ? "quic" : "";
+    const sub = [port ? "puerto " + port : "", tr, peer ? short(peer) : ""].filter(Boolean).join(" · ");
+    return { title: host || (peer ? "nodo " + short(peer) : v.split("/")[1] || v), sub: host ? sub : [port ? "puerto " + port : "", tr].filter(Boolean).join(" · ") };
+  }
+  const m = kind === "urls" && v.match(/^([a-z]+):\/\/(\[[^\]]+\]|[^\/:]+)(?::(\d+))?/i);
+  if (m) return { title: m[2], sub: [m[1].toLowerCase() === "ssl" ? "ssl (cifrado)" : m[1].toLowerCase() === "tcp" ? "tcp (sin cifrar)" : m[1].toLowerCase(), m[3] ? "puerto " + m[3] : ""].filter(Boolean).join(" · ") };
+  return { title: v, sub: "" };
+}
+function listItems(key) {
+  if (key in changes) return Array.isArray(changes[key]) ? changes[key] : [];
+  const o = original(key);
+  return Array.isArray(o) ? o : [];
+}
+function setList(key, arr) {
+  const o = original(key);
+  if (arr.join("\n") === (Array.isArray(o) ? o : []).join("\n")) delete changes[key]; else changes[key] = arr;
+}
+const LIST_HINT = {
+  "network.rendezvous_point": "/dns4/rendezvous.ejemplo.org/tcp/443/wss/p2p/12D3KooW…",
+  "network.listen": "/ip4/0.0.0.0/tcp/9939",
+  "network.external_addresses": "/ip4/203.0.113.5/tcp/9939",
+  "bitcoin.electrum_rpc_urls": "ssl://electrum.ejemplo.org:50002",
+};
+function listEditor(full, reset) {
+  const kind = DATA.editable[full][0], items = listItems(full), o = original(full) || [];
+  const k = esc(full), err = listErr[full] || "", eid = "lerr-" + full.replace(/[^a-z0-9]/gi, "-");
+  const rows = items.map((v, i) => {
+    const { title, sub } = entryLabel(kind, v), isNew = Array.isArray(o) && !o.includes(v);
+    return `<li class="lrow${isNew ? " new" : ""}"><div class="lmain"><div class="ltit">${esc(title)}${sub ? ` <span class="lsub">· ${esc(sub)}</span>` : ""}${isNew ? '<span class="tag newt">nueva</span>' : ""}</div>
+      <code class="lval">${esc(v)}</code></div>
+      <button type="button" class="ldel" data-ldel="${k}" data-i="${i}" aria-label="Quitar ${esc(title)}${sub ? " (" + esc(sub) + ")" : ""}" title="Quitar">${TRASH}</button></li>`;
+  }).join("");
+  return `<div class="lst" data-list="${k}">
+    ${items.length ? `<ul class="lrows${full in changes ? " changed" : ""}" aria-label="${k}">${rows}</ul>` : `<div class="lrows lempty${full in changes ? " changed" : ""}">Lista vacía.</div>`}
+    <div class="laddrow"><input class="edit${err ? " bad" : ""}" data-ladd="${k}" value="${esc(listDraft[full] || "")}" placeholder="${esc(LIST_HINT[full] || "nueva entrada")}"
+      spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Añadir a ${k}"${err ? ` aria-invalid="true" aria-describedby="${eid}"` : ""}>
+      <button type="button" class="ladd" data-laddbtn="${k}">Añadir</button></div>
+    ${err ? `<div class="lerr" id="${eid}" role="alert">${esc(err)}</div>` : ""}
+    <div class="lfoot"><span class="sub">${items.length} entrada${items.length === 1 ? "" : "s"}</span>${reset}</div></div>`;
+}
+function listAdd(key) {
+  const v = String(listDraft[key] || "").trim(), items = listItems(key);
+  const err = listCheck(key, v, items);
+  listErr[key] = err;
+  if (!err) { setList(key, [...items, v]); listDraft[key] = ""; }
+  listFocus = `[data-ladd="${key}"]`;
+  render(DATA);
+  return err;
+}
+function listRemove(key, i) {
+  const items = listItems(key);
+  if (!(i >= 0 && i < items.length)) return;
+  setList(key, items.filter((_, j) => j !== i));
+  listErr[key] = "";
+  const left = items.length - 1;
+  listFocus = left ? `[data-ldel="${key}"][data-i="${Math.min(i, left - 1)}"]` : `[data-ladd="${key}"]`;
+  render(DATA);
 }
 
 function kvTable(prefix, obj) {
@@ -191,14 +337,17 @@ function original(full) {
 
 function onInput(e) {
   const el = e.target, key = el.dataset.key;
+  if (el.dataset && el.dataset.ladd) {
+    const k = el.dataset.ladd;
+    listDraft[k] = el.value;
+    if (listErr[k]) { listErr[k] = ""; el.classList.remove("bad"); el.removeAttribute("aria-invalid"); const m = el.closest(".lst")?.querySelector(".lerr"); if (m) m.remove(); }
+    return;
+  }
   if (!key) return;
   const kind = DATA.editable[key][0];
   let v = el.type === "checkbox" ? el.checked : el.value.trim();
   const o = original(key);
-  if (LISTS.includes(kind)) {
-    v = v.split("\n").map(x => x.trim()).filter(Boolean);
-    if (v.join("\n") === (Array.isArray(o) ? o : []).join("\n")) delete changes[key]; else changes[key] = v;
-  } else if (HIDDEN.includes(kind)) {
+  if (HIDDEN.includes(kind)) {
     if (!v) delete changes[key]; else changes[key] = v;
   } else if (String(v) === String(o ?? "")) delete changes[key]; else changes[key] = v;
   if (el.type === "checkbox") render(DATA); else { el.classList.toggle("changed", key in changes); renderBar(); }
@@ -372,7 +521,7 @@ async function enterTab(next) {
   if (prev === "backup") BK = { text: null, name: "", msg: "", sha: null };
   bkGen++;
   editing = tab === "editar" && !!(DATA && DATA.can_edit);
-  changes = {}; lastSaved = null;
+  changes = {}; lastSaved = null; listDraft = {}; listErr = {};
   if (prev !== next) {
     try { DATA = await (await fetch("/api/config", { cache: "no-store" })).json(); } catch (e) { /* se queda lo de antes */ }
   }
@@ -542,14 +691,17 @@ async function onClick(e) {
   if (id === "rawedit") return rawOpen();
   if (id === "rawgoto") return gotoLine(rawErrLine);
   if (id && id.startsWith("raw")) return rawAction(id, e.target);
-  if (e.target.dataset.reset) { changes[e.target.dataset.reset] = null; render(DATA); return; }
+  const ld = e.target.closest && e.target.closest("[data-ldel]");
+  if (ld) return listRemove(ld.dataset.ldel, +ld.dataset.i);
+  if (e.target.dataset.laddbtn) return listAdd(e.target.dataset.laddbtn);
+  if (e.target.dataset.reset) { listErr[e.target.dataset.reset] = ""; listDraft[e.target.dataset.reset] = ""; changes[e.target.dataset.reset] = null; render(DATA); return; }
   if (e.target.dataset.undo) { delete changes[e.target.dataset.undo]; render(DATA); return; }
   if (id === "cancel") { changes = {}; location.hash = "#ver"; return; }
   if (id === "save") {
     e.target.disabled = true; $("#smsg").textContent = "Guardando…";
     try {
       lastSaved = await post("/api/config", { changes });
-      changes = {};
+      changes = {}; listDraft = {}; listErr = {};
       DATA = await (await fetch("/api/config", { cache: "no-store" })).json();
       render(DATA);
     } catch (err) { $("#smsg").textContent = err.message; e.target.disabled = false; }
@@ -566,6 +718,12 @@ async function onClick(e) {
   }
 }
 document.addEventListener("input", onInput);
+document.addEventListener("keydown", (e) => {
+  const k = e.target.dataset && e.target.dataset.ladd;
+  if (!k) return;
+  if (e.key === "Enter") { e.preventDefault(); listAdd(k); }
+  else if (e.key === "Escape" && e.target.value) { e.preventDefault(); e.target.value = ""; onInput(e); }
+});
 document.addEventListener("click", onClick);
 
 function sections(prefix, obj, out) {
@@ -642,6 +800,7 @@ function render(d) {
   const y = window.scrollY;
   $("#app").innerHTML = tabsNav() + html;
   window.scrollTo(0, y);
+  if (listFocus) { const f = document.querySelector(listFocus); listFocus = null; if (f) f.focus({ preventScroll: true }); }
   renderBar();
   $("#meta").textContent = `${d.file} · modificado ${d.modified} · ${d.effective ? "con los valores por defecto del atomic_xmr" : "solo lo que hay en el archivo"} · las credenciales se ocultan`;
 }

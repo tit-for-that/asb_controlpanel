@@ -1231,6 +1231,8 @@ def config_pending_restart():
     except Exception:  # noqa: BLE001
         return False
 URL_RE = re.compile(r"^(https?|wss?|tcp|ssl)://[^\s\"'\\]+$")
+ELECTRUM_RE = re.compile(r"^(tcp|ssl)://(\[[0-9A-Fa-f:.]+\]|[^\s\"'\\/:\[\]]+):\d{1,5}/?$")
+PEER_RE = re.compile(r"/p2p/(12D3KooW|Qm)[1-9A-HJ-NP-Za-km-z]{30,60}(/|$)")
 # (tipo, mínimo, máximo). Las claves que no están aquí toman el tipo del valor que da el ASB.
 SCHEMA = {
     "network.listen": ("maddrs", None, None),
@@ -1365,6 +1367,13 @@ def coerce(key, value, spec):
                 raise EditError(f"{key}: dirección no válida, tiene que empezar por / ({x})")
             if re.search(r"[\s\"\\]", x) or "***" in x:
                 raise EditError(f"{key}: valor no válido ({x})")
+            if key == "network.rendezvous_point" and not PEER_RE.search(x):
+                raise EditError(f"{key}: falta /p2p/<id del nodo> al final ({x})")
+            if key == "bitcoin.electrum_rpc_urls" and not ELECTRUM_RE.match(x):
+                raise EditError(f"{key}: tiene que ser tcp://máquina:puerto o ssl://máquina:puerto ({x})")
+        if len(set(value)) != len(value):
+            dup = next(x for i, x in enumerate(value) if x in value[:i])
+            raise EditError(f"{key}: repetido ({dup})")
         return value
     if kind in ("str", "url", "secret", "nodeurl", "btcaddr"):
         if not isinstance(value, str):
