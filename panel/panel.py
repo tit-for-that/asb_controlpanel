@@ -1067,7 +1067,8 @@ def withdraw_info():
             "addresses": s["addresses"], "history": WD.history(10), "min_btc": RT.fmt_btc(RT.MIN_SATS),
             "network_xmr": xmr_network(), "daily_limit_xmr": s["daily_limit_xmr"], "used_24h_xmr": RT.fmt_xmr(WD.used_24h("xmr")),
             "xmr_sync": {k: v for k, v in XP.snapshot().items() if k != "wallets"}, "xmr_sync_on": ps["xmr_sync"],
-            "xmr_rpc": Path(XR.find_rpc(monero_cli())).exists(), "xmr_node": bool(xmr_daemon()[0]), "electrum": electrum_url()}
+            "xmr_rpc": Path(XR.find_rpc(monero_cli())).exists(), "xmr_node": bool(xmr_daemon()[0]), "electrum": electrum_url(),
+            "monero_cli_setup": monero_cli_setup()}
 
 
 def _notify(text):
@@ -3435,10 +3436,19 @@ def restore_identity(name):
 WALLETS_DIR = Path(os.environ.get("WALLETS_DIR", str(Path.home() / "wallets")))
 
 
+# Donde lo instala el actualizador (root) en el paquete LXC y la imagen Docker (deploy/update.py, MONERO_DIR).
+MONERO_PACKAGE_DIR = Path("/opt/atomic-market-monero-cli")
+MONERO_SCRIPT_HINT = "Instálalo con scripts/instalar-monero-cli.sh"
+
+
 def find_monero_cli():
-    """monero-wallet-cli: variable MONERO_CLI, el PATH o el monero-gui descomprimido en Descargas/Downloads/opt."""
+    """monero-wallet-cli: variable MONERO_CLI, el del paquete LXC/Docker, el PATH o el monero-gui descomprimido en
+    Descargas/Downloads/opt."""
     if os.environ.get("MONERO_CLI"):
         return os.environ["MONERO_CLI"]
+    pkg = MONERO_PACKAGE_DIR / "monero-wallet-cli"
+    if pkg.is_file():
+        return str(pkg)
     found = shutil.which("monero-wallet-cli")
     if found:
         return found
@@ -3464,6 +3474,81 @@ def monero_cli():
     if not Path(MONERO_CLI).exists():
         MONERO_CLI = find_monero_cli()
     return MONERO_CLI
+
+
+_mcli = {"asked": 0.0}
+
+
+def monero_cli_setup():
+    """¿Está monero-wallet-cli? En el paquete LXC lo instala el actualizador (root) cuando el panel se lo pide
+    («auto»); en Docker va en la imagen; en una instalación normal, con scripts/instalar-monero-cli.sh."""
+    found = Path(monero_cli()).exists()
+    auto = not Path("/.dockerenv").exists() and os.access(UPDATE_STATE / "request", os.W_OK)
+    job = {}
+    try:
+        report = UPDATE_STATE / "monero-cli.json"
+        job = json.loads(report.read_text())
+        if not isinstance(job, dict):
+            job = {}
+        elif job.get("phase") == "running" and time.time() - report.stat().st_mtime > 1200:
+            job = dict(job, phase="error", message="La instalación se interrumpió. Vuelve a intentarlo.")
+    except (OSError, ValueError):
+        pass
+    if auto and not found and time.time() - _mcli["asked"] < 90 and job.get("t", 0) < int(_mcli["asked"]) \
+            and job.get("phase") != "running":
+        job = {"phase": "queued", "message": "Instalación solicitada…"}
+    job = {k: job[k] for k in ("phase", "message", "version", "t") if k in job}
+    return {"found": found, "auto": auto, "docker": Path("/.dockerenv").exists(), "job": job,
+            "hint": MONERO_SCRIPT_HINT}
+
+
+def monero_cli_missing_hint():
+    """Qué hacer si falta monero-wallet-cli, según el tipo de instalación."""
+    if monero_cli_setup()["auto"]:
+        return "Instálalo con el botón «Instalar monero-wallet-cli» de Identidad o Wallets"
+    return MONERO_SCRIPT_HINT
+
+
+def request_monero_cli():
+    """Botón «Instalar monero-wallet-cli» (paquete LXC): pide al actualizador (root) que lo instale. Basta con la
+    sesión del panel: solo instala el paquete oficial con su firma comprobada."""
+    s = monero_cli_setup()
+    if s["found"]:
+        return {"ok": True, "message": "monero-wallet-cli ya está instalado.", "setup": s}
+    if not s["auto"]:
+        raise EditError("Aquí no lo puede instalar el panel. " + MONERO_SCRIPT_HINT + ".")
+    if s["job"].get("phase") in ("queued", "running"):
+        return {"ok": True, "message": "La instalación ya está en marcha.", "setup": s}
+    if NYM.update_busy(time.time(), UPDATE_STATE):
+        raise EditError("Hay una actualización en curso: vuelve a intentarlo cuando termine.")
+    try:
+        (UPDATE_STATE / "request").write_text("monero-cli\n")
+    except OSError as e:
+        raise EditError(f"No se pudo pedir la instalación: {e}") from None
+    _mcli["asked"] = time.time()
+    return {"ok": True, "message": "Instalación solicitada.", "setup": monero_cli_setup()}
+
+
+def monero_cli_loop(waits=(45, 120, 600, 1800), sleep=None):
+    """Al arrancar (p. ej. justo después de actualizar a esta versión, cuyo actualizador aún no lo instalaba), si
+    falta monero-wallet-cli en el paquete LXC, se pide al actualizador sin que nadie toque nada. Si falló hace
+    poco (p. ej. sin conexión), no se insiste: queda el botón."""
+    sleep = sleep or time.sleep
+    for w in waits:
+        sleep(w)
+        s = monero_cli_setup()
+        if s["found"] or not s["auto"]:
+            return s["found"]
+        job = s["job"]
+        if job.get("phase") in ("queued", "running"):
+            continue
+        if job.get("phase") == "error" and time.time() - job.get("t", 0) < 6 * 3600:
+            return False
+        try:
+            request_monero_cli()
+        except EditError:
+            pass  # p. ej. una actualización en curso: en la siguiente vuelta
+    return Path(monero_cli()).exists()
 DEFAULT_RATE = {"peer": 27000, "onion": 27000, "btc": 10000, "xmr": 12000}
 
 
@@ -3503,7 +3588,7 @@ def xmr_wallet_files(dest_dir, spend_hex, restore_height):
     height?». Si no recibe respuesta, la pone a 0 y la wallet revisa la cadena entera desde 2014: horas de
     CPU que frenan el Tor del ASB. Por eso la altura va como argumento y se contesta «y» a esa pregunta."""
     if not Path(monero_cli()).exists():
-        raise EditError("No encuentro monero-wallet-cli para crear los archivos de la wallet. Instálalo con scripts/instalar-monero-cli.sh")
+        raise EditError("No encuentro monero-wallet-cli para crear los archivos de la wallet. " + monero_cli_missing_hint())
     tmp = dest_dir / ".gen"
     tmp.mkdir(mode=0o700, exist_ok=True)
     try:
@@ -3716,6 +3801,7 @@ def list_wallets():
     out["btc_external"] = ext
     out["xmr_active"] = st.get("xmr_active")
     out["monero_cli"] = Path(monero_cli()).exists()
+    out["monero_cli_setup"] = monero_cli_setup()
     out["dir"] = str(WALLETS_DIR)
     return out
 
@@ -5464,6 +5550,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/status": STATUS.get,
             "/api/config": config_data,
             "/api/wallets": wallets_data,
+            "/api/monero-cli": monero_cli_setup,
             "/api/wallets/export": export_list,
             "/api/swaps": swaps_data,
             "/api/movimientos": lambda: movimientos_data(qs),
@@ -5624,6 +5711,12 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, NYM.act(data))
             except NYM.NymError as e:
                 return self._json(400, {"error": str(e)})
+        # Identidad / Wallets → «Instalar monero-wallet-cli» (paquete LXC): el paquete oficial, firma comprobada.
+        if path == "/api/monero-cli":
+            try:
+                return self._json(200, request_monero_cli())
+            except EditError as e:
+                return self._json(400, {"error": str(e)})
         if path == "/api/wallets/sync":  # solo vuelve a leer saldos: no cambia nada
             XP.sync_now()
             btc_balances([m["address"] for m in mined_btc()], force=True)
@@ -5776,6 +5869,7 @@ if __name__ == "__main__":
     threading.Thread(target=btc_loop, daemon=True).start()
     threading.Thread(target=NYM.setup_loop, daemon=True).start()  # Red → Nym: ayudante root vía el actualizador
     threading.Thread(target=links_loop, daemon=True).start()  # /usr/local/bin/atomic_xmr tras el cambio de nombre
+    threading.Thread(target=monero_cli_loop, daemon=True).start()  # monero-wallet-cli en el paquete LXC
     threading.Thread(target=NYM.asb_loop, daemon=True).start()  # Red → Nym: «asb fuera de Nym» al día
     if PUBLIC_PORT:
         threading.Thread(target=public_server, daemon=True).start()

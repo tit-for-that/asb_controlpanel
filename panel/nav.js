@@ -118,6 +118,65 @@
   };
 })();
 
+// monero-wallet-cli: aviso común de Identidad y Wallets cuando falta. En el paquete LXC (s.auto) un botón pide
+// al actualizador (root) que instale el paquete oficial con la firma comprobada; en Docker va en la imagen; en
+// una instalación normal, scripts/instalar-monero-cli.sh. `s` es monero_cli_setup del servidor.
+function moneroCliAction(s) {
+  s = s || {};
+  if (s.found) return "";
+  const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const j = s.job || {};
+  let body;
+  if (s.auto) {
+    body = j.phase === "queued" || j.phase === "running"
+      ? `<span class="pill warn">instalando</span> ${esc(j.message || "Instalando monero-wallet-cli…")}`
+      : `<button type="button" class="btn primary" data-monero-cli="install">Instalar monero-wallet-cli</button>
+         <span class="sub">Paquete oficial de getmonero.org, con su firma y su SHA-256 comprobados (unos 85 MB).</span>`
+        + (j.phase === "error" ? ` <span class="msg-bad">Último intento: ${esc(j.message)}</span>` : "");
+  } else if (s.docker) {
+    body = "La imagen Docker lo instala al construirse: vuelve a construirla con conexión a internet.";
+  } else {
+    body = "Instálalo con <code>scripts/instalar-monero-cli.sh</code> (no hace falta reiniciar el panel).";
+  }
+  return `<span class="mcli-act">${body}</span>`;
+}
+
+// Pulsar el botón: se pide la instalación y se sigue su estado; al terminar, la página vuelve a cargar sus datos
+// (evento «monero-cli-ready»), sin reiniciar el panel.
+async function moneroCliFollow(s, opts = {}) {
+  const get = opts.fetch || (() => fetch("/api/monero-cli", { cache: "no-store" }).then(r => r.json()));
+  const wait = opts.wait || (ms => new Promise(r => setTimeout(r, ms)));
+  const paint = opts.paint || (st => document.querySelectorAll(".mcli-act").forEach(el => { el.outerHTML = moneroCliAction(st); }));
+  for (let i = 0; i < 600; i++) {
+    paint(s);
+    const phase = (s.job || {}).phase;
+    if (s.found || !(phase === "queued" || phase === "running")) break;
+    await wait(3000);
+    try { s = await get(); } catch (_) { /* se reintenta */ }
+  }
+  if (s.found && !opts.paint) document.dispatchEvent(new CustomEvent("monero-cli-ready"));
+  return s;
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("click", async e => {
+    const b = e.target.closest?.("[data-monero-cli]");
+    if (!b) return;
+    b.disabled = true;
+    try {
+      const r = await fetch("/api/monero-cli", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: "{}" });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "No se pudo pedir la instalación");
+      await moneroCliFollow(j.setup || {});
+    } catch (err) {
+      b.disabled = false;
+      const m = document.createElement("span");
+      m.className = "msg-bad";
+      m.textContent = " " + err.message;
+      b.after(m);
+    }
+  });
+}
+
 // Paginación numerada común. `page` empieza en 0; se muestran hasta 5 números alrededor de la
 // página actual (pegados a los extremos), siempre la primera y la última, y «…» solo si se salta alguna.
 // pagerWindow(4, 12726) → [0, null, 2, 3, 4, 5, 6, null, 12725]  (null = «…»)

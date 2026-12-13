@@ -7,7 +7,7 @@ refresh_setup=0
 if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y --no-install-recommends curl ca-certificates openssl iproute2 python3 python3-tomlkit python3-cryptography supervisor xz-utils procps </dev/null
+  apt-get install -y --no-install-recommends curl ca-certificates openssl iproute2 python3 python3-tomlkit python3-cryptography supervisor xz-utils procps gpg </dev/null
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   base="https://github.com/$repo/releases/download/v1.0.40"
@@ -142,6 +142,10 @@ systemctl daemon-reload
 systemctl enable --now atomic-market-update.path
 # Red → Nym: ayudante root para instalar NymVPN y su bloqueo sin VPN desde el panel.
 sh /opt/atomic-market/scripts/instalar-nym.sh atomic-market >/dev/null
+# monero-wallet-cli y monero-wallet-rpc (paquete oficial de getmonero.org, firma de binaryFate y SHA-256
+# comprobados) en /opt/atomic-market-monero-cli, para las wallets Monero minadas. Sin conexión no es grave: el
+# panel lo vuelve a pedir al arrancar y ofrece el botón «Instalar monero-wallet-cli».
+python3 -I /opt/atomic-market/deploy/update.py monero-cli || true
 # Under systemd stdout can be a journal socket. Supervisor opens the log by
 # pathname, which works for Docker pipes but fails with ENXIO on that socket.
 conf=/opt/atomic-market/deploy/supervisord.conf

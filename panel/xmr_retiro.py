@@ -162,7 +162,7 @@ class Pool:
         if not url:
             raise XmrError("Hace falta un nodo Monero (daemon_url o el nodo de reserva de la página Nodo)")
         if not Path(rpc_bin).exists():
-            raise XmrError("Falta monero-wallet-rpc: se instala con scripts/instalar-monero-cli.sh")
+            raise XmrError("Falta monero-wallet-rpc: viene con monero-wallet-cli (Wallets → «Instalar monero-wallet-cli» en el paquete LXC, o scripts/instalar-monero-cli.sh)")
         if self.proc and self.proc.poll() is None and self.daemon == (url, login):
             return
         self._kill()

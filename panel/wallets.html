@@ -262,7 +262,7 @@ function allCard(d) {
       <td class="num mono">${amt(x, x.available)}</td>
       <td>${stateCell(x)}</td></tr>`).join("");
   const syncTxt = !w.xmr_sync_on ? 'Sincronización Monero desactivada (<a href="/panel">Configuración → Panel</a>).'
-    : !w.xmr_rpc ? "Para el saldo de las carteras Monero falta <code>monero-wallet-rpc</code> (<code>scripts/instalar-monero-cli.sh</code>)."
+    : !w.xmr_rpc ? `Para el saldo de las carteras Monero falta <code>monero-wallet-rpc</code>, que viene con monero-wallet-cli. ${mcliHint(w)}`
     : !w.xmr_node ? "Para el saldo de las carteras Monero hace falta un nodo Monero (daemon_url o el de reserva en Nodo)."
     : sy.msg ? `Monero: ${esc(sy.msg)}` : sy.round ? `Monero: última ronda ${ago(sy.round)}; la cartera del atomic_xmr se sincroniza cada 2 min y las demás cada 10.` : "Monero: la primera ronda empieza en unos segundos.";
   const sel = rows.find(x => x.key === SEL);
@@ -314,6 +314,11 @@ async function loadMov(force) {
   } catch { /* se reintenta en el próximo refresco */ }
 }
 
+// Falta monero-wallet-rpc: el botón de instalar (paquete LXC) o el script. Si monero-wallet-cli está pero sin
+// monero-wallet-rpc a su lado (uno suelto en el PATH), el script deja los dos.
+const mcliHint = (w) => w.monero_cli_setup && !w.monero_cli_setup.found ? moneroCliAction(w.monero_cli_setup)
+  : "Instálalo con <code>scripts/instalar-monero-cli.sh</code>.";
+
 function formBox(d, x) {
   const w = d.withdraw || {}, k = x.kind;
   const who = `${esc(x.label)} ${x.address ? `<span class="mono sub">${short(x.address)}</span>` : ""}`;
@@ -321,7 +326,7 @@ function formBox(d, x) {
   if (k === "btc" && !w.enabled) return off('Las retiradas de BTC están <b>desactivadas</b>. Se activan en <a href="/panel">Configuración → Panel</a>.');
   if (k === "xmr" && !w.enabled_xmr) return off('Las retiradas de XMR están <b>desactivadas</b>. Se activan en <a href="/panel">Configuración → Panel</a>.');
   if (!d.rpc_configured) return off("Hace falta la contraseña del RPC configurada en el panel.");
-  if (k === "xmr" && !w.xmr_rpc) return off("Falta <code>monero-wallet-rpc</code>: instálalo con <code>scripts/instalar-monero-cli.sh</code>.");
+  if (k === "xmr" && !w.xmr_rpc) return off(`Falta <code>monero-wallet-rpc</code>, que viene con monero-wallet-cli. ${mcliHint(w)}`);
   if (k === "xmr" && !w.xmr_node) return off("Retirar XMR necesita un nodo Monero (daemon_url o el nodo de reserva de la página Nodo).");
   if (!x.can_send) return off(esc(x.why_not || "No se puede retirar de esta cartera."));
   const head = k === "xmr"
@@ -690,6 +695,7 @@ async function load() {
 }
 load();
 loadExp();
+document.addEventListener("monero-cli-ready", () => { formBusy = false; load(); });
 setInterval(() => { if (!formBusy) load(); }, 30000);
 setInterval(() => { if (formBusy) loadMov(true); }, 30000);   // con el formulario abierto la página no se redibuja, los movimientos sí
 </script>

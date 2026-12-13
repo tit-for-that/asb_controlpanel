@@ -19,7 +19,7 @@ Elige una fila y aparece debajo el formulario para retirar sus fondos.
 
 - **BTC interna**: del propio atomic_xmr.
 - **BTC minadas**: del **servidor Electrum del atomic_xmr** (`electrum_rpc_urls`). El panel solo le pregunta por esas direcciones.
-- **Monero**: un solo `monero-wallet-rpc` del paquete oficial (lo instala `scripts/instalar-monero-cli.sh`) sincroniza cada 10 minutos todas las carteras, una tras otra, con el **nodo Monero del atomic_xmr** (`daemon_url`, o el nodo de reserva de la página Nodo).
+- **Monero**: un solo `monero-wallet-rpc` del paquete oficial (lo instala `scripts/instalar-monero-cli.sh`; en el paquete LXC y la imagen Docker ya viene, junto a monero-wallet-cli) sincroniza cada 10 minutos todas las carteras, una tras otra, con el **nodo Monero del atomic_xmr** (`daemon_url`, o el nodo de reserva de la página Nodo).
   - **No descarga la cadena ni ocupa espacio**: cada wallet pide al nodo solo los bloques nuevos. En disco solo hay la caché de cada wallet, unos pocos MB.
   - Trabaja con **copias** en `panel/xmr-sync/` (permisos 700): nunca toca los archivos del atomic_xmr ni los de tu colección.
   - El atomic_xmr sigue funcionando todo el rato.

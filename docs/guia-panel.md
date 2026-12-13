@@ -34,7 +34,7 @@ Diseño de seguridad:
 - El panel debe ejecutarse con **el mismo usuario que el atomic_xmr**: así puede reiniciarlo y leer sus logs sin ser root.
 
 Opcional:
-- **monero-wallet-cli** para crear archivos de wallet de las direcciones Monero minadas. `install.sh` ofrece instalarlo (o más tarde: `scripts/instalar-monero-cli.sh`, que descarga el paquete oficial de getmonero.org y comprueba su firma). Se detecta en el PATH, en `~/monero-cli`, `~/Descargas`, `~/Downloads`, `/opt` y la app Monero GUI de macOS; o fija `MONERO_CLI`. Si una cartera se minó sin él, sus archivos se crean al usarla o aplicarla.
+- **monero-wallet-cli** para crear archivos de wallet de las direcciones Monero minadas. `install.sh` ofrece instalarlo (o más tarde: `scripts/instalar-monero-cli.sh`, que descarga el paquete oficial de getmonero.org y comprueba su firma). En el paquete LXC lo instala solo el actualizador (como root, en `/opt/atomic-market-monero-cli`, también al instalar y al actualizar), y si falta, Identidad y Wallets muestran el botón **Instalar monero-wallet-cli**; la imagen Docker lo trae de serie. Se detecta primero ahí, luego en el PATH, en `~/monero-cli`, `~/Descargas`, `~/Downloads`, `/opt` y la app Monero GUI de macOS; o fija `MONERO_CLI`. Si una cartera se minó sin él, sus archivos se crean al usarla o aplicarla.
 - **GPU NVIDIA + CUDA** para minar direcciones miles de veces más rápido, en el mismo equipo o en otro de la red (**GPU en red**: una GPU para varias VM o contenedores) → [docs/gpu.md](gpu.md).
 - **SimpleX Chat** en el móvil para los avisos.
 

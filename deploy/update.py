@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -28,6 +29,17 @@ RELEASES_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 # Estado → «Detener» deja esta marca: el atomic_xmr está parado a propósito. Con ella no se comprueban los swaps
 # (el RPC no responde) y tras actualizar basta con que arranque el panel: el atomic_xmr sigue detenido.
 HELD = Path("/var/lib/atomic-market/panel/asb-detenido.json")
+# monero-wallet-cli (y monero-wallet-rpc) del paquete oficial «Monero CLI», para las wallets Monero minadas y la
+# sincronización de saldos. Fuera de ROOT: la actualización intercambia ROOT entero y se lo llevaría.
+MONERO_REQUEST = "monero-cli"
+MONERO_DIR = Path("/opt/atomic-market-monero-cli")
+MONERO_HASHES_URL = "https://www.getmonero.org/downloads/hashes.txt"
+MONERO_KEY_URL = "https://raw.githubusercontent.com/monero-project/monero/master/utils/gpg_keys/binaryfate.asc"
+MONERO_KEY_FPR = "81AC591FE9C4B65C5806AFC3F0AF4D462A0BDF92"  # binaryFate, firma los binarios oficiales de Monero
+MONERO_DOWNLOAD = "https://downloads.getmonero.org/cli/"
+MONERO_ARCH = {"x86_64": "linux-x64", "aarch64": "linux-armv8"}
+MONERO_KEEP = ("monero-wallet-cli", "monero-wallet-rpc", "LICENSE")
+LAST_MONERO = {}  # último estado (también sin carpeta del actualizador, p. ej. en la imagen Docker)
 
 
 def version(tag):
@@ -108,6 +120,129 @@ def prepare_nym():
     tmp.write_text(json.dumps(report))
     tmp.replace(STATE / "nym-setup.json")
     return report["ok"]
+
+
+def monero_report(phase, message, **extra):
+    """Estado de la instalación de monero-wallet-cli para el panel (monero-cli.json, legible por su usuario)."""
+    LAST_MONERO.clear()
+    LAST_MONERO.update(phase=phase, message=message)
+    try:
+        tmp = STATE / "monero-cli.tmp"
+        tmp.write_text(json.dumps(dict(phase=phase, message=message, t=int(time.time()), **extra)))
+        tmp.chmod(0o644)
+        tmp.replace(STATE / "monero-cli.json")
+    except OSError:
+        pass  # p. ej. al construir la imagen Docker: no hay carpeta del actualizador
+
+
+def _download(url, dest, timeout=60):
+    req = urllib.request.Request(url, headers={"User-Agent": "Atomic-Market"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response, open(dest, "wb") as out:
+            shutil.copyfileobj(response, out)
+    except OSError as exc:
+        raise ValueError(f"No se pudo descargar {url} ({getattr(exc, 'reason', exc)}). ¿Hay conexión a internet?") from None
+
+
+def _gpg():
+    """Ruta de gpg; si falta, se instala (paquete «gpg» de Debian)."""
+    found = shutil.which("gpg")
+    if found:
+        return found
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    for cmd in (["apt-get", "install", "-y", "--no-install-recommends", "gpg"], ["apt-get", "update", "-qq"],
+                ["apt-get", "install", "-y", "--no-install-recommends", "gpg"]):
+        subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=600)
+        if shutil.which("gpg"):
+            return shutil.which("gpg")
+    raise ValueError("No se pudo instalar gpg para comprobar la firma.")
+
+
+def signed_hashes(gpg, key, hashes, work):
+    """Texto de hashes.txt que firmó binaryFate (huella fijada), o ValueError. Solo vale la parte firmada: una línea
+    añadida fuera de la firma no cuenta."""
+    home = Path(work) / "gnupg"
+    home.mkdir(mode=0o700)
+    base = [gpg, "--batch", "--no-tty", "--homedir", str(home)]
+    subprocess.run(base + ["--import", str(key)], capture_output=True, timeout=60)
+    out = Path(work) / "hashes.signed"
+    r = subprocess.run(base + ["--status-fd", "1", "--output", str(out), "--decrypt", str(hashes)],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode or not re.search(rf"^\[GNUPG:\] VALIDSIG .* {MONERO_KEY_FPR}$", r.stdout, re.M) or not out.is_file():
+        raise ValueError(f"La firma de hashes.txt no es de binaryFate ({MONERO_KEY_FPR}). No se instala nada.")
+    return out.read_text(errors="replace")
+
+
+def monero_installed():
+    """Versión instalada en MONERO_DIR (la que dejó este instalador) o None."""
+    try:
+        if (MONERO_DIR / "monero-wallet-cli").is_file():
+            return (MONERO_DIR / "VERSION").read_text().strip() or None
+    except OSError:
+        pass
+    return None
+
+
+def prepare_monero_cli():
+    """Instala (o pone al día) monero-wallet-cli y monero-wallet-rpc en MONERO_DIR, como root, del paquete oficial
+    de getmonero.org: firma GPG de binaryFate sobre hashes.txt (huella fijada) y SHA-256 del paquete. Con cualquier
+    discrepancia no instala nada. Si ya está la versión firmada actual, no descarga el paquete. Deja el resultado
+    en monero-cli.json para el panel. Devuelve True si queda instalado."""
+    if os.geteuid() != 0:
+        return False
+    arch = MONERO_ARCH.get(os.uname().machine)
+    if not arch:
+        monero_report("error", f"Arquitectura no soportada por el paquete de Monero: {os.uname().machine}")
+        return False
+    monero_report("running", "Comprobando la firma de la versión actual de Monero…")
+    try:
+        with tempfile.TemporaryDirectory(dir=MONERO_DIR.parent) as work:
+            key, hashes = Path(work) / "binaryfate.asc", Path(work) / "hashes.txt"
+            _download(MONERO_KEY_URL, key)
+            _download(MONERO_HASHES_URL, hashes)
+            text = signed_hashes(_gpg(), key, hashes, work)
+            m = re.search(rf"^([0-9a-f]{{64}})  (monero-{arch}-(v[0-9.]+)\.tar\.bz2)\s*$", text, re.M)
+            if not m:
+                raise ValueError(f"hashes.txt no trae el paquete monero-{arch}.")
+            digest, name, ver = m.groups()
+            if monero_installed() == ver:
+                monero_report("done", f"monero-wallet-cli {ver} ya está instalado.", version=ver)
+                return True
+            monero_report("running", f"Descargando {name} (unos 85 MB)…", version=ver)
+            archive = Path(work) / name
+            _download(MONERO_DOWNLOAD + name, archive, timeout=120)
+            with archive.open("rb") as f:
+                if hashlib.file_digest(f, "sha256").hexdigest() != digest:
+                    raise ValueError(f"El SHA-256 de {name} no coincide con hashes.txt. No se instala nada.")
+            monero_report("running", f"Instalando monero-wallet-cli {ver}…", version=ver)
+            new = Path(work) / "new"
+            new.mkdir(mode=0o755)
+            with tarfile.open(archive, "r:bz2") as tar:
+                for member in tar:
+                    base = member.name.rsplit("/", 1)[-1]
+                    if member.isfile() and base in MONERO_KEEP and not (new / base).exists():
+                        with tar.extractfile(member) as src, open(new / base, "wb") as out:
+                            shutil.copyfileobj(src, out)
+                        (new / base).chmod(0o644 if base == "LICENSE" else 0o755)
+            if not (new / "monero-wallet-cli").is_file():
+                raise ValueError("El paquete no contiene monero-wallet-cli.")
+            (new / "VERSION").write_text(ver + "\n")
+            (new / "VERSION").chmod(0o644)
+            new.chmod(0o755)
+            old = Path(work) / "old"
+            if MONERO_DIR.exists():
+                MONERO_DIR.rename(old)
+            try:
+                new.rename(MONERO_DIR)
+            except OSError:
+                if old.exists():
+                    old.rename(MONERO_DIR)
+                raise
+    except Exception as exc:  # noqa: BLE001  (sin conexión, firma, suma…: el panel lo muestra)
+        monero_report("error", str(exc)[:300] or exc.__class__.__name__)
+        return False
+    monero_report("done", f"monero-wallet-cli {ver} instalado.", version=ver)
+    return True
 
 
 def check_release():
@@ -193,9 +328,17 @@ def apply(tag):
         prepare_nym()  # con el instalar-nym.sh de la versión nueva; si falla, la pestaña Nym lo dice
     except Exception:
         pass
+    try:
+        prepare_monero_cli()  # si falta o hay versión nueva firmada; si falla, Identidad y Wallets lo dicen
+    except Exception:
+        pass
 
 
 def main():
+    if sys.argv[1:2] == [MONERO_REQUEST]:  # deploy/install.sh y la imagen Docker, como root
+        ok = prepare_monero_cli()
+        print("monero-wallet-cli: " + LAST_MONERO.get("message", "hay que ejecutarlo como root."))
+        sys.exit(0 if ok or "--strict" not in sys.argv else 1)
     with (STATE / "request").open() as f:
         tag = f.read(64).strip()
     try:
@@ -206,6 +349,9 @@ def main():
         return
     if tag == NYM_REQUEST:
         prepare_nym()
+        return
+    if tag == MONERO_REQUEST:
+        prepare_monero_cli()
         return
     if tag == CHECK_REQUEST:
         check_release()
