@@ -618,3 +618,67 @@ test("a wallet that stays behind the panel's copy shows «no avanza» and the re
   assert.match(stuck, /data-xmrscan="1"[^>]*>Reescanear cartera del atomic_xmr/);
   assert.doesNotMatch(stuck, /al día en breve/);
 });
+
+test("Electrum failures go to the Electrum tile and the hero; «Tu oferta» only says it does not quote meanwhile", () => {
+  const app = { innerHTML: "", querySelectorAll: () => [] };
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  const DNS = '{"code":-32603,"message":"Failed to compute quote: Bitcoin wallet health check failed: Bitcoin wallet failed to reach the Electrum backend: All Electrum nodes failed: tcp://electrum.example:50001: IOError: [Errno -3] Temporary failure in name resolution"}';
+  const snap = (quote, { redeem = null, recent = [], bal = { result: { balance: 0 } } } = {}) => ({
+    generated_at: new Date().toISOString(), service: { active: "active", sub: "running" },
+    log: { counts_in_window: { WARN: 0, ERROR: 0 }, recent, last_quote: { ask_price: "0.006 BTC", max_bitcoin_for_monero: "0.01 BTC", unreserved_xmr_balance: "1 XMR", timestamp: new Date().toISOString() } },
+    btc_redeem: redeem,
+    rpc: { configured: true, methods: {
+      monero_balance: { result: { balance: 3.6e12, unlocked_balance: 3.6e12 } }, monero_address: { result: { address: "4ASB" } },
+      bitcoin_balance: bal, get_current_quote: quote, registration_status: { result: { registrations: [] } },
+      onion_service_status: { result: { reachable: true, state: "Running" } }, active_connections: { result: { connections: 0 } }, get_swaps: { result: [] } } } });
+  const page = (d) => { ctx.d = d; vm.runInContext("render(d)", ctx); return app.innerHTML; };
+  const tiles = (d) => { ctx.d = d; return vm.runInContext("health(d)", ctx); };
+  const offer = (html) => html.split(/<section /).find(c => /class="card offer/.test(c));
+  const hero = (html) => html.split(/<section /).find(c => /class="hero/.test(c));
+
+  // 1. El atomic_xmr no cotiza porque su Electrum no resuelve el DNS
+  let d = snap({ error: DNS }, { redeem: { address: "bc1qx", confirmed: 1000, error: "[Errno -3] Temporary failure in name resolution" } });
+  let t = tiles(d), el = t.find(x => x.k === "electrum"), q = t.find(x => x.k === "quote");
+  assert.equal(el.level, "bad");
+  assert.equal(el.value, "Sin conexión");
+  assert.equal(el.detail, "DNS no resuelve");
+  assert.equal(el.tip, DNS);
+  assert.equal(q.by, "electrum");
+  assert.equal(q.value, "Sin cotización");
+  assert.doesNotMatch(q.detail, /Electrum backend|name resolution|code/);
+  let html = page(d);
+  assert.match(hero(html), /<h3>Electrum \(BTC\) no responde \(DNS no resuelve\): el atomic_xmr no puede cotizar<\/h3>/);
+  assert.doesNotMatch(hero(html), /no tiene precio/);
+  assert.match(offer(html), /Sin cotización mientras Electrum no responda\. <a href="\/wallets"/);
+  assert.doesNotMatch(offer(html), /Ahora no cotiza|name resolution|Failed to compute|timed out/);
+  assert.match(html, /class="tile bad" href="\/wallets"[\s\S]*?Sin conexión<\/span><span class="td" title="[^"]*Temporary failure in name resolution[^"]*">DNS no resuelve</);
+
+  // 2. «timed out» de la llamada del panel al RPC: el atomic_xmr tarda; si además falla Electrum, es Electrum
+  html = page(snap({ error: "timed out" }));
+  assert.match(offer(html), /Ahora no cotiza: el atomic_xmr tarda en responder/);
+  assert.equal(tiles(ctx.d).find(x => x.k === "electrum"), undefined);
+  d = snap({ error: "timed out" }, { redeem: { address: "bc1qx", confirmed: 1000, error: "timed out" } });
+  html = page(d);
+  assert.match(offer(html), /Sin cotización mientras Electrum no responda/);
+  el = tiles(d).find(x => x.k === "electrum");
+  assert.deepEqual([el.level, el.value, el.detail], ["bad", "Sin conexión", "tiempo agotado"]);
+  assert.match(hero(html), /<h3>Electrum \(BTC\) no responde \(tiempo agotado\): el atomic_xmr no puede cotizar<\/h3>/);
+  // … o si el log del atomic_xmr trae un fallo de Electrum reciente (uno viejo no cuenta)
+  const logEl = (min) => [{ timestamp: new Date(Date.now() - min * 60000).toISOString(), level: "ERROR", message: "Failed to subscribe to header notifications", detail: "Broken pipe (os error 32)" }];
+  assert.match(offer(page(snap({ error: "timed out" }, { recent: logEl(2) }))), /Sin cotización mientras Electrum no responda/);
+  assert.equal(tiles(ctx.d).find(x => x.k === "electrum").detail, "conexión cortada (Broken pipe)");
+  assert.match(offer(page(snap({ error: "timed out" }, { recent: logEl(30) }))), /el atomic_xmr tarda en responder/);
+  // Cotizando en vivo, un fallo del log no pone Electrum en rojo
+  assert.equal(tiles(snap({ result: { price: 600000, min_quantity: 0, max_quantity: 977000 } }, { recent: logEl(2) })).find(x => x.k === "electrum"), undefined);
+
+  // 3. Las demás causas siguen igual
+  html = page(snap({ error: "Failed to get latest rate: price is 4000 s old, more than price_ticker_validity_duration_secs = 3600" }));
+  assert.match(offer(html), /Ahora no cotiza: el atomic_xmr no ha podido leer el precio del panel: el precio tiene 67 min/);
+  assert.match(hero(html), /El atomic_xmr no tiene precio para cotizar/);
+  // La comisión que rechaza un cliente no es Electrum
+  assert.equal(vm.runInContext("isElectrumErr('Proposed swap fee rate 900 sat/kvB is outside local limits 1000..=9000 sat/kvB')", ctx), false);
+  // Solo la consulta del panel falla (el atomic_xmr cotiza): dato antiguo, en amarillo y legible
+  el = tiles(snap({ result: { price: 600000, min_quantity: 0, max_quantity: 977000 } }, { redeem: { address: "bc1qx", confirmed: 1000, error: "[Errno -3] Temporary failure in name resolution" } })).find(x => x.k === "electrum");
+  assert.deepEqual([el.level, el.value, el.detail], ["warn", "Dato antiguo", "DNS no resuelve"]);
+});

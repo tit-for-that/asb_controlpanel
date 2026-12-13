@@ -172,6 +172,52 @@ const priceWhy = (err) => {
     : "";
   return "el atomic_xmr no ha podido leer el precio del panel" + (why ? `: ${why}` : "") + ` (${e})`;
 };
+// Fallos del lado Bitcoin del atomic_xmr (su Electrum): sin él no cotiza, pero no es un fallo de la oferta.
+// No cuenta «Proposed swap fee rate … outside local limits» (eso es un cliente que rechaza la comisión).
+const ELECTRUM_RE = /electrum|bitcoin wallet (health|failed)|name resolution|name or service not known|fee rate from|min relay fee|failed to get the swap fee rate|broken pipe|header notifications/i;
+const isElectrumErr = (err) => { const e = String(err || ""); return ELECTRUM_RE.test(e) && !/outside local limits/.test(e); };
+// La causa, en corto y en castellano (el texto entero va en el globo).
+const electrumWhy = (err) => {
+  const e = String(err || "");
+  return /name resolution|name or service not known|nodename nor servname|getaddrinfo/i.test(e) ? "DNS no resuelve"
+    : /timed out|timeout|deadline/i.test(e) ? "tiempo agotado"
+    : /broken pipe/i.test(e) ? "conexión cortada (Broken pipe)"
+    : /connection refused/i.test(e) ? "conexión rechazada"
+    : /connection reset|eof|closed/i.test(e) ? "conexión cortada"
+    : /certificate|tls|ssl/i.test(e) ? "error TLS"
+    : /header notifications/i.test(e) ? "no avisa de bloques nuevos"
+    : /fee rate|relay fee/i.test(e) ? "no da la comisión de red"
+    : "no responde";
+};
+// ¿Falla el Electrum del atomic_xmr? Su error en get_current_quote o bitcoin_balance, o (si no cotiza en vivo) uno del log
+// de los últimos 10 min. Una cotización en vivo correcta pasa su comprobación de la wallet BTC: entonces no falla.
+function asbElectrum(d) {
+  const m = (d && d.rpc && d.rpc.methods) || {};
+  const live = val(m.get_current_quote);
+  if (live.err && isElectrumErr(live.err)) return { text: String(live.err), src: "quote" };
+  const bal = val(m.bitcoin_balance);
+  if (bal.err && isElectrumErr(bal.err)) return { text: String(bal.err), src: "balance" };
+  if (!live.err && live.v && typeof live.v === "object" && live.v.price != null) return null;
+  const now = new Date(d && d.generated_at).getTime() || Date.now();
+  const e = ((d && d.log && d.log.recent) || []).find(x => isElectrumErr(`${x.message} ${x.detail || ""}`) && now - new Date(x.timestamp).getTime() < 600000);
+  return e ? { text: [e.message, e.detail].filter(Boolean).join(": "), src: "log" } : null;
+}
+// Lo que pasa con Electrum, juntando lo del atomic_xmr y la consulta del panel a la dirección de cobro (null: nada falla).
+function electrumFault(d) {
+  const a = asbElectrum(d), r = d && d.btc_redeem;
+  if (a) return { text: a.text, why: electrumWhy(a.text), asb: true };
+  if (r && r.error) return { text: String(r.error), why: electrumWhy(r.error), asb: false };
+  return null;
+}
+// Por qué no cotiza, para «Tu oferta»: { electrum: true } si es Electrum (eso se cuenta en su tarjeta); si no, el texto.
+function quoteWhy(err, ef) {
+  const e = String(err || "");
+  if (isElectrumErr(e)) return { electrum: true };
+  // «timed out» a secas (o «<urlopen error timed out>»): es la llamada del panel al RPC, no un error del atomic_xmr (esos vienen en JSON)
+  if (/timed out/i.test(e) && !/^\s*\{/.test(e) && e.length < 80)
+    return ef ? { electrum: true } : { text: "el atomic_xmr tarda en responder" };
+  return { text: priceWhy(e) };
+}
 const fmtTime = (ts) => { if (!ts) return "—"; const d = new Date(ts); return isNaN(d) ? esc(ts) : d.toLocaleString("es-ES"); };
 
 // ---- Iconos (trazos propios, 24×24, del color del texto) ----
@@ -449,9 +495,11 @@ function health(d) {
   if (cfg) {
     const live = val(m.get_current_quote), lq = !live.err && live.v && typeof live.v === "object" && live.v.price != null ? live.v : null;
     const zero = lq && (Number(lq.max_quantity) === 0 || /^0(\.0+)? /.test(String(lq.max_quantity)));
+    const qw = live.err ? quoteWhy(live.err, electrumFault(d)) : null;   // Electrum: el error va a su tarjeta, aquí solo el motivo
     t.push({ k: "quote", icon: "tag", label: "Oferta", href: "/mercado", level: live.err ? "bad" : !lq ? "warn" : zero ? "warn" : "ok",
-             value: live.err ? "Sin precio" : !lq ? "Sin datos" : zero ? "Sin XMR libre" : "Cotizando",
-             detail: live.err ? live.err : lq ? `1 XMR = ${fmtBtc(btcOf(lq.price), 6)}` : "" });
+             value: qw && qw.electrum ? "Sin cotización" : live.err ? "Sin precio" : !lq ? "Sin datos" : zero ? "Sin XMR libre" : "Cotizando",
+             detail: qw ? (qw.electrum ? "mientras Electrum no responda" : qw.text) : lq ? `1 XMR = ${fmtBtc(btcOf(lq.price), 6)}` : "",
+             by: qw && qw.electrum ? "electrum" : "" });
     const tor = torInfo(val(m.onion_service_status));
     t.push({ k: "tor", icon: "onion", label: "Tor (.onion)", href: "/red", level: tor.level, value: tor.label, detail: tor.short });
     const rv = rendezvousRows(m.registration_status);
@@ -473,9 +521,15 @@ function health(d) {
            detail: [pool ? "sin nodo propio configurado" : p && p.h24 && p.h24.uptime != null ? `disponible ${p.h24.uptime} % en 24 h` : (NODE && NODE.using_backup ? "usando el de reserva" : ""),
                     asbErr ? `${asbErr} ${asbErr === 1 ? "fallo" : "fallos"} del atomic_xmr en 24 h` : ""].filter(Boolean).join(" · ") });
   if (cfg) {
-    const r = d.btc_redeem;
-    if (r) t.push({ k: "electrum", icon: "bolt", label: "Electrum (BTC)", href: "/wallets", level: r.confirmed == null ? (r.error ? "bad" : "none") : r.error ? "warn" : "ok",
-                    value: r.confirmed == null ? (r.error ? "Sin respuesta" : "Consultando…") : r.error ? "Dato antiguo" : "Conectado", detail: r.error || "saldo de la dirección de cobro" });
+    // Lo que dice el atomic_xmr de su Electrum (cotización, saldo, log) manda sobre la consulta del panel a la dirección de cobro.
+    const r = d.btc_redeem, ef = electrumFault(d);
+    if (ef && ef.asb) t.push({ k: "electrum", icon: "bolt", label: "Electrum (BTC)", href: "/wallets", level: "bad", value: "Sin conexión", detail: ef.why, tip: ef.text });
+    else if (r) t.push({ k: "electrum", icon: "bolt", label: "Electrum (BTC)", href: "/wallets", level: r.confirmed == null ? (r.error ? "bad" : "none") : r.error ? "warn" : "ok",
+                    value: r.confirmed == null ? (r.error ? "Sin conexión" : "Consultando…") : r.error ? "Dato antiguo" : "Conectado",
+                    detail: r.error ? electrumWhy(r.error) : "saldo de la dirección de cobro", tip: r.error || "" });
+    // Si por él no cotiza, en rojo aunque el panel tenga un saldo anterior
+    const qt = t.find(x => x.k === "quote"), et = t.find(x => x.k === "electrum");
+    if (qt && qt.by === "electrum" && et) Object.assign(et, { level: "bad", value: "Sin conexión" });
     const ac = val(m.active_connections), n = ac.err ? null : Number(typeof ac.v === "object" && ac.v ? ac.v.connections ?? Object.values(ac.v)[0] : ac.v);
     t.push({ k: "conn", icon: "plug", label: "Conexiones", href: "/red", level: "info", value: n == null || !isFinite(n) ? "—" : String(n), detail: "pares conectados ahora" });
     const sw = swapList(m.get_swaps);
@@ -491,7 +545,7 @@ function health(d) {
 
 function tile(x) {
   return `<a class="tile ${x.level}" href="${x.href}"><span class="ti">${ico(x.icon)}</span>
-    <span style="min-width:0"><span class="tl">${esc(x.label)}</span><span class="tv">${esc(x.value)}</span>${x.detail ? `<span class="td" title="${esc(x.detail)}">${esc(x.detail)}</span>` : ""}</span></a>`;
+    <span style="min-width:0"><span class="tl">${esc(x.label)}</span><span class="tv">${esc(x.value)}</span>${x.detail ? `<span class="td" title="${esc(x.tip || x.detail)}">${esc(x.detail)}</span>` : ""}</span></a>`;
 }
 
 function hero(tiles, d) {
@@ -519,7 +573,12 @@ function hero(tiles, d) {
                  tor: { bad: "no se llega al atomic_xmr por Tor", warn: "Tor va lento o con avisos" }, rv: { bad: "sin registro en los puntos de encuentro", warn: "falta registro en algún punto de encuentro" },
                  node: { bad: "el nodo Monero no responde", warn: "el nodo Monero da avisos" }, electrum: { bad: "Electrum no responde", warn: "el saldo BTC no está al día" } };
   if (z) WHAT.quote.warn = z.kind === "zero" ? "el atomic_xmr tiene el saldo XMR a 0 y no puede ofrecer swaps" : "el XMR del atomic_xmr está bloqueado y no puede ofrecerlo";
-  const names = (l) => l.map(t => t.what || (WHAT[t.k] || {})[t.level] || t.label).join("; ");
+  // Sin cotización por Electrum: se dice una vez, con Electrum como causa (no «sin precio» más «Electrum no responde»).
+  const byEl = tiles.some(t => t.k === "quote" && t.by === "electrum" && t.level === "bad");
+  const el = tiles.find(t => t.k === "electrum");
+  if (byEl) WHAT.electrum.bad = `Electrum (BTC) no responde${el && el.detail ? ` (${el.detail})` : ""}: el atomic_xmr no puede cotizar`;
+  const names = (l) => l.filter(t => !(byEl && t.k === "quote" && el && el.level === "bad"))
+    .map(t => t.k === "quote" && t.by === "electrum" ? "el atomic_xmr no cotiza mientras Electrum (BTC) no responda" : t.what || (WHAT[t.k] || {})[t.level] || t.label).join("; ");
   const told = z && warn.some(t => t.k === "quote");   // el título ya lo dice
   const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
   const title = bad.length ? cap(names(bad)) : warn.length ? `Funciona, pero ${names(warn)}` : cfg ? "Todo en orden" : "Servicio en marcha";
@@ -548,21 +607,27 @@ function marketNow() {
   const pts = PRICES && PRICES.market;
   return pts && pts.length ? pts[pts.length - 1][1] : null;
 }
-function offerCard(q, lq, live) {
+// ef: electrumFault(d). Si no cotiza por Electrum, aquí solo una línea neutra; el error lo cuenta la tarjeta Electrum (BTC).
+const EL_LINE = 'Sin cotización mientras Electrum no responda. <a href="/wallets" title="La tarjeta Electrum (BTC) de arriba dice qué falla">Electrum (BTC) →</a>';
+function offerCard(q, lq, live, ef) {
   const price = lq ? btcOf(lq.price) : btcOf(q && q.ask_price);
   const maxBtc = lq ? btcOf(lq.max_quantity) : btcOf(q && q.max_bitcoin_for_monero);
   const minBtc = lq ? btcOf(lq.min_quantity) : null;
   const mk = marketNow(), margin = price && mk ? (price / mk - 1) * 100 : null;
   const old = q && (Date.now() - new Date(q.timestamp).getTime()) > 15 * 60000;
   const be = EUR.btc;
+  const qw = live.err ? quoteWhy(live.err, ef) : null;
+  if (live.err && !price && qw.electrum) return `<section class="card offer">
+      <h2>${ico("tag")}Tu oferta</h2><span class="pill warn">sin cotización</span><div class="detail" style="margin-top:8px">${EL_LINE}</div>
+      <div class="grow"></div>${offerTimes()}<div class="foot">El atomic_xmr vuelve a cotizar en cuanto le responda su Electrum. <a href="/mercado">Mercado →</a></div></section>`;
   if (live.err && !price) return `<section class="card offer">
-      <h2>${ico("tag")}Tu oferta</h2><span class="pill bad">sin precio</span><div class="detail" style="margin-top:8px">${esc(priceWhy(live.err))}</div>
+      <h2>${ico("tag")}Tu oferta</h2><span class="pill bad">sin precio</span><div class="detail" style="margin-top:8px">${esc(qw.text)}</div>
       <div class="grow"></div>${offerTimes()}<div class="foot">El atomic_xmr no puede cotizar sin el precio que le escribe el panel. <a href="/precios">Fuentes de precio →</a></div></section>`;
   return `<section class="card offer"><h2>${ico("tag")}Tu oferta <span class="sub" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500">${lq ? "en vivo" : q ? "del log, " + esc(agoTs(q.timestamp)) : ""}</span></h2>
     <div class="price"><span class="big">${fmtBtc(price)}</span><span class="sub">por 1 XMR</span>
       ${margin != null ? `<span class="margin ${margin < 0 ? "bad" : margin > 3 ? "warn" : "ok"}" title="Frente al precio de mercado que registra el atomic_xmr">${margin > 0 ? "+" : ""}${margin.toFixed(2)} % sobre mercado</span>` : ""}</div>
     ${be && price ? `<div class="eur">≈ ${fmtEur(price * be)} por XMR</div>` : ""}
-    ${live.err ? `<div class="notice" style="margin:10px 0 0">Ahora no cotiza: ${esc(priceWhy(live.err))}${/latest rate/.test(live.err) ? ' <a href="/precios">Estado → Precios</a>' : ""}</div>` : ""}
+    ${qw ? `<div class="notice" style="margin:10px 0 0">${qw.electrum ? EL_LINE : `Ahora no cotiza: ${esc(qw.text)}${/latest rate/.test(live.err) ? ' <a href="/precios">Estado → Precios</a>' : ""}`}</div>` : ""}
     <div class="kv3">
       <div><div class="k">Mínimo</div><div class="v">${minBtc != null ? fmtBtc(minBtc) : "—"}</div></div>
       <div><div class="k">Máximo</div><div class="v">${fmtBtc(maxBtc)}</div></div>
@@ -676,7 +741,7 @@ function btcCard(r, internal, lq) {
     const a = String(r.address || "");
     big = r.confirmed == null ? null : Number(r.confirmed) / 1e8;
     extra = (r.unconfirmed ? `<div class="sub">${r.unconfirmed > 0 ? "+" : "−"} ${f(Math.abs(r.unconfirmed))} BTC sin confirmar${r.unconfirmed < 0 ? " (saliendo)" : ""}</div>` : "")
-      + (r.error ? `<div class="sub" style="margin-top:4px"><span class="pill warn">dato antiguo</span> ${esc(r.error)}</div>` : "")
+      + (r.error ? `<div class="sub" style="margin-top:4px"><span class="pill warn">dato antiguo</span> <span title="${esc(r.error)}">Electrum: ${esc(electrumWhy(r.error))}</span></div>` : "")
       + srcRows("btc") + invRows(lq) + `<div class="grow"></div><div class="foot"><span title="${esc(a)}">${ico("wallet")} cobro ${esc(a.slice(0, 6))}…${esc(a.slice(-4))}</span>${!ib.err && isFinite(ib.bal) ? `<span>interna ${f(ib.bal)} BTC</span>` : ""}<a href="/wallets">Wallets →</a></div>`;
   } else {
     big = ib.err ? null : ib.bal / 1e8;
@@ -805,7 +870,7 @@ function render(d) {
   if (cfg) {
     const q = d.log.last_quote, live = val(m.get_current_quote);
     const lq = !live.err && live.v && typeof live.v === "object" && live.v.price != null ? live.v : null;
-    html += `<div class="sec">Oferta y saldos</div><div class="money">${offerCard(q, lq, live)}${btcCard(d.btc_redeem || null, m.bitcoin_balance, lq)}${xmrCard(m.monero_balance, d.xmr_detail)}</div>`;
+    html += `<div class="sec">Oferta y saldos</div><div class="money">${offerCard(q, lq, live, electrumFault(d))}${btcCard(d.btc_redeem || null, m.bitcoin_balance, lq)}${xmrCard(m.monero_balance, d.xmr_detail)}</div>`;
   }
 
   html += `<div class="sec">Precio</div><section class="card wide"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">

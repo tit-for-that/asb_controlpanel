@@ -813,8 +813,28 @@ def collapse_repeats(events):
     return out
 
 
+# Fallos del Electrum del ASB (lo mismo que ELECTRUM_RE en index.html): sin él no cotiza, pero no es el precio.
+ELECTRUM_ERR_RE = re.compile(r"electrum|bitcoin wallet (health|failed)|name resolution|name or service not known|fee rate from|"
+                             r"min relay fee|failed to get the swap fee rate|broken pipe|header notifications", re.I)
+
+
+def electrum_why(err):
+    """La causa de un fallo de Electrum, en corto (como electrumWhy en index.html)."""
+    e = str(err or "")
+    for pat, why in ((r"name resolution|name or service not known|nodename nor servname|getaddrinfo", "DNS no resuelve"),
+                     (r"timed out|timeout|deadline", "tiempo agotado"), (r"broken pipe", "conexión cortada (Broken pipe)"),
+                     (r"connection refused", "conexión rechazada"), (r"connection reset|eof|closed", "conexión cortada"),
+                     (r"certificate|tls|ssl", "error TLS"), (r"header notifications", "no avisa de bloques nuevos"),
+                     (r"fee rate|relay fee", "no da la comisión de red")):
+        if re.search(pat, e, re.I):
+            return why
+    return "no responde"
+
+
 def _quote_reason(err):
     e = str(err or "")
+    if ELECTRUM_ERR_RE.search(e) and "outside local limits" not in e:
+        return f"Electrum (BTC) no responde ({electrum_why(e)}); el precio no tiene la culpa"
     if "Monero daemon" in e:
         return "el nodo Monero no responde bien" + (" (corta la conexión: ChannelClosed)" if "ChannelClosed" in e else ": " + e.splitlines()[-1].strip()[:100])
     if "latest rate" in e or "stale" in e:

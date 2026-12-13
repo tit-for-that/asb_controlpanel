@@ -150,6 +150,7 @@ El binario incluido es el `asb` 5.1.0 de eigenwallet con cambios propios (sigue 
 | v1.0.47 | Sin prueba de reserva mientras todo el XMR está bloqueado. Rendezvous con sus direcciones .onion. Bot de SimpleX como programa de Supervisor, instalable desde el panel. |
 | v1.0.48 | Dirección de la propina configurable (`maker.developer_tip_address`; vacío = la de los desarrolladores de eigenwallet). Margen, propina y depósito anti-spam se escriben en %. Margen negativo hasta −50 % (vender por debajo del mercado). En Configuración, la ayuda de cada parámetro sale en un globo al pasar por su nombre. |
 | v1.0.49 | Estado → **Tu oferta**: cuándo se publicó el precio que usa el atomic_xmr, cada cuánto se actualiza su fuente y cuenta atrás hasta la próxima. **Saldo Bitcoin**: 1 BTC en XMR por fuente (la que usa el atomic_xmr, marcada) y tu oferta con la comisión. |
+| v1.0.50 | Los fallos de Electrum (BTC) ya no salen como error de **Tu oferta**: la tarjeta Electrum (BTC) dice la causa en corto (p. ej. «DNS no resuelve», el texto entero en el globo) y tiene en cuenta los errores del propio atomic_xmr; el resumen de Estado nombra a Electrum como motivo y la oferta solo dice «Sin cotización mientras Electrum no responda». Un «timed out» del RPC se lee «el atomic_xmr tarda en responder». |
 
 ## Documentación
 
