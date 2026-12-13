@@ -103,6 +103,30 @@ test("percent → ask_spread fraction without float noise", () => {
   assert.equal(f("-1"), null);
   assert.equal(f("abc"), null);
   assert.equal(f("1.23456"), null);
+  assert.equal(f("0,07"), "0.0007");
+  assert.equal(f("29"), "0.29");
+  // con un atomic_xmr que admite márgenes negativos (min -0.5)
+  const g = (s) => vm.runInContext(`pctToFraction(${JSON.stringify(s)}, -0.5, 1)`, ctx);
+  assert.equal(g("-1"), "-0.01");
+  assert.equal(g("-1,5"), "-0.015");
+  assert.equal(g("−2"), "-0.02");
+  assert.equal(g("-50"), "-0.5");
+  assert.equal(g("-50.01"), null);
+  assert.equal(vm.runInContext("pctText(0.015)", ctx), "1,5");
+  assert.equal(vm.runInContext("pctText('-0.01')", ctx), "-1");
+});
+
+test("negative margin: allowed by the ASB range, shown with a clear warning", () => {
+  const { ctx, app } = load("#config");
+  const d = data("");
+  Object.assign(d.asb_edit["maker.ask_spread"], { in_file: -0.01, effective: "-0.01", min: -0.5, max: 1 });
+  show(ctx, d);
+  assert.match(app.innerHTML, /data-f="spread"[^>]*value="-1"/);
+  assert.match(app.innerHTML, /Entre -50 y 100 %: un valor negativo vende por debajo del precio de mercado/);
+  assert.match(app.innerHTML, /<div id="spwarn"><div class="notice"[^>]*>Margen negativo: vendes por debajo del precio de mercado/);
+  d.asb_edit["maker.ask_spread"].in_file = 0.02;
+  show(ctx, d);
+  assert.match(app.innerHTML, /<div id="spwarn"><\/div>/);
 });
 
 test("without the ASB keys or the RPC password there are no editors", () => {

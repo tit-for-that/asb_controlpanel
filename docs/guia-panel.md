@@ -15,7 +15,7 @@
 | **Logs** | Registro del atomic_xmr filtrable |
 | **Updates** | Avisa de versiones nuevas del atomic_xmr y da los pasos para actualizar (con verificación de firma) |
 | **Avisos** | Notificaciones en el móvil por **SimpleX** (cifradas de extremo a extremo) |
-| **Configuración** | Edición segura de una lista cerrada de parámetros del `config.toml` |
+| **Configuración** | Edición segura de una lista cerrada de parámetros del `config.toml`. La ayuda de cada parámetro sale en un globo al pasar el ratón por su nombre (o al enfocarlo con el teclado o tocarlo). El margen (`maker.ask_spread`), la propina y el depósito anti-spam se escriben en % (2 = 2 %); el panel guarda la fracción (0.02). El margen admite negativos hasta −50 % (vendes por debajo del mercado). `maker.developer_tip_address` cambia la dirección Monero que recibe la propina (vacío = la de los desarrolladores de eigenwallet, que se muestra con un botón para copiarla) |
 | **Panel** | Ajustes del propio panel: activar las retiradas de BTC y XMR, pedir o no la contraseña de entrada (la única: lo crítico pide volver a escribirla), cambiarla y **descargar un backup completo** y **restaurarlo subiéndolo** (o con `scripts/restaurar-backup.sh`) → [docs/panel.md](panel.md) |
 
 Diseño de seguridad:

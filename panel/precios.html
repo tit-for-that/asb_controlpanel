@@ -42,7 +42,21 @@ const fmtAge = (s) => s == null ? "—" : s < 90 ? `${s} s` : s < 5400 ? `${Math
 const fmtSats = (n) => n == null ? "—" : Number(n).toLocaleString("es-ES");
 const fmtDev = (v) => v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)} %`;
 const fmtEvery = (n) => n % 60 ? n + " s" : n % 3600 ? n / 60 + " min" : n / 3600 + " h";
-const fmtPct = (f) => f == null ? "—" : String(Number((Number(f) * 100).toPrecision(10))).replace(".", ",") + " %";
+// Fracción ⇄ porcentaje moviendo la coma dos cifras en el texto, sin pasar por coma flotante (0.015 ⇄ 1.5).
+function shiftDec(v, k) {
+  const s = String(v ?? "").trim(), e = s.match(/^([^eE]*)[eE]([-+]?\d+)$/);
+  if (e) return shiftDec(e[1], k + Number(e[2]));
+  const m = s.match(/^([-+]?)(\d*)(?:\.(\d*))?$/);
+  if (!m || !(m[2] || m[3])) return null;
+  let digits = (m[2] || "") + (m[3] || ""), point = (m[2] || "").length + k;
+  if (point < 0) { digits = "0".repeat(-point) + digits; point = 0; }
+  if (point > digits.length) digits += "0".repeat(point - digits.length);
+  const int = digits.slice(0, point).replace(/^0+/, "") || "0", frac = digits.slice(point).replace(/0+$/, "");
+  const out = int + (frac ? "." + frac : "");
+  return (m[1] === "-" && out !== "0" ? "-" : "") + out;
+}
+const pctText = (f) => f == null || f === "" ? "" : (shiftDec(f, 2) ?? "").replace(".", ",");
+const fmtPct = (f) => f == null ? "—" : pctText(f) + " %";
 const TABS = [["precios", "Precios"], ["config", "Configuración"]];
 const tabOf = () => { const h = (typeof location !== "undefined" ? location.hash : "").slice(1); return TABS.some(t => t[0] === h) ? h : "precios"; };
 const K = { spread: "maker.ask_spread", min: "maker.min_buy_btc", max: "maker.max_buy_btc", validity: "maker.price_ticker_validity_duration_secs" };
@@ -87,7 +101,7 @@ function priceCard() {
   let h = `<section class="card pcard"><h2>Precio del atomic_xmr</h2><div class="pgrid">
     <div><div class="lbl">Precio de mercado que usa</div><div class="big">${fmtSats(o.market_sats)} <span class="sub">sats/XMR</span></div>
       <div class="sub">${esc(o.market_btc)} BTC por XMR · ${esc(o.label)} · hace ${fmtAge(o.age)}</div></div>
-    <div><div class="lbl">Precio que ofrece${o.spread != null ? ` (+${fmtPct(o.spread)} de comisión)` : ""}</div>
+    <div><div class="lbl">Precio que ofrece${o.spread != null ? ` (${Number(o.spread) < 0 ? "" : "+"}${fmtPct(o.spread)} de comisión)` : ""}</div>
       <div class="big">${o.offer_sats != null ? fmtSats(o.offer_sats) + ' <span class="sub">sats/XMR</span>' : "—"}</div>
       <div class="sub">${o.offer_btc != null ? `${esc(o.offer_btc)} BTC por XMR · mercado × (1 + <code>ask_spread</code>)` : "sin <code>maker.ask_spread</code> en config.toml"}</div></div>
     <div><div class="lbl">Por swap (config.toml)</div><div class="big" style="font-size:18px">${o.min_btc != null ? esc(o.min_btc) : "—"} – ${o.max_btc != null ? esc(o.max_btc) : "—"} <span class="sub">BTC</span></div>
@@ -198,14 +212,18 @@ function asbCard(title, keys, inputs, help, extra = "") {
 const inp = (k, label, val, can, size = 8, title = "") =>
   `<label>${label}<input class="field" data-f="${k}" inputmode="decimal" size="${size}" value="${esc(val ?? "")}"${title ? ` title="${esc(title)}"` : ""}${can ? "" : " disabled"}></label>`;
 
+const spreadWarn = (f) => f != null && f !== "" && Number(f) < 0
+  ? '<div class="notice" style="margin-top:6px">Margen negativo: vendes por debajo del precio de mercado y pierdes con cada swap.</div>' : "";
 function viewConfig() {
   const v = D.validity_edit || {};
-  const spreadNow = cur("spread");
+  const spreadNow = cur("spread"), sp = ae("spread"), lo = sp.min ?? 0, hi = sp.max ?? 1;
+  const typed = F.spread != null ? pctToFraction(F.spread, lo, hi) : null;
   let html = restartNotice() + sourcesCard() + urlCard();
   html += asbCard("Comisión (ask_spread)", ["spread"],
-    (can) => inp("spread", "Porcentaje sobre el mercado", F.spread ?? (spreadNow == null ? "" : fmtPct(spreadNow).replace(" %", "")), can, 6, "Entre 0 y 100"),
+    (can) => inp("spread", "Porcentaje sobre el mercado", F.spread ?? pctText(spreadNow), can, 6, `Entre ${pctText(lo)} y ${pctText(hi)}`) + '<span class="sub">%</span>',
     `Ahora: <b>${fmtPct(spreadNow)}</b> (<code>maker.ask_spread = ${esc(spreadNow ?? "—")}</code>). El atomic_xmr pide por 1 XMR el precio de mercado × (1 + comisión).
-     Entre 0 y 100 % (el atomic_xmr acepta 0 a 1).`);
+     Escribe el porcentaje (2 = 2 %, 0,5 = medio por ciento); se guarda como fracción (2 % = 0.02). Entre ${pctText(lo)} y ${pctText(hi)} %${lo < 0 ? ": un valor negativo vende por debajo del precio de mercado" : ""}.
+     <div id="spwarn">${spreadWarn(F.spread != null ? typed : spreadNow)}</div>`);
   html += asbCard("Cantidad por swap", ["min", "max"],
     (can) => inp("min", "Mínima (BTC)", F.min ?? cur("min"), can, 10) + inp("max", "Máxima (BTC)", F.max ?? cur("max"), can, 10),
     `<code>maker.min_buy_btc</code> y <code>maker.max_buy_btc</code>: BTC con hasta 8 decimales, mayores que 0 y la mínima no más que la máxima.
@@ -250,6 +268,10 @@ document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.id === "purl") F.url = t.value;
   if (t.dataset.f) F[t.dataset.f] = t.value;
+  if (t.dataset.f === "spread" && $("#spwarn")) {
+    const sp = ae("spread");
+    $("#spwarn").innerHTML = spreadWarn(pctToFraction(t.value, sp.min ?? 0, sp.max ?? 1));
+  }
   if (t.dataset.iv) { F.iv = F.iv || {}; F.iv[t.dataset.iv] = { ...ivOf(t.dataset.iv), n: t.value }; const b = $("#save"); if (b && D.can_edit !== false) b.disabled = false; }
 });
 document.addEventListener("change", (e) => {
@@ -293,12 +315,13 @@ async function saveUrl(btn, clear) {
   } catch (err) { btn.disabled = false; $("#umsg").innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; }
 }
 
-// Del porcentaje escrito («2,5») a la fracción de ask_spread («0.025»), sin arrastrar errores de coma flotante.
-function pctToFraction(raw) {
-  const s = String(raw).trim().replace(",", ".").replace(/\s*%$/, "");
-  if (!/^\d+(\.\d{1,4})?$/.test(s)) return null;
-  const n = Number(s);
-  return n > 100 ? null : String(Number((n / 100).toPrecision(12)));
+// Del porcentaje escrito («2,5», «-1») a la fracción de ask_spread («0.025», «-0.01»), sin arrastrar errores de coma
+// flotante; null si no es un número con hasta 4 decimales o se sale de [lo, hi] (fracciones).
+function pctToFraction(raw, lo = 0, hi = 1) {
+  const s = String(raw ?? "").trim().replace(",", ".").replace(/\s*%$/, "").replace(/^\+/, "").replace(/^[−–]/, "-");
+  if (!/^-?\d+(\.\d{1,4})?$/.test(s)) return null;
+  const f = shiftDec(s, -2);
+  return f === null || Number(f) < lo || Number(f) > hi ? null : f;
 }
 const BTC_RE = /^\d+(\.\d{1,8})?$/;
 
@@ -306,8 +329,9 @@ async function saveAsb(btn, id, toDefault = false) {
   const msg = $("#m-" + id), bad = (t) => { msg.innerHTML = `<span class="msg-bad">${esc(t)}</span>`; };
   const changes = {};
   if (id === "spread") {
-    const f = pctToFraction(F.spread ?? fmtPct(cur("spread")).replace(" %", ""));
-    if (f == null) return bad("Pon un porcentaje entre 0 y 100 (hasta 4 decimales).");
+    const { min: lo = 0, max: hi = 1 } = ae("spread");
+    const f = pctToFraction(F.spread ?? pctText(cur("spread")), lo ?? 0, hi ?? 1);
+    if (f == null) return bad(`Pon un porcentaje entre ${pctText(lo ?? 0)} y ${pctText(hi ?? 1)} (hasta 4 decimales).`);
     changes[K.spread] = f;
   } else if (id === "min") {
     const mn = String(F.min ?? cur("min") ?? "").trim().replace(",", "."), mx = String(F.max ?? cur("max") ?? "").trim().replace(",", ".");

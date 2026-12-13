@@ -114,7 +114,8 @@ test("each list entry is one line: short label, the value (ellipsis) and a trash
   const ex = h.slice(h.indexOf('data-list="network.external_addresses"'));
   assert.match(ex.slice(0, 1500), /Lista vacía/);
   assert.doesNotMatch(ex.slice(0, ex.indexOf("</div></div>") + 12), /data-reset/);
-  assert.match(h, /tr class="editable"><td class="key"><div class="kname">rendezvous_point<\/div><div class="kdesc" title="[^"]+">[^<]+<\/div><\/td><td class="value">/);
+  // el nombre lleva la descripción en un globo (no debajo), enfocable con el teclado
+  assert.match(h, /tr class="editable"><td class="key"><div class="kname has-tip" tabindex="0" aria-describedby="tip-network-rendezvous-point"><span class="kn">rendezvous_point<\/span><span class="tipi" aria-hidden="true">ⓘ<\/span><span class="tip" role="tooltip" id="tip-network-rendezvous-point">[^<]+<\/span><\/div><\/td><td class="value">/);
   assert.doesNotMatch(h, /<td class="desc">/);
 });
 
@@ -194,4 +195,160 @@ test("«↺ por defecto» still removes the key, and «deshacer» brings the lis
   t.run("onClick({ target: { id: '', dataset: { undo: 'network.rendezvous_point' }, closest: () => null } })");
   assert.equal(t.run('"network.rendezvous_point" in changes'), false);
   assert.equal((t.app.innerHTML.match(/data-ldel="network.rendezvous_point"/g) || []).length, 3);
+});
+
+
+// ---- descripciones en globo, porcentajes y dirección de la propina (v1.0.48)
+const TIP_MAIN = "4A1tNBcsxhQA7NkswREXTD1QGz8mRyA7fGnCzPyTwqzKdDFMNje7iHUbGhCetfVUZa1PTuZCoPKj8gnJuRrFYJ2R2CEzqbJ";
+const TIP_STAGE = "54ZYC5tgGRoKMJDLviAcJF2aHittSZGGkFZE6wCLkuAdUyHaaiQrjTxeSyfvxycn3yiexL4YNqdUmHuaReAk6JD4DQssQcF";
+const MDATA = {
+  file: "/x/config.toml", modified: "hoy", can_edit: true, market: {},
+  config: { maker: { ask_spread: 0.015, developer_tip: 0.01 } },
+  effective: { maker: { ask_spread: 0.015, developer_tip: 0.01, developer_tip_address: null, min_buy_btc: 0.001, max_buy_btc: 0.1,
+    refund_policy: { anti_spam_deposit_ratio: 0 } } },
+  editable: { "maker.ask_spread": ["float", -0.5, 1], "maker.developer_tip": ["float", 0, 0.2],
+    "maker.developer_tip_address": ["xmraddr", null, null], "maker.refund_policy.anti_spam_deposit_ratio": ["float", 0, 0.2],
+    "maker.min_buy_btc": ["float", 0.0001, 100] },
+  developer_tip_default: { network: "mainnet", address: TIP_MAIN },
+};
+function maker(data = MDATA, edit = true) {
+  const t = load(edit ? "#editar" : "");
+  t.ctx.DATA_ = JSON.parse(JSON.stringify(data));
+  vm.runInContext(`DATA = DATA_; editing = ${edit}; render(DATA)`, t.ctx);
+  const run = (code) => vm.runInContext(code, t.ctx);
+  const box = { textContent: "" };
+  const type = (key, value, extra) => {
+    const cls = new Set();
+    const el = { dataset: { key, ...extra }, value, type: "text", classList: { toggle: (c, on) => on ? cls.add(c) : cls.delete(c), remove() {} },
+                 closest: (s) => s === "td" ? { querySelector: () => box } : null };
+    t.ctx.EV_ = { target: el };
+    run("onInput(EV_)");
+    return { cls, box };
+  };
+  return { ...t, run, type };
+}
+
+test("percent helpers convert without float noise, in both directions", () => {
+  const { run } = maker();
+  const cases = [["0.015", "1.5"], ["0.02", "2"], ["-0.01", "-1"], ["0.005", "0.5"], ["0", "0"], ["1", "100"], ["-0.5", "-50"],
+    ["0.1", "10"], ["0.0001", "0.01"], ["0.07", "7"], ["0.29", "29"], ["1e-7", "0.00001"]];
+  for (const [f, p] of cases) {
+    assert.equal(run(`fracToPct(${JSON.stringify(f)})`), p, f);
+    if (f !== "1e-7") assert.equal(run(`pctToFrac(${JSON.stringify(p)})`), f, p);
+  }
+  assert.equal(run("fracToPct(0.015)"), "1.5");  // un número de JSON, tal cual
+  assert.equal(run("fracToPct(0.07)"), "7");
+  for (const [p, f] of [["1,5", "0.015"], ["2 %", "0.02"], ["+3", "0.03"], ["−1", "-0.01"], [".5", "0.005"], ["-0", "0"]])
+    assert.equal(run(`pctToFrac(${JSON.stringify(p)})`), f, p);
+  for (const bad of ["", "abc", "1.2.3", "--1", "1e5", "2%%"]) assert.equal(run(`pctToFrac(${JSON.stringify(bad)})`), null, bad);
+});
+
+test("ask_spread and developer_tip are edited as percentages and saved as exact fractions", () => {
+  const t = maker();
+  const h = t.app.innerHTML;
+  assert.match(h, /<span class="pctin"><input class="edit" data-key="maker.ask_spread" data-pct="1" value="1,5" inputmode="decimal"/);
+  assert.match(h, /data-key="maker.developer_tip" data-pct="1" value="1"/);
+  assert.match(h, /data-key="maker.refund_policy.anti_spam_deposit_ratio" data-pct="1" value="0"/);
+  assert.match(h, /<span class="pctsuf">%<\/span>/);
+  assert.match(h, /-50 a 100 %/);
+  t.type("maker.ask_spread", "2,5", { pct: "1" });
+  assert.equal(t.run('changes["maker.ask_spread"]'), "0.025");
+  t.type("maker.ask_spread", "1.5", { pct: "1" });  // vuelve a lo que había: sin cambio
+  assert.equal(t.run('"maker.ask_spread" in changes'), false);
+  t.type("maker.ask_spread", "-1", { pct: "1" });
+  assert.equal(t.run('changes["maker.ask_spread"]'), "-0.01");
+  assert.match(t.run("warnings().join()"), /vendes por debajo del precio de mercado/);
+  t.type("maker.developer_tip", "0,5", { pct: "1" });
+  assert.equal(t.run('changes["maker.developer_tip"]'), "0.005");
+  t.run("renderBar()");
+});
+
+test("out-of-range or malformed percentages show an error next to the field and block saving", () => {
+  const t = maker();
+  const bar = { innerHTML: "" };
+  t.ctx.document.querySelector = (s) => (s === "#app" ? t.app : s === "#savebar" ? bar : null);
+  for (const [key, v, msg] of [["maker.ask_spread", "-51", /entre -50 % y 100 %/], ["maker.developer_tip", "-1", /entre 0 % y 20 %/],
+    ["maker.developer_tip", "21", /entre 0 % y 20 %/], ["maker.ask_spread", "dos", /Escribe un porcentaje/],
+    ["maker.ask_spread", "1,23456", /4 decimales/]]) {
+    const { cls, box } = t.type(key, v, { pct: "1" });
+    assert.match(box.textContent, msg, v);
+    assert.ok(cls.has("bad"), v);
+    assert.equal(t.run(`${JSON.stringify(key)} in changes`), false, v);
+    assert.match(bar.innerHTML, /id="save" disabled/);
+    assert.match(bar.innerHTML, /Corrige los campos marcados en rojo/);
+    t.type(key, key === "maker.ask_spread" ? "1,5" : "1", { pct: "1" });
+  }
+  t.type("maker.developer_tip", "2", { pct: "1" });
+  assert.match(bar.innerHTML, /id="save" >Guardar/);
+});
+
+test("an ASB older than v1.0.48 keeps the margin between 0 and 100 %", () => {
+  const old = JSON.parse(JSON.stringify(MDATA));
+  old.editable["maker.ask_spread"] = ["float", 0, 1];
+  const t = maker(old);
+  const { box } = t.type("maker.ask_spread", "-1", { pct: "1" });
+  assert.match(box.textContent, /entre 0 % y 100 %/);
+});
+
+test("developer_tip_address: editable text field, default address shown read-only with a copy button", () => {
+  const t = maker();
+  const h = t.app.innerHTML;
+  assert.match(h, /data-key="maker.developer_tip_address" data-xmr="1" value=""\s+placeholder="vacío = la de los desarrolladores de eigenwallet"/);
+  assert.ok(h.includes(`<div class="tipdef">Por defecto (mainnet): <code>${TIP_MAIN}</code><button type="button" class="mini" data-copy="${TIP_MAIN}">Copiar</button></div>`));
+  assert.match(h, /Dirección Monero que recibe la propina\. Vacío = la de los desarrolladores de eigenwallet/);
+  const sub = "8" + TIP_MAIN.slice(1);
+  t.type("maker.developer_tip_address", sub, { xmr: "1" });
+  assert.equal(t.run('changes["maker.developer_tip_address"]'), sub);
+  for (const [v, msg] of [[TIP_STAGE, /En mainnet la dirección empieza por 4/], [TIP_MAIN.slice(0, 94), /95 caracteres/],
+    [TIP_MAIN + "x".repeat(11), /integradas no valen/], ["4" + "0".repeat(94), /caracteres que no son/]]) {
+    const { box } = t.type("maker.developer_tip_address", v, { xmr: "1" });
+    assert.match(box.textContent, msg, v);
+    assert.equal(t.run('"maker.developer_tip_address" in changes'), false);
+  }
+  t.type("maker.developer_tip_address", "", { xmr: "1" });  // no está en el archivo: vacío = nada que cambiar
+  assert.equal(t.run('"maker.developer_tip_address" in changes'), false);
+  assert.equal(t.run('fieldErr["maker.developer_tip_address"]'), "");
+});
+
+test("stagenet: the default shown and the accepted prefixes follow the network", () => {
+  const sd = JSON.parse(JSON.stringify(MDATA));
+  sd.developer_tip_default = { network: "stagenet", address: TIP_STAGE };
+  sd.config.maker.developer_tip_address = "7" + TIP_STAGE.slice(1);
+  sd.effective.maker.developer_tip_address = "7" + TIP_STAGE.slice(1);
+  const t = maker(sd);
+  assert.ok(t.app.innerHTML.includes(`Por defecto (stagenet): <code>${TIP_STAGE}</code>`));
+  const { box } = t.type("maker.developer_tip_address", TIP_MAIN, { xmr: "1" });
+  assert.match(box.textContent, /En stagenet la dirección empieza por 5/);
+  t.type("maker.developer_tip_address", "", { xmr: "1" });  // está en el archivo: vacío = quitarla
+  assert.equal(t.run('changes["maker.developer_tip_address"]'), null);
+});
+
+test("read-only view: percentages as %, the unset tip address shows the default, descriptions in tooltips", () => {
+  const t = maker(MDATA, false);
+  const h = t.app.innerHTML;
+  assert.match(h, /1,5 % <span class="sub">\(0\.015\)<\/span>/);
+  assert.match(h, /<span class="nullv">la de los desarrolladores<\/span><div class="tipdef">Por defecto \(mainnet\)/);
+  assert.doesNotMatch(h, /class="kdesc"/);
+  assert.match(h, /<div class="kname has-tip" tabindex="0" aria-describedby="tip-maker-developer-tip-address"><span class="kn">developer_tip_address<\/span><span class="tipi" aria-hidden="true">ⓘ<\/span> <span class="tag def"[^>]*>por defecto<\/span><span class="tip" role="tooltip" id="tip-maker-developer-tip-address">Dirección Monero que recibe la propina\./);
+  // la descripción completa, sin recortar
+  const full = t.run('DESC["maker.ask_spread"]');
+  assert.ok(h.includes(`id="tip-maker-ask-spread">${full.replace(/&/g, "&amp;")}</span>`));
+  assert.match(full, /negativos hasta −50 %/);
+});
+
+test("tooltips open and close by tapping the name (touch), and the CSS shows them on hover and keyboard focus", () => {
+  const t = maker(MDATA, false);
+  const cls = new Set();
+  let blurred = 0;
+  const kt = { classList: { contains: (c) => cls.has(c), add: (c) => cls.add(c), remove: (c) => cls.delete(c) }, blur: () => blurred++ };
+  t.ctx.document.querySelectorAll = () => [];
+  t.ctx.EV_ = { target: { id: "", dataset: {}, closest: (s) => (s === ".has-tip" ? kt : null) } };
+  t.run("onClick(EV_)");
+  assert.ok(cls.has("open"));
+  t.run("onClick(EV_)");
+  assert.ok(!cls.has("open"));
+  assert.equal(blurred, 1);
+  assert.match(html, /\.kv \.kname\.has-tip:hover \.tip, \.kv \.kname\.has-tip:focus \.tip, \.kv \.kname\.has-tip:focus-within \.tip, \.kv \.kname\.has-tip\.open \.tip \{ display: block; \}/);
+  assert.doesNotMatch(html, /line-clamp/);
+  assert.match(html, /\.scroll\.kvwrap \{ overflow: visible; \}/);
 });

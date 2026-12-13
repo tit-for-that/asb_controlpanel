@@ -148,6 +148,7 @@ El binario incluido es el `asb` 5.1.0 de eigenwallet con cambios propios (sigue 
 | v1.0.45 | La cartera Monero de atomic_xmr no se queda parada (vigilante y RPC de refresco); botón **Reescanear cartera del atomic_xmr**. |
 | v1.0.46 | Botón **Reiniciar** junto a **Detener** en Estado. |
 | v1.0.47 | Sin prueba de reserva mientras todo el XMR está bloqueado. Rendezvous con sus direcciones .onion. Bot de SimpleX como programa de Supervisor, instalable desde el panel. |
+| v1.0.48 | Dirección de la propina configurable (`maker.developer_tip_address`; vacío = la de los desarrolladores de eigenwallet). Margen, propina y depósito anti-spam se escriben en %. Margen negativo hasta −50 % (vender por debajo del mercado). En Configuración, la ayuda de cada parámetro sale en un globo al pasar por su nombre. |
 
 ## Documentación
 

@@ -903,6 +903,8 @@ def config_data():
     out["editable"] = {k: list(v) for k, v in edit_specs(eff, cur).items()}
     out["readonly"] = sorted(READONLY)
     out["pending_restart"] = config_pending_restart()
+    net = xmr_network()
+    out["developer_tip_default"] = {"network": net, "address": DEFAULT_DEVELOPER_TIP_ADDRESS.get(net)}
     conf = PRECIOS.url_conf()
     out["coingecko_feed"] = {**PRECIOS.feed_status(), "web": bool(conf["url"])}
     fe, flat_eff = out["coingecko_feed"], flatten(eff)
@@ -1383,8 +1385,9 @@ SCHEMA = {
     "tor.wormhole_swap_freshness_hours": ("int", 1, 87600),
     "maker.min_buy_btc": ("float", 0.0001, 100),
     "maker.max_buy_btc": ("float", 0.0001, 100),
-    "maker.ask_spread": ("float", 0, 1),
+    "maker.ask_spread": ("float", -0.5, 1),
     "maker.developer_tip": ("float", 0, 0.2),
+    "maker.developer_tip_address": ("xmraddr", None, None),
     "maker.btc_swap_fee_rate_multiplier": ("float", 1, 3),
     "maker.btc_swap_fee_rate_floor_sat_per_vb": ("float", 1, 3),
     "maker.btc_redeem_base_fee_multiplier": ("decstr", 1, 10),
@@ -1395,6 +1398,22 @@ SCHEMA = {
     "maker.hermes_min_swap_amount": ("float", 0, 100),
     "maker.refund_policy.anti_spam_deposit_ratio": ("float", 0, 0.2),
 }
+
+
+# Dirección que recibe la propina si maker.developer_tip_address no está puesta (swap-env/src/defaults.rs).
+DEFAULT_DEVELOPER_TIP_ADDRESS = {
+    "mainnet": "4A1tNBcsxhQA7NkswREXTD1QGz8mRyA7fGnCzPyTwqzKdDFMNje7iHUbGhCetfVUZa1PTuZCoPKj8gnJuRrFYJ2R2CEzqbJ",
+    "stagenet": "54ZYC5tgGRoKMJDLviAcJF2aHittSZGGkFZE6wCLkuAdUyHaaiQrjTxeSyfvxycn3yiexL4YNqdUmHuaReAk6JD4DQssQcF",
+}
+# Margen mínimo (maker.ask_spread) que acepta el atomic_xmr desde v1.0.48: −50 %. Los anteriores no podían cotizar
+# con un margen negativo, así que con ellos el mínimo sigue siendo 0.
+MIN_ASK_SPREAD = -0.5
+
+
+def asb_has_tip_address(eff):
+    """True si el atomic_xmr instalado conoce maker.developer_tip_address (v1.0.48 o posterior): `asb config` la
+    lista (a null si no está puesta). Con él llegan también los márgenes negativos."""
+    return "maker.developer_tip_address" in flatten(eff)
 
 
 def flatten(obj, prefix=""):
@@ -1415,7 +1434,9 @@ def edit_specs(eff, cur):
     for k, v in vals.items():
         if k in READONLY or OBSOLETE_KEY.match(k):
             continue
-        if k in SCHEMA:
+        if k == "maker.ask_spread" and not asb_has_tip_address(eff):
+            specs[k] = ("float", 0, 1)  # atomic_xmr anterior a v1.0.48: un margen negativo le impide cotizar
+        elif k in SCHEMA:
             specs[k] = SCHEMA[k]
         elif SECRET_KEY.search(k) and not k.endswith(("_url", "_urls")):
             specs[k] = ("secret", None, None)
@@ -1481,8 +1502,26 @@ def btc_8_decimals(v):
     return d.is_finite() and d == d.quantize(Decimal("0.00000001"))
 
 
+def validate_tip_address(value, network):
+    """maker.developer_tip_address: vacío = None (la de los desarrolladores); si no, una dirección Monero normal o
+    subdirección de la red del atomic_xmr (como swap_env::config::developer_tip_address; integradas no)."""
+    v = value.strip() if isinstance(value, str) else None
+    if v is None:
+        raise EditError("maker.developer_tip_address: tiene que ser texto")
+    if not v:
+        return None
+    if len(v) == 106:
+        raise EditError("maker.developer_tip_address: las direcciones integradas no valen; usa una dirección normal o una subdirección")
+    try:
+        return RT.validate_xmr(v, network)
+    except RT.WithdrawError as e:
+        raise EditError(f"maker.developer_tip_address: {e}") from None
+
+
 def coerce(key, value, spec):
     kind, lo, hi = spec
+    if kind == "xmraddr":
+        return validate_tip_address(value, xmr_network())
     if kind in ("urls", "maddrs", "list"):
         if isinstance(value, str):
             value = [x.strip() for x in re.split(r"[\n,]", value) if x.strip()]
@@ -1923,7 +1962,7 @@ def offer_data(d, flat, pending):
     ASB), las cantidades por swap de config.toml y, si el RPC responde, la cotización en vivo y en qué difiere."""
     ch = next((r for r in d.get("sources") or [] if r.get("chosen")), None)
     spread = _dec(flat.get("maker.ask_spread"))
-    if spread is not None and not 0 <= spread <= 1:
+    if spread is not None and not MIN_ASK_SPREAD <= spread <= 1:
         spread = None
     out = {"market_sats": ch["sats_per_xmr"] if ch else None, "market_btc": ch["btc_per_xmr"] if ch else None,
            "label": ch["label"] if ch else None, "age": ch["age"] if ch else None,

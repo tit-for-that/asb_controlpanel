@@ -7,13 +7,31 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
-  /* Dos columnas: a la izquierda el nombre del parámetro con su descripción debajo; a la derecha el valor, con todo el ancho que queda */
+  /* Dos columnas: a la izquierda el nombre del parámetro (su descripción sale en un globo al pasar el ratón, al
+     enfocarlo con el teclado o al tocarlo); a la derecha el valor, con todo el ancho que queda */
   table.kv { width: 100%; table-layout: fixed; }
   .kv td { vertical-align: top; }
-  .kv td.key { width: 300px; color: var(--text); }
+  .kv td.key { width: 280px; color: var(--text); }
+  .scroll.kvwrap { overflow: visible; }  /* la tabla no se desborda (table-layout: fixed) y así el globo no se recorta */
   .kv .kname { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
-  .kv .kdesc { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.45; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-               display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  .kv .kname.has-tip { position: relative; display: inline-block; max-width: 100%; cursor: help; border-radius: 3px; }
+  .kv .kname.has-tip .kn { text-decoration: underline dotted color-mix(in srgb, var(--muted) 75%, transparent); text-underline-offset: 3px; }
+  .kv .kname.has-tip:focus { outline: none; }
+  .kv .kname.has-tip:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
+  .kv .tipi { margin-left: 4px; color: var(--muted); font: 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .kv .tip { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; width: max-content; max-width: min(440px, 82vw);
+             padding: 8px 11px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--text);
+             box-shadow: 0 8px 24px rgba(0,0,0,.35); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+             white-space: normal; overflow-wrap: break-word; cursor: auto; }
+  .kv .kname.has-tip:hover .tip, .kv .kname.has-tip:focus .tip, .kv .kname.has-tip:focus-within .tip, .kv .kname.has-tip.open .tip { display: block; }
+  /* Porcentajes (margen, propina, depósito): se escribe 2 para un 2 % y el panel guarda 0.02 */
+  .pctin { display: inline-flex; align-items: center; gap: 4px; }
+  .pctin input.edit { width: 90px; text-align: right; }
+  .pctsuf { color: var(--muted); }
+  input.edit.bad { border-color: var(--bad); }
+  .perr:empty { display: none; }
+  .tipdef { margin-top: 6px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .tipdef code { color: var(--text); }
   .kv td.value { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
   .bool-true { color: var(--ok); } .bool-false { color: var(--muted); }
   .hidden { color: var(--warn); }
@@ -66,7 +84,7 @@
   .tag.def { color: var(--muted); border-color: var(--line); font-weight: 500; }
   .nullv { color: var(--muted); font-style: italic; }
   button.mini { font-size: 11px; font-weight: 500; padding: 2px 7px; margin-left: 6px; }
-  tr.editable .kname::after { content: " ✎"; color: var(--accent); }
+  tr.editable .kname .kn::after { content: " ✎"; color: var(--accent); }
   .savebar { position: sticky; bottom: 0; z-index: 5; grid-column: 1 / -1; background: var(--card); border: 1px solid var(--accent);
              border-radius: 10px; padding: 12px 16px; box-shadow: 0 -6px 24px rgba(0,0,0,.35); }
   .msg-ok { color: var(--ok); } .msg-bad { color: var(--bad); }
@@ -109,6 +127,54 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 const num = (s) => { const m = String(s ?? "").match(/[\d.]+/); return m ? parseFloat(m[0]) : NaN; };
 const pct = (x, d = 2) => isFinite(x) ? (x * 100).toFixed(d).replace(/\.?0+$/, "") + " %" : "—";
 
+// Fracción ⇄ porcentaje moviendo la coma dos cifras en el texto, sin pasar por coma flotante (0.015 ⇄ 1.5).
+function shiftDec(v, k) {
+  const s = String(v ?? "").trim(), e = s.match(/^([^eE]*)[eE]([-+]?\d+)$/);
+  if (e) return shiftDec(e[1], k + Number(e[2]));
+  const m = s.match(/^([-+]?)(\d*)(?:\.(\d*))?$/);
+  if (!m || !(m[2] || m[3])) return null;
+  let digits = (m[2] || "") + (m[3] || ""), point = (m[2] || "").length + k;
+  if (point < 0) { digits = "0".repeat(-point) + digits; point = 0; }
+  if (point > digits.length) digits += "0".repeat(point - digits.length);
+  const int = digits.slice(0, point).replace(/^0+/, "") || "0", frac = digits.slice(point).replace(/0+$/, "");
+  const out = int + (frac ? "." + frac : "");
+  return (m[1] === "-" && out !== "0" ? "-" : "") + out;
+}
+const fracToPct = (f) => f === null || f === undefined || f === "" ? "" : (shiftDec(f, 2) ?? "");
+// «1,5», «-1», «0.5 %» → "0.015", "-0.01", "0.005"; null si no es un número.
+function pctToFrac(raw) {
+  const s = String(raw ?? "").trim().replace(",", ".").replace(/\s*%$/, "").replace(/^\+/, "").replace(/^[−–]/, "-");
+  return /^-?(\d+(\.\d*)?|\.\d+)$/.test(s) ? shiftDec(s, -2) : null;
+}
+const pctShow = (f) => fracToPct(f).replace(".", ",");
+// Claves que son una fracción y se editan como porcentaje.
+const PCT = new Set(["maker.ask_spread", "maker.developer_tip", "maker.refund_policy.anti_spam_deposit_ratio"]);
+const TIP_ADDR = "maker.developer_tip_address";
+function pctCheck(text, lo, hi) {
+  const f = pctToFrac(text);
+  if (f === null) return [null, "Escribe un porcentaje: 2, 0,5, -1…"];
+  if (/\.\d{5,}$/.test(fracToPct(f))) return [null, "Como mucho 4 decimales en el porcentaje."];
+  if ((lo !== null && lo !== undefined && Number(f) < lo) || (hi !== null && hi !== undefined && Number(f) > hi))
+    return [null, `Tiene que estar entre ${pctShow(lo)} % y ${pctShow(hi)} %.`];
+  return [f, ""];
+}
+// Comprobación rápida de la dirección de la propina (la suma de verificación la mira el panel al guardar).
+function xmrAddrCheck(v, net) {
+  if (!v) return "";
+  if (v.length === 106) return "Las direcciones integradas no valen: usa una dirección normal o una subdirección.";
+  if (v.length !== 95) return `Una dirección Monero tiene 95 caracteres (esta tiene ${v.length}).`;
+  if (!/^[1-9A-HJ-NP-Za-km-z]+$/.test(v)) return "Tiene caracteres que no son de una dirección Monero.";
+  if (net === "stagenet" ? !"57".includes(v[0]) : !"48".includes(v[0]))
+    return net === "stagenet" ? "En stagenet la dirección empieza por 5 (normal) o 7 (subdirección)."
+      : "En mainnet la dirección empieza por 4 (normal) u 8 (subdirección).";
+  return "";
+}
+function tipDefault() {
+  const d = (DATA && DATA.developer_tip_default) || {};
+  if (!d.address) return "";
+  return `<div class="tipdef">Por defecto (${esc(d.network)}): <code>${esc(d.address)}</code><button type="button" class="mini" data-copy="${esc(d.address)}">Copiar</button></div>`;
+}
+
 const SECTIONS = {
   data: "Datos", network: "Red P2P", bitcoin: "Bitcoin", monero: "Monero",
   tor: "Tor", maker: "Maker (precios y límites)", "maker.refund_policy": "Política de reembolso",
@@ -145,13 +211,14 @@ const DESC = {
   "maker.hermes_min_swap_amount": "Swap mínimo para usar Hermes.",
   "maker.min_buy_btc": "Cantidad mínima de BTC por swap.",
   "maker.max_buy_btc": "Cantidad máxima de BTC por swap.",
-  "maker.ask_spread": "Margen sobre el precio de mercado (0.02 = 2 %).",
+  "maker.ask_spread": "Margen sobre el precio de mercado, en %: 2 = pides un 2 % más que el mercado. Admite negativos hasta −50 % (vendes por debajo del precio de mercado). En config.toml se guarda como fracción (2 % = 0.02).",
   "maker.price_ticker_validity_duration_secs": "Antigüedad máxima del precio, en segundos (por defecto 3600 = 1 h). Si la última muestra es más vieja, el atomic_xmr deja de cotizar hasta tener otra. El precio lo publica el panel con las fuentes de Estado → Precios, donde también se puede cambiar este valor.",
   "maker.btc_swap_fee_rate_multiplier": "Multiplicador sobre la comisión estimada en las transacciones BTC del swap.",
   "maker.btc_swap_fee_rate_floor_sat_per_vb": "Comisión mínima, en sat/vB, que se propone para las transacciones BTC del swap (se aplica después del multiplicador). Entre 1 y 3; por defecto 3. Si tu Electrum estima muy por debajo del mercado, los clientes rechazan comisiones por debajo de ¼ de lo que estiman ellos; hasta 3 sat/vB lo acepta cualquier cliente.",
   "maker.btc_redeem_base_fee_multiplier": "Multiplicador de la comisión al cobrar (redeem) el BTC.",
-  "maker.developer_tip": "Propina a los desarrolladores (fracción, 0.01 = 1 %).",
-  "maker.refund_policy.anti_spam_deposit_ratio": "Fracción del BTC que se retiene como depósito anti-spam si el cliente reembolsa (0 = nada).",
+  "maker.developer_tip": "Propina a los desarrolladores, en % de cada swap (de 0 a 20 %; 1 = 1 %). Se paga en XMR dentro de la transacción de bloqueo. En config.toml se guarda como fracción (1 % = 0.01).",
+  "maker.developer_tip_address": "Dirección Monero que recibe la propina. Vacío = la de los desarrolladores de eigenwallet. Tiene que ser de la misma red que el atomic_xmr (normal o subdirección; las integradas no valen). Se aplica al reiniciar el atomic_xmr.",
+  "maker.refund_policy.anti_spam_deposit_ratio": "Parte del BTC, en %, que se retiene como depósito anti-spam si el cliente reembolsa (0 = nada; hasta 20 %). En config.toml se guarda como fracción (1 % = 0.01).",
 };
 
 function fmt(v) {
@@ -164,6 +231,7 @@ function fmt(v) {
 
 // ---- estado de edición
 let DATA = null, editing = false, changes = {}, lastSaved = null;
+let fieldDraft = {}, fieldErr = {};  // lo escrito en los campos de % y de dirección, y su error (bloquea Guardar)
 
 const LISTS = ["urls", "maddrs", "list"], HIDDEN = ["secret", "nodeurl"];
 const inFile = (full) => { let o = DATA.config; for (const p of full.split(".")) o = o?.[p]; return o !== undefined; };
@@ -179,6 +247,19 @@ function editor(full, v) {
   if (kind === "bool")
     return `<label class="${cls.trim()}" style="padding:2px 4px"><input type="checkbox" data-key="${esc(full)}" ${cur ? "checked" : ""}> ${cur ? "sí" : "no"}</label>${reset}`;
   if (LISTS.includes(kind)) return listEditor(full, reset);
+  const err = fieldErr[full] || "", perr = `<div class="perr lerr" role="alert">${esc(err)}</div>`;
+  if (PCT.has(full)) {
+    const shown = full in fieldDraft ? fieldDraft[full] : pctShow(cur);
+    const hint = spec[1] !== null && spec[1] !== undefined ? `${pctShow(spec[1])} a ${pctShow(spec[2] ?? "")} %` : "";
+    return `<span class="pctin"><input class="edit${cls}${err ? " bad" : ""}" data-key="${esc(full)}" data-pct="1" value="${esc(shown)}" inputmode="decimal"
+      aria-label="${esc(full)} en %"${hint ? ` title="Rango: ${esc(hint)}"` : ""}><span class="pctsuf">%</span></span>
+      ${hint ? `<span class="sub">${esc(hint)}</span>` : ""}${reset}${perr}`;
+  }
+  if (kind === "xmraddr") {
+    const shown = full in fieldDraft ? fieldDraft[full] : (cur ?? "");
+    return `<input class="edit wide${cls}${err ? " bad" : ""}" data-key="${esc(full)}" data-xmr="1" value="${esc(shown)}"
+      placeholder="vacío = la de los desarrolladores de eigenwallet" spellcheck="false" autocomplete="off" autocapitalize="off">${reset}${perr}${tipDefault()}`;
+  }
   if (HIDDEN.includes(kind)) {
     const now = v === null || v === undefined ? "sin valor" : (v === "*** oculto ***" ? "oculto" : v);
     return `<input class="edit wide${cls}" data-key="${esc(full)}" value="${has ? esc(cur) : ""}" placeholder="actual: ${esc(now)} · escribe uno nuevo para cambiarlo" autocomplete="off" spellcheck="false">${reset}`;
@@ -314,15 +395,25 @@ function kvTable(prefix, obj) {
   const OBSOLETE = /^(?:maker\.price_ticker_(?!validity_duration_secs$)|maker\.get_price_url$|maker\.time_interval_price$|bitcoin\.use_mempool_space_fee_estimation$)/;
   const rows = Object.entries(obj).filter(([k, v]) => !(v && typeof v === "object" && !Array.isArray(v)) && !OBSOLETE.test(prefix + "." + k));
   if (!rows.length) return "";
-  return `<div class="scroll"><table class="kv"><tbody>${rows.map(([k, v]) => {
+  return `<div class="scroll kvwrap"><table class="kv"><tbody>${rows.map(([k, v]) => {
     const full = prefix + "." + k;
     const ed = editing && DATA.editable[full];
     const def = DATA.effective && !inFile(full) ? ' <span class="tag def" title="No está en config.toml: es el valor por defecto del atomic_xmr">por defecto</span>' : "";
     const ro = editing && (DATA.readonly || []).includes(full) ? " (no se cambia desde el panel: cambiarlo deja al atomic_xmr sin sus wallets)" : "";
-    const desc = (DESC[full] || "") + ro;
-    const dsc = desc ? `<div class="kdesc" title="${esc(desc)}">${esc(desc)}</div>` : "";
-    return `<tr class="${ed ? "editable" : ""}"><td class="key"><div class="kname">${esc(k)}${def}</div>${dsc}</td><td class="value">${ed ? editor(full, v) : fmt(v)}</td></tr>`;
+    const desc = (DESC[full] || "") + ro, tid = "tip-" + full.replace(/[^a-z0-9]/gi, "-");
+    const name = desc
+      ? `<div class="kname has-tip" tabindex="0" aria-describedby="${tid}"><span class="kn">${esc(k)}</span><span class="tipi" aria-hidden="true">ⓘ</span>${def}<span class="tip" role="tooltip" id="${tid}">${esc(desc)}</span></div>`
+      : `<div class="kname"><span class="kn">${esc(k)}</span>${def}</div>`;
+    return `<tr class="${ed ? "editable" : ""}"><td class="key">${name}</td><td class="value">${ed ? editor(full, v) : show(full, v)}</td></tr>`;
   }).join("")}</tbody></table></div>`;
+}
+
+// Valor en modo lectura: los porcentajes como %, y la dirección de la propina sin poner, con la de por defecto.
+function show(full, v) {
+  if (PCT.has(full) && v !== null && v !== undefined && fracToPct(v) !== "")
+    return `${esc(pctShow(v))} % <span class="sub">(${esc(v)})</span>`;
+  if (full === TIP_ADDR && (v === null || v === undefined || v === "")) return '<span class="nullv">la de los desarrolladores</span>' + tipDefault();
+  return fmt(v);
 }
 
 // Lo que usa de verdad el atomic_xmr: config.toml más sus valores por defecto.
@@ -350,6 +441,29 @@ function onInput(e) {
   const kind = DATA.editable[key][0];
   let v = el.type === "checkbox" ? el.checked : el.value.trim();
   const o = original(key);
+  if (el.dataset.pct || el.dataset.xmr) {
+    fieldDraft[key] = el.value;
+    let err;
+    if (el.dataset.pct) {
+      const [f, e] = pctCheck(el.value, DATA.editable[key][1], DATA.editable[key][2]);
+      err = e;
+      if (!err) { if (f === pctToFrac(fracToPct(o))) delete changes[key]; else changes[key] = f; }
+    } else {
+      err = xmrAddrCheck(v, (DATA.developer_tip_default || {}).network);
+      if (!err) {
+        if (v === String(o ?? "")) delete changes[key];
+        else changes[key] = v === "" ? (inFile(key) ? null : undefined) : v;
+        if (changes[key] === undefined) delete changes[key];
+      }
+    }
+    if (err) delete changes[key];
+    fieldErr[key] = err;
+    el.classList.toggle("bad", !!err); el.classList.toggle("changed", key in changes);
+    const box = el.closest("td") && el.closest("td").querySelector(".perr");
+    if (box) box.textContent = err;
+    renderBar();
+    return;
+  }
   if (HIDDEN.includes(kind)) {
     if (!v) delete changes[key]; else changes[key] = v;
   } else if (String(v) === String(o ?? "")) delete changes[key]; else changes[key] = v;
@@ -360,6 +474,7 @@ function warnings() {
   const w = [];
   const sp = parseFloat(String(changes["maker.ask_spread"] ?? "").replace(",", "."));
   if (isFinite(sp) && sp >= 0.1) w.push(`Margen del ${pct(sp)}: muy por encima de lo habitual (1–5 %).`);
+  if (isFinite(sp) && sp < 0) w.push(`Margen negativo (${pct(sp)}): vendes por debajo del precio de mercado y pierdes con cada swap.`);
   const tip = parseFloat(String(changes["maker.developer_tip"] ?? "").replace(",", "."));
   if (isFinite(tip) && tip > 0.05) w.push(`Propina del ${pct(tip)}: más alta de lo normal.`);
   return w;
@@ -377,11 +492,11 @@ function renderBar() {
       <div class="toolbar" style="margin-top:10px"><button class="primary" id="restart">Reiniciar atomic_xmr ahora</button>
       <span class="sub">Comprueba antes que no haya swaps en curso.</span><span id="rmsg"></span></div>`;
   } else {
-    const w = warnings();
+    const w = warnings(), bad = Object.values(fieldErr).filter(Boolean).length;
     h += `<div class="toolbar"><b>${n ? `${n} cambio${n > 1 ? "s" : ""} sin guardar` : "Modo edición"}</b>
-      <span class="sub">${n ? "" : "Los campos con ✎ se pueden cambiar. «↺ por defecto» quita la clave del archivo."}</span>
+      <span class="sub">${bad ? "Corrige los campos marcados en rojo para poder guardar." : n ? "" : "Los campos con ✎ se pueden cambiar. «↺ por defecto» quita la clave del archivo. Pasa el ratón por un nombre (o tócalo) para ver qué es."}</span>
       <span style="flex:1"></span>
-      <button class="primary" id="save" ${n ? "" : "disabled"}>Guardar</button><button id="cancel">Cancelar</button></div>
+      <button class="primary" id="save" ${n && !bad ? "" : "disabled"}>Guardar</button><button id="cancel">Cancelar</button></div>
       ${w.map(x => `<div class="alert">${esc(x)}</div>`).join("")}<div id="smsg" class="msg-bad" style="margin-top:6px"></div>`;
   }
   bar.innerHTML = h;
@@ -687,8 +802,25 @@ async function rawAction(id, btn) {
 }
 window.addEventListener("beforeunload", (e) => { if (rawDirty()) { e.preventDefault(); e.returnValue = ""; } });
 
+// Globos de ayuda: en pantallas táctiles se abren y cierran tocando el nombre.
+function toggleTip(e) {
+  const kt = e.target.closest ? e.target.closest(".has-tip") : null;
+  document.querySelectorAll && document.querySelectorAll(".has-tip.open").forEach(x => { if (x !== kt) x.classList.remove("open"); });
+  if (!kt) return false;
+  if (kt.classList.contains("open")) { kt.classList.remove("open"); if (kt.blur) kt.blur(); }  // el foco también lo enseña
+  else kt.classList.add("open");
+  return true;
+  return false;
+}
 async function onClick(e) {
+  if (toggleTip(e)) return;
   const id = e.target.id;
+  if (e.target.dataset.copy) {
+    const b = e.target;
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copiada"; } catch { b.textContent = "No se pudo copiar"; }
+    setTimeout(() => { b.textContent = "Copiar"; }, 1500);
+    return;
+  }
   if (e.target.dataset.restart) return doRestart(e.target);
   if (tab === "backup" && await bkClick(e)) return;
   if (id === "rawedit") return rawOpen();
@@ -697,14 +829,14 @@ async function onClick(e) {
   const ld = e.target.closest && e.target.closest("[data-ldel]");
   if (ld) return listRemove(ld.dataset.ldel, +ld.dataset.i);
   if (e.target.dataset.laddbtn) return listAdd(e.target.dataset.laddbtn);
-  if (e.target.dataset.reset) { listErr[e.target.dataset.reset] = ""; listDraft[e.target.dataset.reset] = ""; changes[e.target.dataset.reset] = null; render(DATA); return; }
-  if (e.target.dataset.undo) { delete changes[e.target.dataset.undo]; render(DATA); return; }
-  if (id === "cancel") { changes = {}; location.hash = "#ver"; return; }
+  if (e.target.dataset.reset) { listErr[e.target.dataset.reset] = ""; listDraft[e.target.dataset.reset] = ""; delete fieldDraft[e.target.dataset.reset]; delete fieldErr[e.target.dataset.reset]; changes[e.target.dataset.reset] = null; render(DATA); return; }
+  if (e.target.dataset.undo) { delete changes[e.target.dataset.undo]; delete fieldDraft[e.target.dataset.undo]; delete fieldErr[e.target.dataset.undo]; render(DATA); return; }
+  if (id === "cancel") { changes = {}; fieldDraft = {}; fieldErr = {}; location.hash = "#ver"; return; }
   if (id === "save") {
     e.target.disabled = true; $("#smsg").textContent = "Guardando…";
     try {
       lastSaved = await post("/api/config", { changes });
-      changes = {}; listDraft = {}; listErr = {};
+      changes = {}; listDraft = {}; listErr = {}; fieldDraft = {}; fieldErr = {};
       DATA = await (await fetch("/api/config", { cache: "no-store" })).json();
       render(DATA);
     } catch (err) { $("#smsg").textContent = err.message; e.target.disabled = false; }
@@ -722,6 +854,7 @@ async function onClick(e) {
 }
 document.addEventListener("input", onInput);
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && e.target.classList && e.target.classList.contains("has-tip")) { e.target.classList.remove("open"); e.target.blur(); return; }
   const k = e.target.dataset && e.target.dataset.ladd;
   if (!k) return;
   if (e.key === "Enter") { e.preventDefault(); listAdd(k); }
@@ -767,8 +900,11 @@ function render(d) {
   html += stat("Margen (ask_spread)", pct(mk.ask_spread), `valor en config: ${esc(mk.ask_spread)}`,
     `<dl style="margin-top:10px"><dt>Mercado</dt><dd>${esc(d.market.average_ask || "—")}</dd><dt>Tu precio</dt><dd>${esc(d.market.ask_price || "—")}</dd>
      <dt>Margen real</dt><dd>${pct(real, 1)}</dd></dl>
+     ${mk.ask_spread < 0 ? `<div class="alert">Margen negativo: vendes un ${pct(-mk.ask_spread)} por debajo del precio de mercado.</div>` : ""}
      ${mk.ask_spread >= 0.1 ? `<div class="alert">Margen muy alto: pides un ${pct(mk.ask_spread)} más que el mercado. Lo habitual está entre el 1 % y el 5 %; con este precio es difícil que alguien haga swaps contigo.</div>` : ""}`);
-  html += stat("Propina desarrolladores", pct(mk.developer_tip), `developer_tip = ${esc(mk.developer_tip)}`);
+  const tipTo = mk.developer_tip_address || (d.developer_tip_default || {}).address;
+  html += stat("Propina desarrolladores", pct(mk.developer_tip), `developer_tip = ${esc(mk.developer_tip)}`
+    + (mk.developer_tip > 0 && tipTo ? `<br>a <span class="mono" title="${esc(tipTo)}">${esc(tipTo.slice(0, 8))}…${esc(tipTo.slice(-6))}</span>${mk.developer_tip_address ? " (propia)" : " (la de los desarrolladores)"}` : ""));
   html += stat("Depósito anti-spam", pct(rp.anti_spam_deposit_ratio), "retenido si el cliente reembolsa");
   html += stat("Comisiones BTC", `×${esc(mk.btc_swap_fee_rate_multiplier)} / ×${esc(mk.btc_redeem_base_fee_multiplier)}`,
     `multiplicador swap / redeem · objetivo: ${esc(bt.target_block)} bloque(s)`
