@@ -190,6 +190,7 @@ test("the main card has Detener while running and, once stopped by hand, says so
 
   let h = hero(base({ active: "active", sub: "running" }, { get_current_quote: { result: { price: 651234, max_quantity: 977000 } } }));
   assert.match(h, /data-asb="stop"[^>]*>Detener</);
+  assert.match(h, /data-asb="restart"[^>]*>Reiniciar</);   // junto a Detener
   assert.doesNotMatch(h, /data-asb="start"/);
 
   const down = { get_swaps: { error: "Connection refused" }, monero_balance: { error: "Connection refused" } };
@@ -199,12 +200,46 @@ test("the main card has Detener while running and, once stopped by hand, says so
   assert.match(h, /ni vuelve a arrancar solo/);
   assert.doesNotMatch(app.innerHTML, /tile bad/);   // lo que depende del RPC no sale en rojo
   assert.doesNotMatch(h, /data-asb="stop"/);
+  assert.doesNotMatch(h, /data-asb="restart"/);
   assert.match(app.innerHTML, /Detenido a mano/);   // la tarjeta del servicio
 
   // Parado sin la marca (caído): la tarjeta principal lo da como fallo y ofrece Iniciar.
   h = hero(base({ active: "inactive", sub: "dead" }, down));
   assert.match(h, /El servicio atomic_xmr no está en marcha/);
   assert.match(h, /data-asb="start"[^>]*>Iniciar</);
+  assert.doesNotMatch(h, /data-asb="restart"/);   // parado: solo Iniciar
+});
+
+test("Reiniciar asks first, posts /api/restart with X-Panel and shows the result inline", async () => {
+  const app = { innerHTML: "", querySelectorAll: () => [] };
+  const calls = [], confirms = [], alerts = [];
+  let answer = false, reply;
+  const ctx = vm.createContext({
+    document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} },
+    confirm: (m) => { confirms.push(m); return answer; }, alert: (m) => alerts.push(m),
+    setTimeout: () => 0, clearTimeout() {},
+    fetch: async (url, opts) => { calls.push({ url, opts }); return url === "/api/status" ? { ok: false, status: 503, json: async () => ({}) } : reply; },
+  });
+  vm.runInContext(script, ctx);   // sin LASTD, rerender no pinta nada
+
+  await vm.runInContext('asbAction("restart")', ctx);   // cancelado: no se envía nada
+  assert.equal(calls.length, 0);
+  assert.match(confirms[0], /¿Reiniciar el atomic_xmr\? Unos segundos sin servicio\. No se reinicia si hay swaps en curso\./);
+
+  answer = true;
+  reply = { ok: true, status: 200, json: async () => ({ ok: true, message: "atomic_xmr parado; systemd lo vuelve a arrancar en unos 10 segundos." }) };
+  await vm.runInContext('asbAction("restart")', ctx);
+  assert.equal(calls[0].url, "/api/restart");
+  assert.equal(calls[0].opts.method, "POST");
+  assert.equal(calls[0].opts.headers["X-Panel"], "1");
+  assert.match(vm.runInContext("ASBMSG", ctx), /lo vuelve a arrancar/);
+
+  calls.length = 0;
+  reply = { ok: false, status: 400, json: async () => ({ error: "Hay 1 swap(s) que podrían estar en curso. No se cambia nada." }) };
+  await vm.runInContext('asbAction("restart")', ctx);
+  assert.deepEqual(calls.map(c => c.url), ["/api/restart"]);
+  assert.match(vm.runInContext("ASBMSG", ctx), /No se reinició: Hay 1 swap/);
+  assert.equal(alerts.length, 0);   // el rechazo sale en la tarjeta, sin ventana
 });
 
 test("rendezvous rows: disabled nodes are greyed with their last check, apply state and buttons", () => {

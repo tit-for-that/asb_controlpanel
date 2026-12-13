@@ -375,16 +375,24 @@ async function xmrRescan() {
     rerender();
   } catch (e) { XMRSCANMSG = ""; rerender(); alert("No se pudo contactar con el panel"); }
 }
-// Estado → «Detener» / «Iniciar» el atomic_xmr (basta con la sesión del panel, como «Reiniciar»).
+// Estado → «Detener» / «Reiniciar» / «Iniciar» el atomic_xmr (basta con la sesión del panel).
+// «Reiniciar» usa /api/restart, como en Configuración: no reinicia si hay swaps en curso.
 let ASBMSG = "", asbMsgTimer = null;
 const asbMsg = (m) => { ASBMSG = m; rerender(); clearTimeout(asbMsgTimer); asbMsgTimer = setTimeout(() => { ASBMSG = ""; rerender(); }, 30000); };
 async function asbAction(act, force = false) {
   if (act === "stop" && !force && !confirm("¿Detener el atomic_xmr?\n\nDeja de ofrecer swaps y no vuelve a arrancar solo (ni al reiniciar el panel ni al actualizar) hasta que pulses «Iniciar». No se detiene si hay swaps en curso.")) return;
-  asbMsg(act === "stop" ? "Deteniendo el atomic_xmr…" : "Iniciando el atomic_xmr…");
+  if (act === "restart" && !confirm("¿Reiniciar el atomic_xmr? Unos segundos sin servicio. No se reinicia si hay swaps en curso.")) return;
+  asbMsg(act === "stop" ? "Deteniendo el atomic_xmr…" : act === "restart" ? "Reiniciando el atomic_xmr…" : "Iniciando el atomic_xmr…");
   try {
-    const r = await fetch(`/api/asb/${act}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ force }) });
+    const r = act === "restart"
+      ? await fetch("/api/restart", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: "{}" })
+      : await fetch(`/api/asb/${act}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ force }) });
     const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
-    if (!r.ok) { asbMsg(""); if (r.status !== 401 || !j.login) alert(j.error || "Error"); return; }
+    if (!r.ok) {
+      if (r.status === 401 && j.login) { asbMsg(""); return; }
+      if (act === "restart") { asbMsg(`No se reinició: ${j.error || "Error"}`); return; }   // p. ej. hay swaps en curso
+      asbMsg(""); alert(j.error || "Error"); return;
+    }
     if (j.need_force) {
       asbMsg("");
       if (confirm(`${j.message}\n\n¿Detener el atomic_xmr de todas formas?`)) return asbAction("stop", true);
@@ -512,7 +520,7 @@ function hero(tiles, d) {
     c.ERROR ? `<span class="chip" style="color:var(--bad)">${ico("xcirc")}${c.ERROR} errores en el log</span>` : "",
     c.WARN ? `<span class="chip" style="color:var(--warn)">${ico("alert")}${c.WARN} avisos en el log</span>` : "",
     `<span class="chip">${ico("clock")}actualizado ${new Date(d.generated_at).toLocaleTimeString("es-ES")}</span>`,
-    s.error ? "" : s.active === "active" ? `<button type="button" class="btn sm" data-asb="stop" title="Parar el atomic_xmr hasta que lo vuelvas a iniciar">Detener</button>`
+    s.error ? "" : s.active === "active" ? `<button type="button" class="btn sm" data-asb="restart" title="Parar y volver a arrancar el atomic_xmr (no se reinicia si hay swaps en curso)">Reiniciar</button><button type="button" class="btn sm" data-asb="stop" title="Parar el atomic_xmr hasta que lo vuelvas a iniciar">Detener</button>`
       : `<button type="button" class="btn sm primary" data-asb="start">Iniciar</button>`,
   ].join("");
   return `<section class="hero ${lvl}"><span class="badge">${ico(lvl === "ok" ? "check" : lvl === "warn" ? "alert" : "xcirc")}</span>
