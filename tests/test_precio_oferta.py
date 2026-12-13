@@ -111,6 +111,17 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(app.offer_sats(590000, app._dec("0")), 590000)
         self.assertEqual(app.offer_sats(590000, app._dec("1")), 1180000)
 
+    def test_api_precios_cards_carry_ask_spread_and_offer(self):
+        self.prices.fetch_markets(NOW)
+        with patch("time.time", lambda: NOW + 60):
+            c = app.precios_data({})["cards"]
+        self.assertEqual(c["ask_spread"], "0.02")
+        self.assertEqual((c["offer"]["source"], c["offer"]["sats"], c["offer"]["every"]), ("coingecko", 590000, 1200))
+        self.cfg.write_text(CFG.replace("ask_spread = 0.02", "ask_spread = 7"))   # fuera de rango: sin comisión
+        self.assertIsNone(app.precios_data({})["cards"]["ask_spread"])
+        self.cfg.write_text(CFG.replace("ask_spread = 0.02\n", ""))              # sin la clave: la efectiva
+        self.assertEqual(app.precios_data({})["cards"]["ask_spread"], "0.02")
+
     def test_offer_without_live_quote(self):
         self.prices.fetch_markets(NOW)
         with patch("time.time", lambda: NOW + 60):

@@ -74,6 +74,13 @@
   .srcp .v { text-align: right; font-variant-numeric: tabular-nums; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 6px; min-width: 0; }
   .srcp .v span { white-space: nowrap; }
   .srcp .v .b { color: var(--muted); }
+  .srcp .of { margin-top: 6px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .srcp .of .n { color: var(--muted); } .srcp .of .v { font-weight: 650; }
+  .otimes { margin-top: 12px; font-size: 12px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; }
+  .otimes > div { display: contents; }
+  .otimes .k { color: var(--muted); white-space: nowrap; }
+  .otimes .v { text-align: right; font-variant-numeric: tabular-nums; min-width: 0; }
+  .otimes .v.bad { color: var(--bad); font-weight: 650; }
   .srcp .old > * { opacity: .5; }
   .srcp .nd { color: var(--muted); font-style: italic; }
   .offer .price { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
@@ -550,7 +557,7 @@ function offerCard(q, lq, live) {
   const be = EUR.btc;
   if (live.err && !price) return `<section class="card offer">
       <h2>${ico("tag")}Tu oferta</h2><span class="pill bad">sin precio</span><div class="detail" style="margin-top:8px">${esc(priceWhy(live.err))}</div>
-      <div class="grow"></div><div class="foot">El atomic_xmr no puede cotizar sin el precio que le escribe el panel. <a href="/precios">Fuentes de precio →</a></div></section>`;
+      <div class="grow"></div>${offerTimes()}<div class="foot">El atomic_xmr no puede cotizar sin el precio que le escribe el panel. <a href="/precios">Fuentes de precio →</a></div></section>`;
   return `<section class="card offer"><h2>${ico("tag")}Tu oferta <span class="sub" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500">${lq ? "en vivo" : q ? "del log, " + esc(agoTs(q.timestamp)) : ""}</span></h2>
     <div class="price"><span class="big">${fmtBtc(price)}</span><span class="sub">por 1 XMR</span>
       ${margin != null ? `<span class="margin ${margin < 0 ? "bad" : margin > 3 ? "warn" : "ok"}" title="Frente al precio de mercado que registra el atomic_xmr">${margin > 0 ? "+" : ""}${margin.toFixed(2)} % sobre mercado</span>` : ""}</div>
@@ -561,7 +568,44 @@ function offerCard(q, lq, live) {
       <div><div class="k">Máximo</div><div class="v">${fmtBtc(maxBtc)}</div></div>
       <div><div class="k">XMR libre</div><div class="v">${q && q.unreserved_xmr_balance ? (x => x != null && isFinite(x) ? fmtXmrN(x, 4) : esc(q.unreserved_xmr_balance))(Number(String(q.unreserved_xmr_balance).split(" ")[0])) : "—"}</div></div>
     </div>
-    <div class="grow"></div><div class="foot">${q ? `<span>${ico("clock")} XMR libre según el log, ${esc(agoTs(q.timestamp))}${old ? " (el atomic_xmr solo lo apunta cuando un cliente pide precio)" : ""}</span>` : ""}<a href="/mercado">Mercado →</a></div></section>`;
+    <div class="grow"></div>${offerTimes()}<div class="foot">${q ? `<span>${ico("clock")} XMR libre según el log, ${esc(agoTs(q.timestamp))}${old ? " (el atomic_xmr solo lo apunta cuando un cliente pide precio)" : ""}</span>` : ""}<a href="/mercado">Mercado →</a></div></section>`;
+}
+
+// «Tu oferta», abajo: de cuándo es el precio que lee el atomic_xmr, cada cuánto se pide su fuente y cuánto falta
+// (/api/precios → cards.offer; la hora del panel, corregida con cards.now por si el reloj del navegador va distinto).
+const srvNow = () => (Date.now() + SKEW) / 1000;
+function fmtEvery(s) {
+  if (s == null || !isFinite(s)) return "—";
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return [h ? `${h} h` : "", m ? `${m} min` : "", x || !s ? `${x} s` : ""].filter(Boolean).join(" ");
+}
+function nextTxt(at) {
+  if (!at) return "pendiente";
+  const left = Math.ceil(at - srvNow());
+  return left <= 0 ? "pendiente" : "en " + fmtEvery(left);
+}
+const fmtWhen = (t) => new Date(t * 1000).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const agoAt = (t) => ago(srvNow() - t);
+function offerTimes() {
+  const o = CARDS && CARDS.offer;
+  if (!o || !o.observed_at) return "";
+  const old = srvNow() - o.observed_at > o.validity;
+  const tip = [`Fecha del precio de ${o.label} que lee el atomic_xmr en coingecko-price.json (observed_at): es la que mira para darlo por válido, como mucho ${fmtEvery(o.validity)}.`,
+    "La cotización en vivo no trae fecha propia: el atomic_xmr la calcula con este precio cada vez que un cliente la pide.",
+    o.published_at ? `Escrito en el archivo: ${fmtWhen(o.published_at)}.` : "",
+    o.fetched_at ? `Última consulta a ${o.label}: ${fmtWhen(o.fetched_at)}.` : ""].filter(Boolean).join("\n");
+  return `<div class="otimes">
+    <div><span class="k">Oferta publicada</span><span class="v${old ? " bad" : ""}" title="${esc(tip)}">${esc(fmtWhen(o.observed_at))} · <span data-ago="${o.observed_at}">${esc(agoAt(o.observed_at))}</span>${old ? " · caducado" : ""}</span></div>
+    <div><span class="k">Se actualiza cada</span><span class="v" title="${esc(`Intervalo de ${o.label} en Estado → Precios`)}">${esc(fmtEvery(o.every))} · ${esc(o.label)}</span></div>
+    <div><span class="k">Próxima actualización</span><span class="v" data-next="${o.next_at || 0}" title="${esc(`Próxima consulta a ${o.label}`)}">${esc(nextTxt(o.next_at))}</span></div></div>`;
+}
+// Cada segundo: la cuenta atrás y el «hace …», sin repintar la página. Si se pasa la hora, se vuelven a pedir los precios.
+function tickTimes() {
+  let due = false;
+  document.querySelectorAll("[data-next]").forEach(e => { const t = nextTxt(Number(e.dataset.next)); if (e.textContent !== t) e.textContent = t; if (t === "pendiente") due = true; });
+  document.querySelectorAll("[data-ago]").forEach(e => { const t = agoAt(Number(e.dataset.ago)); if (e.textContent !== t) e.textContent = t; });
+  if (due && Date.now() - cardsAt > 15000) loadCards().then(rerender, () => {});
 }
 
 // Precios de las fuentes activadas en Estado → Precios (los que ya recogió el panel: /api/precios → cards).
@@ -595,7 +639,36 @@ function srcRows(coin) {
   return `<div class="srcp"><div class="pk">Precio de 1 ${coin.toUpperCase()}</div><ul>${li}</ul></div>`;
 }
 
-function btcCard(r, internal) {
+// «Saldo Bitcoin»: cuántos XMR da 1 BTC según cada fuente (la inversa de su BTC por XMR) y, con la comisión, lo que
+// da el atomic_xmr: la cotización en vivo si responde; si no, la calculada con maker.ask_spread como swap-feed.
+const fmtXmrPer = (x) => x == null || !isFinite(x) ? "" : x.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " XMR";
+function invRows(lq) {
+  const c = CARDS, rows = c && c.xmr;
+  if (!rows || !rows.length) return "";
+  const li = rows.map(r => {
+    const x = Number(r.btc), none = r.btc == null || !(x > 0);
+    const extra = [];
+    if (r.note) extra.push(r.note);
+    if (r.chosen) extra.push("es el precio que usa ahora el atomic_xmr");
+    if (!none) extra.push(`1 XMR = ${fmtBtcP(r.btc)}`);
+    const cls = [r.chosen ? "on" : "", r.stale && !none ? "old" : ""].filter(Boolean).join(" ");
+    const tip = esc(srcTip(r, extra));
+    return `<li${cls ? ` class="${cls}"` : ""}><span class="n" title="${tip}">${esc(r.label)}</span><span class="v" title="${tip}">${none ? `<span class="nd">sin datos</span>` : `<span>${fmtXmrPer(1 / x)}</span>`}</span></li>`;
+  }).join("");
+  const ch = rows.find(r => r.chosen && Number(r.btc) > 0);
+  let of = "";
+  if (lq && lq.price > 0) {
+    const pct = ch ? (lq.price / (Number(ch.btc) * 1e8) - 1) * 100 : null;
+    of = `<div class="of" title="Cotización en vivo del atomic_xmr: ${esc(fmtBtc(lq.price / 1e8))} por 1 XMR"><span class="n">Tu oferta${pct != null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(2).replace(".", ",")} %)` : ""}, en vivo</span><span class="v">1 BTC = ${fmtXmrPer(1e8 / lq.price)}</span></div>`;
+  } else if (ch && c.ask_spread != null && isFinite(Number(c.ask_spread))) {
+    const sats = Math.round(Number(ch.btc) * 1e8), sp = Number(c.ask_spread);
+    const offer = sats + Math.floor(sats * sp);   // como swap-feed Rate::ask(): truncado a satoshis
+    if (offer > 0) of = `<div class="of" title="Calculada con ${esc(ch.label)} y maker.ask_spread = ${esc(c.ask_spread)}: ${esc(fmtBtc(offer / 1e8))} por 1 XMR"><span class="n">Tu oferta (comisión ${sp >= 0 ? "+" : ""}${(sp * 100).toFixed(2).replace(".", ",")} %)</span><span class="v">1 BTC = ${fmtXmrPer(1e8 / offer)}</span></div>`;
+  }
+  return `<div class="srcp"><div class="pk">1 BTC en XMR</div><ul>${li}</ul>${of}</div>`;
+}
+
+function btcCard(r, internal, lq) {
   const f = (v) => trim((Number(v) / 1e8).toFixed(8));
   const ib = balOf(internal);
   let big, extra = "";
@@ -604,10 +677,10 @@ function btcCard(r, internal) {
     big = r.confirmed == null ? null : Number(r.confirmed) / 1e8;
     extra = (r.unconfirmed ? `<div class="sub">${r.unconfirmed > 0 ? "+" : "−"} ${f(Math.abs(r.unconfirmed))} BTC sin confirmar${r.unconfirmed < 0 ? " (saliendo)" : ""}</div>` : "")
       + (r.error ? `<div class="sub" style="margin-top:4px"><span class="pill warn">dato antiguo</span> ${esc(r.error)}</div>` : "")
-      + srcRows("btc") + `<div class="grow"></div><div class="foot"><span title="${esc(a)}">${ico("wallet")} cobro ${esc(a.slice(0, 6))}…${esc(a.slice(-4))}</span>${!ib.err && isFinite(ib.bal) ? `<span>interna ${f(ib.bal)} BTC</span>` : ""}<a href="/wallets">Wallets →</a></div>`;
+      + srcRows("btc") + invRows(lq) + `<div class="grow"></div><div class="foot"><span title="${esc(a)}">${ico("wallet")} cobro ${esc(a.slice(0, 6))}…${esc(a.slice(-4))}</span>${!ib.err && isFinite(ib.bal) ? `<span>interna ${f(ib.bal)} BTC</span>` : ""}<a href="/wallets">Wallets →</a></div>`;
   } else {
     big = ib.err ? null : ib.bal / 1e8;
-    extra = ib.err ? `<div class="detail">${esc(ib.err)}</div>` : srcRows("btc") + `<div class="grow"></div><div class="foot"><span>wallet interna del atomic_xmr</span><a href="/wallets">Wallets →</a></div>`;
+    extra = ib.err ? `<div class="detail">${esc(ib.err)}</div>` : srcRows("btc") + invRows(lq) + `<div class="grow"></div><div class="foot"><span>wallet interna del atomic_xmr</span><a href="/wallets">Wallets →</a></div>`;
   }
   return `<section class="card"><h2>${ico("wallet")}Saldo Bitcoin</h2>
     <div class="amt">${COIN.btc}<div><div class="big">${big == null ? "—" : fmtBtc(big)}</div>${big != null && EUR.btc ? `<div class="eur">≈ ${fmtEur(big * EUR.btc)}</div>` : ""}</div></div>${extra}</section>`;
@@ -732,7 +805,7 @@ function render(d) {
   if (cfg) {
     const q = d.log.last_quote, live = val(m.get_current_quote);
     const lq = !live.err && live.v && typeof live.v === "object" && live.v.price != null ? live.v : null;
-    html += `<div class="sec">Oferta y saldos</div><div class="money">${offerCard(q, lq, live)}${d.btc_redeem ? btcCard(d.btc_redeem, m.bitcoin_balance) : btcCard(null, m.bitcoin_balance)}${xmrCard(m.monero_balance, d.xmr_detail)}</div>`;
+    html += `<div class="sec">Oferta y saldos</div><div class="money">${offerCard(q, lq, live)}${btcCard(d.btc_redeem || null, m.bitcoin_balance, lq)}${xmrCard(m.monero_balance, d.xmr_detail)}</div>`;
   }
 
   html += `<div class="sec">Precio</div><section class="card wide"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
@@ -779,6 +852,7 @@ function render(d) {
 
 let RVX = null;   // /api/rendezvous
 let RANGE = "24h", PRICES = null, NODE = null, LASTD = null, EUR = {}, CARDS = null, STALE = null, PRICES_MSG = "Cargando gráfico…";
+let SKEW = 0, cardsAt = 0;   // hora del panel − hora del navegador (ms); cuándo se pidieron los precios por última vez
 let pricesLoading = false;
 const rerender = () => { if (LASTD) render(LASTD); };
 
@@ -830,12 +904,21 @@ async function loadPrices() {
   }
 }
 
+// Euros: el precio de CoinGecko que ya guarda el panel (pestaña Precios de Mercado); y los de cada fuente (cards).
+async function loadCards() {
+  cardsAt = Date.now();
+  const p = await readJSON("/api/precios?range=24h");
+  const c = (p && p.coins) || {};
+  EUR = { btc: (c.btc || {}).price, xmr: (c.xmr || {}).price };
+  CARDS = (p && p.cards) || null;
+  if (CARDS && CARDS.now) SKEW = CARDS.now * 1000 - Date.now();
+}
+
 async function loadDetails() {
   await Promise.allSettled([
     loadPrices(),
     readJSON("/api/node").then(n => { NODE = n; }),
-    // Euros: el precio de CoinGecko que ya guarda el panel (pestaña Precios de Mercado).
-    readJSON("/api/precios?range=24h").then(p => { const c = (p && p.coins) || {}; EUR = { btc: (c.btc || {}).price, xmr: (c.xmr || {}).price }; CARDS = (p && p.cards) || null; }),
+    loadCards(),
   ]);
   rerender();
   setTimeout(loadDetails, 60000);
@@ -900,6 +983,7 @@ async function load() {
 loadRv();
 load();
 loadDetails();
+setInterval(tickTimes, 1000);
 </script>
 </body>
 </html>

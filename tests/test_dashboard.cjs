@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const html = fs.readFileSync(path.join(__dirname, "../panel/index.html"), "utf8");
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1]
-  .replace(/\nloadRv\(\);\nload\(\);\nloadDetails\(\);\s*$/, "");
+  .replace(/\nloadRv\(\);\nload\(\);\nloadDetails\(\);\nsetInterval\(tickTimes, 1000\);\s*$/, "");
 
 test("the dashboard keeps its snapshot and schedules each poll after the previous one", async () => {
   const timers = new Map(), pending = [], rendered = [];
@@ -391,7 +391,7 @@ test("the balance cards list the price of each enabled source, mark the one in u
     ],
   };
   vm.runInContext("CARDS = cards; EUR = { btc: 43510.7, xmr: 319.21 }", ctx);
-  const items = (html) => html.split("<li").slice(1);
+  const items = (html) => html.split("1 BTC en XMR")[0].split("<li").slice(1);   // sin la lista en XMR de «Saldo Bitcoin»
 
   const xmr = vm.runInContext("xmrCard({ result: { balance: 2e12, unlocked_balance: 2e12 } })", ctx);
   assert.match(xmr, /Precio de 1 XMR/);
@@ -416,7 +416,7 @@ test("the balance cards list the price of each enabled source, mark the one in u
   assert.match(brows[0], /CoinGecko<\/span><span class="v"[^>]*><span>43\.511 €<\/span>/);
   assert.match(brows[0], /referencia para los € calculados/);
   assert.match(brows[1], /Kraken[\s\S]*43\.500 €/);
-  assert.doesNotMatch(btc, /class="on"/);
+  assert.doesNotMatch(btc.split("1 BTC en XMR")[0], /class="on"/);
   const redeem = vm.runInContext("btcCard({ address: 'bc1qxyz0000000000', confirmed: 5000000 }, null)", ctx);
   assert.equal(items(redeem).length, 2);
 
@@ -429,6 +429,87 @@ test("the balance cards list the price of each enabled source, mark the one in u
   assert.doesNotMatch(vm.runInContext("xmrCard({ result: { balance: 2e12, unlocked_balance: 2e12 } })", ctx), /srcp/);
   vm.runInContext("CARDS = { ...cards, xmr: [], btc: [] }", ctx);
   assert.doesNotMatch(vm.runInContext("btcCard(null, { result: { balance: 1 } })", ctx), /srcp/);
+});
+
+test("Tu oferta: when the price was published, how often its source is asked and a live countdown to the next ask", () => {
+  const nodes = [];
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}), querySelectorAll: (sel) => nodes.filter(n => sel === "[data-next]" ? n.dataset.next != null : n.dataset.ago != null) },
+                                 window: { addEventListener() {} }, Date, AbortController, setTimeout: () => 0, clearTimeout() {} });
+  vm.runInContext(script, ctx);
+  const now = Math.floor(Date.now() / 1000);
+  ctx.cards = { xmr: [], btc: [], now, offer: { source: "kraken", label: "Kraken", sats: 588400, observed_at: now - 185, age: 185,
+    published_at: now - 180, fetched_at: now - 185, every: 300, next_at: now + 130, next_in: 130, validity: 3600 } };
+  vm.runInContext("CARDS = cards; SKEW = 0", ctx);
+  const q = { ask_price: "0.006 BTC", unreserved_xmr_balance: "1 XMR", max_bitcoin_for_monero: "0.01 BTC", timestamp: new Date().toISOString() };
+  ctx.args = [q, { price: 600168, min_quantity: 10000, max_quantity: 977000 }, {}];
+  const html = vm.runInContext("offerCard(...args)", ctx);
+  const tail = html.slice(html.indexOf('class="grow"'));   // abajo del todo, antes del pie
+  assert.match(tail, /Oferta publicada<\/span><span class="v" title="Fecha del precio de Kraken que lee el atomic_xmr en coingecko-price.json \(observed_at\)[^"]*Escrito en el archivo: [^"]*Última consulta a Kraken: [^"]*">\d\d\/\d\d\/\d{4}, \d\d:\d\d:\d\d · <span data-ago="\d+">hace 3 min<\/span><\/span>/);
+  assert.match(tail, /Se actualiza cada<\/span><span class="v"[^>]*>5 min · Kraken</);
+  assert.match(tail, /Próxima actualización<\/span><span class="v" data-next="\d+"[^>]*>en 2 min 10 s</);
+  assert.ok(tail.indexOf("otimes") < tail.indexOf('class="foot"'));
+
+  // La cuenta atrás corre sola, sin repintar; pasada la hora: «pendiente» (y se vuelven a pedir los precios)
+  const next = { dataset: { next: String(now + 130) }, textContent: "" }, ago = { dataset: { ago: String(now - 185) }, textContent: "" };
+  nodes.push(next, ago);
+  vm.runInContext("tickTimes()", ctx);
+  assert.match(next.textContent, /^en 2 min (9|10) s$/);
+  assert.equal(ago.textContent, "hace 3 min");
+  let asked = 0;
+  ctx.fetchStub = () => { asked++; return new Promise(() => {}); };
+  vm.runInContext("fetch = fetchStub; SKEW = 140000; cardsAt = 0; tickTimes()", ctx);
+  assert.equal(next.textContent, "pendiente");
+  assert.equal(asked, 1);
+  vm.runInContext("tickTimes()", ctx);
+  assert.equal(asked, 1);   // no más de una vez cada 15 s
+
+  // Precio caducado (más viejo que la validez del atomic_xmr) y otros intervalos
+  vm.runInContext("SKEW = 0; CARDS = { ...cards, offer: { ...cards.offer, observed_at: cards.now - 4000, every: 90, next_at: null } }", ctx);
+  const old = vm.runInContext("offerCard(...args)", ctx);
+  assert.match(old, /class="v bad"[^>]*>[^<]*<span data-ago="\d+">hace 66 min<\/span> · caducado/);
+  assert.match(old, />1 min 30 s · Kraken</);
+  assert.match(old, /data-next="0"[^>]*>pendiente</);
+  assert.equal(vm.runInContext("[fmtEvery(3600), fmtEvery(5400), fmtEvery(45), fmtEvery(1200)].join('|')", ctx), "1 h|1 h 30 min|45 s|20 min");
+  // Sin datos de precios, o sin precio: la tarjeta queda como antes; también la de «sin precio» los lleva
+  vm.runInContext("CARDS = null", ctx);
+  assert.doesNotMatch(vm.runInContext("offerCard(...args)", ctx), /otimes/);
+  vm.runInContext("CARDS = cards", ctx);
+  ctx.args = [null, null, { err: "No valid price snapshot available" }];
+  assert.match(vm.runInContext("offerCard(...args)", ctx), /sin precio[\s\S]*Oferta publicada/);
+});
+
+test("Saldo Bitcoin: 1 BTC in XMR per enabled source, the one in use marked, and the offer with the spread", () => {
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  const when = (age, stale = false) => ({ at: 1, age, stale, stale_after: 2400 });
+  ctx.cards = { ref: null, chosen: "kraken", ask_spread: "0.02", btc: [], xmr: [
+    { id: "coingecko", label: "CoinGecko", btc: "0.00320000", eur: null, chosen: false, error: null, ...when(300) },
+    { id: "kraken", label: "Kraken", btc: "0.00320100", eur: null, chosen: true, error: null, ...when(60) },
+    { id: "wagyu", label: "Wagyu", btc: "0.00310000", eur: null, chosen: false, error: null, note: "cotización de swap", ...when(5400, true) },
+    { id: "changenow", label: "ChangeNOW", btc: null, eur: null, chosen: false, error: "ChangeNOW respondió 500", at: null, age: null, stale: false, stale_after: 1800 },
+  ] };
+  vm.runInContext("CARDS = cards; EUR = {}", ctx);
+  const btc = vm.runInContext("btcCard(null, { result: { balance: 12345678 } })", ctx);
+  const block = btc.slice(btc.indexOf("1 BTC en XMR"));
+  const rows = block.split("<li").slice(1);
+  assert.equal(rows.length, 4);
+  assert.match(rows[0], /CoinGecko<\/span><span class="v"[^>]*><span>312,50 XMR<\/span>/);    // 1 / 0,0032
+  assert.match(rows[1], /^ class="on">/);
+  assert.match(rows[1], /Kraken<\/span><span class="v"[^>]*><span>312,40 XMR</);
+  assert.match(rows[1], /es el precio que usa ahora el atomic_xmr · 1 XMR = 0,0032010 BTC/);
+  assert.match(rows[2], /^ class="old">/);
+  assert.match(rows[3], /sin datos/);
+  // Sin cotización en vivo: con maker.ask_spread, como swap-feed (320100 + 6402 = 326502 sats)
+  assert.match(block, /Tu oferta \(comisión \+2,00 %\)<\/span><span class="v">1 BTC = 306,28 XMR</);
+  // Con cotización en vivo: la del atomic_xmr
+  const live = vm.runInContext("btcCard({ address: 'bc1qxyz0000000000', confirmed: 5000000 }, null, { price: 326502, min_quantity: 1, max_quantity: 2 })", ctx);
+  assert.match(live, /Tu oferta \(\+2,00 %\), en vivo<\/span><span class="v">1 BTC = 306,28 XMR</);
+  assert.ok(live.indexOf("Precio de 1 BTC") === -1 || live.indexOf("Precio de 1 BTC") < live.indexOf("1 BTC en XMR"));
+  // Sin comisión conocida ni cotización: solo la lista; sin precios: nada
+  vm.runInContext("CARDS = { ...cards, ask_spread: null }", ctx);
+  assert.doesNotMatch(vm.runInContext("btcCard(null, { result: { balance: 1 } })", ctx), /Tu oferta/);
+  vm.runInContext("CARDS = { ...cards, xmr: [] }", ctx);
+  assert.doesNotMatch(vm.runInContext("btcCard(null, { result: { balance: 1 } })", ctx), /1 BTC en XMR/);
 });
 
 // Lo que de verdad contesta el atomic_xmr (solo «balance») más el desglose de la copia del panel (d.xmr_detail).

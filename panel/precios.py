@@ -437,6 +437,7 @@ class Prices:
         self.samples = {k: v for k, v in (self.store.meta("precio_fuentes_muestras") or {}).items() if k in SOURCES}
         self.src_st = {k: {"next": 0, "at": 0, "error": None, "route": None} for k in SOURCES}
         self.published = None
+        self.published_at = None    # cuándo se escribió en el archivo el precio que hay ahora (unix)
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.force_pending = False
@@ -612,6 +613,7 @@ class Prices:
         if snapshot != self.published or not self.price_file.exists():
             self.write_snapshot(snapshot)
             self.published = snapshot
+            self.published_at = int(now or time.time())
 
     def sources_round(self, now=None):
         """Pide a las fuentes extra activadas a las que les toque. → segundos hasta la próxima (None si ninguna)."""
@@ -691,6 +693,42 @@ class Prices:
                 "intervals": {k: {"every": self.every(k), "min": lo, "max": hi, "default": d}
                               for k, (lo, hi, d) in INTERVALS.items()}}
 
+    def next_at(self, name):
+        """Cuándo toca volver a pedir una fuente (unix). 0 = en cuanto pase el bucle (aún no se ha pedido)."""
+        if name == "coingecko":
+            st = self.st
+            return int(max(st["markets_at"] + self.every(name), st["retry_at"]) if st["markets_at"] else st["retry_at"])
+        if name == "url":
+            return int(self.url_st["next"])
+        return int(self.src_st[name]["next"])
+
+    def fetched_at(self, name):
+        """Última vez que la fuente respondió bien (unix) o None."""
+        at = (self.st["markets_at"] if name == "coingecko" else self.url_st["at"] if name == "url"
+              else self.src_st[name]["at"])
+        return int(at) if at else None
+
+    def offer_timing(self, now=None):
+        """Estado → «Tu oferta»: de cuándo es el precio que lee el atomic_xmr (observed_at del archivo, lo que mira
+        para darlo por válido), cuándo se escribió, de qué fuente, cada cuánto se pide esa fuente y cuándo toca.
+        Sin nada publicado todavía: la fuente que se publicaría. None si no hay ningún precio."""
+        now = int(now or time.time())
+        pub = self.published
+        if pub:
+            src = pub["source"]
+            name = src if src in ALL_SOURCES else "url"
+            obs, sats, at = int(pub["observed_at"]), pub["sats_per_xmr"], self.published_at
+        else:
+            name, smp, _ = self.choose(now)
+            if not smp:
+                return None
+            obs, sats, at = smp["at"], smp["sats"], None
+        nxt = self.next_at(name)
+        return {"source": name, "label": url_label(self.url_conf()["url"]) if name == "url" else LABELS[name],
+                "sats": sats, "observed_at": obs, "age": max(0, now - obs), "published_at": at,
+                "fetched_at": self.fetched_at(name), "every": self.every(name), "next_at": nxt or None,
+                "next_in": nxt - now if nxt else None, "validity": int(self.validity() or 3600)}
+
     def _src_error(self, name):
         return (self.st["error"] if name == "coingecko" else self.url_st["error"] if name == "url"
                 else self.src_st[name]["error"])
@@ -743,7 +781,7 @@ class Prices:
                         "chosen": k == chosen, "error": self._src_error(k),
                         "note": SOURCES[k][3] if k in SOURCES else None,
                         **when(k, smp["at"] if smp else None)})
-        return {"xmr": xmr, "btc": btc, "ref": ref, "chosen": chosen, "now": now}
+        return {"xmr": xmr, "btc": btc, "ref": ref, "chosen": chosen, "now": now, "offer": self.offer_timing(now)}
 
     def write_snapshot(self, snapshot):
         if self.price_file is None:

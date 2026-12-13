@@ -3142,7 +3142,26 @@ def precios_data(qs):
         PRECIOS.request_refresh()   # se pide en segundo plano; la página vuelve a preguntar en unos segundos
     elif not PRECIOS.st["markets_at"]:
         PRECIOS.wake.set()
-    return PRECIOS.data(qs.get("range", ["7d"])[0])
+    out = PRECIOS.data(qs.get("range", ["7d"])[0])
+    sp = current_ask_spread()
+    out["cards"]["ask_spread"] = format(sp.normalize(), "f") if sp is not None else None
+    return out
+
+
+def current_ask_spread():
+    """maker.ask_spread (el de config.toml si está, si no el efectivo), como en «Precio del atomic_xmr»; None si no
+    se puede leer o está fuera de rango. Para Estado → «Saldo Bitcoin»: el precio con la comisión."""
+    import tomllib
+    try:
+        cur = flatten(tomllib.loads(CONFIG_FILE.read_text()))
+    except Exception:  # noqa: BLE001
+        cur = {}
+    try:
+        eff = flatten(effective_config())
+    except Exception:  # noqa: BLE001
+        eff = {}
+    spread = _dec({**eff, **cur}.get("maker.ask_spread"))
+    return spread if spread is not None and MIN_ASK_SPREAD <= spread <= 1 else None
 
 
 def datos_swaps():

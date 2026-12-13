@@ -246,6 +246,36 @@ class FallbackTest(unittest.TestCase):
         self.assertEqual(c["ref"]["source"], "coingecko")   # el único BTC/EUR que hay, aunque viejo
         self.assertIn("cards", self.p.data("24h", NOW))
 
+    def test_offer_timing_for_tu_oferta(self):
+        """«Tu oferta»: fecha del precio que lee el atomic_xmr (observed_at del archivo), cuándo se escribió, cada
+        cuánto se pide su fuente y cuánto falta."""
+        self.assertIsNone(self.p.cards(NOW)["offer"])   # sin ningún precio
+        self.p.fetch_markets(NOW + 30)                  # CoinGecko: last_updated = NOW, pedido a NOW + 30
+        o = self.p.cards(NOW + 90)["offer"]
+        self.assertEqual(self.published()["observed_at"], NOW)
+        self.assertEqual({k: o[k] for k in ("source", "label", "sats", "observed_at", "age", "published_at",
+                                            "fetched_at", "every", "next_at", "next_in", "validity")},
+                         {"source": "coingecko", "label": "CoinGecko", "sats": 590000, "observed_at": NOW, "age": 90,
+                          "published_at": NOW + 30, "fetched_at": NOW + 30, "every": 1200, "next_at": NOW + 1230,
+                          "next_in": 1140, "validity": 3600})
+        self.assertEqual(self.p.cards(NOW + 1300)["offer"]["next_in"], -70)   # se pasó: «pendiente»
+        # CoinGecko pidió esperar más que su intervalo: manda la espera
+        self.p.st["retry_at"] = NOW + 2000
+        self.assertEqual(self.p.cards(NOW + 90)["offer"]["next_at"], NOW + 2000)
+        self.p.st["retry_at"] = 0
+        # Kraken primero en la lista: el archivo pasa a Kraken, con su intervalo
+        self.p.set_intervals({"kraken": 120})
+        self.p.set_sources_conf(order=["kraken", "url", "coingecko", "wagyu", "changenow"])
+        self.p.sources_round(NOW + 100)
+        o = self.p.cards(NOW + 130)["offer"]
+        self.assertEqual((o["source"], o["observed_at"], o["published_at"], o["every"], o["next_at"], o["next_in"]),
+                         ("kraken", NOW + 100, NOW + 100, 120, NOW + 220, 90))
+        # Panel recién arrancado (nada escrito todavía en este proceso): la fuente que se publicaría
+        again = PR.Prices(self.store, proxy=lambda: None, price_file=None)
+        o = again.cards(NOW + 130)["offer"]
+        self.assertEqual((o["source"], o["observed_at"], o["published_at"], o["next_at"], o["next_in"]),
+                         ("kraken", NOW + 100, None, None, None))
+
     def test_cards_kraken_without_euros_and_url(self):
         self.p.fetch_url = lambda url, proxy: {"sats_per_xmr": 600000, "observed_at": NOW}
         self.p.set_url_conf("https://precio.example/p.json", 60)
@@ -258,6 +288,9 @@ class FallbackTest(unittest.TestCase):
         x = {r["id"]: r for r in c["xmr"]}
         self.assertEqual(x["url"]["label"], "https://precio.example")
         self.assertTrue(x["url"]["chosen"])
+        o = c["offer"]   # la URL propia: su etiqueta, su intervalo y su próxima consulta
+        self.assertEqual((o["source"], o["label"], o["every"], o["next_at"], o["observed_at"]),
+                         ("url", "https://precio.example", 60, NOW + 60, NOW))
         self.assertIsNone(x["url"]["eur"])   # sin BTC/EUR de referencia no hay euros
         self.assertEqual(x["kraken"]["btc"], "0.00588400")
         self.p.fetch_markets(NOW)
