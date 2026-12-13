@@ -926,7 +926,7 @@ def _collect_status():
     error = ("No se pudo consultar el RPC del atomic_xmr" if unavailable
              else "No se pudo consultar el servicio atomic_xmr" if service.get("error") else None)
     return {"generated_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
-            "service": service, "rpc": rpc, "log": log,
+            "service": service, "rpc": rpc, "log": log, "xmr_detail": asb_xmr_detail(rpc["methods"]),
             "btc_redeem": btc_redeem_cached(rpc["methods"].get("get_external_bitcoin_redeem_address"))}, error
 
 
@@ -1037,6 +1037,7 @@ def wallets_data():
     out["quote_time"] = q.get("timestamp")
     out["withdraw"] = withdraw_info()
     out["all"] = all_wallets(rpc)
+    out["xmr_detail"] = asb_xmr_detail(rpc)
     return out
 
 
@@ -1200,9 +1201,59 @@ def all_wallets(rpc):
             bal = num("monero_balance")  # el saldo que ve el propio ASB
         rows.append({"key": "xmr:" + wid, "kind": "xmr", "label": src["label"], "address": src.get("address"),
                      "balance": bal, "available": st.get("unlocked"), "at": st.get("synced"), "error": st.get("error"),
+                     "pending": st.get("pool") or None,
+                     "locked": max(0, st["balance"] - st["unlocked"] - (st.get("pool") or 0))
+                     if isinstance(st.get("balance"), int) and isinstance(st.get("unlocked"), int) else None,
+                     "incoming": len(st.get("incoming") or []),
                      "syncing": st.get("syncing"), "source": "asb" if wid == "asb" else "sync",
                      "tags": ["en uso"] if wid == "asb" else [], "can_send": True})
     return rows
+
+
+XMR_BLOCK_SECS = 120   # un bloque de Monero cada ~2 min
+
+
+def xmr_detail(total, st, address=None, now=None):
+    """Desglose del saldo XMR del atomic_xmr para Estado y Wallets.
+
+    total: saldo del propio ASB (monero_balance: wallet2 sin «strict», o sea TODO lo que la cartera ve, también lo
+    bloqueado y las entradas en el mempool). El ASB no da más; lo desbloqueado, lo bloqueado y cada entrada pendiente
+    salen de la copia que sincroniza el panel (st = XP.snapshot()["wallets"]["asb"]), si es de esta misma cartera.
+    Todas las entradas pendientes se suman y se listan una a una. → dict o None si no hay copia útil."""
+    now = int(now or time.time())
+    if not st or not isinstance(st.get("balance"), int) or not isinstance(st.get("unlocked"), int):
+        return None
+    if address and st.get("address") and st["address"] != address:
+        return None   # la copia es de otra cartera (el ASB cambió de wallet y aún no se ha sincronizado la nueva)
+    bal, unl, pool = int(st["balance"]), int(st["unlocked"]), st.get("pool")
+    synced = int(st.get("synced") or now)
+    incoming = []
+    for t in st.get("incoming") or []:
+        left = t.get("blocks_left")
+        incoming.append({**t, "unlock_at": synced + left * XMR_BLOCK_SECS if isinstance(left, int) else None})
+    lefts = [t["blocks_left"] for t in incoming if isinstance(t.get("blocks_left"), int)]
+    out = {"copy_balance": bal, "unlocked": min(unl, bal), "pool": int(pool) if isinstance(pool, int) else None,
+           "locked": max(0, bal - unl - (pool if isinstance(pool, int) else 0)), "incoming": incoming,
+           "next_unlock_blocks": min(lefts) if lefts else None, "last_unlock_blocks": max(lefts) if lefts else None,
+           "synced": synced, "age": max(0, now - synced)}
+    out["next_unlock_at"] = synced + out["next_unlock_blocks"] * XMR_BLOCK_SECS if lefts else None
+    out["last_unlock_at"] = synced + out["last_unlock_blocks"] * XMR_BLOCK_SECS if lefts else None
+    # Lo que la copia ya ve y el ASB todavía no cuenta (p. ej. su cartera va unos bloques por detrás).
+    out["asb_missing"] = bal - int(total) if isinstance(total, int) and bal > int(total) else 0
+    return out
+
+
+def asb_xmr_detail(methods):
+    """xmr_detail con lo que acaba de contestar el RPC del ASB (saldo y dirección)."""
+    res = lambda k: (methods.get(k) or {}).get("result")  # noqa: E731
+    b, a = res("monero_balance"), res("monero_address")
+    total = b.get("balance") if isinstance(b, dict) else b
+    addr = a.get("address") if isinstance(a, dict) else a
+    try:
+        st = (XP.snapshot().get("wallets") or {}).get("asb")
+    except Exception:  # noqa: BLE001
+        return None
+    return xmr_detail(total if isinstance(total, int) else None, st, addr)
 
 
 def withdraw_action(data):

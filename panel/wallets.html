@@ -97,10 +97,24 @@ const r = (x) => !x ? { err: "sin datos" } : x.error ? { err: x.error } : { v: x
 
 function copyBtn(text) { return `<button class="copy" data-copy="${esc(text)}">Copiar</button>`; }
 
+// Lo que aún no se puede usar, entrada a entrada (se suman todas: dos depósitos seguidos son dos líneas).
+function xmrPending(det) {
+  if (!det) return "";
+  const x = (v) => coins(v, 1e12, 6) + " XMR";
+  const hm = (t) => new Date(t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+  const out = [];
+  if (det.locked) out.push(`bloqueado ${x(det.locked)}${det.last_unlock_at ? ` · desbloqueo ~${hm(det.last_unlock_at)}${det.last_unlock_blocks ? ` / faltan ${det.last_unlock_blocks} conf.` : ""}` : ""}`);
+  for (const t of det.incoming || []) out.push(`+${x(t.amount)} · ${t.conf != null ? `${t.conf}/10 conf.` : "confirmándose"}${t.unlock_at ? ` · desbloqueo ~${hm(t.unlock_at)}` : ""}`);
+  if (det.pool) out.push(`+${x(det.pool)} · pendiente en mempool (0 conf.)`);
+  if (det.asb_missing > 0) out.push(`<span class="pill warn">al día en breve</span> la cartera del atomic_xmr aún no cuenta ${x(det.asb_missing)} que ya ve la copia del panel`);
+  return out.map(l => `<div class="sub">${l}</div>`).join("");
+}
+
 function xmrCard(d) {
   const addr = r(d.rpc.monero_address), bal = r(d.rpc.monero_balance), lg = d.xmr_log || {};
   const total = !bal.err ? coins(bal.v?.balance ?? bal.v, 1e12, 12) : (lg.refresh ? trim(lg.refresh.total) : "—");
-  const unlocked = lg.refresh ? trim(lg.refresh.unlocked) : "—";
+  const det = d.xmr_detail;
+  const unlocked = det ? coins(bal.err ? det.unlocked : Math.min(det.unlocked, Number(bal.v?.balance ?? bal.v)), 1e12, 12) : lg.refresh ? trim(lg.refresh.unlocked) : "—";
   const avail = d.unreserved_xmr ? trim(String(d.unreserved_xmr).split(" ")[0]) : "—";
   const s = lg.sync;
   const behind = s ? Math.max(0, s.node_height - s.wallet_height) : null;
@@ -109,6 +123,7 @@ function xmrCard(d) {
   return `<section class="card wcard xmr">
     <div class="whead"><div class="coin">ɱ</div><div><h2>Monero</h2><div class="sub">Wallet de liquidez: el XMR que vendes</div></div></div>
     <div class="huge">${total} <small>XMR</small></div><div class="sub">saldo total${bal.err ? " (del log; el RPC dio error)" : ""}</div>
+    ${xmrPending(det)}
     <div class="grid3">
       <div class="mini"><div class="l">Desbloqueado</div><div class="v">${unlocked}</div></div>
       <div class="mini"><div class="l">Libre para swaps</div><div class="v">${avail}</div></div>
@@ -258,7 +273,7 @@ function allCard(d) {
       <td><span class="cdot ${x.kind}"></span>${U(x.kind)}</td>
       <td>${esc(x.label)} ${(x.tags || []).map(t => `<span class="pill ok">${esc(t)}</span>`).join(" ")}</td>
       <td class="mono">${x.address ? `<span title="${esc(x.address)}">${short(x.address)}</span> ${copyBtn(x.address)}` : '<span class="sub">interna</span>'}</td>
-      <td class="num mono">${amt(x, x.balance)}${x.pending ? `<div class="sub">${amt(x, x.pending)} sin confirmar</div>` : ""}</td>
+      <td class="num mono">${amt(x, x.balance)}${x.locked ? `<div class="sub">${amt(x, x.locked)} bloqueado${x.incoming > 1 ? ` (${x.incoming} entradas)` : ""}</div>` : ""}${x.pending ? `<div class="sub">${amt(x, x.pending)} ${x.kind === "xmr" ? "en mempool" : "sin confirmar"}</div>` : ""}</td>
       <td class="num mono">${amt(x, x.available)}</td>
       <td>${stateCell(x)}</td></tr>`).join("");
   const syncTxt = !w.xmr_sync_on ? 'Sincronización Monero desactivada (<a href="/panel">Configuración → Panel</a>).'

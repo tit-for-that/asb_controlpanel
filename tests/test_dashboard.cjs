@@ -376,3 +376,75 @@ test("the balance cards list the price of each enabled source, mark the one in u
   vm.runInContext("CARDS = { ...cards, xmr: [], btc: [] }", ctx);
   assert.doesNotMatch(vm.runInContext("btcCard(null, { result: { balance: 1 } })", ctx), /srcp/);
 });
+
+// Lo que de verdad contesta el atomic_xmr (solo «balance») más el desglose de la copia del panel (d.xmr_detail).
+const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/xmr_transfers_dos_bloqueadas.json"), "utf8"));
+const detail = (over = {}) => {
+  const now = Math.floor(Date.now() / 1000);
+  return { copy_balance: 4.6e12, unlocked: 1e12, locked: 3.1e12, pool: 5e11, asb_missing: 0, synced: now, age: 0,
+    incoming: [{ txid: "bb02", amount: 1.5e12, conf: 7, blocks_left: 3, unlock_at: now + 360 },
+               { txid: "cc03", amount: 1.6e12, conf: 3, blocks_left: 7, unlock_at: now + 840 }],
+    next_unlock_blocks: 3, last_unlock_blocks: 7, next_unlock_at: now + 360, last_unlock_at: now + 840, ...over };
+};
+
+test("Saldo Monero: two locked deposits and one in the mempool are all counted and listed", () => {
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}), getElementById: () => null }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  ctx.bal = { result: { balance: FIX.balance.balance } };
+  ctx.det = detail();
+  const card = vm.runInContext("xmrCard(bal, det)", ctx);
+  assert.match(card, /class="big">4\.6 XMR</);
+  assert.match(card, /desbloqueado 1 XMR/);
+  assert.match(card, /bloqueado 3\.1 XMR · desbloqueo ~\d\d:\d\d \/ faltan 7 conf\./);
+  assert.match(card, /\+1\.5 XMR · 7\/10 conf\. · desbloqueo ~\d\d:\d\d/);
+  assert.match(card, /\+1\.6 XMR · 3\/10 conf\. · desbloqueo ~\d\d:\d\d/);
+  assert.match(card, /\+0\.5 XMR · pendiente en mempool \(0 conf\.\)/);
+  assert.doesNotMatch(card, /todo desbloqueado|el resto en unos 20 min/);
+  // Sin desglose (copia sin sincronizar) sigue el saldo del atomic_xmr, sin inventar nada.
+  assert.match(vm.runInContext("xmrCard(bal, null)", ctx), /class="big">4\.6 XMR<[\s\S]*wallet del atomic_xmr/);
+  // El atomic_xmr va por detrás de la copia: se dice cuánto le falta contar.
+  ctx.det = detail({ asb_missing: 1.6e12 });
+  assert.match(vm.runInContext("xmrCard(bal, det)", ctx), /aún no cuenta 1\.6 XMR que ya ve la copia del panel/);
+});
+
+test("hero: with nothing unlocked it says until when (next unlock) or that the XMR is still in the mempool", () => {
+  const app = { innerHTML: "", querySelectorAll: () => [] };
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  const snap = (det) => ({ generated_at: new Date().toISOString(), service: { active: "active", sub: "running" },
+    log: { counts_in_window: { WARN: 0, ERROR: 0 }, recent: [], last_quote: null }, xmr_detail: det,
+    rpc: { configured: true, methods: { monero_balance: { result: { balance: 3.6e12 } }, monero_address: { result: { address: "4ASB" } },
+      get_current_quote: { result: { price: 651234, min_quantity: 0, max_quantity: 0 } } } } });
+  ctx.d = snap(detail({ unlocked: 0, pool: 5e11, locked: 3.1e12 }));
+  const z = vm.runInContext("xmrShort(d)", ctx);
+  assert.equal(z.kind, "locked");
+  assert.equal(z.blk, 3);
+  assert.match(vm.runInContext("xmrShortHtml(xmrShort(d))", ctx), /XMR bloqueado hasta las \d\d:\d\d \/ 3 confirmaciones/);
+  vm.runInContext("render(d)", ctx);
+  const hero = app.innerHTML.split(/<section /).find(c => /class="hero/.test(c));
+  assert.match(hero, /XMR bloqueado hasta las \d\d:\d\d \/ 3 confirmaciones/);
+  // Solo en el mempool: aún no hay confirmaciones que contar.
+  ctx.d = snap(detail({ unlocked: 0, locked: 0, pool: 3.6e12, incoming: [], next_unlock_blocks: null, last_unlock_blocks: null, next_unlock_at: null, last_unlock_at: null }));
+  assert.match(vm.runInContext("xmrShortHtml(xmrShort(d))", ctx), /aún está en el mempool/);
+  // Con algo desbloqueado no hay aviso.
+  ctx.d = snap(detail());
+  assert.equal(vm.runInContext("xmrShort(d)", ctx), null);
+});
+
+test("Wallets: the Monero card and the Carteras row show every pending entry", () => {
+  const w = fs.readFileSync(path.join(__dirname, "../panel/wallets.html"), "utf8");
+  const src = w.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const pick = (name) => src.slice(src.indexOf(`function ${name}(`), src.indexOf("\n}\n", src.indexOf(`function ${name}(`)) + 2);
+  const head = src.slice(0, src.indexOf("function copyBtn"));
+  const ctx = vm.createContext({ document: { querySelector: () => null } });
+  vm.runInContext(head + pick("xmrPending"), ctx);
+  ctx.det = detail();
+  const html = vm.runInContext("xmrPending(det)", ctx);
+  assert.match(html, /bloqueado 3\.1 XMR · desbloqueo ~\d\d:\d\d \/ faltan 7 conf\./);
+  assert.match(html, /\+1\.5 XMR · 7\/10 conf\./);
+  assert.match(html, /\+1\.6 XMR · 3\/10 conf\./);
+  assert.match(html, /\+0\.5 XMR · pendiente en mempool/);
+  assert.equal(vm.runInContext("xmrPending(null)", ctx), "");
+  assert.match(src, /\$\{amt\(x, x\.locked\)\} bloqueado\$\{x\.incoming > 1 \? ` \(\$\{x\.incoming\} entradas\)` : ""\}/);
+  assert.match(src, /x\.kind === "xmr" \? "en mempool" : "sin confirmar"/);
+});

@@ -581,20 +581,45 @@ function btcCard(r, internal) {
     <div class="amt">${COIN.btc}<div><div class="big">${big == null ? "—" : fmtBtc(big)}</div>${big != null && EUR.btc ? `<div class="eur">≈ ${fmtEur(big * EUR.btc)}</div>` : ""}</div></div>${extra}</section>`;
 }
 
-function xmrCard(r) {
+// Saldo XMR del atomic_xmr: el total lo da su RPC (todo lo que ve su cartera, también lo bloqueado y el mempool);
+// lo desbloqueado y cada entrada pendiente, la copia que sincroniza el panel (d.xmr_detail), si el RPC no lo trae.
+function xmrBal(r, det) {
   const b = balOf(r);
+  if (b.err || !det) return b;
+  const now = Date.now() / 1000;
+  return { ...b, unl: b.unl != null ? b.unl : isFinite(b.bal) ? Math.min(det.unlocked, b.bal) : null,
+           blk: b.blk || det.next_unlock_blocks || null,
+           tun: b.tun || (det.next_unlock_at ? Math.max(60, det.next_unlock_at - now) : null), det };
+}
+// Lo que aún no se puede usar, entrada a entrada (se suman todas: dos depósitos seguidos son dos líneas).
+function xmrPendingHtml(det) {
+  if (!det) return "";
+  const x = (v) => fmtXmrN(v / 1e12), inc = det.incoming || [];
+  const rows = inc.map(t => `<div class="sub">+${x(t.amount)} · ${t.conf != null ? `${t.conf}/10 conf.` : "confirmándose"}${t.unlock_at ? ` · desbloqueo ~${hhmm(t.unlock_at)}` : ""}</div>`);
+  if (det.pool) rows.push(`<div class="sub">+${x(det.pool)} · pendiente en mempool (0 conf.): se desbloquea unos 20 min después de confirmarse</div>`);
+  const lk = det.locked ? `<div class="sub" style="margin-top:4px">bloqueado ${x(det.locked)}${det.last_unlock_at ? ` · desbloqueo ~${hhmm(det.last_unlock_at)}${det.last_unlock_blocks ? ` / faltan ${det.last_unlock_blocks} conf.` : ""}` : ""}</div>` : "";
+  const miss = det.asb_missing > 0 ? `<div class="sub" style="margin-top:4px"><span class="pill warn">al día en breve</span> la cartera del atomic_xmr aún no cuenta ${x(det.asb_missing)} que ya ve la copia del panel</div>` : "";
+  const old = det.age > 600 && (rows.length || lk) ? `<div class="sub">(desglose de la copia del panel, ${ago(det.age)})</div>` : "";
+  return lk + rows.join("") + miss + old;
+}
+function xmrCard(r, det) {
+  const b = xmrBal(r, det);
   if (b.err) return `<section class="card"><h2>${ico("wallet")}Saldo Monero</h2><div class="amt">${COIN.xmr}<div class="big">—</div></div><div class="detail">${esc(b.err)}</div></section>`;
   const tot = b.bal / 1e12, unl = b.unl != null ? b.unl / 1e12 : null, pct = unl != null && tot > 0 ? Math.min(100, unl / tot * 100) : null;
+  const pend = xmrPendingHtml(det);
+  const rest = pend ? "" : " · el resto en unos 20 min (10 confirmaciones)";
+  const busy = det && (det.locked || det.pool || (det.incoming || []).length);
   return `<section class="card"><h2>${ico("wallet")}Saldo Monero</h2>
     <div class="amt">${COIN.xmr}<div><div class="big">${fmtXmrN(tot)}</div>${EUR.xmr ? `<div class="eur">≈ ${fmtEur(tot * EUR.xmr)}</div>` : ""}</div></div>
-    ${pct != null && pct < 100 ? `<div class="bar" title="Desbloqueado"><i style="width:${pct.toFixed(1)}%"></i></div><div class="sub" style="margin-top:4px">desbloqueado ${fmtXmrN(unl)} · el resto en unos 20 min (10 confirmaciones)</div>` : ""}
-    ${srcRows("xmr")}<div class="grow"></div><div class="foot"><span>${unl != null && pct === 100 ? "todo desbloqueado" : "wallet del atomic_xmr"}</span><a href="/wallets">Wallets →</a></div></section>`;
+    ${pct != null && pct < 100 ? `<div class="bar" title="Desbloqueado"><i style="width:${pct.toFixed(1)}%"></i></div><div class="sub" style="margin-top:4px">desbloqueado ${fmtXmrN(unl)}${rest}</div>` : ""}
+    ${pend}
+    ${srcRows("xmr")}<div class="grow"></div><div class="foot"><span>${unl != null && pct === 100 && !busy ? "todo desbloqueado" : "wallet del atomic_xmr"}</span><a href="/wallets">Wallets →</a></div></section>`;
 }
 
 // Por qué el atomic_xmr no tiene XMR que ofrecer, según su propio saldo:
 // «zero» = saldo total a 0 (hace falta un depósito); «locked» = hay saldo pero nada desbloqueado (p. ej. justo tras un swap).
 function xmrShort(d) {
-  const m = (d.rpc && d.rpc.methods) || {}, b = balOf(m.monero_balance);
+  const m = (d.rpc && d.rpc.methods) || {}, b = xmrBal(m.monero_balance, d.xmr_detail);
   if (b.err || !isFinite(b.bal)) return null;
   if (b.bal === 0) {
     const addr = val(m.monero_address);
@@ -603,7 +628,8 @@ function xmrShort(d) {
   }
   if (b.unl === 0) {
     const secs = b.tun || (b.blk ? b.blk * 120 : null);   // un bloque de Monero cada ~2 min
-    return { kind: "locked", blk: b.blk, until: secs ? new Date(Date.now() + secs * 1000) : null };
+    return { kind: "locked", blk: b.blk, until: secs ? new Date(Date.now() + secs * 1000) : null,
+             pool: !b.blk && b.det && b.det.pool > 0 };
   }
   return null;
 }
@@ -611,6 +637,7 @@ function xmrShort(d) {
 function xmrShortHtml(z) {
   if (z.kind === "locked") {
     const hm = z.until && z.until.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+    if (z.pool) return `<p class="sub">El XMR aún está en el mempool (sin confirmar): se desbloquea unos 20 min (10 confirmaciones) después de entrar en un bloque; luego el atomic_xmr lo ofrece solo.</p>`;
     const when = hm && z.blk ? `hasta las ${hm} / ${z.blk} confirmaciones` : hm ? `hasta las ${hm}` : z.blk ? `${z.blk} confirmaciones más` : "unos 20 min (10 confirmaciones) desde que llegó";
     return `<p class="sub">XMR bloqueado ${esc(when)}; luego el atomic_xmr vuelve a ofrecerlo solo.</p>`;
   }
@@ -670,7 +697,7 @@ function render(d) {
   if (cfg) {
     const q = d.log.last_quote, live = val(m.get_current_quote);
     const lq = !live.err && live.v && typeof live.v === "object" && live.v.price != null ? live.v : null;
-    html += `<div class="sec">Oferta y saldos</div><div class="money">${offerCard(q, lq, live)}${d.btc_redeem ? btcCard(d.btc_redeem, m.bitcoin_balance) : btcCard(null, m.bitcoin_balance)}${xmrCard(m.monero_balance)}</div>`;
+    html += `<div class="sec">Oferta y saldos</div><div class="money">${offerCard(q, lq, live)}${d.btc_redeem ? btcCard(d.btc_redeem, m.bitcoin_balance) : btcCard(null, m.bitcoin_balance)}${xmrCard(m.monero_balance, d.xmr_detail)}</div>`;
   }
 
   html += `<div class="sec">Precio</div><section class="card wide"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">

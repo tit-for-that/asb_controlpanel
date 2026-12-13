@@ -30,10 +30,30 @@ INTERVAL = 600      # cada cuánto se sincronizan las carteras de la colección
 INTERVAL_ASB = 120  # y la que usa el ASB (la que cambia con cada swap)
 PREP_TTL = 300      # una transacción preparada se guarda 5 minutos
 LOCK_WAIT = 20      # segundos que se espera a que termine la sincronización de otra cartera
+UNLOCK_CONF = 10    # Monero: una salida se puede gastar 10 bloques después del que la incluye
 
 
 class XmrError(Exception):
     pass
+
+
+def pending_summary(transfers):
+    """Lo que aún no se puede gastar, de una respuesta de get_transfers: cada entrada confirmada pero
+    bloqueada (con sus confirmaciones) y lo que sigue en el mempool. Se suman TODAS: dos depósitos
+    seguidos son dos filas. → {"pool": picos en el mempool, "incoming": [{txid, amount, conf, blocks_left}]}"""
+    tr = transfers or {}
+    pool = sum(int(t.get("amount") or 0) for t in tr.get("pool") or [] if (t.get("type") or "pool") == "pool")
+    inc = []
+    for t in tr.get("in") or []:
+        conf = t.get("confirmations")
+        conf = int(conf) if isinstance(conf, (int, float)) else None
+        locked = t.get("locked") if isinstance(t.get("locked"), bool) else (conf is not None and conf < UNLOCK_CONF)
+        if not locked:
+            continue
+        left = max(1, UNLOCK_CONF - conf) if conf is not None else None
+        inc.append({"txid": t.get("txid"), "amount": int(t.get("amount") or 0), "conf": conf, "blocks_left": left})
+    inc.sort(key=lambda x: (x["blocks_left"] is None, x["blocks_left"] or 0))
+    return {"pool": pool, "incoming": inc}
 
 
 def find_rpc(cli_path):
@@ -315,12 +335,17 @@ class Pool:
             st.update(balance=int(b.get("balance", 0)), unlocked=int(b.get("unlocked_balance", 0)), height=h,
                       synced=int(time.time()), error=None)
             self._last[wid] = time.time()
+            try:
+                tr = self.call("get_transfers", {"in": True, "out": True, "pending": True, "pool": True, "failed": True,
+                                                 "account_index": 0, "all_accounts": False}, timeout=120)
+            except Exception:  # noqa: BLE001
+                tr = None
+            if tr is not None:
+                ps = pending_summary(tr)
+                st.update(pool=ps["pool"], incoming=ps["incoming"][:20])
+            else:
+                st.update(pool=None, incoming=None)   # sin movimientos no se sabe qué hay pendiente
             if self.on_refresh:
-                try:
-                    tr = self.call("get_transfers", {"in": True, "out": True, "pending": True, "pool": True, "failed": True,
-                                                     "account_index": 0, "all_accounts": False}, timeout=120)
-                except Exception:  # noqa: BLE001
-                    tr = None
                 try:
                     self.on_refresh(wid, dict(st), tr)
                 except Exception:  # noqa: BLE001

@@ -1,0 +1,18 @@
+{
+  "_nota": "get_transfers de monero-wallet-rpc: dos depósitos confirmados pero bloqueados (3 y 7 conf.), uno en el mempool, un depósito viejo ya desbloqueado y una salida.",
+  "height": 3500000,
+  "balance": {"balance": 4600000000000, "unlocked_balance": 1000000000000},
+  "transfers": {
+    "in": [
+      {"txid": "aa01", "type": "in", "amount": 1000000000000, "height": 3499000, "confirmations": 1000, "locked": false, "timestamp": 1796000000},
+      {"txid": "bb02", "type": "in", "amount": 1500000000000, "height": 3499993, "confirmations": 7, "locked": true, "timestamp": 1796100000},
+      {"txid": "cc03", "type": "in", "amount": 1600000000000, "height": 3499997, "confirmations": 3, "locked": true, "timestamp": 1796100500}
+    ],
+    "out": [
+      {"txid": "dd04", "type": "out", "amount": 200000000000, "fee": 30000000, "height": 3490000, "confirmations": 10000, "locked": false}
+    ],
+    "pool": [
+      {"txid": "ee05", "type": "pool", "amount": 500000000000, "height": 0, "confirmations": 0, "locked": true, "timestamp": 1796100800}
+    ]
+  }
+}
