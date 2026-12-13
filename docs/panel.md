@@ -147,7 +147,7 @@ Al guardar desde el editor o al subir un archivo, el panel comprueba que sea TOM
 - Cómo estaban definidos los servicios, solo para consultarlo.
 - Un `README.md` con qué hay y cómo usarlo, y `importar-btc-macos.sh`: descomprime el backup, ejecuta `./importar-btc-macos.sh` dentro de `asb-backup/` y tendrás todas las direcciones BTC minadas en Bitcoin-Qt (ver [importar-btc-en-bitcoin-core.md](importar-btc-en-bitcoin-core.md)).
 
-No van los logs ni la caché de Tor (se rehacen solos), ni los programas ni el código del panel. Las bases de datos se copian de forma coherente aunque el atomic_xmr esté funcionando. Cada archivo lleva su suma sha256 en `manifest.json`.
+No van los logs (ninguna carpeta `logs/` ni archivo `*.log`, tampoco los de atomic_btc en `compra-xmr/`) ni la caché de Tor (se rehacen solos), ni los programas ni el código del panel. Al restaurar un backup de v1.0.55 o anterior que traiga logs, se comprueban pero no se escriben. Las bases de datos se copian de forma coherente aunque el atomic_xmr esté funcionando. Cada archivo lleva su suma sha256 en `manifest.json`.
 
 Pide confirmar la contraseña del panel, queda en `cambios.log` y se avisa por SimpleX.
 

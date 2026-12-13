@@ -76,6 +76,17 @@ RENDEZVOUS_RE = re.compile(r"^/(dns4|dns6|dns|ip4|ip6|onion3)/[^\s/]+(/[^\s/]+)*
 RV_STATES = ("connecting", "connected", "disconnected", "failed", "discover_failed")
 SETTINGS = {"auto_resume": True, "margin_pct": 0.5, "rendezvous": list(DEFAULT_RENDEZVOUS)}   # Ajustes de la pestaña
 ORDER_MAX_FAILS = 8                      # una compra que no llega a empezar se deja tras 8 fallos seguidos (~3 h)
+# Logs. La herramienta escribe en datos/<red>/logs/ (tracing*.log cada hora, swap-all*.log cada día) y el panel guarda
+# en registros/ la salida de cada orden. Hasta v1.0.55 la búsqueda de makers llegaba a ~350 MB por hora en cada uno
+# (atomic_btc volcaba la lista entera de cotizaciones en TRACE ~1 vez por segundo): el panel los limita igualmente.
+LOG_PRUNE_EVERY = 600                    # cada 10 min
+TOOL_TRACE_MAX_AGE = 86400               # tracing*.log: 24 h
+TOOL_LOG_MAX_AGE = 7 * 86400             # swap-all*.log y el resto: 7 días
+TOOL_LOG_MAX_BYTES = 100 * 1024**2       # un archivo de más de 100 MB se vacía (la herramienta escribe al final: sigue bien)
+TOOL_LOGS_MAX_TOTAL = 300 * 1024**2      # y entre todos no más de 300 MB (se borran los más viejos)
+JOB_FILES_MAX_AGE = 30 * 86400           # registros/ de órdenes: 30 días
+JOB_LOG_MAX_BYTES = 20 * 1024**2         # registro de una orden: se queda con su último MB si pasa de 20 MB
+JOB_LOG_KEEP = 1024**2
 BALANCE_RE = re.compile(r"total:\s*([0-9]+)\s*SAT.*?spendable:\s*([0-9]+)\s*SAT", re.I | re.S)
 
 KINDS = {   # orden → (texto para la página, ¿cambia fondos?)
@@ -257,6 +268,93 @@ def _pid_alive(pid):
     return any(name in cmd for name in (BIN_NAME,) + LEGACY_BIN_NAMES)
 
 
+def _shrink(path, keep):
+    """Deja en path solo sus últimos «keep» bytes (desde un salto de línea)."""
+    with open(path, "rb") as f:
+        f.seek(-keep, os.SEEK_END)
+        tail = f.read()
+    tail = tail[tail.find(b"\n") + 1:]
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(tail)
+    os.utime(tmp, (path.stat().st_atime, path.stat().st_mtime))
+    tmp.replace(path)
+
+
+def prune_logs(base, busy=(), shrink_ok=(), now=None):
+    """Limpia los logs de atomic_btc en base (la carpeta compra-xmr). busy: archivos de registros/ de procesos en
+    marcha (no se tocan); shrink_ok: de esos, los que se pueden vaciar (la búsqueda de makers). → bytes liberados."""
+    base, now = Path(base), now or time.time()
+    busy = {str(p) for p in busy}
+    shrink_ok = {str(p) for p in shrink_ok}
+    freed = 0
+
+    def gone(p, size):
+        nonlocal freed
+        try:
+            p.unlink()
+            freed += size
+        except OSError:
+            pass
+
+    tool = []
+    for d in sorted((base / "datos").glob("*/logs")):
+        for p in sorted(d.iterdir()):
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            if not p.is_file() or p.is_symlink() or ".log" not in p.name:
+                continue
+            age = now - st.st_mtime
+            if age > (TOOL_TRACE_MAX_AGE if p.name.startswith("tracing") else TOOL_LOG_MAX_AGE):
+                gone(p, st.st_size)
+                continue
+            if st.st_size > TOOL_LOG_MAX_BYTES:
+                try:
+                    os.truncate(p, 0)      # la herramienta lo abre en modo «añadir»: sigue escribiendo desde 0
+                    freed += st.st_size
+                except OSError:
+                    pass
+                continue
+            tool.append((st.st_mtime, st.st_size, p))
+    total = sum(x[1] for x in tool)
+    for mtime, size, p in sorted(tool):             # los más viejos primero, nunca uno que se está escribiendo
+        if total <= TOOL_LOGS_MAX_TOTAL:
+            break
+        if now - mtime < 600:
+            continue
+        gone(p, size)
+        total -= size
+
+    jobs = base / "registros"
+    for p in sorted(jobs.iterdir()) if jobs.is_dir() else []:
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        if not p.is_file() or p.is_symlink():
+            continue
+        if str(p) in busy:
+            if str(p) in shrink_ok and st.st_size > JOB_LOG_MAX_BYTES:
+                try:
+                    os.truncate(p, 0)
+                    freed += st.st_size
+                except OSError:
+                    pass
+            continue
+        if now - st.st_mtime > JOB_FILES_MAX_AGE:
+            gone(p, st.st_size)
+        elif p.suffix == ".log" and st.st_size > JOB_LOG_MAX_BYTES:
+            try:
+                _shrink(p, JOB_LOG_KEEP)
+                freed += st.st_size - p.stat().st_size
+            except OSError:
+                pass
+    return freed
+
+
 class Compra:
     def __init__(self, data_dir, here, *, network, electrum_urls, monero_node, xmr_address, validate_btc=None,
                  check_withdraw=None, withdraw_enabled=None, record=None, reserve=None, release=None,
@@ -298,6 +396,7 @@ class Compra:
         self.wanted_until = 0        # hasta cuándo debe seguir buscando (última vez que se miró la página + WATCH_IDLE)
         self.w_started = 0
         self.auto_addr_at = 0
+        self.pruned_at = 0
         w = self.st.get("watch")
         if w and w.get("pid") and _pid_alive(w["pid"]):          # de antes de reiniciar el panel: nadie lo lee ya
             self._kill(w["pid"])
@@ -453,7 +552,7 @@ class Compra:
             jid = time.strftime("%Y%m%d-%H%M%S") + "-" + kind
             out_f, log_f = jobs / f"{jid}.out", jobs / f"{jid}.log"
             cmd = self._base(b) + args
-            with open(out_f, "wb") as o, open(log_f, "wb") as e:
+            with open(out_f, "ab") as o, open(log_f, "ab") as e:    # «a»: se pueden vaciar mientras escribe
                 os.chmod(out_f, 0o600)
                 os.chmod(log_f, 0o600)
                 self.proc = subprocess.Popen(cmd, stdout=o, stderr=e, stdin=subprocess.DEVNULL, start_new_session=True,
@@ -792,7 +891,7 @@ class Compra:
         jid = time.strftime("%Y%m%d-%H%M%S") + "-makers"
         out_f, log_f = jobs / f"{jid}.out", jobs / f"{jid}.log"
         cmd = self._base(b) + ["list-sellers", "--watch", "--enable-tor"] + self._rv_opts() + self._btc_opts()
-        with open(out_f, "wb") as o, open(log_f, "wb") as e:
+        with open(out_f, "ab") as o, open(log_f, "ab") as e:    # «a»: se pueden vaciar mientras escribe
             os.chmod(out_f, 0o600)
             os.chmod(log_f, 0o600)
             proc = subprocess.Popen(cmd, stdout=o, stderr=e, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(self.dir),
@@ -812,6 +911,8 @@ class Compra:
         while True:
             alive = proc.poll() is None
             try:
+                if os.path.getsize(out_f) < pos:     # prune_logs lo ha vaciado: se sigue desde el principio
+                    pos, buf = 0, ""
                 with open(out_f, "r", errors="replace") as f:
                     f.seek(pos)
                     chunk = f.read()
@@ -930,8 +1031,27 @@ class Compra:
             pass
         return None
 
+    def prune_logs(self, now=None):
+        """Limita los logs de la herramienta y de las órdenes (ver prune_logs). → bytes liberados."""
+        now = now or time.time()
+        with self.lock:
+            self.pruned_at = now
+            busy, shrink = set(), set()
+            j, w = self.st.get("job"), self.st.get("watch") or {}
+            if j:
+                busy |= {j.get("out_file"), j.get("log_file")}
+            if self.wproc is not None and self.wproc.poll() is None:
+                busy |= {w.get("out_file"), w.get("log_file")}
+                shrink |= {w.get("out_file"), w.get("log_file")}
+        return prune_logs(self.dir, busy - {None}, shrink - {None}, now)
+
     def supervise(self, every=60):
         while True:
+            if time.time() - self.pruned_at >= LOG_PRUNE_EVERY:
+                try:
+                    self.prune_logs()
+                except Exception:  # noqa: BLE001  (el vigilante no se para nunca)
+                    pass
             try:
                 self.resume_pending()
             except Exception:  # noqa: BLE001  (el vigilante no se para nunca)

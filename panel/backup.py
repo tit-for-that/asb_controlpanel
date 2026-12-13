@@ -14,7 +14,9 @@ también la propia página). Contiene todo lo necesario para dejarlo tal como es
   asb-backup/README.md            qué hay y cómo usarlo
   asb-backup/importar-btc-macos.sh  importa en Bitcoin-Qt las direcciones BTC minadas del backup
 
-No van: los logs (cientos de MB), la caché de Tor (se rehace sola), los binarios ni el código del panel.
+No van: los logs (cientos de MB; ninguna carpeta «logs» ni archivo *.log, tampoco los de atomic_btc en compra-xmr),
+la caché de Tor (se rehace sola), los binarios ni el código del panel. Al restaurar un backup antiguo que sí los
+traiga, los logs se comprueban pero no se escriben.
 Las bases de datos SQLite se copian con la API de copia de SQLite: la copia es coherente aunque el ASB esté en marcha.
 
 ¡SIN CIFRAR! Quien tenga el archivo tiene las claves de las wallets.
@@ -49,6 +51,16 @@ MAX_RESTORE_BYTES = 16 * 1024**3
 MAX_MANIFEST_BYTES = 16 * 1024**2
 MAX_TAR_HEADER_BYTES = 64 * 1024
 HOME_MAX = 1024 * 1024   # de la carpeta del ASB solo los archivos sueltos pequeños (no binarios ni .tar)
+# Logs de atomic_xmr y atomic_btc (tracing*.log, swap-all*.log, registros de órdenes…) y sus rotaciones.
+LOG_DIR = "logs"
+LOG_RE = re.compile(r"\.log(\.\d+)?(\.(gz|bz2|xz))?$")
+
+
+def is_log(rel):
+    """¿Es un log (no hace falta para restaurar)? rel: ruta relativa con «/»: algo dentro de una carpeta «logs»
+    o un archivo *.log (con su rotación .1, .gz…)."""
+    parts = rel.split("/")
+    return LOG_DIR in parts[:-1] or bool(LOG_RE.search(parts[-1]))
 
 
 class BackupError(Exception):
@@ -83,8 +95,10 @@ def _walk(base, skip=()):
     for dirpath, dirnames, filenames in os.walk(base):
         rel = Path(dirpath).relative_to(base).as_posix()
         dirnames[:] = sorted(d for d in dirnames if not any((f"{rel}/{d}" if rel != "." else d).startswith(s) for s in skip)
-                             and d not in ("__pycache__", ".tmp"))
+                             and d not in ("__pycache__", ".tmp", LOG_DIR))
         for fn in sorted(filenames):
+            if LOG_RE.search(fn):
+                continue
             p = Path(dirpath) / fn
             if p.is_symlink() or not p.is_file():
                 continue
@@ -317,10 +331,14 @@ def extract(archive, dest):
     dest = Path(dest)
     with tarfile.open(archive, "r:bz2", tarinfo=_RestoreTarInfo) as tar:
         manifest, members = _restore_members(tar)
-        restore_bytes = sum(member.size for member in members.values())
+        # Los backups de antes de v1.0.56 pueden traer logs (cientos de MB): se dejan fuera.
+        logs = {n for n, m in members.items() if n != f"{ROOT}/manifest.json" and is_log(n[len(ROOT) + 1:])}
+        restore_bytes = sum(member.size for n, member in members.items() if n not in logs)
         if restore_bytes >= shutil.disk_usage(dest).free:
             raise BackupError("No hay espacio suficiente para extraer el backup")
         for name, member in members.items():
+            if name in logs:
+                continue
             path = dest / name
             if member.isdir():
                 path.mkdir(mode=0o700, parents=True, exist_ok=True)

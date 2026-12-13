@@ -216,6 +216,24 @@ class CompraTest(unittest.TestCase):
         self.assertFalse(self.c.state()["watch"]["running"])
         self.assertIsNone(self.c.state()["watch"]["error"])                 # parada a propósito: no es un error
 
+    def test_watcher_follows_after_prune_empties_its_output(self):
+        """prune_logs vacía la salida de la búsqueda si crece mucho: el lector vuelve al principio y sigue."""
+        P2 = "12D3KooWB1PfzyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        os.environ["FAKE_SNAPS"] = json.dumps([[self.seller(PEER, 690000)]])
+        self.c.st["addresses"] = [{"index": 0, "address": "tb1qfake000", "created_at": 1}]
+        self.c.state(view=True)
+        self.until(lambda: len(self.c.state()["sellers"] or []) == 1)
+        out = Path(self.c.st["watch"]["out_file"])
+        with open(out, "ab") as f:          # crece por encima del límite
+            f.truncate(CX.JOB_LOG_MAX_BYTES + 1)
+        self.c.prune_logs()
+        self.assertEqual(out.stat().st_size, 0)
+        time.sleep(1.5)                     # el lector ve que ha encogido
+        with open(out, "a") as f:
+            f.write(json.dumps({"t": int(time.time()), "sellers": [self.seller(PEER, 690000), self.seller(P2, 680000)]}) + "\n")
+        self.until(lambda: len(self.c.state()["sellers"] or []) == 2)
+        self.c.watch_stop()
+
     def test_merge_stale_and_expiry(self):
         P2 = "12D3KooWB1PfzyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
         now = time.time()
