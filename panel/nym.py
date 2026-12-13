@@ -38,6 +38,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import random
 import re
 import secrets
 import subprocess
@@ -71,6 +72,9 @@ _setup = {"t": 0.0}
 _asb = {"t": 0.0}
 _sync = {"t": 0.0}
 _confirm = {"t": 0.0}
+_route = {}  # «Nueva ruta» en curso o la última: {phase, t, from, to, message}
+ROUTE_WAIT = 60       # sin conexión con la ruta nueva en este tiempo, se vuelve a la entrada y salida de los ajustes
+ROUTE_GIVEUP = 140    # y, si tampoco conecta, se deja de mirar (la vuelta atrás automática desconecta a los 150 s)
 
 
 class NymError(Exception):
@@ -644,7 +648,7 @@ def state():
          "installed": os.path.exists(NYMVPNC), "installed_version": installed_version(),
          "lockdown": lockdown_applied(), "daemon": False, "auto_setup": auto_setup(), "asb": asb_state(s),
          "firewall": firewall(), "desired": desired(s), "reverted": rev, "lan_dns_suggest": lan_dns_suggest(),
-         "guard_seconds": GUARD_SECONDS}
+         "guard_seconds": GUARD_SECONDS, "route": route_public()}
     g = guard()
     if g:
         d["guard"] = {"kind": g.get("kind"), "remaining": max(0, int(g.get("deadline", 0) - time.time())),
@@ -732,10 +736,13 @@ def point_args(side, value):
     return [f"--{side}-country", value]
 
 
-def apply_config(s):
+def apply_config(s, route=None):
+    """Los ajustes en nym-vpnd. Con route=(entrada, salida) se fijan esos dos nodos en vez de los de los ajustes."""
     must("lan", "set", "allow" if s["allow_lan"] else "block")
     must("tunnel", "set", "--two-hop", "on" if s["mode"] == "dvpn" else "off")
-    must("gateway", "set", *point_args("entry", s["entry"]), *point_args("exit", s["exit"]))
+    points = ["--entry-id", route[0], "--exit-id", route[1]] if route else \
+        [*point_args("entry", s["entry"]), *point_args("exit", s["exit"])]
+    must("gateway", "set", *points)
     if s["allow_lan"] and s["lan_dns"]:
         must("dns", "custom", "set", *[a for ip in s["lan_dns"].split() for a in ("--plain", ip)])
         must("dns", "custom", "enable")
@@ -778,6 +785,7 @@ def config(data):
         save_settings(new)  # antes de tocar nada: la vuelta atrás y la vigilancia ya ven lo nuevo
         if kind:
             sync(guard_kind=kind, wait=8)
+        _route.clear()  # vuelven la entrada y la salida de los ajustes
         apply_config(new)
         st = parse_status(must("status"))
         if st["state"] in ("connected", "connecting") and (new["mode"], new["entry"], new["exit"]) != (s["mode"], s["entry"], s["exit"]):
@@ -807,6 +815,7 @@ def connect():
     if not helper_ready():
         raise NymError("El ayudante de Nym aún no está preparado en este equipo: sin él no se conecta (no habría "
                        "reglas de la red local ni vuelta atrás automática).")
+    _route.clear()
     apply_config(s)
     verify_lan(s)
     save_settings(dict(s, enabled=True))
@@ -828,8 +837,143 @@ def connect():
                                    f"{GUARD_SECONDS} s."}
 
 
+# ------------------------------------------------------------- nueva ruta ---
+# Como la «nueva identidad» de Tor: Nym vuelve a conectar por otra entrada y otra salida, elegidas al azar entre los
+# nodos en línea y sin repetir ninguno de los de la ruta actual. nym-vpnc no sabe excluir nodos («--entry-random»
+# podría repetir), así que el panel elige los dos con «gateway list» y los fija con «gateway set --entry-id/--exit-id»
+# hasta el próximo «Conectar» o «Guardar» (que vuelven a poner la entrada y la salida de los ajustes). Lo demás es
+# como al conectar: modo, red local, DNS y bloqueo de los ajustes, y vuelta atrás automática pedida al ayudante antes
+# de reconectar (si el navegador deja de llegar al panel, se desconecta solo). Al quedar conectado, el ayudante vuelve
+# a poner nuestras reglas de rutas por delante de las que nym-vpnd añade al reconectar.
+def route_public():
+    r = {k: v for k, v in _route.items() if k in ("phase", "t", "from", "to", "message")}
+    if r.get("phase") == "running":
+        r["elapsed"] = int(time.time() - r.get("t", 0))
+    return r or None
+
+
+def log_change(entry):
+    """Una línea en backups/cambios.log, como el resto de cambios del panel."""
+    try:
+        (HERE / "backups").mkdir(mode=0o700, exist_ok=True)
+        with open(HERE / "backups" / "cambios.log", "a") as fh:
+            fh.write(json.dumps(dict(entry, fecha=time.strftime("%Y%m%d-%H%M%S"))) + "\n")
+    except OSError as exc:
+        print(f"Nym (cambios.log): {exc}", flush=True)
+
+
+def pick_route(s, current, gws, rng):
+    """(entrada, salida) al azar: nodos en línea (mejor los de rendimiento alto o medio), ninguno de la ruta actual y
+    distintos entre sí. Si los ajustes piden un país, dentro de ese país."""
+    used = {current.get("entry_id"), current.get("exit_id")} - {None, ""}
+
+    def pool(side, label):
+        nodes = [g for g in gws.get(side, []) if g["id"] not in used and g.get("score") != "Offline"]
+        if CC.fullmatch(s[side]):
+            nodes = [g for g in nodes if g.get("country") == s[side]]
+            if not nodes:
+                raise NymError(f"No hay otro nodo de {label} en {s[side]} (el país de los ajustes) distinto de los de la "
+                               "ruta actual.")
+        good = [g for g in nodes if g.get("score") in ("High", "Medium")]
+        return good or nodes
+    entries, exits = pool("entry", "entrada"), pool("exit", "salida")
+    rng.shuffle(entries)
+    for entry in entries:
+        others = [g for g in exits if g["id"] != entry["id"]]
+        if others:
+            return entry, rng.choice(others)
+    raise NymError("No hay nodos libres para otra ruta: ninguna entrada y salida distintas de las de ahora.")
+
+
+def node_info(g):
+    return {"id": g["id"], "name": g.get("name", ""), "country": g.get("country", ""), "city": g.get("city", "")}
+
+
+def new_route(rng=None, watch=True):
+    s = settings()
+    if not os.path.exists(NYMVPNC):
+        raise NymError("Primero instala el cliente de Nym.")
+    if not helper_ready():
+        raise NymError("El ayudante de Nym aún no está preparado en este equipo: sin él no se cambia de ruta (no habría "
+                       "vuelta atrás automática).")
+    if _route.get("phase") == "running" and time.time() - _route.get("t", 0) < ROUTE_GIVEUP:
+        raise NymError("Ya se está cambiando de ruta: espera a que termine.")
+    st = parse_status(must("status"))
+    if st["state"] not in ("connected", "connecting"):
+        raise NymError("Nym no está conectado: «Nueva ruta» solo sirve con Nym conectado.")
+    gws = gateways(s["mode"])
+    if gws.get("error"):
+        raise NymError("No se pudo leer la lista de nodos de Nym: " + gws["error"])
+    entry, exit_ = pick_route(s, st, gws, rng or random.SystemRandom())
+    save_settings(dict(s, enabled=True))
+    sync(guard_kind="connect", wait=8)  # bloqueo, reglas de la red local y vuelta atrás, antes de tocar nada
+    apply_config(s, route=(entry["id"], exit_["id"]))
+    verify_lan(s)
+    must("reconnect", timeout=20)
+    before = {k: st.get(k) for k in ("entry_id", "exit_id", "entry_addr", "exit_addr")}
+    _route.clear()
+    _route.update(phase="running", t=time.time(), **{"from": before},
+                  to={"entry": node_info(entry), "exit": node_info(exit_)}, message="Cambiando de ruta…")
+    if watch:
+        threading.Thread(target=route_watch, args=(_route["t"],), daemon=True).start()
+    return {"ok": True, "message": f"Cambiando de ruta… Si este navegador deja de llegar al panel, Nym se desconecta "
+                                   f"solo en {GUARD_SECONDS} s.", "route": route_public()}
+
+
+def route_watch(started, status_fn=None, sleep=time.sleep, clock=time.time, every=3):
+    """Espera a que Nym quede conectado por la ruta nueva. Si en ROUTE_WAIT no lo consigue, vuelve a la entrada y la
+    salida de los ajustes y reconecta; pasado ROUTE_GIVEUP deja de esperar (la vuelta atrás hará lo suyo)."""
+    status_fn = status_fn or (lambda: vpnc("status", timeout=6))
+    old = (_route.get("from") or {}).get("entry_id"), (_route.get("from") or {}).get("exit_id")
+    left_old, fell_back = False, False
+    while clock() - started < ROUTE_GIVEUP:
+        sleep(every)
+        if _route.get("t") != started:
+            return  # otra «Nueva ruta» la ha sustituido
+        code, out = status_fn()
+        st = parse_status(out) if not code else {"state": "unknown"}
+        if st["state"] != "connected":
+            left_old = True
+        elif st.get("entry_id") and (left_old or (st["entry_id"], st.get("exit_id")) != old):
+            return route_done(st, fell_back)
+        if not fell_back and clock() - started > ROUTE_WAIT:
+            fell_back, left_old = True, False
+            try:
+                with _lock:
+                    if _route.get("t") != started:
+                        return
+                    apply_config(settings())
+                    must("reconnect", timeout=20)
+                _route["message"] = "La ruta elegida no conecta: probando con la entrada y la salida de los ajustes…"
+            except NymError as exc:
+                _route["message"] = "La ruta elegida no conecta y no se pudo volver a los ajustes: " + str(exc)
+    _route.update(phase="error", message="Nym no ha conectado con la ruta nueva. Si sigue sin conectar, la vuelta atrás "
+                                         f"automática lo desconecta a los {GUARD_SECONDS} s del cambio.")
+    log_change({"nym": "nueva ruta", "resultado": "no conectó",
+                "antes": f"{old[0]} → {old[1]}"})
+
+
+def route_done(st, fell_back):
+    to = {"entry_id": st["entry_id"], "exit_id": st.get("exit_id"), "entry_addr": st.get("entry_addr"),
+          "exit_addr": st.get("exit_addr")}
+    old = _route.get("from") or {}
+    _route.update(phase="done", to=dict(_route.get("to") or {}, live=to),
+                  message=("Nueva ruta (con la entrada y la salida de los ajustes: la elegida no conectó): "
+                           if fell_back else "Nueva ruta: ") + f"{to['entry_addr'] or to['entry_id']} → "
+                                                              f"{to['exit_addr'] or to['exit_id']}")
+    log_change({"nym": "nueva ruta", "antes": f"{old.get('entry_id')} → {old.get('exit_id')}",
+                "ahora": f"{to['entry_id']} → {to['exit_id']}", **({"nota": "ruta de los ajustes"} if fell_back else {})})
+    try:
+        sync()  # nym-vpnd ha vuelto a poner sus reglas por delante: el ayudante pone las nuestras antes
+    except (OSError, NymError) as exc:
+        print(f"Nym (nueva ruta): {exc}", flush=True)
+    ask_asb(asb_want())
+    return True
+
+
 def disconnect():
     s = settings()
+    _route.clear()  # una «Nueva ruta» a medias ya no debe reconectar
     problems = []
     if os.path.exists(NYMVPNC) and not vpnc("status", timeout=6)[0]:
         for args, t in ((("auto-connect", "set", "off"), 10), (("disconnect",), 20)):
@@ -1018,6 +1162,8 @@ def act(data):
             return connect()
         if a == "disconnect":
             return disconnect()
+        if a == "new_route":
+            return new_route()
         if a == "config":
             return config(data)
         if a == "login":

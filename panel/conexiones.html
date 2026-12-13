@@ -590,6 +590,22 @@ function guardCard(d) {
   return "";
 }
 
+function routeTxt(r) {
+  // «Nueva ruta»: en curso (Cambiando de ruta…), hecha (entrada → salida nuevas) o fallida, durante unos minutos.
+  if (!r || !r.phase || (r.phase !== "running" && Date.now() / 1000 - (r.t || 0) > 600)) return "";
+  const to = r.to || {}, live = to.live || {};
+  const name = (n, id, addr) => esc(n && n.name ? `${n.name}${n.country ? " (" + n.country + ")" : ""}` : (addr || short(id)));
+  if (r.phase === "running") return `<div class="notice" style="margin-top:12px"><b>Cambiando de ruta…</b> ${esc(r.message && r.message !== "Cambiando de ruta…" ? r.message : "")}
+    <div class="sub">Hacia ${name(to.entry, (to.entry || {}).id)} → ${name(to.exit, (to.exit || {}).id)}${r.elapsed ? ` · ${r.elapsed} s` : ""}</div></div>`;
+  if (r.phase === "error") return `<div class="msg err" style="margin-top:12px">${esc(r.message)}</div>`;
+  const sameE = to.entry && to.entry.id === live.entry_id, sameX = to.exit && to.exit.id === live.exit_id;
+  return `<div class="msg" style="margin-top:12px">Nueva ruta: ${sameE ? name(to.entry) : nodeTxtShort(live.entry_id, live.entry_addr)} → ${sameX ? name(to.exit) : nodeTxtShort(live.exit_id, live.exit_addr)}
+    <span class="sub">(${new Date(r.t * 1000).toLocaleTimeString("es-ES")})</span></div>`;
+}
+function nodeTxtShort(id, addr) {
+  const g = id ? nymNode(id) : null;
+  return esc(g && g.name ? `${g.name}${g.country ? " (" + g.country + ")" : ""}` : (addr || short(id)));
+}
 function nymStatusCard() {
   const d = NS;
   if (!d) return `<section class="card"><h2>Estado</h2><p class="empty">${nymErr ? "No se pudo cargar: " + esc(nymErr) : "Cargando…"}</p></section>`;
@@ -599,6 +615,7 @@ function nymStatusCard() {
   const ver = d.installed_version || (d.installed ? "instalado" : "");
   const upd = d.installed && d.installed_version !== d.version;
   const connected = ["connected", "connecting", "error", "offline", "disconnecting"].includes(st.state) || (d.firewall || {}).nym;
+  const route = d.route || {}, routing = route.phase === "running" || nymBusy === "new_route";
   const warn = [];
   if (d.docker) warn.push("En Docker, Nym no se puede instalar desde el panel: el contenedor no tiene systemd ni permisos de red.");
   else if (!d.helper && d.preparing) warn.push("Preparando el ayudante de Nym: lo hace el actualizador del panel, sin que tengas que hacer nada. Tarda unos segundos.");
@@ -627,11 +644,14 @@ function nymStatusCard() {
         ${job.phase ? `<div class="sub">${job.phase === "error" ? '<span class="lvl-ERROR">' + esc(job.message) + "</span>" : esc(job.message)}</div>` : ""}</dd>
     </dl>
     ${warn.length ? `<div class="notice" style="margin-top:12px">${warn.join("<br>")}</div>` : ""}
+    ${routeTxt(route)}
     <div class="bar">
       ${connected ? `<button class="btn" data-nact="disconnect"${nymBusy ? " disabled" : ""}>Desconectar</button>`
         : `<button class="btn primary" data-nact="connect"${nymBusy || !d.daemon || !d.tun ? " disabled" : ""}>Conectar</button>`}
+      ${["connected", "connecting"].includes(st.state) ? `<button class="btn" data-nact="new_route" title="Vuelve a conectar por otra entrada y otra salida, al azar y distintas de las de ahora"${nymBusy || routing || !d.helper ? " disabled" : ""}>${routing ? "Cambiando de ruta…" : "Nueva ruta"}</button>` : ""}
       ${!d.docker ? `<button class="btn" data-nact="install"${running || !d.helper ? " disabled" : ""}>${running ? "Instalando…" : !d.installed ? "Instalar cliente " + esc(d.version) : upd ? "Actualizar a " + esc(d.version) : "Reinstalar cliente"}</button>` : ""}
     </div>
+    <p class="note">«Nueva ruta» vuelve a conectar Nym por otra entrada y otra salida, elegidas al azar entre los nodos en línea y distintas de las de ahora (dentro del país de los ajustes, si has elegido uno), con el mismo modo, red local, DNS y bloqueo. Esa ruta se queda hasta que vuelvas a pulsar «Conectar» o «Guardar». Mientras cambia, internet se corta unos segundos; la red local y el panel siguen.</p>
     <p class="note">«Desconectar» apaga Nym del todo: quita el bloqueo y las reglas, y el servidor vuelve a salir directamente a internet. Mientras Nym está activado, si el túnel se cae o se reinicia el equipo, el bloqueo impide salir sin VPN hasta que vuelve a conectar. Al conectar o cambiar la configuración, si el navegador deja de llegar al panel, todo se deshace solo en ${d.guard_seconds || 150} s.</p></section>`;
 }
 
@@ -774,7 +794,8 @@ $("#v-nym").addEventListener("click", async (e) => {
     nymBusy = ""; renderNym(); return;
   }
   let body = { action: a };
-  if (a === "disconnect") { if (!confirm("¿Desconectar Nym? El servidor volverá a salir a internet directamente, con su IP, y se quita el bloqueo sin VPN.")) return; }
+  if (a === "new_route") { if (!confirm("¿Cambiar de ruta? Nym vuelve a conectar por otra entrada y otra salida al azar; internet se corta unos segundos (la red local y el panel siguen).")) return; }
+  else if (a === "disconnect") { if (!confirm("¿Desconectar Nym? El servidor volverá a salir a internet directamente, con su IP, y se quita el bloqueo sin VPN.")) return; }
   else if (a === "config") {
     const f = nymDraft();
     body = { action: "config", mode: f.mode, entry: f.entry, exit: f.exit, allow_lan: f.allow_lan, killswitch: f.killswitch, asb_direct: f.asb_direct, lan_dns: f.lan_dns };

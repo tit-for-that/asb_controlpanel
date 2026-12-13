@@ -792,9 +792,201 @@ class AsbPanelTests(Base):
         self.assertIn("atomic_xmr fuera de Nym (Tor directo)", html)
 
 
+GW3 = "MASi45ub7Qe4ZE36UT5G6cU4ud8Fhhe4deS4F3cw9KTA"
+GW4 = "b8dLcukC7edhDQ7cn5d4gEYkbUrMWeWQLGsCmrG6dLaY"
+GW5 = "yNoVKf58ZTBqNAYT3j5qcdsyuMNmPfYetW5v6JXmj54o"
+GW_MANY = GW_TABLE + f"""| {GW3} | zurich-1 | Zurich [CH] | High (90%) | 1.1.1.3 | N/A | 1.2.3 |
+| {GW4} | vienna-1 | Vienna [AT] | Medium (70%) | 1.1.1.4 | N/A | 1.2.3 |
+| {GW5} | dead-1 | Oslo [NO] | Offline | N/A | N/A | 1.2.3 |
+"""
+STATUS_NEW = "State: Connected wg to 9.9.9.3:51822 [%s] → 9.9.9.4:51822 [%s]" % (GW3, GW4)
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+class NewRouteTests(Base):
+    """«Nueva ruta»: otra entrada y otra salida al azar, distintas de las de ahora, como la nueva identidad de Tor."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.object(N, "HERE", self.dir))
+        N._route.clear()
+        self.addCleanup(N._route.clear)
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True)))
+
+    def connected(self, **out):
+        self.fake({"out": {"status": STATUS_WG, "gateway list wg": GW_MANY, **out}})
+
+    def log(self):
+        p = self.dir / "backups" / "cambios.log"
+        return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+
+    def test_picks_other_nodes_and_reconnects_with_guard(self):
+        self.connected()
+        for seed in range(20):
+            with self.subTest(seed=seed):
+                N._route.clear()
+                (self.dir / "calls.jsonl").unlink(missing_ok=True)
+                r = N.new_route(rng=__import__("random").Random(seed), watch=False)
+                self.assertIn("Cambiando de ruta", r["message"])
+                calls = self.calls()
+                gw = next(c for c in calls if c[:2] == ["gateway", "set"])
+                self.assertEqual((gw[2], gw[4]), ("--entry-id", "--exit-id"))
+                entry, exit_ = gw[3], gw[5]
+                self.assertNotIn(entry, (GW1, GW2, GW5))   # ni los de ahora ni uno caído
+                self.assertNotIn(exit_, (GW1, GW2, GW5))
+                self.assertNotEqual(entry, exit_)
+                self.assertEqual(calls[-1], ["reconnect"])
+                # mismos ajustes que al conectar: red local, modo, comprobación de la red local
+                self.assertIn(["lan", "set", "allow"], calls)
+                self.assertIn(["tunnel", "set", "--two-hop", "on"], calls)
+                self.assertLess(calls.index(["lan", "get"]), calls.index(["reconnect"]))
+                req = self.request()
+                self.assertEqual((req["action"], req["lockdown"], req["lan"], req["guard_kind"]),
+                                 ("sync", True, True, "connect"))
+                self.assertRegex(req["guard"], r"^[0-9a-f]{16}$")
+                rt = N.state()["route"]
+                self.assertEqual((rt["phase"], rt["from"]["entry_id"], rt["to"]["entry"]["id"], rt["to"]["exit"]["id"]),
+                                 ("running", GW1, entry, exit_))
+        self.assertEqual(N.settings()["entry"], "")  # los ajustes no cambian: la ruta es solo para esta conexión
+
+    def test_only_while_connected(self):
+        for status in ("State: Disconnected", "State: Error state: TunDevice"):
+            with self.subTest(status=status):
+                self.fake({"out": {"status": status, "gateway list wg": GW_MANY}})
+                with self.assertRaises(N.NymError) as cm:
+                    N.new_route(watch=False)
+                self.assertIn("no está conectado", str(cm.exception))
+                self.assertNotIn(["reconnect"], self.calls())
+        self.assertEqual((self.state / "request").read_text(), "")
+
+    def test_connecting_counts(self):
+        self.fake({"out": {"status": f"State: Connecting wg to 1.2.3.4 [{GW1}] → 5.6.7.8 [{GW2}], try #2",
+                           "gateway list wg": GW_MANY}})
+        N.new_route(watch=False)
+        self.assertEqual(self.calls()[-1], ["reconnect"])
+
+    def test_country_from_settings_is_kept(self):
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True, entry="CH")))
+        self.connected()
+        N.new_route(watch=False)
+        gw = next(c for c in self.calls() if c[:2] == ["gateway", "set"])
+        self.assertEqual(gw[3], GW3)
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True, exit="FR")))  # solo GW2, el actual
+        N._route.clear()
+        with self.assertRaises(N.NymError) as cm:
+            N.new_route(watch=False)
+        self.assertIn("FR", str(cm.exception))
+
+    def test_no_free_nodes(self):
+        self.fake({"out": {"status": STATUS_WG, "gateway list wg": GW_TABLE}})
+        with self.assertRaises(N.NymError):
+            N.new_route(watch=False)
+        self.assertNotIn(["reconnect"], self.calls())
+
+    def test_mixnet_uses_mixnet_lists(self):
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True, mode="mixnet")))
+        self.fake({"out": {"status": STATUS_WG.replace(" wg ", " mix "), "gateway list mixnet-entry": GW_MANY,
+                           "gateway list mixnet-exit": GW_MANY}})
+        N.new_route(watch=False)
+        self.assertIn(["gateway", "list", "mixnet-entry"], self.calls())
+        self.assertIn(["tunnel", "set", "--two-hop", "off"], self.calls())
+
+    def test_one_at_a_time(self):
+        self.connected()
+        N.new_route(watch=False)
+        with self.assertRaises(N.NymError) as cm:
+            N.act({"action": "new_route"})
+        self.assertIn("Ya se está", str(cm.exception))
+
+    def run_watch(self, statuses):
+        clock, seq = Clock(), iter(statuses)
+        N._route.update(t=clock())
+        N.route_watch(clock(), status_fn=lambda: (0, next(seq, statuses[-1])), sleep=clock.sleep, clock=clock)
+        return clock
+
+    def test_watch_waits_for_the_new_route_then_fixes_rules_and_logs(self):
+        self.connected()
+        N.new_route(rng=__import__("random").Random(1), watch=False)
+        self.run_watch([STATUS_WG, f"State: Connecting wg to 9.9.9.3 [{GW3}] → 9.9.9.4 [{GW4}]", STATUS_NEW])
+        rt = N.route_public()
+        self.assertEqual(rt["phase"], "done")
+        self.assertEqual((rt["to"]["live"]["entry_id"], rt["to"]["live"]["exit_id"]), (GW3, GW4))
+        self.assertIn("9.9.9.3:51822 → 9.9.9.4:51822", rt["message"])
+        req = self.request()  # el ayudante vuelve a poner nuestras reglas por delante (sin nueva vuelta atrás)
+        self.assertEqual((req["action"], req["lan"]), ("sync", True))
+        log = self.log()
+        self.assertEqual(len(log), 1)
+        self.assertEqual((log[0]["nym"], log[0]["antes"], log[0]["ahora"]),
+                         ("nueva ruta", f"{GW1} → {GW2}", f"{GW3} → {GW4}"))
+
+    def test_watch_does_not_take_the_old_route_as_done(self):
+        self.connected()
+        N.new_route(watch=False)
+        clock = self.run_watch([STATUS_WG] * 5 + [STATUS_NEW])
+        self.assertEqual(N.route_public()["phase"], "done")
+        self.assertGreaterEqual(clock.t - 1000, 18)
+
+    def test_watch_falls_back_to_settings_then_gives_up(self):
+        self.connected()
+        N.new_route(watch=False)
+        n = len(self.calls())
+        self.run_watch(["State: Connecting wg to 9.9.9.3 [%s] → 9.9.9.4 [%s]" % (GW3, GW4)])
+        later = self.calls()[n:]
+        self.assertIn(["gateway", "set", "--entry-random", "--exit-random"], later)
+        self.assertEqual(later.count(["reconnect"]), 1)
+        rt = N.route_public()
+        self.assertEqual(rt["phase"], "error")
+        self.assertIn("vuelta atrás", rt["message"])
+        self.assertEqual(self.log()[0]["resultado"], "no conectó")
+
+    def test_watch_fallback_connects(self):
+        self.connected()
+        N.new_route(watch=False)
+        connecting = "State: Connecting wg to 9.9.9.3 [%s] → 9.9.9.4 [%s]" % (GW3, GW4)
+        self.run_watch([connecting] * 21 + [connecting, STATUS_WG])  # vuelve a una ruta de los ajustes (al azar)
+        rt = N.route_public()
+        self.assertEqual(rt["phase"], "done")
+        self.assertIn("ajustes", rt["message"])
+        self.assertEqual(self.log()[0]["nota"], "ruta de los ajustes")
+
+    def test_disconnect_stops_the_watch(self):
+        self.connected()
+        N.new_route(watch=False)
+        started = N._route["t"]
+        N.act({"action": "disconnect"})
+        n = len(self.calls())
+        clock = Clock()
+        clock.t = started
+        N.route_watch(started, status_fn=lambda: (0, "State: Disconnected"), sleep=clock.sleep, clock=clock)
+        self.assertEqual(self.calls()[n:], [])  # no reconecta por su cuenta
+        self.assertIsNone(N.route_public())
+
+    def test_connect_and_save_restore_settings_route(self):
+        self.connected()
+        N.new_route(watch=False)
+        N.act({"action": "config", "entry": "", "exit": ""})
+        self.assertIn(["gateway", "set", "--entry-random", "--exit-random"], self.calls())
+        self.assertIsNone(N.route_public())
+
+    def test_page_has_the_button(self):
+        html = (ROOT / "panel" / "conexiones.html").read_text()
+        self.assertIn('data-nact="new_route"', html)
+        self.assertIn("Cambiando de ruta…", html)
+
+
 class PolicyTests(unittest.TestCase):
     """Red → Nym no pide nunca contraseña: basta con la sesión del panel."""
-    ACTIONS = ({"action": "install"}, {"action": "connect"}, {"action": "disconnect"},
+    ACTIONS = ({"action": "install"}, {"action": "connect"}, {"action": "disconnect"}, {"action": "new_route"},
                {"action": "config", "mode": "dvpn", "allow_lan": True, "killswitch": False},
                {"action": "login", "mnemonic": PHRASE}, {"action": "logout"},
                {"action": "delete_device", "id": DEV1, "mnemonic": PHRASE})
