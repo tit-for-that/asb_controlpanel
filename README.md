@@ -83,9 +83,12 @@ El binario incluido es el `asb` 5.1.0 de eigenwallet con cambios propios (sigue 
 - **Estado → Rendezvous** activa o desactiva cada punto de encuentro sin reiniciar (`rendezvous-desactivados.json`, leído cada 10 s) y lista sus direcciones web y .onion. Sin XMR que ofrecer, atomic_xmr no se registra («En pausa: sin XMR para ofrecer») y vuelve solo cuando lo tiene.
 - Si Electrum se cae, vuelve a conectar sin reiniciar; si arranca con Electrum caído, espera en lugar de entrar en bucle.
 - Su cartera Monero no se queda parada: un vigilante compara cada minuto su altura con la del nodo y despierta el refresco. El RPC añade `monero_wallet_status` y `refresh_monero_wallet`, y **Estado** ofrece **Reescanear cartera del atomic_xmr** cuando su saldo no avanza.
-- Con el saldo a 0 o todo el XMR bloqueado no repite avisos ni pruebas de reserva fallidas en cada cotización: avisa una vez. **Estado** y **Wallets** desglosan lo bloqueado, lo que está en el mempool y las confirmaciones N/10 de cada entrada.
+- Con el saldo a 0 o todo el XMR bloqueado (p. ej. el cambio de un envío, unos 10 bloques) no pide la prueba de reserva ni repite avisos en cada cotización: avisa una vez y vuelve a generarla al desbloquearse. **Estado** y **Wallets** desglosan lo bloqueado, lo que está en el mempool y las confirmaciones N/10 de cada entrada.
 - La web pública del panel se sirve en el puerto 80 de la misma .onion (`ASB_ONION_HTTP_FORWARD`), con estadísticas de visitas en **Red → Onion website**.
 - Usa usuario y contraseña del nodo Monero si van en `monero.daemon_url` (`http://usuario:contraseña@host:puerto`).
+- **Responde a todas las peticiones de cotización** (v1.0.52), también varias del mismo taker a la vez, con un límite de 30 s para el cálculo. Antes las repetidas se perdían (`ResponseOmission`) y el maker dejaba de salir en la app. Ver la nota de v1.0.52 en el historial.
+- **Propina a la dirección que elijas**: `maker.developer_tip_address` (vacío = la de los desarrolladores de eigenwallet). Tiene que ser una dirección o subdirección Monero de la red del atomic_xmr; si no, no arranca y dice por qué.
+- **Margen negativo**: `maker.ask_spread` admite valores negativos hasta −50 % para vender por debajo del precio de mercado (antes un margen negativo hacía fallar todas las cotizaciones).
 
 ## Herramientas que instala el paquete
 
@@ -96,6 +99,21 @@ El binario incluido es el `asb` 5.1.0 de eigenwallet con cambios propios (sigue 
 ## NymVPN para todo el servidor
 
 **Red → Nym** instala el cliente oficial de NymVPN y conecta todo el servidor en modo dVPN o Mixnet. Por defecto permite la red local y bloquea la salida a internet sin VPN. En un LXC de Proxmox hay que pasar `/dev/net/tun` al contenedor. En el LXC, el ayudante root de Nym se prepara solo al actualizar desde el panel. Por defecto atomic_xmr sale fuera de Nym (Tor directo) y la red local nunca se corta; si el navegador deja de llegar al panel tras conectar, el cambio se deshace solo. **Red** reúne además Conexiones, Logs de conexión, Onion website e Información (IP pública, DNS, red local y test de conexión). Detalles en la [guía del panel](docs/guia-panel.md#nymvpn-red--nym).
+
+## Solución de problemas
+
+### No salgo en la app de eigenwallet
+
+- En la app, activa la conexión a servicios onion (**Connect to onion services**): sin ella no llega a makers que solo escuchan en .onion.
+- Comprueba que tienes XMR que ofrecer: con el máximo a 0 o todo el XMR bloqueado (p. ej. tras un swap o un envío, unos 10 bloques), atomic_xmr no se registra en los rendezvous (**Estado → Rendezvous**: «En pausa: sin XMR para ofrecer») y vuelve solo cuando lo tiene.
+- `ResponseOmission` en los logs quiere decir que el maker cerró una petición de cotización sin responderla. Antes de v1.0.52 era el fallo de las peticiones repetidas (ver la nota de v1.0.52); con v1.0.52 o posterior no debería aparecer. Si aparece, busca `Quote computation was slow` o `did not finish within 30 s` justo antes.
+
+### Fallan todos los servidores Electrum
+
+- Casi siempre es el DNS (a menudo con Nym conectado). En el LXC: `getent hosts google.com`. Si no resuelve, revisa el DNS de **Red → Nym** o del LXC; con Unbound, `serve-expired: yes` evita que un corte breve deje sin resolver nada.
+- Los servidores con certificado que falla con `UnknownIssuer` (autofirmado o de una CA que no se reconoce) no funcionan: quítalos de la lista.
+- mempool.space no tiene un Electrum público: no sirve como servidor Electrum.
+- **Estado → Electrum (BTC)** dice la causa en corto y el texto completo en el globo.
 
 ## Historial de la distribución
 
@@ -152,7 +170,11 @@ El binario incluido es el `asb` 5.1.0 de eigenwallet con cambios propios (sigue 
 | v1.0.49 | Estado → **Tu oferta**: cuándo se publicó el precio que usa el atomic_xmr, cada cuánto se actualiza su fuente y cuenta atrás hasta la próxima. **Saldo Bitcoin**: 1 BTC en XMR por fuente (la que usa el atomic_xmr, marcada) y tu oferta con la comisión. |
 | v1.0.50 | Los fallos de Electrum (BTC) ya no salen como error de **Tu oferta**: la tarjeta Electrum (BTC) dice la causa en corto (p. ej. «DNS no resuelve», el texto entero en el globo) y tiene en cuenta los errores del propio atomic_xmr; el resumen de Estado nombra a Electrum como motivo y la oferta solo dice «Sin cotización mientras Electrum no responda». Un «timed out» del RPC se lee «el atomic_xmr tarda en responder». |
 | v1.0.51 | Red → Nym: botón **Nueva ruta** junto a «Desconectar» (con Nym conectado o conectando), como la nueva identidad de Tor: vuelve a conectar por otra entrada y otra salida elegidas al azar entre los nodos en línea, distintas de las de ahora (dentro del país de los ajustes si hay uno), con el mismo modo, red local, DNS, bloqueo y vuelta atrás automática que «Conectar». Muestra «Cambiando de ruta…» y luego la entrada → salida nuevas; si la ruta elegida no conecta en 60 s, vuelve a la de los ajustes. Queda apuntado en cambios.log. |
-| v1.0.52 | atomic_xmr responde a todas las peticiones de cotización: con varias del mismo taker mientras calculaba la cotización tiraba todas menos la última («ResponseOmission» en los logs) y el maker dejaba de salir en eigenwallet. El cálculo de la cotización tiene un límite de 30 s (si lo pasa, cotización 0 y aviso en el log con el motivo). |
+| **v1.0.52** | **Importante.** atomic_xmr responde a todas las peticiones de cotización: con varias del mismo taker mientras calculaba la cotización tiraba todas menos la última («ResponseOmission» en los logs) y el maker dejaba de salir en eigenwallet. El cálculo de la cotización tiene un límite de 30 s (si lo pasa, cotización 0 y aviso en el log con el motivo). Ver la nota bajo la tabla. |
+
+> **Importante (v1.0.52).** El `asb` de eigenwallet (código de upstream desde 5.0.6, también en 5.1.0) guardaba las peticiones de cotización que esperaban al cálculo en un mapa con **una sola por taker** (`pending_quote_channels`). Si el mismo taker volvía a pedir mientras se calculaba, la petición anterior se perdía y libp2p la fallaba con `ResponseOmission`; el taker reintentaba y se perdía la siguiente. Pasaba en cada cálculo lento: tras reiniciar, cada vez que caduca la caché de la cotización (2 min) y con Electrum lento. El resultado era que **el maker desaparecía de la app** de eigenwallet sin ningún error visible. Desde v1.0.52 se responden todas las peticiones; el cálculo tiene un límite de 30 s (si lo pasa, responde cotización 0 y deja un WARN con el motivo), avisa con WARN si tarda 10 s o más, y la comprobación de Electrum reintenta 20 s (antes 60 s) para que su error salga antes del límite.
+>
+> Qué buscar en los logs del atomic_xmr: `Quote computation was slow` (tardó ≥ 10 s; dice cuánto), `Quote computation did not finish within 30 s` (algo se cuelga: Electrum, comisión o cartera Monero). Para ver cada petición y respuesta, el detalle TRACE de `swap::asb::event_loop` ya va a los `tracing*.log` de la carpeta de logs; en la salida de Supervisor se activa con `RUST_LOG=swap::asb::event_loop=trace`.
 
 ## Documentación
 
