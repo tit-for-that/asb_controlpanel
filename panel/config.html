@@ -7,10 +7,14 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
-  .kv td:first-child { white-space: nowrap; }
-  .kv td.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--text); width: 1%; }
-  .kv td.value { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; max-width: 520px; }
-  .kv td.desc { color: var(--muted); font-size: 12px; }
+  /* Dos columnas: a la izquierda el nombre del parámetro con su descripción debajo; a la derecha el valor, con todo el ancho que queda */
+  table.kv { width: 100%; table-layout: fixed; }
+  .kv td { vertical-align: top; }
+  .kv td.key { width: 300px; color: var(--text); }
+  .kv .kname { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+  .kv .kdesc { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.45; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+               display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  .kv td.value { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
   .bool-true { color: var(--ok); } .bool-false { color: var(--muted); }
   .hidden { color: var(--warn); }
   .alert { border-left: 3px solid var(--bad); background: color-mix(in srgb, var(--bad) 9%, transparent); padding: 8px 12px; border-radius: 4px; margin-top: 10px; font-size: 13px; }
@@ -27,9 +31,9 @@
   input.edit:focus { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); border-color: var(--accent); }
   input.edit.changed, label.changed { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 5px; }
   input[type=password].edit { width: 220px; font-family: inherit; }
-  input.edit.wide { width: min(460px, 100%); }
+  input.edit.wide { width: min(640px, 100%); }
   /* Listas (rendezvous, listen, Electrum…): una fila por entrada, con su papelera, y debajo un campo para añadir */
-  .lst { width: min(560px, 100%); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .lst { width: 100%; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   .lrows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); overflow: hidden; }
   .lrows.changed { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
   /* Una línea por entrada: etiqueta corta, la dirección recortada con «…» (completa en el tooltip) y la papelera */
@@ -52,17 +56,17 @@
   .lerr { color: var(--bad); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
   .lfoot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
   .lfoot button.mini { margin-left: 0; }
-  /* En pantallas estrechas cada parámetro ocupa su propio bloque (clave, valor, descripción) en vez de tres columnas apretadas */
+  /* En pantallas estrechas cada parámetro ocupa su propio bloque: nombre y descripción encima, el valor debajo */
   @media (max-width: 720px) {
     table.kv, table.kv tbody, table.kv tr, table.kv td { display: block; width: auto; max-width: none; }
+    .kv td.key { width: auto; }
     table.kv tr { border-bottom: 1px solid var(--line); padding: 6px 0; }
     table.kv td { border: 0; padding: 3px 2px; }
-    .lst { width: 100%; }
   }
   .tag.def { color: var(--muted); border-color: var(--line); font-weight: 500; }
   .nullv { color: var(--muted); font-style: italic; }
   button.mini { font-size: 11px; font-weight: 500; padding: 2px 7px; margin-left: 6px; }
-  tr.editable td.key::after { content: " ✎"; color: var(--accent); }
+  tr.editable .kname::after { content: " ✎"; color: var(--accent); }
   .savebar { position: sticky; bottom: 0; z-index: 5; grid-column: 1 / -1; background: var(--card); border: 1px solid var(--accent);
              border-radius: 10px; padding: 12px 16px; box-shadow: 0 -6px 24px rgba(0,0,0,.35); }
   .msg-ok { color: var(--ok); } .msg-bad { color: var(--bad); }
@@ -315,7 +319,9 @@ function kvTable(prefix, obj) {
     const ed = editing && DATA.editable[full];
     const def = DATA.effective && !inFile(full) ? ' <span class="tag def" title="No está en config.toml: es el valor por defecto del atomic_xmr">por defecto</span>' : "";
     const ro = editing && (DATA.readonly || []).includes(full) ? " (no se cambia desde el panel: cambiarlo deja al atomic_xmr sin sus wallets)" : "";
-    return `<tr class="${ed ? "editable" : ""}"><td class="key">${esc(k)}${def}</td><td class="value">${ed ? editor(full, v) : fmt(v)}</td><td class="desc">${esc((DESC[full] || "") + ro)}</td></tr>`;
+    const desc = (DESC[full] || "") + ro;
+    const dsc = desc ? `<div class="kdesc" title="${esc(desc)}">${esc(desc)}</div>` : "";
+    return `<tr class="${ed ? "editable" : ""}"><td class="key"><div class="kname">${esc(k)}${def}</div>${dsc}</td><td class="value">${ed ? editor(full, v) : fmt(v)}</td></tr>`;
   }).join("")}</tbody></table></div>`;
 }
 

@@ -114,7 +114,8 @@ test("each list entry is one line: short label, the value (ellipsis) and a trash
   const ex = h.slice(h.indexOf('data-list="network.external_addresses"'));
   assert.match(ex.slice(0, 1500), /Lista vacía/);
   assert.doesNotMatch(ex.slice(0, ex.indexOf("</div></div>") + 12), /data-reset/);
-  assert.match(h, /tr class="editable"><td class="key">rendezvous_point/);
+  assert.match(h, /tr class="editable"><td class="key"><div class="kname">rendezvous_point<\/div><div class="kdesc" title="[^"]+">[^<]+<\/div><\/td><td class="value">/);
+  assert.doesNotMatch(h, /<td class="desc">/);
 });
 
 test("adding and removing entries edits the list, marks it changed and saves it as a list", async () => {
