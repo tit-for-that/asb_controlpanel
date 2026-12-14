@@ -422,13 +422,37 @@ async function xmrRescan() {
     rerender();
   } catch (e) { XMRSCANMSG = ""; rerender(); alert("No se pudo contactar con el panel"); }
 }
-// Estado → «Detener» / «Reiniciar» / «Iniciar» el atomic_xmr (basta con la sesión del panel).
+// Estado → interruptor del atomic_xmr (Iniciar/Detener) y pulsador «Reiniciar» (basta con la sesión del panel).
 // «Reiniciar» usa /api/restart, como en Configuración: no reinicia si hay swaps en curso.
-let ASBMSG = "", asbMsgTimer = null;
+// Mientras va la petición el control queda «pendiente» (ASBPEND) y solo se asienta cuando /api/status lo confirma;
+// si falla o se cancela, vuelve a su sitio. ASBFROM: de dónde viene la tapa al repintarse (la página se pinta entera).
+let ASBMSG = "", asbMsgTimer = null, ASBPEND = null, ASBFROM = null;
 const asbMsg = (m) => { ASBMSG = m; rerender(); clearTimeout(asbMsgTimer); asbMsgTimer = setTimeout(() => { ASBMSG = ""; rerender(); }, 30000); };
+const asbFrom = (k) => { ASBFROM = { k, t: Date.now() }; };
+const asbBack = () => { ASBPEND = null; asbFrom("mid"); };
+const PS_SOCK = (svg) => `<span class="ps-sock" aria-hidden="true"><span class="ps-plate"></span><span class="ps-well"></span><span class="ps-spill"></span><span class="ps-shadow"></span><span class="ps-walls"><i></i></span><span class="ps-cap"><span class="ps-dish"></span><span class="ps-lamp"></span>${svg}</span></span>`;
+const PS_POWER = '<svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M7.05 6.4a7 7 0 1 0 9.9 0"/></svg>';
+const PS_RESTART = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
+// El interruptor (encendido = atomic_xmr en marcha), su nombre y estado, y el pulsador «Reiniciar» (apagado si está parado).
+function asbControls(s) {
+  const p = ASBPEND, run = s.active === "active", on = p && p.act === "restart" ? true : run;
+  const st = p ? { stop: "Deteniendo…", start: "Iniciando…", restart: "Reiniciando…" }[p.act] : run ? "En marcha" : s.held ? "Detenido a mano" : "Parado";
+  const from = ASBFROM && Date.now() - ASBFROM.t < 800 ? ` from-${ASBFROM.k}` : "";
+  const sw = `<button type="button" class="pswitch${p && p.act !== "restart" ? " pending" : ""}${from}" role="switch" aria-checked="${on}" aria-labelledby="asbname" aria-describedby="asbstate"`
+    + (p ? ` aria-disabled="true" aria-busy="true"` : ` data-asb="${on ? "stop" : "start"}"`)
+    + ` title="${on ? "Detener: parar el atomic_xmr hasta que lo vuelvas a iniciar" : "Iniciar el atomic_xmr"}">${PS_SOCK(PS_POWER)}</button>`;
+  // Pendiente: aria-disabled (no disabled) para que no pierda el foco del teclado al repintarse.
+  const rs = `<button type="button" class="pbtn${p && p.act === "restart" ? " busy" : ""}" aria-label="Reiniciar atomic_xmr"`
+    + (p ? ` aria-disabled="true"${p.act === "restart" ? ' aria-busy="true"' : ""}` : run ? ` data-asb="restart"` : " disabled")
+    + ` title="${run ? "Parar y volver a arrancar el atomic_xmr (no se reinicia si hay swaps en curso)" : "Está parado: no hay nada que reiniciar"}">${PS_SOCK(PS_RESTART)}</button>`;
+  return `<span class="asbctl">${sw}<span class="asblbl"><b id="asbname">atomic_xmr</b><small id="asbstate" class="${p ? "busy" : run ? "on" : ""}">${st}</small></span>`
+    + `${rs}<span class="pscap-txt" aria-hidden="true">Reiniciar</span></span>`;
+}
 async function asbAction(act, force = false) {
+  if (ASBPEND) return;   // ya hay una en marcha
   if (act === "stop" && !force && !confirm("¿Detener el atomic_xmr?\n\nDeja de ofrecer swaps y no vuelve a arrancar solo (ni al reiniciar el panel ni al actualizar) hasta que pulses «Iniciar». No se detiene si hay swaps en curso.")) return;
   if (act === "restart" && !confirm("¿Reiniciar el atomic_xmr? Unos segundos sin servicio. No se reinicia si hay swaps en curso.")) return;
+  ASBPEND = { act, t0: Date.now() / 1000 }; asbFrom("down");
   asbMsg(act === "stop" ? "Deteniendo el atomic_xmr…" : act === "restart" ? "Reiniciando el atomic_xmr…" : "Iniciando el atomic_xmr…");
   try {
     const r = act === "restart"
@@ -436,18 +460,36 @@ async function asbAction(act, force = false) {
       : await fetch(`/api/asb/${act}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ force }) });
     const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
     if (!r.ok) {
+      asbBack();
       if (r.status === 401 && j.login) { asbMsg(""); return; }
       if (act === "restart") { asbMsg(`No se reinició: ${j.error || "Error"}`); return; }   // p. ej. hay swaps en curso
       asbMsg(""); alert(j.error || "Error"); return;
     }
     if (j.need_force) {
-      asbMsg("");
+      asbBack(); asbMsg("");
       if (confirm(`${j.message}\n\n¿Detener el atomic_xmr de todas formas?`)) return asbAction("stop", true);
       return;
     }
     asbMsg(j.message || "");
-    try { const data = await readJSON("/api/status"); if (data.generated_at) LASTD = data; rerender(); } catch (_) {}
-  } catch (e) { asbMsg(""); alert("No se pudo contactar con el panel"); }
+    asbSettle(act, ASBPEND.t0);   // sin esperar: se asienta cuando /api/status lo confirme
+  } catch (e) { asbBack(); asbMsg(""); alert("No se pudo contactar con el panel"); }
+}
+// Pregunta /api/status hasta que el servicio esté como se pidió (máx. ~1 min); si no, vuelve al estado real y lo dice.
+async function asbSettle(act, t0) {
+  let down = false;
+  for (let i = 0; i < 40; i++) {
+    await new Promise(res => setTimeout(res, 1500));
+    let s = null;
+    try { const data = await readJSON("/api/status"); if (data.generated_at) { LASTD = data; s = data.service || {}; } } catch (_) {}
+    if (!s) continue;
+    if (s.error) break;
+    const run = s.active === "active";
+    if (!run) down = true;
+    const ok = act === "stop" ? !run : act === "start" ? run : run && (s.started ? s.started >= t0 - 2 : down);
+    if (ok) { asbBack(); rerender(); return; }
+  }
+  asbBack();
+  asbMsg(`No se ha podido confirmar que ${act === "stop" ? "se haya detenido" : act === "start" ? "haya arrancado" : "se haya reiniciado"}: mira la tarjeta del servicio y el log.`);
 }
 // Cada 15 s (cada 4 s mientras se comprueba un nodo); el estado del atomic_xmr llega con /api/status.
 let rvTimer = null;
@@ -560,7 +602,7 @@ function hero(tiles, d) {
     return `<section class="hero warn asbheld"><span class="badge">${ico("alert")}</span>
       <div style="min-width:0"><h3>atomic_xmr detenido</h3><p>${esc(`Lo detuviste a mano desde el panel${when ? ` (${when})` : ""}. No ofrece swaps ni vuelve a arrancar solo (tampoco al reiniciar el panel o al actualizar) hasta que lo inicies.`)}</p>
         ${ASBMSG ? `<p class="sub">${esc(ASBMSG)}</p>` : ""}</div>
-      <div class="chips"><button type="button" class="btn primary" data-asb="start">Iniciar atomic_xmr</button>
+      <div class="chips">${asbControls(s)}
         <span class="chip">${ico("clock")}actualizado ${new Date(d.generated_at).toLocaleTimeString("es-ES")}</span></div></section>`;
   }
   const cfg = d.rpc && d.rpc.configured;
@@ -593,8 +635,7 @@ function hero(tiles, d) {
     c.ERROR ? `<span class="chip" style="color:var(--bad)">${ico("xcirc")}${c.ERROR} errores en el log</span>` : "",
     c.WARN ? `<span class="chip" style="color:var(--warn)">${ico("alert")}${c.WARN} avisos en el log</span>` : "",
     `<span class="chip">${ico("clock")}actualizado ${new Date(d.generated_at).toLocaleTimeString("es-ES")}</span>`,
-    s.error ? "" : s.active === "active" ? `<button type="button" class="btn sm" data-asb="restart" title="Parar y volver a arrancar el atomic_xmr (no se reinicia si hay swaps en curso)">Reiniciar</button><button type="button" class="btn sm" data-asb="stop" title="Parar el atomic_xmr hasta que lo vuelvas a iniciar">Detener</button>`
-      : `<button type="button" class="btn sm primary" data-asb="start">Iniciar</button>`,
+    s.error ? "" : asbControls(s),
   ].join("");
   return `<section class="hero ${lvl}"><span class="badge">${ico(lvl === "ok" ? "check" : lvl === "warn" ? "alert" : "xcirc")}</span>
     <div style="min-width:0"><h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ""}${ASBMSG ? `<p class="sub">${esc(ASBMSG)}</p>` : ""}
@@ -908,7 +949,9 @@ function render(d) {
   const app = $("#app");
   const open = new Set([...app.querySelectorAll("details[open][data-k]")].map(e => e.dataset.k));
   const scr = [...app.querySelectorAll("details[data-k] .detail")].map(e => [e.closest("details").dataset.k, e.scrollTop]);
+  const foc = document.activeElement && document.activeElement.closest && document.activeElement.closest(".pswitch, .pbtn");
   app.innerHTML = html;
+  if (foc) { const b = app.querySelector(foc.classList.contains("pbtn") ? ".pbtn" : ".pswitch"); if (b && !b.disabled) b.focus({ preventScroll: true }); }
   open.forEach(k => { const e = app.querySelector(`details[data-k="${k}"]`); if (e) e.open = true; });
   scr.forEach(([k, t]) => { const e = app.querySelector(`details[data-k="${k}"] .detail`); if (e) e.scrollTop = t; });
   drawPrices();
@@ -988,6 +1031,12 @@ async function loadDetails() {
   setTimeout(loadDetails, 60000);
 }
 
+// Teclado: el interruptor y el pulsador se hunden con Espacio/Intro como con el ratón (el clic lo da el propio botón).
+for (const [ev, on] of [["keydown", true], ["keyup", false]])
+  document.addEventListener(ev, (e) => {
+    const b = (e.key === " " || e.key === "Enter") && e.target.closest && e.target.closest(".pswitch, .pbtn");
+    if (b) b.classList.toggle("press", on);
+  });
 document.addEventListener("click", (e) => {
   const rvb = e.target.closest && e.target.closest("[data-rv]");
   if (rvb) { e.preventDefault(); rvAction(rvb.dataset.rv, rvb.dataset.peer, rvb.dataset.name || ""); return; }
@@ -995,6 +1044,7 @@ document.addEventListener("click", (e) => {
   if (xs) { e.preventDefault(); xmrRescan(); return; }
   const ab = e.target.closest && e.target.closest("[data-asb]");
   if (ab) { e.preventDefault(); asbAction(ab.dataset.asb); return; }
+
   const cp = e.target.closest && e.target.closest("[data-copy]");
   if (cp) {
     const text = cp.dataset.copy, done = () => { cp.classList.add("done"); cp.innerHTML = ico("check"); setTimeout(() => { cp.classList.remove("done"); cp.innerHTML = ico("copy"); }, 1500); };

@@ -136,7 +136,7 @@ test("a zero XMR balance is told once, in a compact main card; the deposit addre
   assert.match(hero[0], /Envía Monero a la dirección XMR de arriba; se puede usar unos 20 min \(10 confirmaciones\) después\./);
   assert.equal((hero[0].match(/<p[ >]/g) || []).length, 1);   // una sola línea bajo el título
   assert.match(hero[0], /189 avisos en el log/);
-  assert.match(hero[0], /data-asb="stop"[^>]*>Detener/);
+  assert.match(hero[0], /class="pswitch" role="switch" aria-checked="true"[^>]*data-asb="stop"/);
   assert.doesNotMatch(hero[0], /tarjetas en amarillo|sigue dando servicio|falta registro|punto de encuentro|Depósito|data-copy/);
   assert.doesNotMatch(html, /falta registro/);
   assert.doesNotMatch(html, /zerobal" role="alert"/);
@@ -180,7 +180,7 @@ test("a zero XMR balance is told once, in a compact main card; the deposit addre
   assert.match(vm.runInContext("zeroXmrCard(d)", ctx), /Saldo XMR a 0: el atomic_xmr no puede ofrecer swaps hasta que recibas XMR/);
 });
 
-test("the main card has Detener while running and, once stopped by hand, says so with Iniciar", () => {
+test("the main card has the atomic_xmr switch on while running and, once stopped by hand, says so with it off", () => {
   const app = { innerHTML: "", querySelectorAll: () => [] };
   const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
@@ -189,25 +189,42 @@ test("the main card has Detener while running and, once stopped by hand, says so
   const hero = (d) => { ctx.d = d; vm.runInContext("render(d)", ctx); return app.innerHTML.split(/<section /).find(c => /class="hero/.test(c)); };
 
   let h = hero(base({ active: "active", sub: "running" }, { get_current_quote: { result: { price: 651234, max_quantity: 977000 } } }));
-  assert.match(h, /data-asb="stop"[^>]*>Detener</);
-  assert.match(h, /data-asb="restart"[^>]*>Reiniciar</);   // junto a Detener
+  assert.match(h, /<button type="button" class="pswitch" role="switch" aria-checked="true" aria-labelledby="asbname" aria-describedby="asbstate" data-asb="stop"/);
+  assert.match(h, /<b id="asbname">atomic_xmr<\/b><small id="asbstate" class="on">En marcha<\/small>/);
+  assert.match(h, /<button type="button" class="pbtn" aria-label="Reiniciar atomic_xmr" data-asb="restart"/);   // junto al interruptor
   assert.doesNotMatch(h, /data-asb="start"/);
 
   const down = { get_swaps: { error: "Connection refused" }, monero_balance: { error: "Connection refused" } };
   h = hero(base({ active: "inactive", sub: "dead", held: Math.floor(Date.now() / 1000) }, down));
   assert.match(h, /atomic_xmr detenido/);
-  assert.match(h, /data-asb="start"[^>]*>Iniciar atomic_xmr</);
+  assert.match(h, /role="switch" aria-checked="false"[^>]*data-asb="start"/);
+  assert.match(h, /id="asbstate" class="">Detenido a mano</);
   assert.match(h, /ni vuelve a arrancar solo/);
   assert.doesNotMatch(app.innerHTML, /tile bad/);   // lo que depende del RPC no sale en rojo
   assert.doesNotMatch(h, /data-asb="stop"/);
   assert.doesNotMatch(h, /data-asb="restart"/);
+  assert.match(h, /class="pbtn" aria-label="Reiniciar atomic_xmr" disabled/);   // parado: el pulsador, apagado
   assert.match(app.innerHTML, /Detenido a mano/);   // la tarjeta del servicio
 
   // Parado sin la marca (caído): la tarjeta principal lo da como fallo y ofrece Iniciar.
   h = hero(base({ active: "inactive", sub: "dead" }, down));
   assert.match(h, /El servicio atomic_xmr no está en marcha/);
-  assert.match(h, /data-asb="start"[^>]*>Iniciar</);
-  assert.doesNotMatch(h, /data-asb="restart"/);   // parado: solo Iniciar
+  assert.match(h, /role="switch" aria-checked="false"[^>]*data-asb="start"/);
+  assert.match(h, /id="asbstate" class="">Parado</);
+  assert.doesNotMatch(h, /data-asb="restart"/);   // parado: el pulsador no reinicia
+
+  // Pendiente: tapa a medias, sin acción y con aria-busy; el pulsador también queda quieto.
+  vm.runInContext('ASBPEND = { act: "stop", t0: 0 }', ctx);
+  h = hero(base({ active: "active", sub: "running" }, { get_current_quote: { result: { price: 651234, max_quantity: 977000 } } }));
+  assert.match(h, /class="pswitch pending" role="switch" aria-checked="true"[^>]* aria-disabled="true" aria-busy="true"/);
+  assert.doesNotMatch(h, /data-asb=/);
+  assert.match(h, /class="busy">Deteniendo…</);
+  vm.runInContext('ASBPEND = { act: "restart", t0: 0 }', ctx);
+  h = hero(base({ active: "inactive", sub: "dead" }, down));   // reiniciando: un momento parado sigue «encendido»
+  assert.match(h, /class="pswitch" role="switch" aria-checked="true"/);
+  assert.match(h, /class="pbtn busy" aria-label="Reiniciar atomic_xmr" aria-disabled="true" aria-busy="true"/);
+  assert.match(h, />Reiniciando…</);
+  vm.runInContext("ASBPEND = null", ctx);
 });
 
 test("Reiniciar asks first, posts /api/restart with X-Panel and shows the result inline", async () => {
@@ -233,6 +250,11 @@ test("Reiniciar asks first, posts /api/restart with X-Panel and shows the result
   assert.equal(calls[0].opts.method, "POST");
   assert.equal(calls[0].opts.headers["X-Panel"], "1");
   assert.match(vm.runInContext("ASBMSG", ctx), /lo vuelve a arrancar/);
+  assert.equal(vm.runInContext("ASBPEND && ASBPEND.act", ctx), "restart");   // pendiente hasta que /api/status lo confirme
+  calls.length = 0;
+  await vm.runInContext('asbAction("restart")', ctx);   // mientras, no se manda otra
+  assert.equal(calls.length, 0);
+  vm.runInContext("ASBPEND = null", ctx);
 
   calls.length = 0;
   reply = { ok: false, status: 400, json: async () => ({ error: "Hay 1 swap(s) que podrían estar en curso. No se cambia nada." }) };
@@ -240,6 +262,50 @@ test("Reiniciar asks first, posts /api/restart with X-Panel and shows the result
   assert.deepEqual(calls.map(c => c.url), ["/api/restart"]);
   assert.match(vm.runInContext("ASBMSG", ctx), /No se reinició: Hay 1 swap/);
   assert.equal(alerts.length, 0);   // el rechazo sale en la tarjeta, sin ventana
+  assert.equal(vm.runInContext("ASBPEND", ctx), null);   // y el pulsador vuelve a su sitio
+});
+
+test("the switch stays pending until /api/status confirms, and snaps back when refused or cancelled", async () => {
+  const app = { innerHTML: "", querySelectorAll: () => [] };
+  const calls = [], timers = [];
+  let answers = [], reply, svc = { active: "active", sub: "running" };
+  const ctx = vm.createContext({
+    AbortController,
+    document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} },
+    confirm: () => answers.shift(), alert() {},
+    setTimeout: (cb, ms) => { if (ms === 1500) timers.push(cb); return 0; }, clearTimeout() {},
+    fetch: async (url, opts) => { calls.push(url); return url === "/api/status"
+      ? { ok: true, status: 200, json: async () => ({ generated_at: new Date().toISOString(), service: svc }) } : reply; },
+  });
+  vm.runInContext(script + "\nrender = () => {};", ctx);   // aquí solo cuenta el estado, no el HTML
+  const tick = async () => { const cb = timers.shift(); assert.ok(cb, "espera un sondeo"); cb(); for (let i = 0; i < 10; i++) await null; };
+
+  // Swaps en curso: el servidor pide confirmar; si se cancela, vuelve a «encendido» sin parar nada.
+  answers = [true, false];
+  reply = { ok: true, status: 200, json: async () => ({ ok: false, need_force: true, message: "Hay 1 swap(s) en curso." }) };
+  await vm.runInContext('asbAction("stop")', ctx);
+  assert.deepEqual(calls, ["/api/asb/stop"]);
+  assert.equal(vm.runInContext("ASBPEND", ctx), null);
+  assert.equal(vm.runInContext("ASBFROM.k", ctx), "mid");
+
+  // Aceptado: sigue pendiente mientras /api/status diga que está en marcha y se asienta cuando ya no.
+  calls.length = 0; answers = [true];
+  reply = { ok: true, status: 200, json: async () => ({ ok: true, message: "atomic_xmr detenido." }) };
+  await vm.runInContext('asbAction("stop")', ctx);
+  assert.equal(vm.runInContext("ASBPEND.act", ctx), "stop");
+  await tick();
+  assert.equal(vm.runInContext("ASBPEND.act", ctx), "stop");
+  svc = { active: "inactive", sub: "dead", held: 1 };
+  await tick();
+  assert.equal(vm.runInContext("ASBPEND", ctx), null);
+  assert.equal(vm.runInContext("LASTD.service.active", ctx), "inactive");
+
+  // Error del servidor al iniciar: vuelve a «apagado».
+  calls.length = 0;
+  reply = { ok: false, status: 400, json: async () => ({ error: "systemctl falló" }) };
+  await vm.runInContext('asbAction("start")', ctx);
+  assert.deepEqual(calls, ["/api/asb/start"]);
+  assert.equal(vm.runInContext("ASBPEND", ctx), null);
 });
 
 test("rendezvous rows: disabled nodes are greyed with their last check, apply state and buttons", () => {

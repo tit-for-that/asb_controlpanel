@@ -5,3 +5,8 @@ Incluye software de terceros:
 
 - qrcode 8.2 (panel/lib/qrcode) — https://github.com/lincolnloop/python-qrcode
   Licencia BSD: ver panel/lib/qrcode-8.2.dist-info/LICENSE.
+
+- Evil Buttons — RealisticSwitch (https://github.com/shadcn-labs/evil-buttons) — Licencia Apache-2.0
+  (https://www.apache.org/licenses/LICENSE-2.0). El interruptor del atomic_xmr y el pulsador «Reiniciar»
+  de la página de Estado (panel/style.css, «Interruptor realista») adaptan su diseño, reescrito en CSS
+  sin React ni motion; los cambios están descritos en el comentario de ese bloque.

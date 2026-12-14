@@ -116,7 +116,7 @@
   .pager { display: flex; gap: 4px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
   .pager button { font: inherit; font-size: 13px; font-weight: 600; min-width: 32px; height: 32px; padding: 0 8px; border-radius: 6px; cursor: pointer;
                   border: 1px solid var(--accent); background: transparent; color: var(--accent); font-variant-numeric: tabular-nums; }
-  .pager button:hover:not(:disabled):not(.on) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .pager button:hover:not(:disabled):not([aria-disabled="true"]):not(.on) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
   .pager button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
   .pager button.on { background: var(--accent); color: #fff; cursor: default; }
   .pager button:disabled { opacity: .4; cursor: default; }
@@ -156,3 +156,100 @@
               background: color-mix(in srgb, var(--step) 12%, transparent); color: var(--step); }
   @media (prefers-reduced-motion: no-preference) { .tl-step.current .tl-dot { animation: tl-halo 2.4s ease-in-out infinite; } }
   @keyframes tl-halo { 50% { box-shadow: 0 0 0 8px color-mix(in srgb, currentColor 8%, transparent); } }
+
+  /* ---- Interruptor realista (Estado → atomic_xmr) y pulsador «Reiniciar» ----
+     Adaptado de RealisticSwitch de Evil Buttons (https://github.com/shadcn-labs/evil-buttons, licencia Apache-2.0):
+     el mismo diseño (zócalo, pozo, tapa que sube y baja sobre sus paredes, sombra que proyecta, luz interior),
+     reescrito en CSS sin React ni motion. Cambios: colores del panel (verde al estar en marcha), marca negra,
+     estado «pendiente» (tapa a media altura, luz parpadeando) y pulsador redondo momentáneo a juego. */
+  @property --ps-h { syntax: "<number>"; inherits: true; initial-value: .95; }
+  :root { --ps-on: #319a6a; --ps-mark: #000;
+          --ps-hi: #3a3a40; --ps-mid: #26262b; --ps-lo: #18181b; --ps-well: #0d0d10; --ps-well-lo: #050506;
+          --ps-floor: rgb(0 0 0 / .8); --ps-spill: .6; --ps-off: #8d939c; }
+  @media (prefers-color-scheme: light) {
+    :root { --ps-hi: #fff; --ps-mid: #efeff2; --ps-lo: #d9d9df; --ps-well: #c9c9d1; --ps-well-lo: #aeaeb8;
+            --ps-floor: rgb(20 20 40 / .35); --ps-spill: .35; --ps-off: #b4b8bf; }
+  }
+  .asbctl { display: inline-flex; align-items: center; gap: 10px; }
+  .asbctl .asblbl { display: flex; flex-direction: column; line-height: 1.2; min-width: 84px; }
+  .asbctl .asblbl b { font-size: 13px; }
+  .asbctl .asblbl small { font-size: 12px; color: var(--muted); }
+  .asbctl .asblbl small.on { color: var(--ok); } .asbctl .asblbl small.busy { color: var(--warn); }
+  .asbctl .pscap-txt { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .asbctl .pbtn:disabled + .pscap-txt, .asbctl .pbtn[aria-disabled="true"]:not(.busy) + .pscap-txt { opacity: .5; }
+
+  .pswitch, .pbtn { --cap: var(--ps-off); --ps-h: .95; position: relative; display: inline-flex; flex: none; font-size: 9px;
+                    padding: 1.4em .5em .5em; margin: 0; border: 0; border-radius: 1.1em; background: none; color: inherit;
+                    cursor: pointer; outline: none; user-select: none; -webkit-tap-highlight-color: transparent;
+                    transition: --ps-h .32s cubic-bezier(.34, 1.56, .64, 1); }
+  .pswitch:focus-visible, .pbtn:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ps-on); }
+  .pswitch:disabled, .pbtn:disabled { cursor: not-allowed; } .pswitch[aria-busy="true"], .pbtn[aria-busy="true"] { cursor: progress; }
+  .pbtn:disabled, .pbtn[aria-disabled="true"]:not(.busy) { opacity: .45; }
+  .pswitch:hover:not(:disabled):not([aria-disabled="true"]) { --ps-h: .82; }
+  .pswitch[aria-checked="true"] { --cap: var(--ps-on); --ps-h: .34; }
+  .pswitch[aria-checked="true"]:hover:not(:disabled):not([aria-disabled="true"]) { --ps-h: .3; }
+  .pswitch:active:not(:disabled):not([aria-disabled="true"]), .pswitch.press:not(:disabled):not([aria-disabled="true"]) { --ps-h: .1; }
+  .pswitch.pending { --ps-h: .62; }
+  .ps-sock { position: relative; display: block; width: 4.4em; height: 4.4em; }
+  .ps-sock > span { position: absolute; display: block; }
+  /* Placa moldeada con el canto de arriba iluminado */
+  .ps-plate { inset: -.3em; border-radius: 1.05em; background: linear-gradient(to bottom, var(--ps-hi), var(--ps-mid) 50%, var(--ps-lo));
+              box-shadow: 0 .08em .1em rgb(0 0 0 / .18), 0 .5em 1em -.3em var(--ps-floor), inset 0 .05em 0 rgb(255 255 255 / .6), inset 0 -.06em 0 rgb(0 0 0 / .18); }
+  /* El pozo por el que baja la tapa */
+  .ps-well { inset: 0; border-radius: .85em; background: linear-gradient(to bottom, var(--ps-well-lo), var(--ps-well));
+             box-shadow: inset 0 .14em .3em rgb(0 0 0 / .5), inset 0 -.04em 0 rgb(255 255 255 / .25), 0 .04em 0 rgb(255 255 255 / .5); }
+  /* Luz de la tapa encendida que se derrama en el pozo */
+  .ps-spill { inset: .15em; border-radius: .75em; filter: blur(.35em); background: var(--ps-on); opacity: 0; transition: opacity .5s; }
+  /* Sombra que la tapa proyecta: se abre y se aclara cuanto más sube */
+  .ps-shadow { inset: .55em; border-radius: .7em; background: rgb(0 0 0 / .7); filter: blur(.3em);
+               opacity: calc(.35 + .65 * var(--ps-h) / .95); transform: translateY(calc((.05em + var(--ps-h) * .35em))) scale(calc(.92 + .14 * var(--ps-h) / .95)); }
+  /* Paredes: un bloque que sube con la tapa, cortado en el suelo del pozo */
+  .ps-walls { left: .55em; right: .55em; bottom: .55em; top: -.95em; overflow: hidden; border-radius: 0 0 .7em .7em; }
+  .ps-walls > i { position: absolute; left: 0; right: 0; top: 1.5em; height: 4.25em; border-radius: .7em;
+                  transform: translateY(calc(var(--ps-h) * -1em));
+                  background: linear-gradient(to right, rgb(0 0 0 / .35), transparent 18%, rgb(255 255 255 / .08) 50%, transparent 82%, rgb(0 0 0 / .35)),
+                              linear-gradient(to bottom, color-mix(in oklab, var(--cap) 62%, black), color-mix(in oklab, var(--cap) 40%, black)); }
+  /* Tapa */
+  .ps-cap { left: .55em; top: .55em; width: 3.3em; height: 3.3em; overflow: hidden; border-radius: .7em;
+            transform: translateY(calc(var(--ps-h) * -1em));
+            background: linear-gradient(to bottom, color-mix(in oklab, var(--cap) 80%, white), var(--cap) 45%, color-mix(in oklab, var(--cap) 86%, black));
+            box-shadow: inset 0 .06em 0 color-mix(in oklab, var(--cap) 45%, white), inset 0 -.08em .05em color-mix(in oklab, var(--cap) 60%, black); }
+  .ps-cap > .ps-dish { position: absolute; inset: .34em; border-radius: .5em;
+                       background: linear-gradient(to bottom, color-mix(in oklab, var(--cap) 82%, black), color-mix(in oklab, var(--cap) 92%, white));
+                       box-shadow: inset 0 .07em .12em color-mix(in oklab, var(--cap) 45%, black), 0 .04em 0 color-mix(in oklab, var(--cap) 55%, white); }
+  .ps-cap > .ps-lamp { position: absolute; inset: 0; opacity: 0; transition: opacity .5s;
+                       background: radial-gradient(circle at 50% 50%, rgb(235 255 242 / .6), rgb(190 240 210 / .2) 50%, transparent 80%); }
+  .ps-cap > svg { position: absolute; top: 50%; left: 50%; width: 1.5em; height: 1.5em; transform: translate(-50%, -50%);
+                  fill: none; stroke: var(--ps-mark); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round;
+                  filter: drop-shadow(0 .04em 0 rgb(255 255 255 / .35)); transition: filter .5s; }
+  .pswitch[aria-checked="true"]:not(.pending) .ps-lamp { opacity: 1; }
+  .pswitch[aria-checked="true"]:not(.pending) .ps-spill { opacity: var(--ps-spill); }
+  .pswitch[aria-checked="true"]:not(.pending) .ps-cap > svg { filter: drop-shadow(0 0 .14em rgb(220 255 235 / .9)); }
+  /* Pendiente: luz a medias; parpadea mientras se espera a que /api/status lo confirme */
+  .pswitch.pending .ps-lamp { opacity: .5; } .pswitch.pending .ps-spill { opacity: calc(var(--ps-spill) * .5); }
+  /* Al pintarse de nuevo (la página se repinta entera) la tapa viene de donde estaba */
+  .pswitch.from-up { animation: ps-from-up .45s cubic-bezier(.34, 1.56, .64, 1); }
+  .pswitch.from-down { animation: ps-from-down .45s cubic-bezier(.34, 1.56, .64, 1); }
+  .pswitch.from-mid { animation: ps-from-mid .45s cubic-bezier(.34, 1.56, .64, 1); }
+  @keyframes ps-from-up { from { --ps-h: .95; } }
+  @keyframes ps-from-down { from { --ps-h: .1; } }
+  @keyframes ps-from-mid { from { --ps-h: .62; } }
+
+  /* Pulsador momentáneo «Reiniciar»: redondo, mismo material, verde con la flecha en negro */
+  .pbtn { --cap: var(--ps-on); --ps-h: .6; font-size: 7px; }
+  .pbtn .ps-plate { border-radius: 50%; } .pbtn .ps-well { border-radius: 50%; } .pbtn .ps-shadow { border-radius: 50%; }
+  .pbtn .ps-walls { border-radius: 0 0 50% 50% / 0 0 1.65em 1.65em; } .pbtn .ps-walls > i { border-radius: 1.65em; }
+  .pbtn .ps-cap, .pbtn .ps-cap > .ps-dish { border-radius: 50%; }
+  .pbtn:hover:not(:disabled):not([aria-disabled="true"]) { --ps-h: .5; }
+  .pbtn:active:not(:disabled):not([aria-disabled="true"]), .pbtn.press:not(:disabled):not([aria-disabled="true"]) { --ps-h: .1; transition-duration: .08s; }
+  .pbtn.busy { --ps-h: .25; }
+  .pbtn.busy .ps-lamp { opacity: .8; } .pbtn.busy .ps-spill { opacity: var(--ps-spill); }
+  .pbtn .ps-cap > svg { width: 1.55em; height: 1.55em; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .pswitch.pending .ps-lamp, .pswitch.pending .ps-spill { animation: ps-blink 1s ease-in-out infinite; }
+    .pbtn.busy .ps-cap > svg { animation: ps-spin 1s linear infinite; }
+  }
+  @media (prefers-reduced-motion: reduce) { .pswitch, .pbtn { transition: none; } .pswitch.from-up, .pswitch.from-down, .pswitch.from-mid { animation: none; } }
+  @keyframes ps-blink { 50% { opacity: .05; } }
+  @keyframes ps-spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
