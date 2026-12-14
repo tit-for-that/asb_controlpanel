@@ -12,6 +12,7 @@ import sqlite3
 import struct
 
 import btc_spend as BS
+import pasos
 
 # Nombre del estado en la base de datos → el mismo texto que da get_swaps (Display de AliceState).
 STATE_TEXT = {
@@ -74,8 +75,10 @@ def _num(v):
 
 def asb_db_swaps(db):
     """Swaps de la base de datos del asb: [{swap_id, start_date, state, completed, btc_amount, xmr_amount,
-    exchange_rate, btc_redeem_fee, peer_id}] y {swap_id: {"txid", "sent"}} del bloqueo de XMR.
-    Como get_swaps, solo los que empiezan con el BTC del cliente visto (los intentos que no llegaron ahí no son swaps)."""
+    exchange_rate, btc_redeem_fee, peer_id, state_history}] y {swap_id: {"txid", "sent"}} del bloqueo de XMR.
+    Como get_swaps, solo los que empiezan con el BTC del cliente visto (los intentos que no llegaron ahí no son swaps).
+    state_history: [{"state", "at"}] cada estado por el que pasó y cuándo entró (entered_at, en segundos UTC), para
+    la línea de tiempo de la página de Swaps."""
     swaps, xtx, first, sent = {}, {}, {}, set()
     c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=3)
     try:
@@ -90,6 +93,9 @@ def asb_db_swaps(db):
                 continue
             s = swaps.setdefault(sid, {"swap_id": sid, "start_date": str(at), "peer_id": peers.get(sid)})
             s["state"] = _state_text(name)
+            hist = s.setdefault("state_history", [])
+            if not hist or hist[-1]["state"] != s["state"]:
+                hist.append({"state": s["state"], "at": pasos.epoch(at)})
             s["completed"] = _completed(name, body, done)
             if name in XMR_SENT_STATES:
                 sent.add(sid)

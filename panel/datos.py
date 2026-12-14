@@ -322,6 +322,12 @@ class Store:
             r = self.db().execute("select min(at) from prices").fetchone()
         return r[0] if r else None
 
+    def tx_height(self, kind, txid):
+        """Bloque de una transacción (de cualquier cartera de ese tipo) o None si aún no tiene."""
+        with self.lock:
+            r = self.db().execute("select max(height) from txs where kind = ? and txid = ?", (kind, str(txid or ""))).fetchone()
+        return r[0] if r and isinstance(r[0], int) else None
+
     def txs(self, wallet, limit=TXS_MAX):
         with self.lock:
             rows = self.db().execute("select txid, direction, amount, fee, height, time, status, address, first_seen from txs "

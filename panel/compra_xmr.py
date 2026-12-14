@@ -39,6 +39,8 @@ import time
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+import pasos
+
 BIN_ENV = "ASB_PANEL_SWAP_BIN"
 BIN_NAME = "atomic_btc"
 LEGACY_BIN_NAMES = ("swap-compra",)   # nombre de antes de v1.0.24: se acepta mientras quede alguno
@@ -472,9 +474,15 @@ class Compra:
                     name, done = _variant(json.loads(raw or "{}"))
                 except ValueError:
                     name, done = None, False
-                s = out.setdefault(sid, {"swap_id": sid, "started": str(at), "state": None, "done": False})
+                s = out.setdefault(sid, {"swap_id": sid, "started": str(at), "state": None, "done": False, "history": []})
                 s["state"], s["done"], s["at"] = name, done, str(at)
-        return sorted(out.values(), key=lambda s: s["started"], reverse=True)[:limit]
+                if name and (not s["history"] or s["history"][-1]["state"] != name):
+                    s["history"].append({"state": name, "at": pasos.epoch(at)})
+        rows = sorted(out.values(), key=lambda s: s["started"], reverse=True)[:limit]
+        for s in rows:   # la línea de tiempo del detalle y el texto del estado (pasos.BOB_LABELS)
+            s["timeline"] = pasos.bob(s.pop("history"), s["state"], s["done"])
+            s["label"] = pasos.BOB_LABELS.get(s["state"], s["state"])
+        return rows
 
     def _tail(self, path, n=LOG_TAIL):
         try:

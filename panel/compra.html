@@ -63,6 +63,8 @@
   .crow, .crow2 { display: grid; grid-template-columns: auto minmax(0, 1.4fr) auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
   .crow2 { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .crow { cursor: pointer; } .crow.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .cswap { cursor: pointer; } .cswap.on { border-color: var(--accent); }
+  .cdetail { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; margin-top: -6px; padding: 14px 12px 12px; background: var(--bg); overflow-wrap: anywhere; }
   .crow .mono, .crow2 .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (max-width: 600px) { .crow { grid-template-columns: auto 1fr auto; } .crow > :nth-child(5) { display: none; } .crow > :nth-child(4) { grid-column: 2 / -1; }
     .crow2 { grid-template-columns: auto 1fr; } .crow2 > :nth-child(3) { display: none; } .crow2 > :last-child { grid-column: 1 / -1; } }
@@ -90,7 +92,7 @@
 <body>
 <header>
   <h1>Panel <span>atomic_xmr</span></h1>
-  <nav id="nav"></nav><script src="/nav.js"></script>
+  <nav id="nav"></nav><script src="/nav.js"></script><script src="/timeline.js"></script>
   <div class="meta" id="meta">Cargando…</div>
 </header>
 <nav class="dirtabs" aria-label="Tipo de swap"><a href="/swaps">XMR → BTC <small>clientes de tu atomic_xmr</small></a><a href="/swaps/comprar" class="on" aria-current="page">BTC → XMR <small>comprar para tu atomic_xmr</small></a></nav>
@@ -144,17 +146,8 @@ function makerCard(x, i, market) {
 const copyBtn = (v) => `<button class="btn" data-copy="${esc(v)}">Copiar</button>`;
 const SECTIONS = [["xmr", "Cartera XMR"], ["btc", "Cartera BTC"], ["swaps", "Swaps"], ["tx", "Transacciones"], ["ajustes", "Ajustes"]];
 const secOf = () => SECTIONS.some(([k]) => k === location.hash.slice(1)) ? location.hash.slice(1) : "swaps";
-const SWAP_STATE = { Started: "empezado", ExecutionSetupDone: "acordado con el maker", BtcLockReadyToPublish: "BTC listo para bloquear",
-  BtcLocked: "BTC bloqueado", XmrLockProofReceived: "el maker dice que bloqueó el XMR", XmrLockTransactionSeen: "XMR del maker visto",
-  XmrLocked: "XMR bloqueado", EncSigReadyToBeSent: "firmando", EncSigSent: "firma enviada", BtcRedeemed: "el maker cobró: recogiendo el XMR",
-  XmrRedeemConstructed: "recogiendo el XMR", XmrRedeemPublished: "XMR enviado a tu atomic_xmr", XmrRedeemed: "terminado: XMR recibido ✓",
-  WaitingForCancelTimelockExpiration: "esperando al plazo para cancelar", CancelTimelockExpired: "plazo vencido: se puede reembolsar",
-  BtcCancelPublished: "cancelación publicada", BtcCancelled: "cancelado", BtcRefundPublished: "reembolso publicado", BtcRefunded: "reembolsado ✓",
-  BtcEarlyRefundPublished: "reembolso anticipado publicado", BtcEarlyRefunded: "reembolsado ✓", BtcPartialRefundPublished: "reembolso parcial publicado",
-  BtcPartiallyRefunded: "reembolsado en parte", WaitingForReclaimTimelockExpiration: "esperando para recuperar el depósito",
-  ReclaimTimelockExpired: "se puede recuperar el depósito", BtcReclaimPublished: "recuperando el depósito", BtcReclaimConfirmed: "depósito recuperado ✓",
-  BtcWithholdPublished: "el maker retiene el depósito", BtcWithheld: "depósito retenido", BtcMercyPublished: "el maker devuelve el depósito",
-  BtcMercyConfirmed: "depósito devuelto ✓", BtcPunished: "penalizado", SafelyAborted: "abortado sin riesgo" };
+// Qué significa cada estado y los pasos de cada swap: los da el panel (panel/pasos.py), igual que en Swaps XMR → BTC.
+const COPEN = new Set();   // swaps de compra con la línea de tiempo abierta
 
 let C = null, SEC = secOf(), CSEL = null, CMAX = "", CRA = "", CRM = "", CDST = "", CTIMER = null, CSAT = undefined;
 let TP = null, TR = null, TAMT = "", TSRC = null, SDRAFT = null;
@@ -347,10 +340,11 @@ function secSwaps(c, busy) {
     <div class="note">Gasta el saldo del monedero de compra (hasta el máximo del maker). Si el maker pide más que el máximo, la orden se queda esperando (sin gastar nada) hasta que el precio encaje o pulses «Detener». Un swap tarda de 20 a 60 min. Si el panel se reinicia o la conexión se corta a mitad, el panel lo reanuda solo.</div>
   </section>`;
   if ((c.swaps || []).length) {
-    h += `<section class="card"><h2>Swaps de compra</h2><div class="ctable">${c.swaps.map(sw => `<div class="crow2">
-      <span class="mono">${esc(sw.swap_id.slice(0, 8))}</span><span>${esc(SWAP_STATE[sw.state] || sw.state || "—")}</span><span class="note">${esc(String(sw.started).slice(0, 16))}</span>
+    h += `<section class="card"><h2>Swaps de compra</h2><div class="ctable">${c.swaps.map(sw => `<div class="crow2 cswap${COPEN.has(sw.swap_id) ? " on" : ""}" data-cpsw="${esc(sw.swap_id)}" title="Pulsa para ver los pasos del swap">
+      <span class="mono">${esc(sw.swap_id.slice(0, 8))}</span><span>${esc(sw.label || sw.state || "—")} <span class="note">${COPEN.has(sw.swap_id) ? "▾" : "▸"}</span></span><span class="note">${esc(String(sw.started).slice(0, 16))}</span>
       <span>${sw.done ? "" : `${sw.paused ? '<span class="note">detenido: no se reanuda solo</span> ' : sw.retries ? `<span class="note">${sw.retries} reintento${sw.retries > 1 ? "s" : ""}</span> ` : ""}<button class="btn" data-cp="reanudar" data-id="${esc(sw.swap_id)}" ${busy ? "disabled" : ""}>Reanudar</button>
-        <button class="btn" data-cp="reembolso" data-id="${esc(sw.swap_id)}" ${busy ? "disabled" : ""}>Reembolsar</button>`}</span></div>`).join("")}</div>
+        <button class="btn" data-cp="reembolso" data-id="${esc(sw.swap_id)}" ${busy ? "disabled" : ""}>Reembolsar</button>`}</span></div>${COPEN.has(sw.swap_id) && window.Timeline
+          ? `<div class="cdetail">${Timeline.html(sw.timeline)}<div class="note" style="margin-top:10px">ID <span class="mono">${esc(sw.swap_id)}</span></div></div>` : ""}`).join("")}</div>
       <div class="note">El panel reanuda solo los swaps sin terminar, salvo los que detengas${(c.settings || {}).auto_resume === false ? " (ahora desactivado en Ajustes)" : ""}. «Reembolsar» solo funciona cuando ha vencido el plazo del swap; antes, «Reanudar» lo continúa.</div></section>`;
   }
   return h;
@@ -478,6 +472,8 @@ document.addEventListener("click", async e => {
   const cp = e.target.dataset?.copy;
   if (cp) { try { await navigator.clipboard.writeText(cp); } catch { const ta = document.createElement("textarea"); ta.value = cp; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
     const o = e.target.textContent; e.target.textContent = "Copiado ✓"; setTimeout(() => e.target.textContent = o, 1500); return; }
+  const csw = e.target.closest?.("[data-cpsw]");
+  if (csw && !e.target.closest("button, a")) { const id = csw.dataset.cpsw; COPEN.has(id) ? COPEN.delete(id) : COPEN.add(id); return void render(true); }
   const ms = e.target.closest?.("[data-msort]");
   if (ms) { MSORT = ms.dataset.msort; LSset("cp_sort", MSORT); MPAGE = 0; return void render(true); }
   if (e.target.dataset?.mpage != null) { MPAGE = Math.max(0, Number(e.target.dataset.mpage) || 0); return void render(true); }

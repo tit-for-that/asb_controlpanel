@@ -2930,8 +2930,48 @@ def swaps_data():
     swaps = DATOS.swaps()
     xtx = {s["swap_id"]: {"txid": s["_panel"]["xmr_lock_txid"], "sent": s["_panel"]["xmr_lock_sent"]}
            for s in swaps if s["_panel"].get("xmr_lock_txid")}
+    for s in swaps:
+        s["_panel"]["timeline"] = swap_timeline(s)
     return {"configured": True, "swaps": swaps, "xmr_lock_txids": xtx, "explorers": EXPLORERS.get(),
             "updated": _datos["swaps_at"], "source": _datos["swaps_source"], "warning": _datos["swaps_error"]}
+
+
+XMR_LOCK_SENT = "xmr lock transaction sent"
+
+
+def swap_timeline(s):
+    """Línea de tiempo del detalle de un swap (pasos.alice): los estados con la hora a la que entró en cada uno,
+    de la base de datos del atomic_xmr (state_history) o, si no está, de lo que fue viendo el panel cada 15 s."""
+    P = s.get("_panel") or {}
+    hist = s.get("state_history") if isinstance(s.get("state_history"), list) else None
+    if not hist:
+        hist = [{"state": e.get("state"), "at": e.get("at")} for e in P.get("events") or []]
+    state = s.get("state")
+    notes = {}
+    if state == XMR_LOCK_SENT and P.get("xmr_lock_txid"):
+        conf = xmr_lock_confirmations(P["xmr_lock_txid"])
+        if conf:
+            notes[XMR_LOCK_SENT] = f"{conf[0]}/{conf[1]} confirmaciones"
+    return PASOS.alice(hist, state, bool(s.get("completed")), notes)
+
+
+def xmr_lock_confirmations(txid):
+    """(confirmaciones, las que pide el atomic_xmr) del bloqueo de XMR, con la altura de la copia de la cartera del
+    atomic_xmr que sincroniza el panel (cada 2 min). → None si no se sabe (sin sincronizar o aún sin bloque)."""
+    try:
+        height = (XP.snapshot().get("wallets") or {}).get("asb", {}).get("height")
+        txh = DATOS.tx_height("xmr", txid)
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(height, int) or not isinstance(txh, int) or txh <= 0 or height < txh:
+        return None
+    import tomllib
+    try:
+        need = (tomllib.loads(CONFIG_FILE.read_text()).get("monero") or {}).get("finality_confirmations")
+    except (OSError, ValueError):
+        need = None
+    need = need if isinstance(need, int) and not isinstance(need, bool) and need > 0 else XR.UNLOCK_CONF
+    return min(height - txh, need), need
 
 
 def grant_mercy(swap_id):
@@ -3020,6 +3060,7 @@ import exploradores as EX  # noqa: E402
 PS = AJ.Settings(HERE)
 EXPLORERS = EX.Explorers(HERE / "exploradores.json", lambda: {"btc": btc_network(), "xmr": xmr_network()})
 import xmr_retiro as XR  # noqa: E402
+import pasos as PASOS  # noqa: E402
 import btc_spend as BS  # noqa: E402
 import backup as BK  # noqa: E402
 import restoration  # noqa: E402
@@ -3067,6 +3108,9 @@ def collect_swaps():
         err = err or f"No se pudo leer la base de datos del asb: {scrub(str(e))[:200]}"
     if rpc_swaps is not None:
         known = {str(s.get("swap_id")) for s in rpc_swaps if isinstance(s, dict)}
+        hist = {s["swap_id"]: s["state_history"] for s in db_swaps if s.get("state_history")}
+        rpc_swaps = [dict(s, state_history=hist[str(s.get("swap_id"))]) if isinstance(s, dict) and str(s.get("swap_id")) in hist
+                     else s for s in rpc_swaps]   # get_swaps no da cuándo entró en cada estado: sale de su base de datos
         swaps, source = rpc_swaps + [s for s in db_swaps if s["swap_id"] not in known], "rpc"
     else:
         swaps, source = db_swaps, "asb-db"
@@ -6139,7 +6183,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             return self._send(302, b"", "text/plain", {"Location": MOVED[path]})
         if path in PAGES:
             return self._send(200, (HERE / PAGES[path]).read_bytes(), "text/html; charset=utf-8")
-        if path in ("/style.css", "/nav.js", "/charts.js"):
+        if path in ("/style.css", "/nav.js", "/charts.js", "/timeline.js"):
             ct = "text/css" if path.endswith(".css") else "text/javascript"
             return self._send(200, (HERE / path[1:]).read_bytes(), ct + "; charset=utf-8")
         qs = parse_qs(u.query)

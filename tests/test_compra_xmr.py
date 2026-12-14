@@ -379,6 +379,11 @@ class CompraTest(unittest.TestCase):
         self._db({"Bob": {"Done": {"XmrRedeemed": {"tx_lock_id": "x"}}}})
         s = self.c.swaps()
         self.assertEqual((s[0]["state"], s[0]["done"]), ("XmrRedeemed", True))
+        tl = s[0]["timeline"]   # los pasos con la hora de la base de datos (UTC) y el texto del estado
+        self.assertEqual([(x["state"], x["status"], x["at"]) for x in tl["steps"]],
+                         [("Started", "done", 1796328000), ("BtcLocked", "done", 1796328000), ("XmrRedeemed", "done", 1796328000)])
+        self.assertEqual((tl["outcome"], s[0]["label"]), ("Completado", "XMR recibido: compra terminada"))
+        self.assertNotIn("history", s[0])
 
     def test_resume_after_panel_restart(self):
         os.environ["FAKE_FAIL"] = "1"
