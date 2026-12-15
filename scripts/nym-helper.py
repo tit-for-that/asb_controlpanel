@@ -29,7 +29,7 @@ nym-vpnd para el tráfico que no va por el túnel (TUNNEL_FWMARK). Con esa marca
 la tabla main (`not fwmark 0x14d lookup 0x14d`) y su cortafuegos lo deja salir como túnel dividido (lo pasa a
 ct mark 0xf42, lo acepta y le hace masquerade). Así el Tor del asb sale directo y el resto del servidor sigue en Nym.
 
-Uso: nym-helper.py request | asb | install | boot | revert TOKEN
+Uso: nym-helper.py request | asb | watch | install | boot | revert TOKEN
 """
 import hashlib
 import ipaddress
@@ -605,7 +605,8 @@ def cgroup_of(pid):
 
 
 def move_asb(pid):
-    """Pasa el proceso a un cgroup hijo «asb-direct» del suyo (systemd lo sigue parando con su unidad)."""
+    """Pasa el proceso a un cgroup hijo «asb-direct» del suyo (systemd lo sigue parando con su unidad).
+    Devuelve (cgroup, ¿lo ha movido ahora?)."""
     cg = cgroup_of(pid)
     target = cg if os.path.basename(cg) == ASB_CG else f"{cg}/{ASB_CG}".lstrip("/")
     if not re.fullmatch(r"[A-Za-z0-9_.@:/-]{1,400}", target) or ".." in target.split("/"):
@@ -614,7 +615,17 @@ def move_asb(pid):
     path.mkdir(exist_ok=True)
     if cg != target:
         (path / "cgroup.procs").write_text(str(pid))
-    return target
+    return target, cg != target
+
+
+def is_maker(pid):
+    """¿Es el atomic_xmr ya en marcha (no su lanzador antes del exec)? Sus sockets ya abiertos se quedan en el
+    cgroup de antes: el kernel fija el cgroup de un socket al crearlo, así que no llevan la marca."""
+    try:
+        argv = [a.decode(errors="replace") for a in (PROC / str(pid) / "cmdline").read_bytes().split(b"\0") if a]
+    except OSError:
+        return False
+    return bool(argv) and os.path.basename(argv[0]) in ASB_NAMES
 
 
 def asb_rules(cgroups):
@@ -656,11 +667,31 @@ def nym_split():
     return bridge and accept
 
 
+def asb_table():
+    """Los cgroups que marca ahora nuestra tabla (None si no está)."""
+    if not has_nft():
+        return None
+    r = run(["nft", "list", "table", "inet", ASB_TABLE], check=False, timeout=20)
+    if r.returncode:
+        return None
+    return sorted(set(re.findall(r'socket cgroupv2 level \d+ "([^"]+)"', r.stdout)))
+
+
 def asb_report(**data):
     tmp = STATE / "asb-direct.tmp"
     tmp.write_text(json.dumps({"t": int(time.time()), **data}))
     tmp.chmod(0o644)
     tmp.replace(STATE / "asb-direct.json")
+
+
+def known_cgroups():
+    """Los cgroups asb-direct del último informe que siguen existiendo: la tabla se mantiene aunque el atomic_xmr esté
+    reiniciándose (así su proceso nuevo, que nace dentro, nunca sale sin la marca)."""
+    cgs = read_json("asb-direct.json").get("cgroups")
+    ok = re.compile(r"[A-Za-z0-9_.@:/-]{1,400}")
+    return {c for c in (cgs if isinstance(cgs, list) else [])
+            if isinstance(c, str) and ok.fullmatch(c) and ".." not in c.split("/")
+            and os.path.basename(c) == ASB_CG and (CGROOT / c).is_dir()}
 
 
 def asb_sync():
@@ -671,13 +702,19 @@ def asb_sync():
         return "atomic_xmr fuera de Nym desactivado: el atomic_xmr vuelve a salir por Nym."
     ensure_nft()
     uid = pwd.getpwnam(panel_user()).pw_uid
-    cgroups, pids, errors = set(), [], []
+    cgroups, pids, errors, moved = set(), [], [], []
     for pid in find_asb(uid):
         try:
-            cgroups.add(move_asb(pid))
+            maker = is_maker(pid)
+            cg, did = move_asb(pid)
+            cgroups.add(cg)
             pids.append(pid)
+            if did and maker:
+                moved.append(pid)
         except (OSError, ValueError) as exc:
             errors.append(f"{pid}: {exc}"[:200])
+    running = bool(cgroups)
+    cgroups |= known_cgroups()
     split = nym_split()
     if cgroups and split is not False:
         run(["nft", "-f", "-"], input=asb_rules(sorted(cgroups)))
@@ -687,17 +724,47 @@ def asb_sync():
         run(["nft", "delete", "table", "inet", ASB_TABLE], check=False)
     if flag("lockdown"):
         apply_lockdown(True)  # por si el bloqueo es de una versión sin la regla de la marca 0x14d
+    # Procesos del atomic_xmr movidos ya en marcha: sus conexiones de antes siguen sin la marca (el panel lo reinicia).
+    prev = read_json("asb-direct.json").get("moved_running")
+    stale = sorted({p for p in (prev if isinstance(prev, list) else []) if isinstance(p, int) and p in pids} | set(moved))
     asb_report(on=True, cgroups=sorted(cgroups), pids=pids, errors=errors, nym_split=split,
-               applied=bool(cgroups) and split is not False)
+               applied=bool(cgroups) and split is not False, moved_running=stale, table=asb_table())
     if errors:
         raise ValueError("No se pudo sacar el atomic_xmr de Nym: " + "; ".join(errors))
     if split is False:
         return "nym-vpnd no tiene el túnel dividido en este equipo: el atomic_xmr sigue dentro de Nym."
-    return "atomic_xmr fuera de Nym aplicado." if cgroups else "atomic_xmr fuera de Nym: el atomic_xmr no está en marcha; se aplica al arrancar."
+    return ("atomic_xmr fuera de Nym aplicado." if running
+            else "atomic_xmr fuera de Nym: el atomic_xmr no está en marcha; se aplica al arrancar.")
+
+
+def asb_lock():
+    """Una sola pasada a la vez (petición, vigilancia del temporizador, arranque)."""
+    import fcntl
+    fh = open(STATE / "asb.lock", "a")
+    fcntl.flock(fh, fcntl.LOCK_EX)
+    return fh
 
 
 def asb_request():
-    """Petición del panel o de asb-start: {"on": true|false}. Siempre se repasa (es idempotente)."""
+    """Petición del panel o de atomic_xmr-start: {"on": true|false}. Siempre se repasa (es idempotente). Si llega otra
+    mientras tanto (systemd no vuelve a lanzar la unidad si aún está en marcha), se repasa otra vez."""
+    with asb_lock():
+        msg = ""
+        for _ in range(4):
+            try:
+                seen = (STATE / "asb-request").stat().st_mtime_ns
+            except OSError:
+                seen = None
+            msg = asb_request_once()
+            try:
+                if (STATE / "asb-request").stat().st_mtime_ns == seen:
+                    break
+            except OSError:
+                break
+        return msg
+
+
+def asb_request_once():
     try:
         with (STATE / "asb-request").open() as f:
             req = json.loads(f.read(4096) or "{}")
@@ -711,6 +778,46 @@ def asb_request():
         detail = getattr(exc, "stderr", "") or ""
         asb_report(on=flag("asb_direct"), errors=[(str(exc) + (" " + detail.strip()[-300:] if detail else ""))[:600]])
         raise
+
+
+def asb_needs_sync(uid=None):
+    """Lo que mira el temporizador cada 20 s, sin tocar nada: ¿algún atomic_xmr fuera de asb-direct, la tabla que falta
+    (o sobra) según el túnel dividido de nym-vpnd, o un informe viejo?"""
+    if not flag("asb_direct"):
+        return asb_table() is not None
+    rep = read_json("asb-direct.json")
+    if not rep.get("on") or time.time() - rep.get("t", 0) > 600:
+        return True
+    uid = pwd.getpwnam(panel_user()).pw_uid if uid is None else uid
+    for pid in find_asb(uid):
+        try:
+            if os.path.basename(cgroup_of(pid)) != ASB_CG:
+                return True
+        except (OSError, ValueError):
+            return True
+    split, table = nym_split(), asb_table()
+    if split != rep.get("nym_split"):
+        return True
+    want = sorted(set(rep.get("cgroups") or [])) if split is not False else None
+    return (table or None) != (want or None)
+
+
+def asb_watch():
+    """Temporizador (atomic-market-nym-asb-watch.timer): no depende de que el panel ni la unidad .path funcionen."""
+    if not (STATE / "user").exists():
+        return "Sin usuario del panel."
+    with asb_lock():
+        try:
+            if not asb_needs_sync():
+                return "atomic_xmr fuera de Nym: al día."
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            pass
+        try:
+            return asb_sync()
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            detail = getattr(exc, "stderr", "") or ""
+            asb_report(on=flag("asb_direct"), errors=[(str(exc) + (" " + detail.strip()[-300:] if detail else ""))[:600]])
+            raise
 
 
 def boot():
@@ -791,6 +898,8 @@ if __name__ == "__main__":
         request()
     elif cmd == "asb":
         print(asb_request())
+    elif cmd == "watch":
+        print(asb_watch())
     elif cmd == "install":
         print(install())
     elif cmd == "boot":

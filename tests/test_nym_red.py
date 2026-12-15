@@ -10,6 +10,7 @@
 """
 import importlib.util
 import json
+import os
 import re
 import shlex
 import shutil
@@ -701,6 +702,98 @@ sh("echo AFTER; ip -4 rule")
         self.assertIn("ip daddr 10.1.0.1 return", out)
         self.assertNotIn(" to ", after)  # quitadas todas las nuestras
         self.assertIn("not from all fwmark 0x14d lookup 333", after)  # las de nym-vpnd, intactas
+
+
+def own_cgroup():
+    """El cgroup v2 de este proceso si se pueden crear hijos en él (p. ej. el delegado de la sesión de usuario)."""
+    try:
+        cg = next(ln[3:].strip() for ln in Path("/proc/self/cgroup").read_text().splitlines() if ln.startswith("0::"))
+        path = Path("/sys/fs/cgroup") / cg.lstrip("/")
+        probe = path / f"amtest-probe-{os.getpid()}"
+        probe.mkdir()
+        probe.rmdir()
+        return path if os.access(path / "cgroup.procs", os.W_OK) else None
+    except (OSError, StopIteration):
+        return None
+
+
+# Un «atomic_xmr» con una conexión abierta antes de que Nym conecte (A) y otra después (B); luego Nym conecta con su
+# tabla (túnel dividido) y la nuestra. Sale por la sonda: interfaz . origen . destino.
+CG_PROG = r"""
+import os, socket, subprocess, sys
+base, d, mode = sys.argv[1], sys.argv[2], sys.argv[3]
+def move(rel):
+    open(f"{base}/{rel}/cgroup.procs", "w").write(str(os.getpid()))
+sh = lambda c: subprocess.run(c, shell=True, check=True)
+move("svc/asb-direct" if mode == "new" else "svc")       # nuevo: nace dentro (atomic_xmr-start antes del exec)
+a = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); a.connect(("8.8.8.8", 443))   # abierta sin Nym
+if mode == "old":
+    move("svc/asb-direct")                               # antes: el ayudante lo movía al conectar Nym
+sh(f'nft -f {d}/asb.nft')
+sh('ip rule add not fwmark 0x14d lookup 333; ip rule add lookup main suppress_prefixlength 0; nft -f ' + d + '/nym.nft')
+b = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); b.connect(("8.8.4.4", 443))   # abierta con Nym
+for s in (a, b):
+    s.send(b"x")
+move("..")                                               # fuera, para poder borrar los cgroups de la prueba
+p = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); p.connect(("1.0.0.1", 443)); p.send(b"x")  # el panel: por Nym
+sh("nft list set inet probe seen")
+"""
+
+
+@unittest.skipUnless(userns_ok() and own_cgroup(), "sin espacios de nombres de red ni cgroup propio sin root")
+class NetnsCgroupTests(unittest.TestCase):
+    """Con un cgroup de verdad (hijo del de esta prueba) y nftables de verdad en un espacio de nombres de red propio:
+    el kernel fija el cgroup de un socket al crearlo. El fallo de 117: el atomic_xmr se movía a asb-direct con sus
+    conexiones de Tor ya abiertas; al conectar Nym, esas salían por el túnel con la IP de la red local y morían."""
+
+    def run_case(self, mode):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        base = own_cgroup() / f"amtest-{os.getpid()}-{mode}"
+        (base / "svc" / "asb-direct").mkdir(parents=True)
+        self.addCleanup(lambda: [p.rmdir() for p in (base / "svc" / "asb-direct", base / "svc", base) if p.exists()])
+        rel = str(base.relative_to("/sys/fs/cgroup"))
+        (d / "nym.nft").write_text(NYM_TABLE)
+        (d / "probe.nft").write_text(PROBE)
+        (d / "asb.nft").write_text(H.asb_rules([rel + "/svc/asb-direct"]))
+        (d / "prog.py").write_text(CG_PROG.replace('move("..")', f'open("{base.parent}/cgroup.procs", "w").write(str(os.getpid()))'))
+        script = BASE + f"python3 -I {d}/prog.py {base} {d} {mode}\n"
+        r = subprocess.run(["unshare", "-Urn", "sh", "-c", script, "sh", str(d)], capture_output=True, text=True,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def out(self, text, dst):
+        return sorted({f"{i} {s}" for i, s in re.findall(rf'"(\w+)" \. ([\d.]+) \. {re.escape(dst)}\b', text)})
+
+    def test_old_flow_strands_connections_opened_before_nym(self):
+        out = self.run_case("old")
+        self.assertEqual(self.out(out, "8.8.8.8"), ["tun1 192.168.1.10"])  # al túnel con la IP de la LAN: muerta
+        self.assertEqual(self.out(out, "8.8.4.4"), ["eth0 192.168.1.10"])  # las nuevas, bien
+
+    def test_new_flow_born_inside_asb_direct(self):
+        out = self.run_case("new")
+        self.assertEqual(self.out(out, "8.8.8.8"), ["eth0 192.168.1.10"])  # abierta antes de Nym: sigue directa
+        self.assertEqual(self.out(out, "8.8.4.4"), ["eth0 192.168.1.10"])
+        self.assertEqual(self.out(out, "1.0.0.1"), ["tun1 10.1.0.2"])     # el resto del servidor, por Nym
+
+    def test_helper_reads_real_nft_listings(self):
+        """nym_split() y asb_table() con la salida de verdad de `nft list` (no la de las pruebas falsas)."""
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (d / "nym.nft").write_text(NYM_TABLE)
+        (d / "asb.nft").write_text(H.asb_rules(["user.slice"]))
+        code = f"""
+import importlib.util
+spec = importlib.util.spec_from_file_location("h", {str(ROOT / "scripts" / "nym-helper.py")!r})
+H = importlib.util.module_from_spec(spec); spec.loader.exec_module(H)
+print("before", H.nym_split(), H.asb_table())
+import subprocess; subprocess.run(["nft", "-f", {str(d / "nym.nft")!r}], check=True)
+subprocess.run(["nft", "-f", {str(d / "asb.nft")!r}], check=True)
+print("after", H.nym_split(), H.asb_table())
+"""
+        r = subprocess.run(["unshare", "-Urn", "python3", "-I", "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("before None None", r.stdout)
+        self.assertIn("after True ['user.slice']", r.stdout)
 
 
 if __name__ == "__main__":

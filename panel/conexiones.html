@@ -547,15 +547,29 @@ function pointSelect(id, side, value) {
   </select>`;
 }
 
+// Reinicio del atomic_xmr tras cambiar Nym (sus conexiones de Tor de antes se quedan atascadas).
+function asbRestartTxt(d) {
+  const r = (d.asb || {}).restart;
+  if (!r) return "";
+  if (r.notice) return `<div class="notice" style="margin-top:6px">${esc(r.notice)}</div>`;
+  if (r.pending) return '<div class="sub">El atomic_xmr se reiniciará en unos segundos, cuando Nym termine de cambiar (sus conexiones de Tor de antes se quedarían atascadas).</div>';
+  const x = r.result;
+  return x && x.code === "ok" ? `<div class="sub">atomic_xmr reiniciado tras cambiar Nym a las ${esc(new Date(x.t * 1000).toLocaleTimeString("es-ES"))}.</div>` : "";
+}
 function asbTxt(d) {
+  return asbTxtBase(d) + asbRestartTxt(d);
+}
+function asbTxtBase(d) {
   const a = d.asb || {}, rep = a.report || {};
   if (!a.ready) return '<span class="sub">sin el ayudante de Nym</span>';
   if (!a.want) return '<span class="sub">no (el atomic_xmr sale por Nym)</span>';
   if (!a.applied) return '<span class="sub">aplicando…</span>';
   if ((rep.errors || []).length) return '<span class="lvl-ERROR">' + esc(rep.errors.join("; ")) + "</span>";
+  if (!(d.settings || {}).enabled && a.applied && a.running && a.direct) return '<span class="sub">preparado: el atomic_xmr ya está en su cgroup y saldrá directo al conectar Nym</span>';
   if (rep.nym_split === false) return '<span class="lvl-ERROR">no disponible: nym-vpnd no tiene activo su túnel dividido en este equipo, así que el atomic_xmr sigue dentro de Nym</span>';
   if (!a.running) return '<span class="sub">sí; se aplica cuando arranque el atomic_xmr</span>';
   if (!a.direct) return '<span class="sub">aplicando al proceso del atomic_xmr…</span>';
+  if (rep.table && !rep.table.length || rep.applied === false) return '<span class="lvl-ERROR">falta la marca de nftables (tabla atomic_market_asb): Tor pasa por Nym; el ayudante lo vuelve a poner en 20 s</span>';
   return '<span class="pill ok">activo</span> <span class="sub">Tor del atomic_xmr directo</span>';
 }
 

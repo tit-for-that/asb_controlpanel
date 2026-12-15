@@ -17,11 +17,15 @@ if [ "$port" != 0 ] && [ -z "${ASB_ONION_HTTP_FORWARD:-}" ]; then
   export ASB_ONION_HTTP_FORWARD="127.0.0.1:$port"
 fi
 # Red → Nym, «atomic_xmr fuera de Nym»: el ayudante root pasa este proceso al cgroup asb-direct, cuyo tráfico (el Tor
-# del atomic_xmr) sale directo y no por el túnel. Se espera un poco a que lo haga; si no, arranca igual (dentro de Nym).
+# del atomic_xmr) sale directo y no por el túnel. Tiene que pasar ANTES del exec: el kernel fija el cgroup de cada
+# socket al crearlo, y las conexiones abiertas fuera de asb-direct nunca llevarían la marca (con Nym conectado
+# después, arti se queda atascado en ellas). Se espera hasta 30 s (si la petición se pierde, el temporizador del
+# ayudante lo hace a los 20 s); si no, arranca igual (dentro de Nym) y el panel lo reinicia cuando se pueda.
 nym=/var/lib/atomic-market-nym
 if [ "$(cat "$nym/asb_direct" 2>/dev/null)" = 1 ] && [ -w "$nym/asb-request" ]; then
   echo '{"on": true}' > "$nym/asb-request" || true
   i=0
-  while [ "$i" -lt 30 ] && ! grep -q '/asb-direct$' /proc/self/cgroup 2>/dev/null; do sleep 0.5; i=$((i+1)); done
+  while [ "$i" -lt 60 ] && ! grep -q '/asb-direct$' /proc/self/cgroup 2>/dev/null; do sleep 0.5; i=$((i+1)); done
+  grep -q '/asb-direct$' /proc/self/cgroup 2>/dev/null || echo "atomic_xmr fuera de Nym: el ayudante no ha movido el proceso a asb-direct; arranca dentro de Nym"
 fi
 exec /opt/atomic-market/bin/atomic_xmr --config "$ASB_HOME/config.toml" start --rpc-bind-host 127.0.0.1 --rpc-bind-port 9944 --rpc-auth-file "$ASB_HOME/rpc-auth"

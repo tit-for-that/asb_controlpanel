@@ -1090,7 +1090,15 @@ def _collect_status():
              else "No se pudo consultar el servicio atomic_xmr" if service.get("error") else None)
     return {"generated_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
             "service": service, "rpc": rpc, "log": log, "xmr_detail": asb_xmr_detail(rpc["methods"]),
-            "btc_redeem": btc_redeem_cached(rpc["methods"].get("get_external_bitcoin_redeem_address"))}, error
+            "btc_redeem": btc_redeem_cached(rpc["methods"].get("get_external_bitcoin_redeem_address")),
+            "tor_route": nym_tor_route()}, error
+
+
+def nym_tor_route():
+    try:
+        return NYM.tor_route()
+    except Exception:  # noqa: BLE001 - la tarjeta de Tor no depende de Nym
+        return None
 
 
 def status():
@@ -3053,6 +3061,26 @@ import service as SVC  # noqa: E402  (systemd o launchd)
 import conexiones as CX  # noqa: E402
 import red_info as RI  # noqa: E402
 import nym as NYM  # noqa: E402
+
+
+def nym_restart_asb():
+    """Red → Nym: reinicio del atomic_xmr cuando se asienta un cambio de Nym (sus conexiones de Tor de antes se
+    quedan atascadas). Nunca con swaps sin terminar ni si está detenido a mano (misma comprobación que «Reiniciar»)."""
+    if asb_held():
+        return "held", "detenido a mano: no se reinicia"
+    if not SVC.pid(SERVICE):
+        return "down", "no está en marcha"
+    try:
+        swaps = active_swaps()
+    except EditError as exc:
+        return "error", str(exc)
+    if swaps:
+        return "swaps", f"{len(swaps)} swap(s) sin terminar"
+    restart_asb(force=True)
+    return "ok", "atomic_xmr reiniciado tras el cambio de Nym"
+
+
+NYM.restart_hook = nym_restart_asb
 import retiradas as RT  # noqa: E402
 WD = RT.Rules(HERE)
 import ajustes as AJ  # noqa: E402

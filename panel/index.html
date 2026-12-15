@@ -319,6 +319,19 @@ function torInfo(on) {
            text: text.join("\n"), problem: v.problem || "" };
 }
 
+// Con Nym activado: si el Tor del atomic_xmr sale directo o por Nym, y el reinicio pendiente tras cambiar Nym.
+function torRoute(d) {
+  const r = d && d.tor_route;
+  if (!r) return null;
+  const notice = r.restart && r.restart.notice;
+  return { warn: !r.direct || !!notice, text: r.text || "",
+           short: notice ? "reinicio pendiente tras cambiar Nym" : r.direct ? "Tor sale directo (fuera de Nym)" : "Tor pasa por Nym" };
+}
+function torRouteHtml(d) {
+  const r = torRoute(d);
+  return r ? `<div class="${r.warn ? "notice" : "sub"}" style="margin-top:8px">${esc(r.text)}</div>` : "";
+}
+
 // "/dns4/host/tcp/443/wss/p2p/..." o "/onion3/abc...:8891/p2p/..." -> {host, via}
 function parseAddr(a) {
   const p = String(a || "").split("/");
@@ -540,7 +553,9 @@ function health(d) {
              detail: qw ? (qw.electrum ? "mientras Electrum no responda" : qw.text) : lq ? `1 XMR = ${fmtBtc(btcOf(lq.price), 6)}` : "",
              by: qw && qw.electrum ? "electrum" : "" });
     const tor = torInfo(val(m.onion_service_status));
-    t.push({ k: "tor", icon: "onion", label: "Tor (.onion)", href: "/red", level: tor.level, value: tor.label, detail: tor.short });
+    const tr = torRoute(d);
+    t.push({ k: "tor", icon: "onion", label: "Tor (.onion)", href: "/red", level: tr && tr.warn && tor.level === "ok" ? "warn" : tor.level, value: tor.label,
+             detail: tr && tr.warn ? tr.short : tor.short });
     const rv = rendezvousRows(m.registration_status);
     const noff = rv.rows.length - rv.active.length;
     // Solo cuenta como fallo un nodo activo y no en pausa que no está registrado: la pausa sin XMR y los desactivados a mano no son fallos.
@@ -934,6 +949,7 @@ function render(d) {
     html += `<div class="sec">Red</div><div class="duo">
       <section class="card"><h2>${ico("onion")}Servicio Tor</h2><span class="pill ${tor.level}">${esc(tor.label)}</span>
         ${tor.text ? `<p class="sub" style="margin:8px 0 0;white-space:pre-line">${esc(tor.text)}</p>` : ""}
+        ${torRouteHtml(d)}
         ${tor.problem ? `<details data-k="tor"><summary>Detalle técnico</summary><div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(tor.problem)}</div></details>` : ""}
         <div class="foot"><a href="/red">Red →</a></div></section>
       <section class="card"><h2>${ico("nodes")}Rendezvous${rv.paused ? '<span class="sub cnt">en pausa: sin XMR para ofrecer</span>' : rv.active.length ? `<span class="sub cnt">registrado en ${rv.ok} de ${rv.active.length}</span>` : ""}</h2>

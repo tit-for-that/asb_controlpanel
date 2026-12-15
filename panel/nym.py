@@ -481,8 +481,11 @@ def asb_report():
 
 
 def asb_want(s=None):
+    """«atomic_xmr fuera de Nym» con el cliente instalado, esté Nym conectado o no: así el atomic_xmr siempre nace en
+    asb-direct (el cgroup de un socket se fija al crearlo) y sus conexiones ya llevan la marca cuando Nym conecta.
+    Sin Nym, la marca no cambia nada."""
     s = s or settings()
-    return s["enabled"] and s["asb_direct"]
+    return bool(s["asb_direct"]) and os.path.exists(NYMVPNC)
 
 
 def ask_asb(on):
@@ -622,10 +625,10 @@ def lan_live(ip=ip_json):
             "tunnel": [str(n) for n in ipaddress.collapse_addresses(tunnel)]}
 
 
-def asb_loop(every=60):
+def asb_loop(every=20):
     while True:
         time.sleep(every)
-        for check in (net_check, asb_check):
+        for check in (net_check, asb_check, restart_loop_tick):
             try:
                 check()
             except Exception as exc:  # noqa: BLE001 - la vigilancia no debe morir
@@ -636,7 +639,173 @@ def asb_state(s):
     rep = asb_report()
     procs = asb_procs()
     return {"ready": asb_ready(), "want": asb_want(s), "applied": asb_applied(), "report": rep,
-            "running": bool(procs), "direct": bool(procs) and all(d for _, d in procs)}
+            "running": bool(procs), "direct": bool(procs) and all(d for _, d in procs),
+            "restart": restart_public()}
+
+
+def tor_route(s=None, rep=None, procs=None):
+    """Para la tarjeta de Tor de Estado: ¿sale el Tor del atomic_xmr por Nym o directo? None sin Nym activado."""
+    s = s or settings()
+    if not s.get("enabled"):
+        return None
+    rep = asb_report() if rep is None else rep
+    procs = asb_procs() if procs is None else procs
+    r = restart_public()
+    out = {"direct": False, "restart": r}
+    if not asb_want(s):
+        out["text"] = "Tor pasa por Nym: «atomic_xmr fuera de Nym» está desactivado en Red → Nym."
+    elif rep.get("errors"):
+        out["text"] = "Tor pasa por Nym: " + "; ".join(map(str, rep["errors"]))[:300]
+    elif rep.get("nym_split") is False:
+        out["text"] = "Tor pasa por Nym: nym-vpnd no tiene su túnel dividido en este equipo."
+    elif procs and not all(d for _, d in procs):
+        out["text"] = "Tor pasa por Nym: el atomic_xmr aún no está en su cgroup asb-direct (aplicando…)."
+    elif not rep.get("applied") or (rep.get("table") is not None and not rep.get("table")):
+        out["text"] = "Tor pasa por Nym: falta la marca de nftables (aplicando…)."
+    else:
+        out.update(direct=True, text="Tor sale directo, fuera de Nym.")
+    if r and r.get("notice"):
+        out["text"] += " " + r["notice"]
+    return out
+
+
+# ------------------------------------------------- reinicio tras cambiar Nym ---
+# Al cambiar Nym con el atomic_xmr en marcha (conectar, desconectar, reconectar, «Nueva ruta», cambiar la
+# configuración, o nym-vpnd que reconecta solo), las conexiones que arti ya tenía abiertas cambian de camino a mitad:
+# las abiertas sin Nym salen por el túnel con la IP de la red local (y al revés), nadie las contesta y arti se queda
+# atascado («Circuit took too long to build», la .onion no responde) aunque se vuelva atrás. Al reiniciar, arti abre
+# conexiones nuevas por el camino de ahora. Por eso, cuando el cambio se asienta, el panel reinicia el atomic_xmr:
+# nunca con swaps sin terminar (se espera a que acaben) ni si está detenido a mano.
+RESTART_SETTLE = 20      # segundos sin más cambios antes de reiniciar
+RESTART_COOLDOWN = 600   # los cambios que no hace el panel (nym-vpnd reconecta solo): como mucho un reinicio cada 10 min
+_restart = {"pending": None, "since": 0.0, "auto": False, "last": 0.0, "notice": "", "result": None}
+_watch = {"key": None}
+restart_hook = None      # panel.py: () -> (código, mensaje); código: ok | held | down | swaps | error
+SWAP_NOTICE = ("Reinicia el atomic_xmr cuando termine el swap: Tor puede quedarse atascado tras cambiar Nym. "
+               "Se reinicia solo en cuanto no haya swaps sin terminar.")
+
+
+def want_restart(reason, auto=False, now=None):
+    """Apunta que hay que reiniciar el atomic_xmr cuando el cambio de Nym se asiente."""
+    now = time.time() if now is None else now
+    if _restart["pending"] is None:
+        _restart.update(pending=reason, auto=auto)
+    elif not auto:
+        _restart.update(pending=reason, auto=False)
+    _restart["since"] = now  # se espera a que se asiente el último cambio
+
+
+def restart_public():
+    if _restart["pending"] is None and not _restart["result"]:
+        return None
+    out = {"pending": _restart["pending"], "notice": _restart["notice"], "last": _restart["last"] or None}
+    if _restart["result"]:
+        out["result"] = _restart["result"]
+    return out
+
+
+def proc_start(pid, proc=None):
+    """Hora (epoch) a la que arrancó el proceso, de /proc (None si no se puede leer)."""
+    proc = proc or PROC
+    try:
+        fields = (proc / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+        btime = next(int(ln.split()[1]) for ln in (proc / "stat").read_text().splitlines() if ln.startswith("btime "))
+        return btime + int(fields[19]) / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError, StopIteration):
+        return None
+
+
+def asb_fresh_since(t):
+    """True si no hay atomic_xmr en marcha o todos arrancaron después de t (ya tienen conexiones nuevas)."""
+    starts = [proc_start(pid) for pid, _ in asb_procs()]
+    return all(x is not None and x > t + 1 for x in starts)
+
+
+def nym_key(st):
+    """Lo que, si cambia, rompe las conexiones abiertas: conectado y por qué entrada/salida, o no conectado. None
+    mientras conecta o desconecta (no se ha asentado)."""
+    state = st.get("state")
+    if state in ("connecting", "disconnecting"):
+        return None
+    if state == "connected":
+        return ("connected", st.get("entry_id"), st.get("exit_id"))
+    return ("down",)
+
+
+def nym_watch(st, now=None):
+    """Vigilancia: nym-vpnd conecta, se cae o reconecta por su cuenta → reinicio (con enfriamiento)."""
+    key = nym_key(st)
+    if key is None:
+        return False
+    prev, _watch["key"] = _watch["key"], key
+    if prev is not None and prev != key:
+        want_restart("Nym cambió solo: " + ("conectado" if key[0] == "connected" else "sin conexión"), auto=True,
+                     now=now)
+        return True
+    return False
+
+
+def restart_tick(st=None, now=None):
+    """Reinicia el atomic_xmr si toca. Devuelve lo que ha hecho (None si nada)."""
+    now = time.time() if now is None else now
+    if _restart["pending"] is None or restart_hook is None:
+        return None
+    if now - _restart["since"] < RESTART_SETTLE:
+        return None
+    if _restart["auto"] and now - _restart["last"] < RESTART_COOLDOWN:
+        return None
+    if st is None:
+        code, out = vpnc("status", timeout=6) if os.path.exists(NYMVPNC) else (1, "")
+        st = parse_status(out) if not code else {"state": "unknown"}
+    if st.get("state") in ("connecting", "disconnecting"):
+        return None
+    reason = _restart["pending"]
+    if asb_fresh_since(_restart["since"]):
+        _restart.update(pending=None, notice="")
+        return "fresh"
+    try:
+        code, msg = restart_hook()
+    except Exception as exc:  # noqa: BLE001 - la vigilancia no debe morir
+        code, msg = "error", str(exc)
+    if code == "swaps":
+        _restart["notice"] = SWAP_NOTICE
+        _restart["result"] = {"t": int(now), "code": code, "message": msg}
+        return code
+    if code == "error":
+        _restart["notice"] = "No se pudo reiniciar el atomic_xmr tras cambiar Nym: " + str(msg)[:200]
+        _restart["result"] = {"t": int(now), "code": code, "message": str(msg)[:300]}
+        _restart["since"] = now  # se reintenta pasado RESTART_SETTLE
+        return code
+    _restart.update(pending=None, notice="", result={"t": int(now), "code": code, "message": msg, "reason": reason})
+    if code == "ok":
+        _restart["last"] = now
+        log_change({"nym": "reinicio del atomic_xmr", "motivo": reason})
+    return code
+
+
+def moved_check():
+    """El ayudante movió a asb-direct un atomic_xmr ya en marcha: sus conexiones de antes no llevan la marca. Con Nym
+    activado, se reinicia (como tras un cambio de Nym)."""
+    pids = asb_report().get("moved_running")
+    if not isinstance(pids, list) or not settings().get("enabled"):
+        return False
+    alive = {pid for pid, _ in asb_procs()}
+    if any(p in alive for p in pids if isinstance(p, int)) and _restart["pending"] is None:
+        want_restart("el atomic_xmr se pasó a asb-direct ya en marcha")
+        return True
+    return False
+
+
+def restart_loop_tick(now=None):
+    now = time.time() if now is None else now
+    st = {"state": "unknown"}
+    if os.path.exists(NYMVPNC):
+        code, out = vpnc("status", timeout=6)
+        st = parse_status(out) if not code else {"state": "unknown"}
+        if not code:
+            nym_watch(st, now)
+    moved_check()
+    return restart_tick(st, now)
 
 
 # -------------------------------------------------------------------- estado ---
@@ -798,6 +967,9 @@ def config(data):
         sync()  # el bloqueo y las reglas, siempre según los ajustes (también con Nym desactivado: quita lo que sobre)
     if asb_want(new) != asb_applied():
         ask_asb(asb_want(new))
+    if daemon and st["state"] in ("connected", "connecting") and (
+            kind or new["asb_direct"] != s["asb_direct"]):
+        want_restart("Configuración de Nym")
     if kind and daemon:
         msgs.append(f"Si este navegador deja de llegar al panel, el cambio se deshace solo en {GUARD_SECONDS} s.")
     if not new["killswitch"] and st["state"] in BLOCKING:
@@ -832,7 +1004,8 @@ def connect():
         except (OSError, NymError):
             pass
         raise
-    ask_asb(s["asb_direct"])
+    ask_asb(asb_want(s))
+    want_restart("Conectar Nym")
     return {"ok": True, "message": f"Conectando a Nym… Si este navegador deja de llegar al panel, se desconecta solo en "
                                    f"{GUARD_SECONDS} s."}
 
@@ -910,6 +1083,7 @@ def new_route(rng=None, watch=True):
     apply_config(s, route=(entry["id"], exit_["id"]))
     verify_lan(s)
     must("reconnect", timeout=20)
+    want_restart("Nueva ruta de Nym")
     before = {k: st.get(k) for k in ("entry_id", "exit_id", "entry_addr", "exit_addr")}
     _route.clear()
     _route.update(phase="running", t=time.time(), **{"from": before},
@@ -944,6 +1118,7 @@ def route_watch(started, status_fn=None, sleep=time.sleep, clock=time.time, ever
                         return
                     apply_config(settings())
                     must("reconnect", timeout=20)
+                    want_restart("Nueva ruta de Nym (vuelta a la de los ajustes)")
                 _route["message"] = "La ruta elegida no conecta: probando con la entrada y la salida de los ajustes…"
             except NymError as exc:
                 _route["message"] = "La ruta elegida no conecta y no se pudo volver a los ajustes: " + str(exc)
@@ -975,7 +1150,10 @@ def disconnect():
     s = settings()
     _route.clear()  # una «Nueva ruta» a medias ya no debe reconectar
     problems = []
-    if os.path.exists(NYMVPNC) and not vpnc("status", timeout=6)[0]:
+    code, out = vpnc("status", timeout=6) if os.path.exists(NYMVPNC) else (1, "")
+    if not code:
+        if parse_status(out)["state"] not in ("disconnected", "unknown"):
+            want_restart("Desconectar Nym")
         for args, t in ((("auto-connect", "set", "off"), 10), (("disconnect",), 20)):
             code, out = vpnc(*args, timeout=t)
             if code:
@@ -989,8 +1167,8 @@ def disconnect():
             pass
     if helper_ready():
         sync()  # quita el bloqueo y las reglas mirando lo que hay de verdad, no lo que se cree que hay
-    if asb_applied():
-        ask_asb(False)
+    if asb_applied() != asb_want():
+        ask_asb(asb_want())
     if problems:
         raise NymError("Bloqueo y reglas quitados, pero nym-vpnd no se ha desconectado: " + problems[0])
     return {"ok": True, "message": "Nym desconectado: el servidor vuelve a salir directamente a internet."}

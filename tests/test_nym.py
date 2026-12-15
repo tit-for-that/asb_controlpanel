@@ -724,6 +724,97 @@ class AsbHelperTests(unittest.TestCase):
         self.assertEqual(self.inputs, [])
         self.assertTrue(self.report()["errors"])
 
+    SPLIT = ("table inet nym {\n chain mangle {\n  meta mark 0x0000014d ct mark set 0x00000f42\n }\n"
+             " chain output {\n  ct mark 0x00000f42 accept\n }\n}\n")
+
+    def test_running_maker_moved_is_reported_but_the_launcher_is_not(self):
+        fake_proc(self.proc, 4321, ["/opt/atomic-market/bin/atomic_xmr", "start"], "system.slice/atomic-market.service")
+        (self.st / "asb_direct").write_text("1\n")
+        H.asb_sync()
+        self.assertEqual(self.report()["moved_running"], [4321])
+        H.asb_sync()  # sigue siendo el mismo proceso con sus conexiones de antes
+        self.assertEqual(self.report()["moved_running"], [4321])
+        fake_proc(self.proc, 4400, ["/bin/sh", "/opt/atomic-market/deploy/atomic_xmr-start"],
+                  "system.slice/atomic-market.service")
+        import shutil as sh
+        sh.rmtree(self.proc / "4321")
+        H.asb_sync()
+        self.assertEqual(self.report()["moved_running"], [])  # el lanzador se mueve antes del exec: nace dentro
+
+    def test_table_stays_while_the_asb_restarts(self):
+        """Antes se borraba la tabla si el atomic_xmr no estaba en marcha (p. ej. a mitad de un reinicio)."""
+        fake_proc(self.proc, 4321, ["/opt/atomic-market/bin/atomic_xmr", "start"], "system.slice/atomic-market.service")
+        (self.st / "asb_direct").write_text("1\n")
+        self.nym_table = self.SPLIT
+        H.asb_sync()
+        import shutil as sh
+        sh.rmtree(self.proc / "4321")
+        self.inputs.clear()
+        H.asb_sync()
+        self.assertTrue(self.inputs and '"system.slice/atomic-market.service/asb-direct"' in self.inputs[0])
+        self.assertNotIn(["nft", "delete", "table", "inet", H.ASB_TABLE], self.cmds)
+        self.assertEqual(self.report()["cgroups"], ["system.slice/atomic-market.service/asb-direct"])
+
+    def test_watch_only_acts_when_something_is_off(self):
+        fake_proc(self.proc, 4321, ["/opt/atomic-market/bin/atomic_xmr", "start"], "system.slice/atomic-market.service")
+        (self.st / "asb_direct").write_text("1\n")
+        self.nym_table = self.SPLIT
+        self.assertTrue(H.asb_needs_sync())  # sin informe
+        H.asb_sync()
+        (self.proc / "4321" / "cgroup").write_text("0::/system.slice/atomic-market.service/asb-direct\n")
+        table = ('table inet atomic_market_asb {\n chain output {\n'
+                 '  socket cgroupv2 level 3 "system.slice/atomic-market.service/asb-direct" meta mark set 0x0000014d\n'
+                 ' }\n}\n')
+        real = self.fake_run
+
+        def run(cmd, check=True, timeout=120, input=None, **kw):
+            if cmd == ["nft", "list", "table", "inet", H.ASB_TABLE]:
+                out = table if table else ""
+                return type("R", (), {"returncode": 0 if out else 1, "stdout": out, "stderr": ""})()
+            return real(cmd, check, timeout, input, **kw)
+        with patch.object(H, "run", run):
+            self.assertFalse(H.asb_needs_sync())
+            self.assertIn("al día", H.asb_watch())
+            table = ""  # nym-vpnd o alguien la ha quitado
+            self.assertTrue(H.asb_needs_sync())
+            table = ('table inet atomic_market_asb {\n chain output {\n'
+                     '  socket cgroupv2 level 3 "system.slice/atomic-market.service/asb-direct" meta mark set 0x0000014d\n'
+                     ' }\n}\n')
+            self.nym_table = "table inet nym {\n}\n"  # nym-vpnd sin túnel dividido: la tabla sobra
+            self.assertTrue(H.asb_needs_sync())
+            self.nym_table = self.SPLIT
+            (self.proc / "4321" / "cgroup").write_text("0::/system.slice/atomic-market.service\n")  # reiniciado fuera
+            self.assertTrue(H.asb_needs_sync())
+            (self.st / "asb_direct").write_text("0\n")
+            self.assertTrue(H.asb_needs_sync())  # desactivado pero con la tabla: hay que quitarla
+            table = ""
+            self.assertFalse(H.asb_needs_sync())  # desactivado y sin tabla
+
+    def test_a_request_arriving_meanwhile_is_handled(self):
+        (self.st / "asb_direct").write_text("0\n")
+        (self.st / "asb-request").write_text('{"on": false}')
+        calls = []
+
+        def once():
+            calls.append(1)
+            if len(calls) == 1:
+                time.sleep(0.01)
+                (self.st / "asb-request").write_text('{"on": true}')  # atomic_xmr-start, a la vez
+            return "x"
+        with patch.object(H, "asb_request_once", once):
+            H.asb_request()
+        self.assertEqual(len(calls), 2)
+
+    def test_units_have_no_start_limit_and_a_watch_timer(self):
+        sh = (ROOT / "scripts" / "instalar-nym.sh").read_text()
+        self.assertEqual(sh.count("StartLimitIntervalSec=0"), 3)
+        self.assertIn("OnUnitActiveSec=20s", sh)
+        self.assertIn("$helper watch", sh)
+        self.assertIn("systemctl enable --now atomic-market-nym-asb-watch.timer", sh)
+        self.assertIn("systemctl reset-failed atomic-market-nym.path atomic-market-nym-asb.path", sh)
+        start = (ROOT / "deploy" / "atomic_xmr-start").read_text()
+        self.assertLess(start.index("asb-request"), start.index("exec /opt/atomic-market/bin/atomic_xmr"))
+
     def test_boot_with_the_option_on(self):
         (self.st / "asb_direct").write_text("1\n")
         H.boot()
@@ -756,10 +847,18 @@ class AsbPanelTests(Base):
         N.act({"action": "disconnect"})
         self.assertEqual(self.asb_req()["on"], False)
 
-    def test_not_enabled_never_asks(self):
+    def test_without_the_client_never_asks(self):
+        self.bin.unlink()
         N.act({"action": "config", "asb_direct": True})
         self.assertEqual((self.state / "asb-request").read_text(), "")
         self.assertFalse(N.asb_check(now=1e9))
+
+    def test_installed_but_disconnected_still_asks(self):
+        """v1.0.63: el atomic_xmr nace en asb-direct aunque Nym esté desconectado (el cgroup de un socket se fija al
+        crearlo): al conectar Nym después, sus conexiones ya llevan la marca."""
+        N.act({"action": "config", "asb_direct": True})
+        self.assertEqual(self.asb_req()["on"], True)
+        self.assertFalse(N.settings()["enabled"])
 
     def test_watch_reapplies_when_the_asb_restarted_outside_its_cgroup(self):
         (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True)))
@@ -781,9 +880,17 @@ class AsbPanelTests(Base):
         self.assertTrue(N.asb_check(now=2000, connected=True))
 
     def test_watch_turns_it_off_when_settings_say_so(self):
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, asb_direct=False)))
         (self.state / "asb_direct").write_text("1\n")
         self.assertTrue(N.asb_check(now=1e9))
         self.assertEqual(self.asb_req()["on"], False)
+
+    def test_disconnect_keeps_it_on(self):
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True)))
+        (self.state / "asb_direct").write_text("1\n")
+        self.fake({"out": {"status": STATUS_WG}})
+        N.act({"action": "disconnect"})
+        self.assertEqual((self.state / "asb-request").read_text(), "")  # sigue como estaba: dentro de asb-direct
 
     def test_page_has_the_checkbox(self):
         html = (ROOT / "panel" / "conexiones.html").read_text()
@@ -792,6 +899,135 @@ class AsbPanelTests(Base):
         self.assertIn("atomic_xmr fuera de Nym (Tor directo)", html)
 
 
+class RestartTests(Base):
+    """Reinicio del atomic_xmr cuando se asienta un cambio de Nym (sus conexiones de Tor de antes se atascan)."""
+
+    def setUp(self):
+        super().setUp()
+        (self.state / "asb-request").write_text("")
+        self.enterContext(patch.dict(N._restart, pending=None, since=0.0, auto=False, last=0.0, notice="",
+                                     result=None))
+        self.enterContext(patch.dict(N._watch, key=None))
+        self.hook_calls, self.answer = [], ("ok", "reiniciado")
+        self.enterContext(patch.object(N, "restart_hook", self.hook))
+        self.enterContext(patch.object(N, "log_change", lambda e: self.hook_calls.append(("log", e))))
+        self.started = 100.0  # el atomic_xmr arrancó en t=100
+        self.enterContext(patch.object(N, "proc_start", lambda pid, proc=None: self.started))
+        fake_proc(self.dir / "proc", 70, ["/opt/atomic-market/bin/atomic_xmr", "start"],
+                  "system.slice/atomic-market.service/asb-direct")
+
+    def hook(self):
+        self.hook_calls.append("restart")
+        return self.answer
+
+    def restarts(self):
+        return self.hook_calls.count("restart")
+
+    def test_state_change_restarts_once_after_it_settles(self):
+        N.want_restart("Conectar Nym", now=1000)
+        self.assertIsNone(N.restart_tick({"state": "connected"}, now=1010))   # aún no se ha asentado
+        self.assertIsNone(N.restart_tick({"state": "connecting"}, now=1030))  # sigue conectando
+        self.assertEqual(N.restart_tick({"state": "connected"}, now=1031), "ok")
+        self.assertEqual(self.restarts(), 1)
+        self.assertIsNone(N.restart_tick({"state": "connected"}, now=1100))
+        self.assertEqual(self.restarts(), 1)
+        self.assertIn(("log", {"nym": "reinicio del atomic_xmr", "motivo": "Conectar Nym"}), self.hook_calls)
+
+    def test_swaps_defer_with_a_notice_and_it_happens_later(self):
+        self.answer = ("swaps", "1 swap(s) sin terminar")
+        N.want_restart("Nueva ruta de Nym", now=1000)
+        self.assertEqual(N.restart_tick({"state": "connected"}, now=1030), "swaps")
+        pub = N.restart_public()
+        self.assertIn("Reinicia el atomic_xmr cuando termine el swap", pub["notice"])
+        self.assertIn("Reinicia el atomic_xmr cuando termine el swap", N.tor_route(dict(N.DEFAULTS, enabled=True),
+                                                                                    {}, [])["text"])
+        self.answer = ("ok", "reiniciado")
+        self.assertEqual(N.restart_tick({"state": "connected"}, now=1050), "ok")
+        self.assertEqual(self.restarts(), 2)
+        self.assertEqual(N.restart_public()["notice"], "")
+
+    def test_stopped_by_hand_is_not_restarted(self):
+        self.answer = ("held", "detenido a mano")
+        N.want_restart("Desconectar Nym", now=1000)
+        self.assertEqual(N.restart_tick({"state": "disconnected"}, now=1030), "held")
+        self.assertIsNone(N.restart_public()["pending"])
+        self.assertIsNone(N.restart_tick({"state": "disconnected"}, now=1100))
+        self.assertEqual(self.restarts(), 1)
+
+    def test_started_after_the_change_needs_nothing(self):
+        self.started = 2000.0
+        N.want_restart("Conectar Nym", now=1000)
+        self.assertEqual(N.restart_tick({"state": "connected"}, now=2100), "fresh")
+        self.assertEqual(self.restarts(), 0)
+
+    def test_nym_changing_by_itself_restarts_with_cooldown(self):
+        wg2 = STATUS_WG.replace(GW1, GW1[::-1])
+        self.assertFalse(N.nym_watch(N.parse_status(STATUS_WG), now=1000))  # primera vista: referencia
+        self.assertFalse(N.nym_watch(N.parse_status("State: Connecting wg to x"), now=1010))
+        self.assertFalse(N.nym_watch(N.parse_status(STATUS_WG), now=1020))  # vuelve a lo mismo: nada
+        self.assertTrue(N.nym_watch(N.parse_status(wg2), now=1100))  # reconectó por otra entrada
+        self.assertEqual(N.restart_tick({"state": "connected"}, now=1130), "ok")
+        self.assertTrue(N.nym_watch(N.parse_status("State: Disconnected"), now=1200))  # se cae
+        self.assertIsNone(N.restart_tick({"state": "disconnected"}, now=1300))  # enfriamiento de 10 min
+        self.assertEqual(self.restarts(), 1)
+        self.assertEqual(N.restart_tick({"state": "disconnected"}, now=1131 + N.RESTART_COOLDOWN), "ok")
+        self.assertEqual(self.restarts(), 2)
+
+    def test_panel_changes_have_no_cooldown(self):
+        N.want_restart("Conectar Nym", now=1000)
+        N.restart_tick({"state": "connected"}, now=1030)
+        N.want_restart("Nueva ruta de Nym", now=1040)
+        self.assertEqual(N.restart_tick({"state": "connected"}, now=1070), "ok")
+        self.assertEqual(self.restarts(), 2)
+
+    def test_actions_ask_for_it(self):
+        self.fake({"out": {"status": "State: Disconnected"}})
+        N.act({"action": "connect"})
+        self.assertEqual(N._restart["pending"], "Conectar Nym")
+        N._restart["pending"] = None
+        self.fake({"out": {"status": STATUS_WG}})
+        N.act({"action": "disconnect"})
+        self.assertEqual(N._restart["pending"], "Desconectar Nym")
+        N._restart["pending"] = None
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True)))
+        N.act({"action": "config", "killswitch": False})
+        self.assertEqual(N._restart["pending"], "Configuración de Nym")
+
+    def test_disconnect_when_already_down_does_not(self):
+        self.fake({"out": {"status": "State: Disconnected"}})
+        N.act({"action": "disconnect"})
+        self.assertIsNone(N._restart["pending"])
+
+    def test_asb_moved_while_running_is_restarted_with_nym_on(self):
+        (self.state / "asb-direct.json").write_text(json.dumps({"t": 1, "moved_running": [70]}))
+        self.assertFalse(N.moved_check())  # Nym desactivado: al conectar ya se reinicia
+        (self.dir / "nym.json").write_text(json.dumps(dict(N.DEFAULTS, enabled=True)))
+        self.assertTrue(N.moved_check())
+        self.assertIn("asb-direct", N._restart["pending"])
+
+    def test_tor_route_text(self):
+        on = dict(N.DEFAULTS, enabled=True)
+        self.assertIsNone(N.tor_route(dict(N.DEFAULTS), {}, []))
+        ok = {"applied": True, "nym_split": True, "table": ["a/asb-direct"]}
+        self.assertTrue(N.tor_route(on, ok, [(70, True)])["direct"])
+        r = N.tor_route(on, dict(ok, nym_split=False), [(70, True)])
+        self.assertEqual((r["direct"], r["text"][:18]), (False, "Tor pasa por Nym: "))
+        self.assertIn("asb-direct", N.tor_route(on, ok, [(70, False)])["text"])
+        self.assertIn("marca", N.tor_route(on, dict(ok, table=[]), [(70, True)])["text"])
+        self.bin.unlink()
+        self.assertIn("desactivado", N.tor_route(on, ok, [(70, True)])["text"])
+
+    def test_proc_start_reads_proc(self):
+        proc = self.dir / "p2"
+        (proc / "5").mkdir(parents=True)
+        (proc / "stat").write_text("cpu 1 2\nbtime 1000\n")
+        tck = os.sysconf("SC_CLK_TCK")
+        fields = ["S"] + ["0"] * 18 + [str(50 * tck)]
+        (proc / "5" / "stat").write_text("5 (atomic xmr) " + " ".join(fields) + "\n")
+        self.assertEqual(REAL_PROC_START(5, proc), 1050)
+
+
+REAL_PROC_START = N.proc_start
 GW3 = "MASi45ub7Qe4ZE36UT5G6cU4ud8Fhhe4deS4F3cw9KTA"
 GW4 = "b8dLcukC7edhDQ7cn5d4gEYkbUrMWeWQLGsCmrG6dLaY"
 GW5 = "yNoVKf58ZTBqNAYT3j5qcdsyuMNmPfYetW5v6JXmj54o"

@@ -796,3 +796,17 @@ test("Tor distinguishes recent inbound failures from historical connections and 
   ctx.on.v.incoming.latest.accepted.t = now;
   assert.equal(vm.runInContext("torInfo(on).level", ctx), "ok");
 });
+
+test("Tor con Nym: la tarjeta dice si pasa por Nym y el reinicio pendiente", () => {
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  assert.equal(vm.runInContext("torRoute({})", ctx), null);
+  ctx.d = { tor_route: { direct: true, text: "Tor sale directo, fuera de Nym." } };
+  assert.equal(vm.runInContext("torRoute(d).warn", ctx), false);
+  assert.match(vm.runInContext("torRouteHtml(d)", ctx), /class="sub"[^>]*>Tor sale directo/);
+  ctx.d = { tor_route: { direct: false, text: "Tor pasa por Nym: nym-vpnd no tiene su túnel dividido en este equipo." } };
+  assert.equal(vm.runInContext("torRoute(d).short", ctx), "Tor pasa por Nym");
+  assert.match(vm.runInContext("torRouteHtml(d)", ctx), /class="notice"[^>]*>Tor pasa por Nym: nym-vpnd/);
+  ctx.d = { tor_route: { direct: true, text: "x", restart: { notice: "Reinicia el atomic_xmr cuando termine el swap" } } };
+  assert.equal(vm.runInContext("torRoute(d).short", ctx), "reinicio pendiente tras cambiar Nym");
+});

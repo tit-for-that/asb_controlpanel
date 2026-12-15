@@ -58,3 +58,17 @@ test("hecha: la entrada → salida nuevas; fallida: el error", () => {
   // pasados 10 minutos ya no se enseña
   assert.doesNotMatch(card(ctx, "connected", { route: { phase: "done", t: Date.now() / 1000 - 700, to } }), /Nueva ruta:/);
 });
+
+test("atomic_xmr fuera de Nym: falta la tabla, reinicio pendiente y aviso de swaps", () => {
+  const ctx = load();
+  const asb = (a, extra = {}) => { ctx.D_ = { settings: { enabled: true }, asb: { ready: true, want: true, applied: true, running: true, direct: true, ...a }, ...extra };
+    return vm.runInContext("asbTxt(D_)", ctx); };
+  assert.match(asb({ report: { applied: true, nym_split: true, table: ["x/asb-direct"] } }), /pill ok">activo/);
+  assert.match(asb({ report: { applied: true, nym_split: true, table: [] } }), /falta la marca de nftables/);
+  assert.match(asb({ report: { applied: false, nym_split: null } }), /falta la marca de nftables/);
+  assert.match(asb({ report: { applied: true, table: ["x"] }, restart: { pending: "Conectar Nym", notice: "" } }), /se reiniciará en unos segundos/);
+  assert.match(asb({ report: { applied: true, table: ["x"] }, restart: { pending: "Conectar Nym", notice: "Reinicia el atomic_xmr cuando termine el swap: Tor puede quedarse atascado tras cambiar Nym." } }),
+    /class="notice"[^>]*>Reinicia el atomic_xmr cuando termine el swap/);
+  ctx.D_ = { settings: { enabled: false }, asb: { ready: true, want: true, applied: true, running: true, direct: true, report: {} } };
+  assert.match(vm.runInContext("asbTxt(D_)", ctx), /saldrá directo al conectar Nym/);
+});
