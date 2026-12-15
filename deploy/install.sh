@@ -10,7 +10,7 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   apt-get install -y --no-install-recommends curl ca-certificates openssl iproute2 python3 python3-tomlkit python3-cryptography supervisor xz-utils procps gpg </dev/null
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  base="https://github.com/$repo/releases/download/v1.0.61"
+  base="https://github.com/$repo/releases/download/v1.0.62"
   if [ "$#" -eq 1 ]; then
     cp "$1" "$tmp/atomic-market-amd64.tar.gz"
     cp "$1.sha256" "$tmp/atomic-market-amd64.tar.gz.sha256"
@@ -46,8 +46,8 @@ e3a75a29188a3106bda9e49fb14fd51379499735656b0008aed65e08674b638e  panel/panel.py
 f93711c3be2f09b1f3c7101d2a0c6aecd00465df63ccd26e965b8f877d85ba38  panel/nav.js
 f7b601da249d4da6d374c8e25d9d9f74e6a3b840b823cd143e4c64cd6ba7903b  panel/conexiones.html
 1aa43b184d029f1e72b840a16a34bb996675f9c807e62d7803b841e12ff19865  panel/logs.html
-ec70617d8ffbab941864032ed0b796dc1140a49b5cde9daa983bc64867a60065  panel/index.html
-eb9b550daa3ff93ff0ef41315dc74f85e674908ff32513eda73f163018ac913a  deploy/VERSION
+ffd5617d51875d140b2e620ffa1e0aadf7fd3c7281cb8edf10c52cb32a87ddec  panel/index.html
+452d43c92697a7baf919f7ed806465daf00ed324f2e5bd73750aa73f405564c9  deploy/VERSION
 d50032b7804b7fb2377fdf30cbf5025325f8f864ee553d9f252de7198ad3d694  deploy/update.py
 1b184f475e3b9fef812bee899571cc9197bf693c30105d8000462abddc7c5b34  deploy/atomic-market-update.path
 5fbc06fde9ea85020508b76a1a384924bee7bb97401da6001f76448cd3254cf0  deploy/atomic-market-update.service
@@ -63,7 +63,7 @@ cb0ae7c0b287a69fd95b6f7873b5f47f25112b8fbc7c54cf25761c5995035c20  deploy/asb-sta
 8419cdd181dd4858ec0a342e7ec6458ec720450dd9bcbb19a9fd67e655be47f7  panel/compra.html
 200f66da68ed83d6fcb3f995e59b1dc5332eaad953819975e7ff3452e114aa58  bin/atomic_btc-5.1.0.xz
 c180f881eab95a89c1117f629e5d2108ae018919916ab7e7cac9f801be8d7e63  bin/atomic_btc-5.1.0.sha256
-449be01ed70d053ca9806e40a32bd1c76e17a3c68729d8e987a6a6a191cebef0  panel/style.css
+199a39615f333dd6e61322682476a9852cf9df83dd452f450fc3378c78f0314f  panel/style.css
 1ee8db4b3e3655dc22249f3c59d14bbac455d481bcac13ebed0da8de75cdab05  panel/nym.py
 5813e980351b03e660ab2694bbd2213e260f7c255649eb016d781a41e462c848  scripts/nym-helper.py
 8d2a1c3b7a67a6b7ccf485760edb4bfcf84ca04909acc11293038dccdc95f768  scripts/instalar-nym.sh
@@ -95,7 +95,7 @@ a1d6c61ce3ae129d25519298647c1c11ff9e612eaeb065dbfd5b32b2de449fee  panel/timeline
   if ! (cd "$target" && printf '%s\n' "$setup_hashes" | sha256sum --check --status); then
     mkdir "$tmp/deploy" "$tmp/panel" "$tmp/scripts" "$tmp/bin"
     for file in $files; do
-      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.61/$file" -o "$tmp/$file"
+      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.62/$file" -o "$tmp/$file"
     done
     (cd "$tmp" && printf '%s\n' "$setup_hashes" | sha256sum --check --status)
     for file in $files; do
@@ -116,7 +116,7 @@ a1d6c61ce3ae129d25519298647c1c11ff9e612eaeb065dbfd5b32b2de449fee  panel/timeline
   done
   asb_hash='d2be6e923ec83b781f2d327b3b48b601ee3ef85020dfb0f4492ef8a7f6c7daff  atomic_xmr'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
-    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.61/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
+    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.62/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
     xz -dc "$tmp/atomic_xmr.xz" > "$tmp/atomic_xmr"
     (cd "$tmp" && printf '%s\n' "$asb_hash" | sha256sum --check --status)
     install -m 755 "$tmp/atomic_xmr" "$target/bin/atomic_xmr.new"
