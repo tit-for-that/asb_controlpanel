@@ -32,6 +32,12 @@
           border: 1px solid var(--line); background: var(--bg); color: var(--muted); white-space: nowrap; }
   .chip .ico { width: 14px; height: 14px; }
   @media (max-width: 720px) { .hero { flex-wrap: wrap; } .hero .chips { margin-left: 0; justify-content: flex-start; width: 100%; } }
+  /* Tarjeta principal (más estrecha) y, a su derecha, el bloque con el interruptor y «Reiniciar»; debajo y centrado si no cabe. */
+  .toprow { grid-column: 1 / -1; display: flex; gap: 16px; align-items: stretch; min-width: 0; }
+  .toprow > .hero { flex: 1 1 0; min-width: 0; }
+  .asbbox { flex: none; display: flex; align-items: center; justify-content: center; padding: 14px 28px; border-radius: 12px;
+            border: 1px solid var(--line); background: var(--card); }
+  @media (max-width: 820px) { .toprow { flex-wrap: wrap; } .toprow > .hero { flex-basis: 100%; } .asbbox { flex: 1 1 100%; } }
 
   /* Mosaico de salud */
   .tiles { grid-column: 1 / -1; display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -445,8 +451,13 @@ function asbControls(s) {
   const rs = `<button type="button" class="pbtn${p && p.act === "restart" ? " busy" : ""}" aria-label="Reiniciar atomic_xmr"`
     + (p ? ` aria-disabled="true"${p.act === "restart" ? ' aria-busy="true"' : ""}` : run ? ` data-asb="restart"` : " disabled")
     + ` title="${run ? "Parar y volver a arrancar el atomic_xmr (no se reinicia si hay swaps en curso)" : "Está parado: no hay nada que reiniciar"}">${PS_SOCK(PS_RESTART)}</button>`;
-  return `<span class="asbctl">${sw}<span class="asblbl"><b id="asbname">atomic_xmr</b><small id="asbstate" class="${p ? "busy" : run ? "on" : ""}">${st}</small></span>`
-    + `${rs}<span class="pscap-txt" aria-hidden="true">Reiniciar</span></span>`;
+  // Cada control con su texto debajo: «atomic_xmr» y el estado bajo el interruptor, «Reiniciar» bajo el pulsador.
+  return `<div class="asbctl"><div class="psgrp">${sw}<span class="asblbl"><b id="asbname">atomic_xmr</b><small id="asbstate" class="${p ? "busy" : run ? "on" : ""}">${st}</small></span></div>`
+    + `<div class="psgrp">${rs}<span class="pscap-txt" aria-hidden="true">Reiniciar</span></div></div>`;
+}
+// La tarjeta principal y, a su derecha (debajo en pantallas estrechas), los dos controles del atomic_xmr en su propio bloque.
+function heroRow(card, s) {
+  return `<div class="toprow">${card}${s ? `<div class="asbbox">${asbControls(s)}</div>` : ""}</div>`;
 }
 async function asbAction(act, force = false) {
   if (ASBPEND) return;   // ya hay una en marcha
@@ -599,11 +610,10 @@ function hero(tiles, d) {
   const s = d.service || {};
   if (s.held && s.active !== "active") {
     const when = typeof s.held === "number" ? new Date(s.held * 1000).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
-    return `<section class="hero warn asbheld"><span class="badge">${ico("alert")}</span>
+    return heroRow(`<section class="hero warn asbheld"><span class="badge">${ico("alert")}</span>
       <div style="min-width:0"><h3>atomic_xmr detenido</h3><p>${esc(`Lo detuviste a mano desde el panel${when ? ` (${when})` : ""}. No ofrece swaps ni vuelve a arrancar solo (tampoco al reiniciar el panel o al actualizar) hasta que lo inicies.`)}</p>
         ${ASBMSG ? `<p class="sub">${esc(ASBMSG)}</p>` : ""}</div>
-      <div class="chips">${asbControls(s)}
-        <span class="chip">${ico("clock")}actualizado ${new Date(d.generated_at).toLocaleTimeString("es-ES")}</span></div></section>`;
+      <div class="chips"><span class="chip">${ico("clock")}actualizado ${new Date(d.generated_at).toLocaleTimeString("es-ES")}</span></div></section>`, s);
   }
   const cfg = d.rpc && d.rpc.configured;
   const z = cfg ? xmrShort(d) : null;
@@ -635,11 +645,10 @@ function hero(tiles, d) {
     c.ERROR ? `<span class="chip" style="color:var(--bad)">${ico("xcirc")}${c.ERROR} errores en el log</span>` : "",
     c.WARN ? `<span class="chip" style="color:var(--warn)">${ico("alert")}${c.WARN} avisos en el log</span>` : "",
     `<span class="chip">${ico("clock")}actualizado ${new Date(d.generated_at).toLocaleTimeString("es-ES")}</span>`,
-    s.error ? "" : asbControls(s),
   ].join("");
-  return `<section class="hero ${lvl}"><span class="badge">${ico(lvl === "ok" ? "check" : lvl === "warn" ? "alert" : "xcirc")}</span>
+  return heroRow(`<section class="hero ${lvl}"><span class="badge">${ico(lvl === "ok" ? "check" : lvl === "warn" ? "alert" : "xcirc")}</span>
     <div style="min-width:0"><h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ""}${ASBMSG ? `<p class="sub">${esc(ASBMSG)}</p>` : ""}
-      ${z ? (told ? "" : `<p><b>${z.kind === "zero" ? "Además, el saldo XMR está a 0." : "Además, el XMR está bloqueado."}</b></p>`) + xmrShortHtml(z) : ""}</div><div class="chips">${chips}</div></section>`;
+      ${z ? (told ? "" : `<p><b>${z.kind === "zero" ? "Además, el saldo XMR está a 0." : "Además, el XMR está bloqueado."}</b></p>`) + xmrShortHtml(z) : ""}</div><div class="chips">${chips}</div></section>`, s.error ? null : s);
 }
 
 // ---- Dinero: oferta y saldos ----

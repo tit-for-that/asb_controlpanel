@@ -170,12 +170,17 @@
     :root { --ps-hi: #fff; --ps-mid: #efeff2; --ps-lo: #d9d9df; --ps-well: #c9c9d1; --ps-well-lo: #aeaeb8;
             --ps-floor: rgb(20 20 40 / .35); --ps-spill: .35; --ps-off: #b4b8bf; }
   }
-  .asbctl { display: inline-flex; align-items: center; gap: 10px; }
-  .asbctl .asblbl { display: flex; flex-direction: column; line-height: 1.2; min-width: 84px; }
+  /* Dos columnas (interruptor | pulsador) y dos filas compartidas: los controles centrados arriba y sus textos alineados debajo. */
+  .asbctl { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 34px; row-gap: 14px; justify-content: center; }
+  .asbctl .psgrp { display: grid; grid-row: span 2; grid-template-rows: subgrid; justify-items: center; text-align: center; }
+  .asbctl .psgrp > button { align-self: center; } .asbctl .psgrp > span { align-self: start; }
+  .asbctl .asblbl { display: flex; flex-direction: column; align-items: center; line-height: 1.25; min-width: 96px; }
   .asbctl .asblbl b { font-size: 13px; }
-  .asbctl .asblbl small { font-size: 12px; color: var(--muted); }
+  .asbctl .asblbl small { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .asbctl .asblbl small.on { color: var(--ok); } .asbctl .asblbl small.busy { color: var(--warn); }
-  .asbctl .pscap-txt { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .asbctl .pscap-txt { font-size: 13px; color: var(--muted); font-weight: 600; }
+  /* Más grandes que cuando iban dentro de la tarjeta (todo el dibujo va en em): ~1,55× */
+  .asbctl .pswitch { font-size: 14px; } .asbctl .pbtn { font-size: 11px; }
   .asbctl .pbtn:disabled + .pscap-txt, .asbctl .pbtn[aria-disabled="true"]:not(.busy) + .pscap-txt { opacity: .5; }
 
   .pswitch, .pbtn { --cap: var(--ps-off); --ps-h: .95; position: relative; display: inline-flex; flex: none; font-size: 9px;

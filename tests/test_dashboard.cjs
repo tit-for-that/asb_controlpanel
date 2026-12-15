@@ -193,6 +193,10 @@ test("the main card has the atomic_xmr switch on while running and, once stopped
   assert.match(h, /<b id="asbname">atomic_xmr<\/b><small id="asbstate" class="on">En marcha<\/small>/);
   assert.match(h, /<button type="button" class="pbtn" aria-label="Reiniciar atomic_xmr" data-asb="restart"/);   // junto al interruptor
   assert.doesNotMatch(h, /data-asb="start"/);
+  // Fuera de la tarjeta, en su propio bloque a la derecha, con el texto debajo de cada control.
+  assert.match(app.innerHTML, /<div class="toprow"><section class="hero [a-z]+">[\s\S]*?<\/section><div class="asbbox"><div class="asbctl"><div class="psgrp"><button type="button" class="pswitch"[^]*?<\/button><span class="asblbl"><b id="asbname">/);
+  assert.doesNotMatch(h.slice(0, h.indexOf("</section>")), /pswitch|pbtn/);
+  assert.match(h, /<\/button><span class="pscap-txt" aria-hidden="true">Reiniciar<\/span><\/div><\/div><\/div><\/div>/);
 
   const down = { get_swaps: { error: "Connection refused" }, monero_balance: { error: "Connection refused" } };
   h = hero(base({ active: "inactive", sub: "dead", held: Math.floor(Date.now() / 1000) }, down));
