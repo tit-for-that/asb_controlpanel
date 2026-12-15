@@ -484,6 +484,16 @@ class Compra:
             s["label"] = pasos.BOB_LABELS.get(s["state"], s["state"])
         return rows
 
+    def unfinished(self):
+        """Compras en curso: swaps de la herramienta (de la red actual) sin terminar, también los detenidos a mano, más
+        una compra lanzada que aún no tiene swap (esperando al maker o a que encaje el precio). Solo lectura."""
+        ids = {s["swap_id"] for s in self.swaps(10**6) if not s["done"]}
+        with self.lock:
+            job = dict(self.st["job"]) if self.st.get("job") else None
+        if job and job.get("kind") == "compra" and job.get("swap_id") not in ids:
+            return len(ids) + 1
+        return len(ids)
+
     def _tail(self, path, n=LOG_TAIL):
         try:
             with open(path, "rb") as f:

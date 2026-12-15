@@ -88,6 +88,16 @@
   .field { font: inherit; font-size: 13px; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .field:focus { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); border-color: var(--accent); }
   .msg-ok { color: var(--ok); } .msg-bad { color: var(--bad); }
+  /* Globo de swaps en curso sobre «Swaps» (nav.js) */
+  nav a.has-nb { position: relative; }
+  .nb { position: absolute; top: -7px; right: -7px; z-index: 2; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
+        border-radius: 9px; background: #d93a2b; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+        font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
+  .nb[hidden] { display: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .nb.pop { animation: nb-pop .38s cubic-bezier(.3, 1.6, .5, 1); }
+    @keyframes nb-pop { 0% { transform: scale(.55); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+  }
   @media (max-width: 720px) { nav { flex-wrap: wrap; margin-left: 0; } nav a { padding: 5px 8px; } .ng-tog { padding: 7px 8px; } }
   :root { --s1: #3987e5; --s2: #d95926; }
   @media (prefers-color-scheme: light) { :root { --s1: #2a78d6; --s2: #eb6834; } }

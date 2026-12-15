@@ -51,6 +51,45 @@
       }
     }).catch(() => {});
   }
+  // Globo rojo con el número de swaps en curso sobre «Swaps» (swapsBadge, más abajo). Se pregunta cada 15 s y no
+  // mientras la pestaña está oculta; el servidor no toca el RPC del atomic_xmr (usa lo que ya recogió).
+  const sa = nav && location.pathname !== "/login" ? nav.querySelector('a[href="/swaps"]') : null;
+  if (sa && typeof setTimeout === "function") {
+    sa.classList.add("has-nb");
+    const nb = document.createElement("span");
+    nb.className = "nb";
+    nb.hidden = true;
+    nb.setAttribute("aria-hidden", "true");
+    sa.appendChild(nb);
+    let timer = null, last = null, busy = false;   // last: texto del globo la última vez ("" sin globo; null aún nada)
+    const paint = d => {
+      const b = swapsBadge(d);
+      nb.hidden = !b;
+      if (b) {
+        if (last !== null && b.text !== last) {   // cambia el número (no al cargar la página)
+          nb.classList.remove("pop"); void nb.offsetWidth; nb.classList.add("pop");
+        }
+        nb.textContent = b.text;
+        sa.title = b.label;
+        sa.setAttribute("aria-label", "Swaps: " + b.label);
+      } else {
+        nb.textContent = "";
+        sa.removeAttribute("title");
+        sa.removeAttribute("aria-label");
+      }
+      last = b ? b.text : "";
+    };
+    const schedule = () => { clearTimeout(timer); if (!document.hidden) timer = setTimeout(load, 15000); };
+    const load = () => {
+      if (busy) return;
+      busy = true;
+      fetch("/api/swaps/activos", { cache: "no-store" }).then(r => r.ok ? r.json() : null)
+        .then(d => { if (d) paint(d); }).catch(() => {})
+        .finally(() => { busy = false; schedule(); });
+    };
+    document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else load(); });
+    load();
+  }
   // Una sola contraseña: la del panel. Las acciones normales bastan con la sesión (se manda NO_PW).
   // Las críticas (mover fondos, cambiar a dónde van, ver o exportar claves, backups…) las marca el servidor:
   // contesta 401 con need_password y aquí se pide confirmar la contraseña del panel y se repite la petición.
@@ -117,6 +156,18 @@
     return r;
   };
 })();
+
+// Globo de «Swaps» en el menú. d = /api/swaps/activos: {maker, compra, total}. → null (sin globo) o
+// {text: «3» | «9+», label: «3 swaps en curso (2 como maker · 1 compra)»}.
+function swapsBadge(d) {
+  const n = v => (Number.isInteger(v) && v > 0 ? v : 0);
+  const maker = n(d && d.maker), compra = n(d && d.compra), total = maker + compra;
+  if (!total) return null;
+  let label = total === 1 ? "1 swap en curso" : `${total} swaps en curso`;
+  if (maker && compra) label += ` (${maker} como maker · ${compra} ${compra === 1 ? "compra" : "compras"})`;
+  else if (compra) label += compra === 1 ? " (compra)" : " (compras)";
+  return { text: total > 9 ? "9+" : String(total), label };
+}
 
 // monero-wallet-cli: aviso común de Identidad y Wallets cuando falta. En el paquete LXC (s.auto) un botón pide
 // al actualizador (root) que instale el paquete oficial con la firma comprobada; en Docker va en la imagen; en

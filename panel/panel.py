@@ -2944,6 +2944,24 @@ def swaps_data():
             "updated": _datos["swaps_at"], "source": _datos["swaps_source"], "warning": _datos["swaps_error"]}
 
 
+_cuenta = {"t": 0.0, "compra": None}
+
+
+def swaps_activos(now=None):
+    """Cuántos swaps hay en curso, para el globo de «Swaps» del menú (lo pide cada página cada ~15 s). Sin tocar el
+    RPC del atomic_xmr: los del maker salen de la última recogida (datos_loop, cada 15 s) y las compras de la base de
+    datos de atomic_btc, como mucho una lectura cada 10 s."""
+    now = time.monotonic() if now is None else now
+    if _cuenta["compra"] is None or now - _cuenta["t"] >= 10:
+        try:
+            _cuenta["compra"] = COMPRA.unfinished()
+        except Exception:  # noqa: BLE001
+            _cuenta["compra"] = _cuenta["compra"] or 0
+        _cuenta["t"] = now
+    maker, compra = _datos.get("unfinished"), _cuenta["compra"] or 0
+    return {"maker": maker, "compra": compra, "total": (maker or 0) + compra}
+
+
 XMR_LOCK_SENT = "xmr lock transaction sent"
 
 
@@ -3109,7 +3127,8 @@ DATOS_EVERY = 15         # swaps
 BTC_SCAN_EVERY = 300     # historial BTC por Electrum
 BTC_LOOKAHEAD = 25
 BTC_SCRIPTS_MAX = 50000   # solo un tope de seguridad
-_datos = {"swaps_at": None, "swaps_source": None, "swaps_error": None, "btc_at": 0, "btc_error": None, "running": False}
+_datos = {"swaps_at": None, "swaps_source": None, "swaps_error": None, "unfinished": None, "btc_at": 0, "btc_error": None,
+          "running": False}
 _swaps_lock = threading.Lock()
 _btc_lock = threading.Lock()
 _datos_wake = threading.Event()
@@ -3129,9 +3148,10 @@ def collect_swaps():
             if isinstance(lst, dict):
                 lst = next((v for v in lst.values() if isinstance(v, list)), [lst])
             rpc_swaps = lst or []
-    db_swaps, xtx = [], {}
+    db_swaps, xtx, db_ok = [], {}, False
     try:
         db_swaps, xtx = RC.asb_db_swaps(swap_db())
+        db_ok = True
     except Exception as e:  # noqa: BLE001
         err = err or f"No se pudo leer la base de datos del asb: {scrub(str(e))[:200]}"
     if rpc_swaps is not None:
@@ -3144,6 +3164,11 @@ def collect_swaps():
         swaps, source = db_swaps, "asb-db"
     changes = DATOS.save_swaps(swaps, xtx)
     _datos.update(swaps_at=int(time.time()), swaps_source=source, swaps_error=err if rpc_swaps is None else None)
+    if rpc_swaps is not None or db_ok:
+        # Sin terminar, como en la rotación: cualquier estado no final (completed=false) del RPC o de su base de datos.
+        # Si no se pudo leer ninguna de las dos, se queda lo de la vez anterior.
+        _datos["unfinished"] = len({str(s.get("swap_id")) for s in (rpc_swaps or []) + db_swaps
+                                    if isinstance(s, dict) and s.get("swap_id") and not s.get("completed")})
     if any(old is not None for _sid, old, _new in changes):
         XP.sync_asb()   # un swap avanzó: la cartera del ASB puede haber cambiado, que se vea ya
     return changes
@@ -6420,6 +6445,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/monero-cli": monero_cli_setup,
             "/api/wallets/export": export_list,
             "/api/swaps": swaps_data,
+            "/api/swaps/activos": swaps_activos,
             "/api/movimientos": lambda: movimientos_data(qs),
             "/api/precios": lambda: precios_data(qs),
             "/api/precio-fuentes": lambda: precio_fuentes_data(),
