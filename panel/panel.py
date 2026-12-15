@@ -3775,6 +3775,7 @@ def identity_data():
         m = re.search(r"/onion3/([a-z2-7]{56})", ma)
         out["onion"] = m.group(1) if m else None
     out["peer_blockers"] = peer_preconditions()
+    out["rotation"] = rotation_data(out.get("peer_id"))
     return out
 
 
@@ -3878,6 +3879,200 @@ def restore_identity(name):
                 shutil.copytree(bk / src, P[dst])
     res = restart_asb()
     return {"ok": True, "message": "Restaurado. " + res["message"]}
+
+
+# ----------------------------------------------------- rotación del Peer ID ---
+# Identidad → Rotación: el panel cambia solo el Peer ID cada N minutos entre los marcados, cuando no hay swaps
+# sin terminar ni ha empezado ninguno en esos N minutos. Mismo camino que «Aplicar» a mano (apply_identity).
+import rotacion as RO  # noqa: E402
+
+ROTATION = RO.Store(HERE / "rotacion.json")
+ROTATION_EVERY = 60
+_peerrot = {"status": None, "checked": None}
+_peerrot_wake = threading.Event()
+# Un solo cambio de identidad a la vez: aplicar/restaurar a mano, aplicar un grupo, cambiar la wallet XMR o
+# corregir su altura (todos paran el atomic_xmr) y la rotación automática.
+_identity_busy = threading.Lock()
+
+
+class identity_change:
+    """with identity_change(): … — espera a que termine otro cambio de identidad (hasta 2 min) o da error."""
+    def __enter__(self):
+        if not _identity_busy.acquire(timeout=120):
+            raise EditError("Hay otro cambio de identidad en marcha (¿la rotación automática?). Prueba en un momento.")
+
+    def __exit__(self, *_exc):
+        _identity_busy.release()
+
+
+def peer_order():
+    """Peer ID minados/guardados con su clave, en el orden de la pestaña Rotación (los más antiguos primero, así los
+    nuevos van al final y el orden de la rotación no cambia). → [(valor, resultado)]"""
+    out, seen = [], set()
+    for r in reversed(vanity_results()):
+        if r.get("kind") == "peer" and r.get("value") not in seen and (VANITY_DIR / "keys" / f"{r['id']}.secret").exists():
+            seen.add(r["value"])
+            out.append((r["value"], r))
+    return out
+
+
+def peer_applied_at(peer):
+    """Cuándo se puso este Peer ID: la copia de identidad más reciente con él como «nuevo»."""
+    for b in id_backups():   # más recientes primero
+        if b.get("kind") == "peer" and b.get("nuevo") == peer and isinstance(b.get("fecha"), int):
+            return b["fecha"]
+    return None
+
+
+def rotation_swaps():
+    """{"unfinished", "last_start", "error"} para decidir la rotación. Sin terminar = cualquier estado no final
+    (también esperando cancelación, reembolso, castigo o el depósito anti-spam): lo que dice el RPC del atomic_xmr
+    (completed=false) y su base de datos. Último inicio: de cualquier swap de su base de datos, también los intentos
+    que no llegaron a bloquear BTC. Si algo no se puede leer, error (y no se rota)."""
+    import sqlite3
+    out = {"unfinished": 0, "last_start": None, "error": None}
+    ids = set()
+    try:
+        ids |= {str(s.get("swap_id")) for s in active_swaps()}
+    except EditError as e:
+        out["error"] = str(e).replace("No se pudo comprobar si hay swaps en curso: ", "")
+    try:
+        db_swaps, _x = RC.asb_db_swaps(swap_db())
+        ids |= {str(s["swap_id"]) for s in db_swaps if not s.get("completed")}
+        c = sqlite3.connect(f"file:{swap_db()}?mode=ro", uri=True, timeout=3)
+        try:
+            first = {}
+            for sid, at in c.execute("select swap_id, entered_at from swap_states order by id"):
+                first.setdefault(sid, at)   # el primer estado de cada swap: cuándo empezó
+        finally:
+            c.close()
+        starts = [t for t in map(PASOS.epoch, first.values()) if t]
+        out["last_start"] = int(max(starts)) if starts else None
+    except Exception as e:  # noqa: BLE001
+        out["error"] = out["error"] or f"no se pudo leer la base de datos del atomic_xmr ({scrub(str(e))[:120]})"
+    out["unfinished"] = len(ids)
+    return out
+
+
+def rotation_tick(now=None):
+    """Una vuelta del bucle: decide y, si toca, rota. Devuelve el estado que enseña la pestaña."""
+    now = int(now if now is not None else time.time())
+    cfg = ROTATION.load()
+    order = [v for v, _r in peer_order()]
+    if not cfg["enabled"]:
+        st = RO.decide(cfg, now, order, None, None, {})
+        _peerrot.update(status=st, checked=now)
+        return st
+    held = asb_held() is not None
+    busy = _identity_busy.locked()
+    current = None
+    if not held:
+        try:
+            current = current_identity().get("peer_id")
+        except Exception:  # noqa: BLE001
+            current = None
+    since = ROTATION.since(current, peer_applied_at(current) if current else None, now)
+    swaps = rotation_swaps() if not held else {}
+    st = RO.decide(cfg, now, order, current, since, swaps, held=held, busy=busy)
+    if st["rotate"]:
+        blockers = [b for b in peer_preconditions() if b != "Hay swaps en curso"]
+        if blockers:
+            st = dict(st, rotate=False, to=None, reasons=[{"code": "blocked", "text": "cambio bloqueado: " + " · ".join(blockers)}])
+        else:
+            st = dict(st, done=rotate_peer(current, st["to"], cfg, now))
+    _peerrot.update(status=st, checked=now)
+    return st
+
+
+def rotate_peer(old, new, cfg, now):
+    """Aplica `new` por el camino de «Aplicar» a mano. True si se cambió."""
+    rid = next((r["id"] for v, r in peer_order() if v == new), None)
+    if not _identity_busy.acquire(blocking=False):
+        return False
+    try:
+        if not rid:
+            raise EditError("el Peer ID elegido ya no está guardado")
+        apply_identity(rid)
+    except Exception as e:  # noqa: BLE001
+        ROTATION.update(fail={"t": now, "error": scrub(str(e))[:300]})
+        return False
+    finally:
+        _identity_busy.release()
+    ROTATION.update(last={"t": now, "from": old, "to": new}, fail=None, seen_peer=new, seen_at=now)
+    with open(HERE / "backups" / "cambios.log", "a") as fh:
+        fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "rotacion_peer_id": {"de": old, "a": new},
+                             "minutos": cfg["minutes"]}) + "\n")
+    tags = {v: (r.get("text") or "") for v, r in peer_order()}
+    lbl = lambda p: RO.tail(p) + (f" ({tags[p]})" if tags.get(p) else "")  # noqa: E731
+    AVISOS.notify("peer_rotation", f"🔄 Peer ID rotado: {lbl(old)} → {lbl(new)}")
+    STATUS.invalidate()
+    return True
+
+
+def rotation_loop():
+    time.sleep(90)   # que el atomic_xmr y el RPC estén listos tras arrancar el panel
+    while True:
+        try:
+            rotation_tick()
+        except Exception as e:  # noqa: BLE001
+            _peerrot.update(status={"rotate": False, "reasons": [{"code": "error", "text": scrub(str(e))[:200]}],
+                                    "next_at": None}, checked=int(time.time()))
+        _peerrot_wake.wait(ROTATION_EVERY)
+        _peerrot_wake.clear()
+
+
+def rotation_data(current=None):
+    """Lo de la pestaña Rotación: ajustes, lista de Peer ID y el último estado del bucle."""
+    cfg = ROTATION.load()
+    items = [{"peer": v, "tag": r.get("text") or "", "label": r.get("label") or "", "found": r.get("found"),
+              "current": v == current, "checked": v in cfg["pool"], "key": True} for v, r in peer_order()]
+    if current and not any(i["current"] for i in items):
+        items.insert(0, {"peer": current, "tag": "", "label": "", "found": None, "current": True,
+                         "checked": current in cfg["pool"], "key": False})
+    return {"enabled": cfg["enabled"], "minutes": cfg["minutes"], "min": RO.MIN_MINUTES, "max": RO.MAX_MINUTES,
+            "items": items, "last": cfg["last"], "fail": cfg["fail"], "since": cfg["seen_at"] if cfg["seen_peer"] == current else None,
+            "status": _peerrot["status"], "checked": _peerrot["checked"]}
+
+
+def import_current_peer(expected):
+    """Guarda la seed del Peer ID actual como un resultado más (para poder volver a él al rotar).
+    Solo si corresponde al Peer ID que se ve en la pestaña."""
+    secret = VC.seed_from_pem(id_paths()["seed"].read_text())
+    value = VC.peer_id_from_seed(secret)
+    if value != expected:
+        raise EditError("La seed del atomic_xmr no corresponde al Peer ID actual: no se puede guardar para la rotación")
+    rid = time.strftime("%Y%m%d-%H%M%S") + "-actual-" + secrets.token_hex(2)
+    (VANITY_DIR / "keys").mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(VANITY_DIR / "keys" / f"{rid}.secret", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(secret.hex())
+    res = vanity_results()
+    res.insert(0, {"id": rid, "kind": "peer", "value": value, "text": "", "label": "anterior", "pos": "",
+                   "found": int(time.time()), "tries": 0, "seconds": 0, "engine": "importado"})
+    (VANITY_DIR / "results.json").write_text(json.dumps(res))
+    return rid
+
+
+def rotation_save(data):
+    """Guardar la pestaña Rotación (pide la contraseña del panel). Si el Peer ID actual está marcado y no está
+    guardado (la seed de siempre), se guarda su clave con los demás para poder volver a él."""
+    pool = data.get("pool")
+    current = (current_identity().get("peer_id") if isinstance(pool, list) else None)
+    imported = False
+    if isinstance(pool, list) and current in pool and current not in [v for v, _r in peer_order()]:
+        import_current_peer(current)
+        imported = True
+    try:
+        cfg = ROTATION.save_settings(data.get("enabled") is True, data.get("minutes"), pool)
+    except ValueError as e:
+        raise EditError(str(e)) from None
+    with open(HERE / "backups" / "cambios.log", "a") as fh:
+        fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "rotacion_ajustes": {
+            "activa": cfg["enabled"], "minutos": cfg["minutes"], "peer_ids": len(cfg["pool"])}}) + "\n")
+    _peerrot_wake.set()
+    msg = (f"Rotación activada: cada {cfg['minutes']} min sin swaps, entre {len(cfg['pool'])} Peer ID." if cfg["enabled"]
+           else "Rotación desactivada.") + (" El Peer ID actual se ha guardado con los demás para poder volver a él." if imported else "")
+    return {"ok": True, "message": msg}
 
 
 # ------------------------------------------------------- carteras minadas ---
@@ -5214,8 +5409,11 @@ NO_PW = "sin-contraseña"  # lo que mandan las páginas cuando no hay contraseñ
 _rot = {"state": None, "msg": "", "at": None}
 _rot_lock = threading.Lock()
 
-# Acciones de /api/identity que cambian a dónde va el dinero, enseñan claves o borran una cartera.
-IDENTITY_CRITICAL = ("use_wallet", "use_internal_btc", "reveal", "trash")
+# Acciones de /api/identity que cambian a dónde va el dinero, enseñan claves o borran una cartera, y los ajustes de
+# la rotación del Peer ID (después el panel cambia el Peer ID solo, sin volver a preguntar).
+IDENTITY_CRITICAL = ("use_wallet", "use_internal_btc", "reveal", "trash", "rotation_save")
+# Las que paran el atomic_xmr para cambiar su identidad: de una en una, y nunca a la vez que la rotación.
+IDENTITY_EXCLUSIVE = ("apply", "restore", "apply_group", "use_wallet", "fix_height")
 # /api/compra: las que gastan BTC de la cartera de compra.
 COMPRA_CRITICAL = ("compra", "retirar")
 
@@ -6448,38 +6646,48 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, avisos_action(data))
             if path == "/api/rendezvous":
                 return self._json(200, rendezvous_action(data))
+            if path == "/api/identity" and data.get("action") in IDENTITY_EXCLUSIVE:
+                with identity_change():
+                    return self._identity_action(data)
             if path == "/api/identity":
-                a = data.get("action")
-                if a == "start":
-                    return self._json(200, start_job(str(data.get("kind")), str(data.get("text") or "").strip(),
-                                                     str(data.get("pos")), bool(data.get("icase"))))
-                if a == "cancel":
-                    return self._json(200, cancel_job())
-                if a == "delete":
-                    return self._json(200, delete_result(str(data.get("id"))))
-                if a == "apply":
-                    return self._json(200, apply_identity(str(data.get("id"))))
-                if a == "restore":
-                    return self._json(200, restore_identity(str(data.get("name"))))
-                if a == "apply_group":
-                    return self._json(200, apply_group(str(data.get("id"))))
-                if a == "delete_group":
-                    return self._json(200, delete_group(str(data.get("id"))))
-                kind, wid = str(data.get("kind")), str(data.get("id"))
-                if a == "use_wallet":
-                    return self._json(200, use_btc_wallet(wid) if kind == "btc" else use_xmr_wallet(wid))
-                if a == "use_internal_btc":
-                    return self._json(200, set_redeem_address(""))
-                if a == "fix_height" and kind == "xmr":
-                    return self._json(200, fix_xmr_height(wid))
-                if a == "reveal":
-                    return self._json(200, reveal_wallet(kind, wid))
-                if a == "trash":
-                    return self._json(200, trash_wallet(kind, wid))
+                return self._identity_action(data)
         except EditError as e:
             return self._json(400, {"error": str(e), **({"line": e.line} if getattr(e, "line", None) else {})})
         except Exception as e:  # noqa: BLE001
             return self._json(500, {"error": scrub(str(e))})
+        return self._json(404, {"error": "no encontrado"})
+
+    def _identity_action(self, data):
+        """Acciones de /api/identity (las que paran el atomic_xmr llegan aquí ya con identity_change)."""
+        a = data.get("action")
+        if a == "rotation_save":
+            return self._json(200, rotation_save(data))
+        if a == "start":
+            return self._json(200, start_job(str(data.get("kind")), str(data.get("text") or "").strip(),
+                                             str(data.get("pos")), bool(data.get("icase"))))
+        if a == "cancel":
+            return self._json(200, cancel_job())
+        if a == "delete":
+            return self._json(200, delete_result(str(data.get("id"))))
+        if a == "apply":
+            return self._json(200, apply_identity(str(data.get("id"))))
+        if a == "restore":
+            return self._json(200, restore_identity(str(data.get("name"))))
+        if a == "apply_group":
+            return self._json(200, apply_group(str(data.get("id"))))
+        if a == "delete_group":
+            return self._json(200, delete_group(str(data.get("id"))))
+        kind, wid = str(data.get("kind")), str(data.get("id"))
+        if a == "use_wallet":
+            return self._json(200, use_btc_wallet(wid) if kind == "btc" else use_xmr_wallet(wid))
+        if a == "use_internal_btc":
+            return self._json(200, set_redeem_address(""))
+        if a == "fix_height" and kind == "xmr":
+            return self._json(200, fix_xmr_height(wid))
+        if a == "reveal":
+            return self._json(200, reveal_wallet(kind, wid))
+        if a == "trash":
+            return self._json(200, trash_wallet(kind, wid))
         return self._json(404, {"error": "no encontrado"})
 
 
@@ -6499,6 +6707,7 @@ if __name__ == "__main__":
     threading.Thread(target=retired_keys_loop, daemon=True).start()
     threading.Timer(3, resume_job).start()
     threading.Thread(target=group_loop, daemon=True).start()
+    threading.Thread(target=rotation_loop, daemon=True).start()  # Identidad → Rotación del Peer ID
     shutil.rmtree(HERE / "xmr-retiro", ignore_errors=True)  # copia de la versión anterior (ahora xmr-sync/)
     XP.start(_xp_config)
     if os.environ.get("AVISOS", "1") != "0":

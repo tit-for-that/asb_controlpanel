@@ -130,8 +130,9 @@ En **Identidad** puedes buscar un texto en:
 Arriba, fija al bajar, va la identidad actual: Peer ID, .onion, dirección XMR del atomic_xmr y dirección BTC de cobro, una por línea, recortadas por el medio (enteras al pasar el ratón) y con botón de copiar. Debajo, pestañas (con enlace propio, y el panel recuerda la última):
 - **Generar** (`#generar`): una palabra en las cuatro a la vez, o cada tipo suelto.
 - **Minería** (`#mineria`): el minado en curso y los grupos (aplicar, reintentar, cancelar).
-- **Guardadas** (`#guardadas`): los resultados, para aplicar o borrar.
+- **Guardadas** (`#guardadas`): los resultados por tipo (Peer ID, .onion, Monero, Bitcoin; lo más nuevo primero dentro de cada uno), para aplicar o borrar.
 - **Carteras** (`#carteras`): las carteras Monero y Bitcoin minadas («Usar…», «Ver claves», «Corregir altura»).
+- **Rotación** (`#rotacion`): rotación automática del Peer ID (apagada de serie). Marca los Peer ID entre los que rotar (al menos dos) y el tiempo (de 10 a 1440 min, 30 de serie). Cada minuto el panel mira si toca: cuando no hay ningún swap sin terminar (tampoco los que esperan cancelación, reembolso, castigo o el depósito anti-spam), no ha empezado ninguno en ese tiempo y el Peer ID actual lleva al menos ese tiempo, pasa al siguiente marcado de la lista, en orden. Lo hace igual que «Aplicar» (copia de lo anterior en `backups/`, reinicio del atomic_xmr; la .onion, la wallet Monero y el destino BTC no cambian), lo anota en `cambios.log` y avisa por SimpleX («Peer ID rotado», en Avisos). No rota con el atomic_xmr detenido a mano, durante otro cambio de identidad ni si el cambio de Peer ID está bloqueado (p. ej. la wallet BTC interna con saldo). Guardar pide la contraseña del panel; si marcas el Peer ID actual y no estaba guardado, su clave se guarda con los demás para poder volver a él. Los ajustes van en `panel/rotacion.json` (solo Peer ID públicos), que entra en los backups.
 - **Copias** (`#copias`): las identidades anteriores, para restaurarlas.
 
 Las explicaciones largas salen al pasar el ratón (o tocar) por el nombre marcado con ⓘ, como en Configuración.

@@ -73,7 +73,7 @@ test("tab bar: short names, counts, and a dot on «Minería» while something is
   const { run } = boot("#guardadas");
   run(`D = ${JSON.stringify({ results: [{}, {}, {}], backups: [{}], wallets: W, groups: [{ status: "running", items: [] }] })}`);
   const h = run("tabsNav(D)");
-  assert.deepEqual([...h.matchAll(/<a href="#(\w+)"/g)].map(m => m[1]), ["generar", "mineria", "guardadas", "carteras", "copias"]);
+  assert.deepEqual([...h.matchAll(/<a href="#(\w+)"/g)].map(m => m[1]), ["generar", "mineria", "guardadas", "carteras", "rotacion", "copias"]);
   assert.match(h, /<a href="#guardadas" class="on" aria-current="page">Guardadas<small>3<\/small><\/a>/);
   assert.match(h, /Minería<span class="tdot"/);
   assert.match(h, /Carteras<small>2<\/small>/);
@@ -85,4 +85,95 @@ test("long help texts live in tooltips, not in the page", () => {
   assert.match(html, /tipH\(esc\(K\.title\), esc\(K\.help\)\)/);
   assert.doesNotMatch(html, /Copias de identidades anteriores|Resultados minados|<h2>Minado en grupo<\/h2>/);
   assert.doesNotMatch(html, /Las claves nunca se muestran ni salen de esta VM/);
+});
+
+// ------------------------------------------------------------ Guardadas por tipo y Rotación
+const P1 = "12D3KooWAaaa" + "1".repeat(40), P2 = "12D3KooWBbbb" + "2".repeat(40), P3 = "12D3KooWCccc" + "3".repeat(40);
+
+test("Guardadas: Peer ID, .onion, Monero, Bitcoin; inside each type the order stays (newest first)", () => {
+  const { run } = boot("#guardadas");
+  const res = [{ id: "1", kind: "btc" }, { id: "2", kind: "xmr" }, { id: "3", kind: "peer" }, { id: "4", kind: "onion" },
+    { id: "5", kind: "peer" }, { id: "6", kind: "btc" }, { id: "7", kind: "onion" }, { id: "8", kind: "xmr" }];
+  assert.deepEqual(JSON.parse(run(`JSON.stringify(sortResults(${JSON.stringify(res)}).map(r => r.id))`)), ["3", "5", "4", "7", "2", "8", "1", "6"]);
+  const mk = (id, kind, value) => ({ id, kind, value, text: "", found: 1765000000, seconds: 5, tries: 10 });
+  run(`D = ${JSON.stringify({ results: [mk("a", "btc", "bc1qx"), mk("b", "peer", P1), mk("c", "xmr", "4x"),
+    { ...mk("d", "peer", P2), engine: "importado", label: "anterior" }], wallets: W, backups: [] })}`);
+  run(`moneroCliAction = () => ""; document.querySelector = (s) => s === "#app" ? (globalThis.APP = { innerHTML: "" }) : { textContent: "", innerHTML: "" };`);
+  run("render()");
+  const h = run("APP.innerHTML").split('data-pane="guardadas"')[1].split('data-pane="carteras"')[0];
+  const heads = [...h.matchAll(/<tr class="kh"><th colspan="3">([^<]+)<small>(\d+)<\/small>/g)].map(m => m[1] + m[2]);
+  assert.deepEqual(heads, ["Peer ID2", "Monero1", "Bitcoin1"]);
+  assert.ok(h.indexOf(P1) < h.indexOf(P2) && h.indexOf(P2) < h.indexOf(">4x<") && h.indexOf(">4x<") < h.indexOf("bc1qx"));
+  assert.match(h, /Peer ID anterior, guardado para la rotación/);
+});
+
+function rotBoot(rotation, extra = {}) {
+  const b = boot("#rotacion");
+  b.run(`D = ${JSON.stringify({ peer_id: P2, wallets: W, results: [], backups: [], rotation, ...extra })}`);
+  return b;
+}
+const ROTD = { enabled: false, minutes: 30, min: 10, max: 1440, last: null, status: null, checked: null,
+  items: [{ peer: P1, tag: "Xmr", checked: true, current: false, key: true }, { peer: P2, tag: "", checked: true, current: true, key: false },
+    { peer: P3, tag: "Abc", checked: false, current: false, key: true }] };
+
+test("Rotación tab: off by default, 30 min, every Peer ID with a checkbox, the current one marked and middle-truncated", () => {
+  const { run } = rotBoot(ROTD);
+  const h = run("rotationCards(D)");
+  assert.match(h, /<input type="checkbox" data-rot="enabled"> Activar rotación automática del Peer ID/);
+  assert.match(h, /data-rot="minutes" value="30"/);
+  assert.match(h, /min="10" max="1440"/);
+  assert.equal((h.match(/data-rotpeer=/g) || []).length, 3);
+  assert.match(h, new RegExp(`data-rotpeer="${P1}" checked`));
+  assert.match(h, new RegExp(`data-rotpeer="${P3}" aria-label`));
+  assert.match(h, new RegExp(`<span class="idv" title="${P2}"><span class="a">${P2.slice(0, -10)}</span><span class="b">${P2.slice(-10)}</span></span></td><td class="badges"><span class="pill ok">actual</span>`));
+  assert.match(h, /<span class="tag" title="Minado">Xmr<\/span>/);
+  assert.match(h, />sin guardar</);
+  assert.match(h, /Rotación desactivada/);
+  assert.match(h, /Ninguna todavía/);
+  assert.match(h, /2 marcados/);
+});
+
+test("Rotación: minutes are validated (10–1440) and the save button is disabled when wrong", () => {
+  const { run } = rotBoot(ROTD);
+  assert.equal(run(`rotMinutesError("30", D.rotation)`), "");
+  assert.equal(run(`rotMinutesError("10", D.rotation)`), "");
+  assert.equal(run(`rotMinutesError("1440", D.rotation)`), "");
+  for (const v of ["9", "1441", "", "abc", "12.5", "-30"]) assert.equal(run(`rotMinutesError(${JSON.stringify(v)}, D.rotation)`), "Entre 10 y 1440 minutos", v);
+  run(`rotDraft(D.rotation); ROT.minutes = "5"; ROT.dirty = true`);
+  const h = run("rotationCards(D)");
+  assert.match(h, /data-act="rot_save" disabled/);
+  assert.match(h, /aria-invalid="true"/);
+  assert.match(h, /Cambios sin guardar/);
+});
+
+test("Rotación: the draft survives the 15 s reloads until it is saved or discarded", () => {
+  const { run } = rotBoot(ROTD);
+  run("rotDraft(D.rotation); ROT.pool.delete(D.rotation.items[0].peer); ROT.dirty = true");
+  run(`D.rotation = ${JSON.stringify({ ...ROTD, minutes: 45 })}`);
+  assert.equal(run("rotDraft(D.rotation).minutes"), "30");
+  assert.equal(run("ROT.pool.size"), 1);
+  run("ROT = null");
+  assert.equal(run("rotDraft(D.rotation).minutes"), "45");
+});
+
+test("Rotación state: last rotation, next earliest one and why it is waiting", () => {
+  const now = Math.floor(Date.now() / 1000);
+  const st = { rotate: false, target: P1, next_at: now + 600, reasons: [{ code: "recent", text: "swap reciente (empezó hace 20 min)" }] };
+  const { run } = rotBoot({ ...ROTD, enabled: true, last: { t: now - 3600, from: P1, to: P2 }, status: st, checked: now });
+  const h = run("rotStatus(D.rotation)");
+  assert.match(h, new RegExp(`…${P1.slice(-6)} → …${P2.slice(-6)}`));
+  assert.match(h, /si no hay swaps durante 30 min/);
+  assert.match(h, /<dt>Esperando<\/dt><dd><ul><li>swap reciente \(empezó hace 20 min\)<\/li>/);
+  assert.match(h, /<dt>Siguiente Peer ID<\/dt>/);
+  run(`D.rotation.status = ${JSON.stringify({ rotate: false, next_at: null, reasons: [{ code: "swap", text: "1 swap en curso" }, { code: "held", text: "atomic_xmr detenido a mano" }] })}`);
+  const h2 = run("rotStatus(D.rotation)");
+  assert.match(h2, /cuando no haya swaps durante 30 min \(ahora no se puede: 1 swap en curso · atomic_xmr detenido a mano\)/);
+  const t = run("tabsNav(D)");
+  assert.match(t, /Rotación<span class="tdot on"/);
+});
+
+test("Rotación: saving sends the checked Peer IDs in list order, through the panel-password action", () => {
+  assert.match(html, /post\(\{ action: "rotation_save", enabled: ROT\.enabled, minutes: ROT\.minutes, pool \}\)/);
+  assert.match(html, /items\.map\(i => i\.peer\)\.filter\(p => ROT\.pool\.has\(p\)\)/);
+  for (const h of ["#rotacion", "#rotación", "#rotar"]) assert.equal(boot(h).run("TAB"), "rotacion", h);
 });

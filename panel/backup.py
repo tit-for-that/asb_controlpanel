@@ -42,7 +42,7 @@ VERSION = 1
 ROOT = "asb-backup"
 PANEL_FILES = ("rpc-password", "panel-password", "ajustes.json", "retiradas.json", "avisos.json", "avisos-state.json",
                "gpu-remote.json", "node-backup.json", "node-history.jsonl", "price-history.jsonl", "exploradores.json",
-               "datos.sqlite")
+               "datos.sqlite", "rotacion.json")
 PANEL_DIRS = ("vanity", "tls", "backups", "xmr-sync/w", "compra-xmr")   # compra-xmr: monedero y swaps de «Comprar XMR»
 DATA_SKIP = ("logs", "tor/cache")
 IMPORT_SCRIPT = "importar-btc-macos.sh"

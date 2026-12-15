@@ -85,6 +85,29 @@
          text-transform: none; letter-spacing: normal; font-weight: 400; white-space: normal; overflow-wrap: break-word; cursor: auto; }
   .has-tip:hover .tip, .has-tip:focus .tip, .has-tip:focus-within .tip, .has-tip.open .tip { display: block; }
   .card h2 .has-tip { text-transform: uppercase; }
+  /* Guardadas: una cabecera por tipo */
+  tr.kh th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding-top: 14px; border-bottom: 1px solid var(--line); }
+  tr.kh:first-child th { padding-top: 4px; }
+  tr.kh th small { font-weight: 500; margin-left: 4px; text-transform: none; letter-spacing: normal; }
+  /* Rotación */
+  .rchk { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+  .rchk input { width: 18px; height: 18px; }
+  .rmin { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .rmin .field { width: 90px; }
+  .rlist td { vertical-align: middle; }
+  .rlist td.c { width: 30px; } .rlist td.c input { width: 17px; height: 17px; }
+  .rlist td.p { max-width: 0; width: 100%; }
+  .rlist .idv { font-size: 12.5px; }
+  .rlist tr.off td.p { color: var(--muted); }
+  .rlist .badges { white-space: nowrap; text-align: right; }
+  .rlist .badges .tag, .rlist .badges .pill { font-size: 11px; padding: 1px 7px; }
+  .rstat { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 13px; }
+  .rstat dt { color: var(--muted); } .rstat dd { margin: 0; }
+  .rstat ul { margin: 0; padding-left: 18px; }
+  .rsave { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+  .tabs a .tdot.on { background: var(--ok); }
+  @media (max-width: 420px) { .idtop .tabs a { padding: 8px 4px; font-size: 12px; } .tabs a .tdot { margin-left: 3px; } }  /* las seis pestañas caben */
+  @media (max-width: 560px) { .rstat { grid-template-columns: minmax(0, 1fr); gap: 2px; } .rstat dd { margin-bottom: 8px; } }
 </style>
 </head>
 <body>
@@ -119,13 +142,14 @@ const tipH = (label, desc) => { const id = "tip" + (++TIPN);
   return `<span class="has-tip" tabindex="0" aria-describedby="${id}"><span class="kn">${label}</span><span class="tipi" aria-hidden="true">ⓘ</span><span class="tip" role="tooltip" id="${id}">${desc}</span></span>`; };
 
 // ------------------------------------------------------------ pestañas
-// #generar, #mineria, #guardadas, #carteras, #copias. Sin #, la última que se usó (localStorage).
+// #generar, #mineria, #guardadas, #carteras, #rotacion, #copias. Sin #, la última que se usó (localStorage).
 // Los nombres antiguos o en otras palabras llevan a la pestaña que toca.
-const TABS = [["generar", "Generar"], ["mineria", "Minería"], ["guardadas", "Guardadas"], ["carteras", "Carteras"], ["copias", "Copias"]];
+const TABS = [["generar", "Generar"], ["mineria", "Minería"], ["guardadas", "Guardadas"], ["carteras", "Carteras"], ["rotacion", "Rotación"], ["copias", "Copias"]];
 const TAB_ALIAS = { "minería": "mineria", minar: "generar", grupo: "generar", "minado-en-grupo": "generar", nuevo: "generar",
   minado: "mineria", "en-curso": "mineria", grupos: "mineria", job: "mineria",
   resultados: "guardadas", lista: "guardadas", identidades: "guardadas", guardados: "guardadas",
-  wallets: "carteras", cartera: "carteras", "copias-de-identidades-anteriores": "copias", backups: "copias", anteriores: "copias", restaurar: "copias" };
+  wallets: "carteras", cartera: "carteras", "rotación": "rotacion", rotar: "rotacion", rotation: "rotacion",
+  "copias-de-identidades-anteriores": "copias", backups: "copias", anteriores: "copias", restaurar: "copias" };
 const tabFrom = (h) => { h = decodeURIComponent(String(h || "").replace(/^#/, "")).toLowerCase(); h = TAB_ALIAS[h] || h;
   return TABS.some(t => t[0] === h) ? h : null; };
 const LSget = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
@@ -375,8 +399,83 @@ function tabsNav(d) {
   const n = { guardadas: (d.results || []).length, carteras: (w.xmr || []).length + (w.btc || []).length, copias: (d.backups || []).length };
   return `<nav class="tabs" aria-label="Secciones">${TABS.map(([k, l]) => `<a href="#${k}"${k === TAB ? ' class="on" aria-current="page"' : ""}>${esc(l)}`
     + (k === "mineria" && running ? '<span class="tdot" title="Minando ahora" aria-label="minando ahora"></span>' : "")
+    + (k === "rotacion" && d.rotation && d.rotation.enabled ? '<span class="tdot on" title="Rotación activada" aria-label="activada"></span>' : "")
     + (n[k] ? `<small>${n[k]}</small>` : "") + "</a>").join("")}</nav>`;
 }
+// ------------------------------------------------------------ Guardadas por tipo
+// Peer ID, .onion, Monero, Bitcoin; dentro de cada tipo, el orden de siempre (lo más nuevo primero).
+const KORDER = ["peer", "onion", "xmr", "btc"];
+function sortResults(res) {
+  const rank = (k) => { const i = KORDER.indexOf(k); return i < 0 ? KORDER.length : i; };
+  return res.map((r, i) => [r, i]).sort((a, b) => rank(a[0].kind) - rank(b[0].kind) || a[1] - b[1]).map(x => x[0]);
+}
+
+// ------------------------------------------------------------ Rotación
+// Borrador del formulario: sobrevive a las recargas de cada 15 s hasta que se guarda (o se descarta).
+let ROT = null;
+function rotDraft(r) {
+  if (!ROT || !ROT.dirty) ROT = { dirty: false, enabled: !!r.enabled, minutes: String(r.minutes), pool: new Set((r.items || []).filter(i => i.checked).map(i => i.peer)) };
+  return ROT;
+}
+const midCut = (v) => { v = String(v || ""); const cut = Math.min(10, Math.floor(v.length / 2));
+  return `<span class="idv" title="${esc(v)}"><span class="a">${esc(v.slice(0, v.length - cut))}</span><span class="b">${esc(v.slice(v.length - cut))}</span></span>`; };
+const tailId = (p) => "…" + String(p || "").slice(-6);
+const fmtWhen = (t) => new Date(t * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" });
+function rotMinutesError(v, r) {
+  const n = Number(String(v).trim());
+  return !/^\d+$/.test(String(v).trim()) || n < r.min || n > r.max ? `Entre ${r.min} y ${r.max} minutos` : "";
+}
+// Por qué está esperando, la próxima rotación como pronto y la última.
+function rotStatus(r) {
+  const st = r.status, mins = r.minutes, now = Date.now() / 1000;
+  const last = r.last ? `${fmtWhen(r.last.t)} · ${esc(tailId(r.last.from))} → ${esc(tailId(r.last.to))}` : "Ninguna todavía";
+  let next, why = "";
+  if (!r.enabled) next = "Rotación desactivada";
+  else if (!st) next = "Se comprueba cada minuto (aún no ha pasado la primera vez)";
+  else if (st.rotate || st.done) next = "Ahora";
+  else {
+    const hard = (st.reasons || []).filter(x => !["recent", "timer", "fail"].includes(x.code));
+    next = hard.length ? `cuando no haya swaps durante ${mins} min (ahora no se puede: ${esc(hard.map(x => x.text).join(" · "))})`
+      : st.next_at ? `${st.next_at <= now ? "en la próxima comprobación" : fmtWhen(st.next_at)}, si no hay swaps durante ${mins} min`
+      : `cuando no haya swaps durante ${mins} min`;
+    if ((st.reasons || []).length) why = `<dt>Esperando</dt><dd><ul>${st.reasons.map(x => `<li>${esc(x.text)}</li>`).join("")}</ul></dd>`;
+  }
+  const tgt = r.enabled && st && st.target ? `<dt>Siguiente Peer ID</dt><dd>${midCut(st.target)}</dd>` : "";
+  return `<dl class="rstat"><dt>Última rotación</dt><dd>${last}</dd><dt>Próxima, como pronto</dt><dd>${next}</dd>${tgt}${why}
+    ${r.checked ? `<dt>Comprobado</dt><dd class="sub">${new Date(r.checked * 1000).toLocaleTimeString("es-ES")}</dd>` : ""}</dl>`;
+}
+function rotationCards(d) {
+  const r = d.rotation;
+  if (!r) return `<section class="card wide"><p class="empty" style="margin:0">Sin datos de la rotación.</p></section>`;
+  const f = rotDraft(r), err = rotMinutesError(f.minutes, r), n = f.pool.size;
+  const help = "El panel cambia solo el Peer ID del atomic_xmr al siguiente marcado de la lista (en orden, volviendo al principio), "
+    + "cuando no hay ningún swap sin terminar (tampoco esperando cancelación, reembolso o el depósito anti-spam), no ha empezado ninguno "
+    + "en ese tiempo y el Peer ID actual lleva al menos ese tiempo.<br><br>Es lo mismo que «Aplicar» a mano: copia de lo anterior en "
+    + "<code>backups/</code> y reinicio del atomic_xmr (unos 10 s). La .onion, la wallet Monero y el destino BTC no cambian. "
+    + "No rota si detuviste el atomic_xmr a mano ni si el cambio de Peer ID está bloqueado (p. ej. wallet BTC interna con saldo).";
+  const rows = (r.items || []).map(i => {
+    const on = f.pool.has(i.peer);
+    const badges = (i.current ? '<span class="pill ok">actual</span> ' : "") + (i.tag ? `<span class="tag" title="Minado">${esc(i.tag)}</span> ` : "")
+      + (i.label ? `<span class="tag">${esc(i.label)}</span> ` : "") + (!i.key ? '<span class="tag" title="Al guardar con él marcado se guarda su clave para poder volver a él">sin guardar</span>' : "");
+    return `<tr class="${on ? "" : "off"}"><td class="c"><input type="checkbox" data-rotpeer="${esc(i.peer)}"${on ? " checked" : ""} aria-label="Usar ${esc(i.peer)} en la rotación"></td>
+      <td class="p">${midCut(i.peer)}</td><td class="badges">${badges}</td></tr>`;
+  }).join("");
+  return `<section class="card wide"><h2>${tipH("Rotación automática del Peer ID", help)}</h2>
+    <label class="rchk"><input type="checkbox" data-rot="enabled"${f.enabled ? " checked" : ""}> Activar rotación automática del Peer ID</label>
+    <div class="rmin"><label for="rot-min">Tiempo de rotación</label>
+      <input id="rot-min" class="field" type="number" inputmode="numeric" min="${r.min}" max="${r.max}" step="1" data-rot="minutes" value="${esc(f.minutes)}"
+        aria-describedby="rot-min-h"${err ? ' aria-invalid="true"' : ""}> <span>minutos</span>
+      <span class="sub" id="rot-min-h">${err ? `<span class="msg-bad">${esc(err)}</span>` : `de ${r.min} a ${r.max} (24 h)`}</span></div>
+    <h3 style="margin:16px 0 6px;font-size:14px">Peer ID para rotar <span class="sub" style="font-weight:400">· ${n} marcado${n === 1 ? "" : "s"}${f.enabled && n < 2 ? " (hacen falta 2)" : ""}</span></h3>
+    ${rows ? `<div class="scroll"><table class="rlist"><tbody>${rows}</tbody></table></div>`
+      : '<p class="empty">No hay Peer ID guardados: mina alguno en <a href="#generar">Generar</a>.</p>'}
+    <div class="rsave"><button class="btn primary" data-act="rot_save"${err ? " disabled" : ""}>Guardar</button>
+      ${f.dirty ? '<button class="btn" data-act="rot_reset">Descartar cambios</button><span class="sub">Cambios sin guardar</span>' : ""}
+      <span class="sub">Guardar pide la contraseña del panel; después las rotaciones se hacen solas.</span></div>
+  </section>
+  <section class="card wide"><h2>Estado</h2>${rotStatus(r)}</section>`;
+}
+
 const pane = (k, html) => `<div class="pane" data-pane="${k}"${k === TAB ? "" : " hidden"}>${html}</div>`;
 
 function render() {
@@ -390,12 +489,14 @@ function render() {
   const mine = jobCard(d.job) + groupsCard(d.groups);
   html += pane("mineria", mine || `<section class="card wide"><p class="empty" style="margin:0">Nada en marcha. Empieza en <a href="#generar">Generar</a>.</p></section>`);
 
-  const res = d.results || [];
+  const res = sortResults(d.results || []);
   html += pane("guardadas", `<section class="card wide"><h2>Resultados</h2>
     ${d.peer_blockers && d.peer_blockers.length ? `<div class="warnbox" style="margin:0 0 10px"><b>Ahora no se puede aplicar un Peer ID nuevo:</b> ${d.peer_blockers.map(esc).join(" · ")}</div>` : ""}
-    ${res.length ? `<div class="scroll"><table><thead><tr><th>Tipo</th><th>Valor</th><th>Encontrado</th><th></th></tr></thead><tbody>
-      ${res.map(r => `<tr><td>${KLABEL[r.kind] || r.kind}</td><td class="v">${mark(r.value + (r.kind === "onion" ? ".onion" : ""), r)}</td>
-        <td class="sub" style="white-space:nowrap">${new Date(r.found * 1000).toLocaleString("es-ES")}<br>${fmtDur(r.seconds)} · ${fmtN(r.tries)} intentos</td>
+    ${res.length ? `<div class="scroll"><table><thead><tr><th>Valor</th><th>Encontrado</th><th></th></tr></thead><tbody>
+      ${res.map((r, i) => (i === 0 || res[i - 1].kind !== r.kind
+          ? `<tr class="kh"><th colspan="3">${esc(KLABEL[r.kind] || r.kind)}<small>${res.filter(x => x.kind === r.kind).length}</small></th></tr>` : "")
+        + `<tr><td class="v">${mark(r.value + (r.kind === "onion" ? ".onion" : ""), r)}</td>
+        <td class="sub" style="white-space:nowrap">${new Date(r.found * 1000).toLocaleString("es-ES")}<br>${r.engine === "importado" ? "Peer ID anterior, guardado para la rotación" : `${fmtDur(r.seconds)} · ${fmtN(r.tries)} intentos`}</td>
         <td style="white-space:nowrap">${r.kind === "peer" || r.kind === "onion"
           ? `<button class="btn primary" data-act="apply" data-id="${esc(r.id)}" data-kind="${r.kind}" data-val="${esc(r.value)}">Aplicar</button>`
           : r.wallet ? '<a class="pill ok" href="#carteras" style="text-decoration:none">en Carteras</a>' : r.wallet_error ? `<span class="pill bad" title="${esc(r.wallet_error)}">error al guardar</span>` : ""}
@@ -404,6 +505,7 @@ function render() {
   </section>`);
 
   html += pane("carteras", walletsCard(d.wallets));
+  html += pane("rotacion", rotationCards(d));
   const bks = d.backups || [];
   html += pane("copias", `<section class="card wide"><h2>${tipH("Copias anteriores", "Se crean al aplicar un cambio, en <code>panel/backups/identidad-*</code>. «Restaurar» vuelve a poner la anterior (guardando copia de la actual).")}</h2>
     ${bks.length ? `<div class="scroll"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Anterior</th><th>Cambiado a</th><th></th></tr></thead><tbody>
@@ -425,6 +527,22 @@ function render() {
 }
 
 document.addEventListener("input", (e) => {
+  if (ROT && (e.target.dataset.rot || e.target.dataset.rotpeer)) {
+    const t = e.target;
+    if (t.dataset.rot === "enabled") ROT.enabled = t.checked;
+    else if (t.dataset.rot === "minutes") ROT.minutes = t.value;
+    else if (t.checked) ROT.pool.add(t.dataset.rotpeer); else ROT.pool.delete(t.dataset.rotpeer);
+    ROT.dirty = true;
+    if (t.dataset.rot !== "minutes") {   // vuelve a pintar (contador, «sin guardar») y deja el foco donde estaba
+      const sel = t.dataset.rot ? '[data-rot="enabled"]' : `[data-rotpeer="${CSS.escape(t.dataset.rotpeer)}"]`;
+      render(); const el = document.querySelector(sel); if (el) el.focus(); return;
+    }
+    const err = rotMinutesError(ROT.minutes, D.rotation), h = $("#rot-min-h"), b = document.querySelector('[data-act="rot_save"]');
+    if (h) h.innerHTML = err ? `<span class="msg-bad">${esc(err)}</span>` : `de ${D.rotation.min} a ${D.rotation.max} (24 h)`;
+    if (err) t.setAttribute("aria-invalid", "true"); else t.removeAttribute("aria-invalid");
+    if (b) b.disabled = !!err;
+    return;
+  }
   const k = e.target.dataset.k, f = e.target.dataset.f;
   if (!k) return;
   form[k][f] = e.target.type === "checkbox" ? e.target.checked : e.target.value.trim();
@@ -557,6 +675,15 @@ document.addEventListener("click", async (e) => {
       if (!confirm("¿Quitar esta cartera de la lista? Se mueve a la papelera de la colección; no se borra.")) return;
       const r = await post({ action: "trash", kind: e.target.dataset.kind, id: e.target.dataset.id });
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
+    } else if (act === "rot_save") {
+      const items = (D.rotation && D.rotation.items) || [], pool = items.map(i => i.peer).filter(p => ROT.pool.has(p));
+      if (ROT.enabled && pool.length < 2) throw new Error("Marca al menos dos Peer ID para poder rotar entre ellos.");
+      if (ROT.enabled && !confirm(`¿Activar la rotación automática del Peer ID?\n\nCada ${ROT.minutes} min sin swaps, el panel cambiará el Peer ID al siguiente de los ${pool.length} marcados y reiniciará el atomic_xmr (unos 10 s). Guarda copia de cada cambio y te avisa por SimpleX.`)) return;
+      const r = await post({ action: "rotation_save", enabled: ROT.enabled, minutes: ROT.minutes, pool });
+      ROT = null;
+      msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
+    } else if (act === "rot_reset") {
+      ROT = null; render(); return;
     } else if (act === "restore") {
       if (!confirm("¿Restaurar esta identidad anterior? Se guarda copia de la actual y se reinicia el atomic_xmr.")) return;
       const r = await post({ action: "restore", name: e.target.dataset.name });
