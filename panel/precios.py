@@ -1,6 +1,7 @@
 """Precios de BTC y XMR en euros (CoinGecko) para la pestaña Precios de Mercado.
 
-- Se piden por Tor (SOCKS5 en 127.0.0.1:9050, o ASB_PANEL_TOR) si está en marcha; si no, directamente.
+- Se piden por el Tor del panel (SOCKS5: ASB_PANEL_TOR, o 127.0.0.1:9052 en el paquete LXC/Docker y 127.0.0.1:9050 en
+  una instalación a mano; ver tor_panel.py) si está en marcha; si no, directamente.
 - Cada 20 min (por defecto; se cambia en Estado → Precios → Configuración, mínimo 1 min) los datos de mercado (precio, cambio 24 h / 7 d, máximo y mínimo 24 h, capitalización, volumen,
   máximo histórico) y cada 6 h la gráfica de 7 días. La primera vez, además, un año de historial diario.
 - Todo se guarda en la base de datos del panel (tabla prices): el historial no se pierde y crece sin límite.
@@ -56,7 +57,10 @@ class FetchError(Exception):
 
 
 def tor_proxy():
-    v = os.environ.get("ASB_PANEL_TOR", "127.0.0.1:9050").strip()
+    """El SOCKS del Tor del panel: ASB_PANEL_TOR o, por defecto, el programa tor del paquete LXC/Docker (Supervisor,
+    127.0.0.1:9052, ver tor_panel.py) o el tor del sistema (127.0.0.1:9050) en una instalación a mano."""
+    default = "127.0.0.1:9052" if os.environ.get("ASB_SERVICE_MANAGER") == "supervisor" else "127.0.0.1:9050"
+    v = os.environ.get("ASB_PANEL_TOR", default).strip()
     if not v or v.lower() in ("0", "no", "off"):
         return None
     host, _, port = v.rpartition(":")

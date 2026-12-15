@@ -308,7 +308,7 @@ function torInfo(on) {
   // El amarillo lo decide el panel con los fallos repetidos de los últimos 10 min (inc.fail_alarm).
   const alarm = inc?.fail_alarm || "";
   // Prueba propia (cada 30 min o con «Probar ahora»): el panel llama por Tor a su .onion:<puerto P2P>.
-  const st = selftestOf(v), stLine = selftestText(st, when), stWarn = !!st?.warn;
+  const st = selftestOf(v), stWarn = !!st?.warn;
   const text = [
     ...(stWarn ? [`El .onion no responde a una prueba propia: ${st.streak} fallos seguidos.`] : []),
     ...(alarm ? [`Fallos entrantes repetidos: ${alarm}.`] : []),
@@ -319,7 +319,6 @@ function torInfo(on) {
   if (working && v.state !== "Running") text.push(`arti informa «${v.state}» (renueva su publicación), pero siguen entrando conexiones.`);
   if (inc?.rtt_med != null) text.push(`Ping mediano: ${inc.rtt_med.toLocaleString("es-ES")} s.`);
   if (inc?.cpu?.busy) text.push("Carga de CPU elevada.");
-  if (stLine) text.push(stLine);
   const warnWhy = stWarn ? "una llamada del propio panel por Tor a tu .onion falla una y otra vez"
     : alarm ? "el .onion recibe conexiones que fallan una y otra vez" : "";
   return { level: (stWarn || alarm) && level === "ok" ? "warn" : level, what: level === "ok" ? warnWhy : "",
@@ -337,14 +336,29 @@ function selftestOf(v) {
   return b.running || (b.last?.t || 0) >= (a.last?.t || 0) ? b : a;
 }
 function selftestText(st, when) {
-  if (!st) return "";
+  when = when || (t => t ? new Date(t * 1000).toLocaleTimeString("es-ES") + " · " + ago(Date.now() / 1000 - t) : "");
+  if (!st) return "Prueba propia por Tor: sin datos todavía (se hace cada 30 min o con «Probar ahora»).";
   if (st.running) return "Prueba propia por Tor: probando…";
   const l = st.last;
   if (!l) return "Prueba propia por Tor: aún no se ha hecho (se repite cada 30 min).";
   const s = (x) => x == null ? "?" : Number(x).toLocaleString("es-ES", { maximumFractionDigits: 1 });
-  if (l.ok === true) return `Prueba propia por Tor (puerto ${l.port}): responde en ${s(l.total_s)} s (Tor ${s(l.connect_s)} s, primer byte ${s(l.first_byte_s)} s) · ${when(l.t)}.`;
-  if (l.ok === false) return `Prueba propia por Tor (puerto ${l.port}): no responde (${l.reason || l.error}) · ${when(l.t)}${st.streak > 1 ? ` · ${st.streak} fallos seguidos` : ""}.`;
-  return `Prueba propia por Tor: no se pudo hacer (${l.reason || l.error}) · ${when(l.t)}.`;
+  if (l.ok === true) return `✓ Prueba propia por Tor (puerto ${l.port}): responde en ${s(l.total_s)} s (Tor ${s(l.connect_s)} s, primer byte ${s(l.first_byte_s)} s) · ${when(l.t)}.`;
+  if (l.ok === false) return `✗ Prueba propia por Tor (puerto ${l.port}): no responde (${l.reason || l.error}) · ${when(l.t)}${st.streak > 1 ? ` · ${st.streak} fallos seguidos` : ""}.`;
+  // Sin probar (p. ej. sin Tor del panel): el detalle dice por qué y qué hacer; el motivo corto solo si no hay detalle.
+  return `– Prueba propia por Tor: no se pudo hacer · ${when(l.t)}. ${selftestWhy(l)}`;
+}
+function selftestWhy(l) {
+  const why = l.detail && l.detail !== l.reason ? l.detail : (l.reason || l.error || "");
+  return why ? why.charAt(0).toUpperCase() + why.slice(1) + (/[.!?»]$/.test(why) ? "" : ".") : "";
+}
+// La prueba propia en la tarjeta de Tor de Estado: su línea y «Probar ahora», siempre visibles.
+function selftestHtml(st) {
+  const l = st && !st.running ? st.last : null;
+  const col = !l ? "" : l.ok === true ? "color:var(--ok);" : l.ok === false ? "color:var(--bad);" : "color:var(--warn);";
+  return `<div class="stline" style="margin-top:8px;display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
+    <span class="sub" style="${col}flex:1 1 260px;min-width:0">${esc(selftestText(st))}</span>
+    <button type="button" class="btn sm" data-selftest="1" ${st?.running ? "disabled" : ""}
+      title="El panel llama por Tor a tu .onion, al puerto P2P, y hace el saludo libp2p (multistream + /noise), como un cliente">Probar ahora</button></div>`;
 }
 async function selftestNow() {
   try {
@@ -991,10 +1005,9 @@ function render(d) {
     const rv = rendezvousRows(m.registration_status);
     html += `<div class="sec">Red</div><div class="duo">
       <section class="card"><h2>${ico("onion")}Servicio Tor</h2><span class="pill ${tor.level}">${esc(tor.label)}</span>
+        ${selftestHtml(selftestOf(val(m.onion_service_status).v))}
         ${tor.text ? `<p class="sub" style="margin:8px 0 0;white-space:pre-line">${esc(tor.text)}</p>` : ""}
         ${torRouteHtml(d)}
-        <div style="margin-top:8px"><button type="button" class="btn sm" data-selftest="1" ${selftestOf(val(m.onion_service_status).v)?.running ? "disabled" : ""}
-          title="El panel llama por Tor a tu .onion, al puerto P2P, y hace el saludo libp2p (multistream + /noise), como un cliente">Probar ahora</button></div>
         ${tor.problem ? `<details data-k="tor"><summary>Detalle técnico</summary><div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(tor.problem)}</div></details>` : ""}
         <div class="foot"><a href="/red">Red →</a></div></section>
       <section class="card"><h2>${ico("nodes")}Rendezvous${rv.paused ? '<span class="sub cnt">en pausa: sin XMR para ofrecer</span>' : rv.active.length ? `<span class="sub cnt">registrado en ${rv.ok} de ${rv.active.length}</span>` : ""}</h2>

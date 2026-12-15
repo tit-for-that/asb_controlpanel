@@ -55,6 +55,11 @@ SIMPLEX_DOWNLOAD = "https://github.com/simplex-chat/simplex-chat/releases/downlo
 SIMPLEX_LIBS = ("libgmp10", "zlib1g", "libzstd1", "openssl")  # lo que enlaza simplex-chat (ldd)
 OS_RELEASE = Path("/etc/os-release")
 LAST_SIMPLEX = {}
+# tor de Debian para el Tor del panel (precios, rendezvous .onion y prueba propia del .onion): programa «tor» de
+# Supervisor (deploy/tor-start, deploy/torrc). Del repositorio de Debian con apt (que comprueba sus firmas).
+TOR_REQUEST = "tor"
+TOR_BIN = Path("/usr/bin/tor")
+LAST_TOR = {}
 
 
 def version(tag):
@@ -405,6 +410,55 @@ def prepare_simplex():
     return True
 
 
+def tor_report(phase, message):
+    """Estado de la instalación de tor para el panel (tor.json, legible por su usuario)."""
+    LAST_TOR.clear()
+    LAST_TOR.update(phase=phase, message=message)
+    try:
+        tmp = STATE / "tor.tmp"
+        tmp.write_text(json.dumps(dict(phase=phase, message=message, t=int(time.time()))))
+        tmp.chmod(0o644)
+        tmp.replace(STATE / "tor.json")
+    except OSError:
+        pass
+
+
+def _dpkg_installed(name, run=subprocess.run):
+    r = run(["dpkg-query", "-W", "-f=${Status}", name], capture_output=True, text=True, timeout=30)
+    return r.returncode == 0 and r.stdout.strip().endswith(" installed")
+
+
+def prepare_tor(run=subprocess.run):
+    """Instala el paquete tor de Debian (apt, sin recomendados) para el programa tor de Supervisor del panel. Si lo
+    instala este actualizador, apaga el servicio tor del sistema que el paquete deja activado (127.0.0.1:9050 como
+    debian-tor): el panel usa el suyo en 127.0.0.1:9052 y dos tor gastarían el doble de RAM. Un tor que ya estaba
+    instalado no se toca. True si queda instalado."""
+    if TOR_BIN.is_file():
+        tor_report("done", "tor ya está instalado.")
+        return True
+    if os.geteuid() != 0:
+        tor_report("error", "Hay que instalarlo como root.")
+        return False
+    tor_report("running", "Instalando tor (paquete de Debian)…")
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    try:
+        before = _dpkg_installed("tor", run)
+        for cmd in (["apt-get", "update", "-qq"], ["apt-get", "install", "-y", "--no-install-recommends", "tor"]):
+            r = run(cmd, capture_output=True, text=True, timeout=600, env=env, stdin=subprocess.DEVNULL)
+            if r.returncode:
+                raise RuntimeError(f"{' '.join(cmd[:2])}: " + ((r.stderr or r.stdout).strip()[-240:] or f"código {r.returncode}"))
+        if not TOR_BIN.is_file():
+            raise RuntimeError("apt terminó pero no está /usr/bin/tor.")
+        if not before and SYSTEMD.is_dir() and not DOCKERENV.exists():
+            for unit in ("tor.service", "tor@default.service"):
+                run(["systemctl", "disable", "--now", unit], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+        tor_report("error", str(exc)[:300] or exc.__class__.__name__)
+        return False
+    tor_report("done", "tor instalado: el Tor del panel arranca solo.")
+    return True
+
+
 def check_release():
     """Consulta la última publicación como root (el bloqueo sin VPN de Nym deja salir a root) y la deja en
     release.json para el panel: solo lo que este necesita para ofrecer la actualización."""
@@ -496,6 +550,10 @@ def apply(tag):
         prepare_simplex()  # el bot de avisos; si falla, Configuración → Avisos lo dice y lo vuelve a pedir
     except Exception:
         pass
+    try:
+        prepare_tor()  # el Tor del panel; si falla, la prueba propia del .onion lo dice y el panel lo vuelve a pedir
+    except Exception:
+        pass
 
 
 def main():
@@ -506,6 +564,10 @@ def main():
     if sys.argv[1:2] == [SIMPLEX_REQUEST]:  # deploy/install.sh y la imagen Docker, como root
         ok = prepare_simplex()
         print("simplex-chat: " + LAST_SIMPLEX.get("message", "hay que ejecutarlo como root."))
+        sys.exit(0 if ok or "--strict" not in sys.argv else 1)
+    if sys.argv[1:2] == [TOR_REQUEST]:  # deploy/install.sh, como root
+        ok = prepare_tor()
+        print("tor: " + LAST_TOR.get("message", "hay que ejecutarlo como root."))
         sys.exit(0 if ok or "--strict" not in sys.argv else 1)
     with (STATE / "request").open() as f:
         tag = f.read(64).strip()
@@ -523,6 +585,9 @@ def main():
         return
     if tag == SIMPLEX_REQUEST:
         prepare_simplex()
+        return
+    if tag == TOR_REQUEST:
+        prepare_tor()
         return
     if tag == CHECK_REQUEST:
         check_release()

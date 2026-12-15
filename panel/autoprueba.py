@@ -29,6 +29,7 @@ REPLY_TIMEOUT = 10         # cada respuesta del atomic_xmr
 MAX_S = CONNECT_TIMEOUT + 3 * REPLY_TIMEOUT + 5   # lo más que puede durar una prueba
 CACHE_S = 60               # la web pública reutiliza el último resultado durante 60 s
 EVERY = 1800               # prueba automática cada 30 min
+SKIP_RETRY = 300           # sin Tor del panel (se está instalando o arrancando): se vuelve a intentar a los 5 min
 WARN_STREAK = 2            # fallos seguidos → amarillo en la tarjeta de Tor
 NOTIFY_STREAK = 3          # fallos seguidos → aviso por SimpleX
 VISITOR_LIMIT = (600, 3)   # por visitante de la web (cookie «v»): 3 pruebas cada 10 min
@@ -161,12 +162,13 @@ class SelfTest:
     """Una prueba de verdad a la vez; resultado y racha de fallos guardados en state_file."""
 
     def __init__(self, state_file, target, notify, proxy=PR.tor_proxy, probe=probe, clock=time.time,
-                 on_probe=None):
+                 on_probe=None, tor_problem=None):
         self.state_file = Path(state_file)
         self.target = target          # () -> (host.onion, puerto) o None
         self.notify = notify          # (texto) -> None: SimpleX (tipo de aviso «onion_selftest»)
         self.proxy, self.probe, self.clock = proxy, probe, clock
         self.on_probe = on_probe      # (inicio, fin): para no contar la prueba como «entrante cortada»
+        self.tor_problem = tor_problem  # (proxy) -> por qué no hay Tor del panel y qué hacer (tor_panel.problem)
         self.cond = threading.Condition()
         self.running = False
         self.visits = {}              # visitante -> [instantes]
@@ -211,6 +213,11 @@ class SelfTest:
                 r = self.probe(tgt[0], int(tgt[1]), proxy)
             except Exception as e:  # noqa: BLE001  nunca romper la página
                 r = {"ok": False, "error": "closed", "detail": e.__class__.__name__}
+            if r.get("error") == "tor_down" and self.tor_problem:
+                try:
+                    r["detail"] = self.tor_problem(proxy) or r.get("detail")
+                except Exception:  # noqa: BLE001
+                    pass
             r["port"] = int(tgt[1])
         r.update(t=int(now), source=source)
         return r
@@ -296,7 +303,8 @@ class SelfTest:
         time.sleep(first_delay)
         while True:
             last = self.state.get("last") or {}
-            if self.clock() - last.get("t", 0) >= EVERY:
+            every = SKIP_RETRY if last.get("error") == "tor_down" else EVERY
+            if self.clock() - last.get("t", 0) >= every:
                 try:
                     self.run("auto")
                 except Exception as e:  # noqa: BLE001

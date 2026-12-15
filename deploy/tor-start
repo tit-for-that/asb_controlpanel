@@ -1,0 +1,32 @@
+#!/bin/sh
+# Tor del panel en el paquete LXC/Docker (programa «tor» de Supervisor): el SOCKS 127.0.0.1:9052 de los precios, las
+# comprobaciones de los rendezvous .onion y la prueba propia del .onion (panel/tor_panel.py). Es el tor de Debian:
+# en el LXC lo instala el actualizador (root, deploy/update.py tor); en Docker va en la imagen. Hasta que esté, se
+# espera aquí y arranca en cuanto aparezca. Configuración: deploy/torrc (solo cliente, sin ORPort ni salida).
+set -eu
+bin=/usr/bin/tor
+conf=/opt/atomic-market/deploy/torrc
+# Otro SOCKS puesto a mano con ASB_PANEL_TOR: este no hace falta (se queda parado sin gastar nada).
+case "${ASB_PANEL_TOR:-127.0.0.1:9052}" in
+  127.0.0.1:9052) ;;
+  *) echo "ASB_PANEL_TOR=${ASB_PANEL_TOR}: el panel usa ese SOCKS y no arranca su propio tor"; exec sleep infinity ;;
+esac
+if [ ! -x "$bin" ]; then
+  echo "tor todavía no está instalado: se espera a que lo instale el actualizador (o: python3 -I /opt/atomic-market/deploy/update.py tor, como root)"
+  while [ ! -x "$bin" ]; do sleep 15; done
+fi
+data="$HOME/panel-tor"
+mkdir -p "$data"
+chmod 700 "$data"
+# Red → Nym, «atomic_xmr fuera de Nym»: este tor sale directo igual que el del atomic_xmr (la prueba propia recorre
+# el mismo camino que un cliente y, con el bloqueo sin VPN, no se queda sin red). Como en atomic_xmr-start, el
+# ayudante root pasa este proceso al cgroup asb-direct ANTES del exec (el kernel fija el cgroup de cada socket al
+# crearlo). Se espera hasta 30 s; si no, arranca igual (dentro de Nym).
+nym=/var/lib/atomic-market-nym
+if [ "$(cat "$nym/asb_direct" 2>/dev/null)" = 1 ] && [ -w "$nym/asb-request" ]; then
+  echo '{"on": true}' > "$nym/asb-request" || true
+  i=0
+  while [ "$i" -lt 60 ] && ! grep -q '/asb-direct$' /proc/self/cgroup 2>/dev/null; do sleep 0.5; i=$((i+1)); done
+  grep -q '/asb-direct$' /proc/self/cgroup 2>/dev/null || echo "tor del panel fuera de Nym: el ayudante no ha movido el proceso a asb-direct; arranca dentro de Nym"
+fi
+exec "$bin" --defaults-torrc /dev/null -f "$conf"

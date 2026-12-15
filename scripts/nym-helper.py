@@ -567,17 +567,24 @@ def set_flag(name, on):
 # Nombres del proceso del maker: atomic_xmr desde v1.0.24; asb antes (y el oficial de una instalación a mano).
 ASB_NAMES = ("atomic_xmr", "asb")
 ASB_LAUNCHERS = ("/deploy/atomic_xmr-start", "/deploy/asb-start")
+# El Tor del panel del paquete (programa «tor» de Supervisor, desde v1.0.67) sale por el mismo camino que el del
+# atomic_xmr: su lanzador antes del exec y el tor con la configuración del paquete.
+PANEL_TOR_LAUNCHER = "/deploy/tor-start"
+PANEL_TORRC = "/opt/atomic-market/deploy/torrc"
 
 
 def is_asb(argv):
     """El maker («atomic_xmr … start …», o «asb … start …» de antes del cambio de nombre o de una instalación a mano) o su
-    lanzador del paquete del LXC («sh …/deploy/atomic_xmr-start», o el antiguo «sh …/deploy/asb-start»)."""
+    lanzador del paquete del LXC («sh …/deploy/atomic_xmr-start», o el antiguo «sh …/deploy/asb-start»), y el Tor del
+    panel del paquete («sh …/deploy/tor-start» y «tor … -f /opt/atomic-market/deploy/torrc»)."""
     if not argv:
         return False
     if os.path.basename(argv[0]) in ASB_NAMES and "start" in argv[1:]:
         return True
+    if os.path.basename(argv[0]) == "tor" and PANEL_TORRC in argv[1:]:
+        return True
     return (os.path.basename(argv[0]) in ("sh", "dash", "bash") and len(argv) > 1
-            and argv[1].endswith(ASB_LAUNCHERS))
+            and argv[1].endswith(ASB_LAUNCHERS + (PANEL_TOR_LAUNCHER,)))
 
 
 def find_asb(uid):

@@ -16,6 +16,7 @@ sudo systemctl restart asb-panel
 | `PANEL_PORT` | `8090` | Puerto HTTP. Con HTTPS activo solo redirige y sirve `/ca.crt` |
 | `PANEL_TLS_PORT` | `8443` | Puerto HTTPS |
 | `PANEL_PUBLIC_PORT` | `8099` | Web pública de la .onion (solo en 127.0.0.1; la trae el atomic_xmr parcheado con `ASB_ONION_HTTP_FORWARD`). `0` la desactiva |
+| `ASB_PANEL_TOR` | `127.0.0.1:9052` en el LXC/Docker, `127.0.0.1:9050` en una instalación a mano | SOCKS del Tor del panel (precios, rendezvous .onion y prueba propia del .onion). En el LXC/Docker es el programa `tor` de Supervisor (v1.0.67); `0` lo desactiva (los precios van directos) |
 | `PANEL_TLS` | `1` | HTTPS es obligatorio para el panel. Con `0` el panel se niega a arrancar. |
 | `PANEL_TLS_DIR` | `panel/tls` | Carpeta con `server.crt`, `server.key` y `ca.crt` |
 | `PANEL_BIND` | `0.0.0.0` | Dirección en la que escucha |

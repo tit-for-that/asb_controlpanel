@@ -135,6 +135,13 @@ b50221129490b6edcc0147591c5e3bc1051b8756f28b0dd5982e80b2aafed134  panel/autoprue
       'autorestart=true' 'startsecs=0' 'stopwaitsecs=20' 'stopasgroup=true' 'stdout_logfile_maxbytes=2MB' \
       'stdout_logfile_backups=2' 'redirect_stderr=true' >> "$target/deploy/supervisord.conf"
   fi
+  # Desde v1.0.67 el Tor del panel (precios, rendezvous .onion y prueba propia del .onion) es otro programa de Supervisor.
+  if ! grep -qx '\[program:tor\]' "$target/deploy/supervisord.conf"; then
+    printf '%s\n' '[program:tor]' 'command=/bin/sh /opt/atomic-market/deploy/tor-start' 'autostart=true' \
+      'autorestart=true' 'startsecs=0' 'stopwaitsecs=20' 'stopasgroup=true' \
+      'stdout_logfile=/var/lib/atomic-market/panel-tor.log' 'stdout_logfile_maxbytes=1MB' \
+      'stdout_logfile_backups=1' 'redirect_stderr=true' >> "$target/deploy/supervisord.conf"
+  fi
 fi
 # Enlaces del maker (atomic_xmr; asb es el nombre de antes, se mantiene por compatibilidad).
 for name in atomic_xmr asb; do
@@ -161,6 +168,9 @@ python3 -I /opt/atomic-market/deploy/update.py monero-cli || true
 # simplex-chat del bot de avisos (Configuración → Avisos; versión y SHA-256 fijados) en /opt/atomic-market-simplex.
 # El programa simplex-bot de Supervisor arranca solo en cuanto está. Sin conexión, el panel lo vuelve a pedir.
 python3 -I /opt/atomic-market/deploy/update.py simplex || true
+# tor de Debian para el Tor del panel (programa tor de Supervisor, SOCKS 127.0.0.1:9052, solo cliente). Apaga el
+# servicio tor del sistema si lo deja activado el paquete recién instalado. Sin conexión, el panel lo vuelve a pedir.
+python3 -I /opt/atomic-market/deploy/update.py tor || true
 # Under systemd stdout can be a journal socket. Supervisor opens the log by
 # pathname, which works for Docker pipes but fails with ENXIO on that socket.
 conf=/opt/atomic-market/deploy/supervisord.conf
@@ -173,6 +183,7 @@ if [ -S /var/lib/atomic-market/supervisor.sock ]; then
   supervisorctl -c "$conf" update panel >/dev/null
   # Programa nuevo (v1.0.47): se añade y arranca sin reiniciar el contenedor.
   if grep -qx '\[program:simplex-bot\]' "$conf"; then supervisorctl -c "$conf" update simplex-bot >/dev/null; fi
+  if grep -qx '\[program:tor\]' "$conf"; then supervisorctl -c "$conf" update tor >/dev/null; fi
   if [ "$refresh_setup" = 1 ]; then supervisorctl -c "$conf" restart panel >/dev/null; fi
 fi
 i=0

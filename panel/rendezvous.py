@@ -94,11 +94,14 @@ def ws_handshake(sock, host):
         raise RendezvousError(f"el servidor no acepta WebSocket ({line[:60] or 'sin respuesta'})")
 
 
+TOR_DOWN = "Tor del panel no disponible"
+
+
 def probe(address, proxy):
     """Comprueba una dirección. Devuelve (ok, detalle)."""
     host, port, mode = parse_target(address)
     if mode in ("onion", "tor-tcp") and not (proxy and PR.tor_up(proxy)):
-        return None, "Tor del panel no disponible"
+        return None, TOR_DOWN
     t0 = time.monotonic()
     try:
         if mode in ("onion", "tor-tcp"):
@@ -118,13 +121,15 @@ def probe(address, proxy):
 
 
 class Rendezvous:
-    def __init__(self, config_file, state_file, points, notify, proxy=PR.tor_proxy, probe=probe, clock=time.time):
+    def __init__(self, config_file, state_file, points, notify, proxy=PR.tor_proxy, probe=probe, clock=time.time,
+                 tor_problem=None):
         self.file = Path(config_file).with_name(FILE_NAME)
         self.pause_file = Path(config_file).with_name(PAUSE_FILE)
         self.state_file = Path(state_file)
         self.points_src = points      # () -> lista de multiaddrs de config.toml
         self.notify = notify          # (texto) -> None: SimpleX
         self.proxy, self.probe, self.clock = proxy, probe, clock
+        self.tor_problem = tor_problem  # (proxy) -> por qué no hay Tor del panel y qué hacer (tor_panel.problem)
         self.lock = threading.RLock()
         self.running = set()
         self.checks = self._load()
@@ -207,11 +212,17 @@ class Rendezvous:
     def check(self, peer):
         addresses = self.nodes().get(peer) or []
         results = []
+        proxy = self.proxy() if callable(self.proxy) else self.proxy
         for a in addresses:
             try:
-                ok, detail = self.probe(a, self.proxy() if callable(self.proxy) else self.proxy)
+                ok, detail = self.probe(a, proxy)
             except RendezvousError as e:
                 ok, detail = None, str(e)
+            if ok is None and detail == TOR_DOWN and self.tor_problem:
+                try:
+                    detail = self.tor_problem(proxy) or detail
+                except Exception:  # noqa: BLE001
+                    pass
             results.append({"address": a, "ok": ok, "detail": detail})
         oks = [r["ok"] for r in results]
         ok = True if True in oks else False if False in oks else None

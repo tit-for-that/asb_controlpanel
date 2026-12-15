@@ -1,0 +1,14 @@
+# Tor del panel (programa «tor» de Supervisor, deploy/tor-start): solo cliente, para los precios, las comprobaciones
+# de los rendezvous .onion y la prueba propia del .onion. No es el Tor del atomic_xmr (arti, dentro del atomic_xmr).
+# Solo escucha en 127.0.0.1 (SOCKS); no hace de relé ni de salida y no tiene puerto de control.
+SocksPort 127.0.0.1:9052
+SocksPolicy accept 127.0.0.1
+SocksPolicy reject *
+ClientOnly 1
+ORPort 0
+DirPort 0
+ExitRelay 0
+ExitPolicy reject *:*
+DataDirectory /var/lib/atomic-market/panel-tor
+AvoidDiskWrites 1
+Log notice stdout

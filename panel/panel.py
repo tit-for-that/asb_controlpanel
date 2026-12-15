@@ -5357,8 +5357,28 @@ def _rendezvous_points():
         return []
 
 
+# El Tor del panel (precios, rendezvous .onion y prueba propia): en el paquete, el programa tor de Supervisor
+# (tor_panel.py). Si no está, las comprobaciones dicen por qué y qué hacer.
+import tor_panel as TP  # noqa: E402
+
+
+def panel_tor_state():
+    """Estado del programa tor de Supervisor: «active», o «fatal», «backoff», «stopped»…"""
+    i = SVC.info(TP.PROGRAM)
+    return "active" if i.get("active") == "active" else (i.get("sub") or i.get("error") or "parado")
+
+
+def panel_tor_problem(proxy):
+    return TP.problem(proxy, panel_tor_state if TP.package() else None)
+
+
+def panel_tor_loop():
+    TP.loop(PR.tor_proxy, panel_tor_state, lambda: SVC.set_running(TP.PROGRAM, True),
+            busy=lambda: NYM.update_busy(time.time(), UPDATE_STATE))
+
+
 RENDEZVOUS = RV.Rendezvous(CONFIG_FILE, HERE / "rendezvous-comprobaciones.json", _rendezvous_points,
-                           lambda text: AVISOS.notify("rendezvous", text))
+                           lambda text: AVISOS.notify("rendezvous", text), tor_problem=panel_tor_problem)
 
 # Prueba propia del .onion: el panel llama por Tor a su .onion:<puerto P2P> (multistream-select + /noise).
 import autoprueba as AP  # noqa: E402
@@ -5383,7 +5403,8 @@ def own_onion_target():
 
 
 SELFTEST = AP.SelfTest(HERE / "autoprueba-onion.json", own_onion_target,
-                       lambda text: AVISOS.notify("onion_selftest", text), on_probe=selftest_mark)
+                       lambda text: AVISOS.notify("onion_selftest", text), on_probe=selftest_mark,
+                       tor_problem=panel_tor_problem)
 
 
 def rendezvous_action(data):
@@ -6904,6 +6925,7 @@ if __name__ == "__main__":
     threading.Thread(target=links_loop, daemon=True).start()  # /usr/local/bin/atomic_xmr tras el cambio de nombre
     threading.Thread(target=monero_cli_loop, daemon=True).start()  # monero-wallet-cli en el paquete LXC
     threading.Thread(target=simplex_loop, daemon=True).start()  # bot de avisos (simplex-chat) en el paquete LXC
+    threading.Thread(target=panel_tor_loop, daemon=True).start()  # Tor del panel (programa tor) en el paquete LXC
     threading.Thread(target=xmr_files_loop, daemon=True).start()  # archivos de las carteras minadas sin ellos
     threading.Thread(target=NYM.asb_loop, daemon=True).start()  # Red → Nym: «asb fuera de Nym» al día
     if PUBLIC_PORT:

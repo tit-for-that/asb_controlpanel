@@ -19,7 +19,7 @@ from pathlib import Path
 MANAGER = os.environ.get("ASB_SERVICE_MANAGER") or ("launchd" if sys.platform == "darwin" else "systemd")
 LAUNCHD_PREFIX = os.environ.get("ASB_LAUNCHD_PREFIX", "org.asb-panel.")
 # Programas de deploy/supervisord.conf que el panel puede consultar, parar y arrancar (simplex-bot desde v1.0.47).
-SUPERVISED = ("asb", "simplex-bot")
+SUPERVISED = ("asb", "simplex-bot", "tor")
 NAME = {"systemd": "systemd", "launchd": "launchd", "supervisor": "Supervisor"}[MANAGER]  # para los mensajes («systemd lo vuelve a arrancar…»)
 
 _C = dict(os.environ, LC_ALL="C", LANG="C")  # salida de ps/launchctl en inglés, para poder leerla

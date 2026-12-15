@@ -160,15 +160,24 @@ function selftestCard(d) {
     <dt>Cuándo</dt><dd>${esc(when(l.t))} <span class="sub">(${esc(src[l.source] || l.source || "")})</span></dd>
     ${l.port ? `<dt>Puerto</dt><dd class="mono">${esc(l.port)}</dd>` : ""}
     ${l.ok === true ? `<dt>Tiempos</dt><dd>conexión por Tor ${s(l.connect_s)} · primer byte ${s(l.first_byte_s)} · total ${s(l.total_s)}</dd>`
-      : `<dt>Motivo</dt><dd>${esc(l.reason || l.error || "—")}${l.detail ? ` <span class="sub">(${esc(l.detail)})</span>` : ""}</dd>`}
+      : l.ok === null && l.detail ? `<dt>Motivo</dt><dd>${esc(l.detail)}</dd>`
+      : `<dt>Motivo</dt><dd>${esc(l.reason || l.error || "—")}${l.detail && l.detail !== l.reason ? ` <span class="sub">(${esc(l.detail)})</span>` : ""}</dd>`}
     ${st.streak ? `<dt>Fallos seguidos</dt><dd>${st.streak}</dd>` : ""}</dl>` : "";
-  const hist = (st.history || []).slice(1).map(h => `<span title="${esc(when(h.t))}" class="pill ${h.ok === true ? "ok" : h.ok === false ? "bad" : ""}" style="margin:2px">${esc(new Date(h.t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }))}${h.ok === true ? " · " + s(h.total_s) : ""}</span>`).join("");
+  const hist = selftestHist(st.history || [], when, s);
   return `<section class="card wide"><h2>Prueba propia del .onion</h2>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${head}
       <button class="btn" data-act="selftest" ${st.running ? "disabled" : ""}>Probar ahora</button></div>
     ${st.warn ? '<p class="note" style="color:var(--warn)">El .onion no responde a una prueba propia: falla varias veces seguidas.</p>' : ""}
     ${kv}${hist ? `<div class="sub" style="margin-top:6px">Anteriores: ${hist}</div>` : ""}
     <p class="note">El panel llama a tu propia .onion por su Tor (no por la red local), al puerto P2P que anuncia el atomic_xmr, y hace la apertura de libp2p como la app de un cliente: multistream-select y propuesta de cifrado /noise. Se repite cada 30 min; dos fallos seguidos ponen la tarjeta de Tor en amarillo y tres avisan por SimpleX (Avisos). Esa llamada sale en «Logs de conexión» como prueba propia, no como entrante cortada.</p></section>`;
+}
+// «Anteriores»: «16:37 ✓ 4,2 s · 16:07 ✗ · 15:37 –», cada una con su marca, separadas y con la hora completa y el motivo
+// al pasar el ratón. ✓ responde, ✗ no responde, – no se pudo probar (p. ej. sin Tor del panel).
+function selftestHist(history, when, s) {
+  const mark = (h) => h.ok === true ? "✓" : h.ok === false ? "✗" : "–";
+  const col = (h) => h.ok === true ? "var(--ok)" : h.ok === false ? "var(--bad)" : "var(--muted)";
+  const why = (h) => h.ok === true ? "responde" : h.ok === false ? "no responde" : "no se pudo probar";
+  return history.slice(1).map(h => `<span title="${esc(when(h.t) + " · " + why(h) + (h.ok !== true && h.error ? ` (${h.error})` : ""))}" style="white-space:nowrap;color:${col(h)}">${esc(new Date(h.t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }))} ${mark(h)}${h.ok === true ? " " + s(h.total_s) : ""}</span>`).join(" · ");
 }
 async function selftestNow() {
   try {
