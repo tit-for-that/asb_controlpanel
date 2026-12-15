@@ -809,6 +809,31 @@ test("Tor distinguishes recent inbound failures from historical connections and 
   assert.match(info.problem, /DescriptorUpload/);
 });
 
+test("Tor: la prueba propia del .onion sale en la tarjeta y dos fallos seguidos la ponen en amarillo", () => {
+  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  vm.runInContext(script, ctx);
+  const now = Math.floor(Date.now() / 1000);
+  const inc = {latest: {accepted: {t: now - 60}}};
+  ctx.on = {v: {state: "Running", reachable: true, working: true, incoming: inc,
+    selftest: {streak: 0, warn: false, running: false, last: {t: now - 120, ok: true, port: 9939, total_s: 4.2, connect_s: 3.1, first_byte_s: 0.9}}}};
+  let info = vm.runInContext("torInfo(on)", ctx);
+  assert.deepEqual([info.level, info.label], ["ok", "En marcha"]);
+  assert.match(info.text, /Prueba propia por Tor \(puerto 9939\): responde en 4,2 s \(Tor 3,1 s, primer byte 0,9 s\)/);
+  ctx.on.v.selftest = {streak: 1, warn: false, running: false, last: {t: now - 5, ok: false, port: 9939, error: "unreachable", reason: "Tor no llega a la .onion"}};
+  info = vm.runInContext("torInfo(on)", ctx);
+  assert.equal(info.level, "ok");
+  assert.match(info.text, /no responde \(Tor no llega a la .onion\)/);
+  ctx.on.v.selftest = {...ctx.on.v.selftest, streak: 2, warn: true};
+  info = vm.runInContext("torInfo(on)", ctx);
+  assert.deepEqual([info.level, info.label], ["warn", "El .onion no responde a una prueba propia"]);
+  assert.match(info.what, /prueba|panel/);
+  assert.match(info.text, /^El .onion no responde a una prueba propia: 2 fallos seguidos/);
+  assert.match(info.text, /2 fallos seguidos\.$/m);
+  // «Probar ahora»: mientras prueba, lo que devuelve /api/onion-autoprueba manda sobre /api/status
+  vm.runInContext("STX = {running: true, streak: 2, warn: true, last: on.v.selftest.last}", ctx);
+  assert.match(vm.runInContext("torInfo(on).text", ctx), /probando…/);
+});
+
 test("Tor con Nym: la tarjeta dice si pasa por Nym y el reinicio pendiente", () => {
   const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);

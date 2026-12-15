@@ -31,6 +31,7 @@ EVENTS = {  # clave: (texto en el panel, activo por defecto)
     "disk": ("Disco casi lleno", True),
     "gpu": ("GPU / minero GPU con fallos", True),
     "rendezvous": ("Rendezvous desactivado que vuelve a responder", True),
+    "onion_selftest": ("El .onion no responde a la prueba propia (3 veces seguidas) / vuelve a responder", True),
     "peer_rotation": ("Peer ID rotado (rotación automática en Identidad)", True),
 }
 DEFAULTS = {"events": {k: v[1] for k, v in EVENTS.items()}, "xmr_min": 1.0, "disk_pct": 90, "detail": True}

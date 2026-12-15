@@ -115,6 +115,7 @@ def track_onion(r):
     res["since"] = _onion["since"]
     res["incoming"] = tor_incoming()
     res["working"] = onion_working(res)
+    res["selftest"] = SELFTEST.summary()
 
 
 # Si ha entrado una conexión por el .onion en los últimos 10 min, el servicio funciona aunque arti diga
@@ -141,6 +142,24 @@ _tin = {"pos": {}, "ok": deque(), "fail": deque(), "inc_fail": deque(), "rtt": d
         "open": {}, "events": deque(maxlen=60), "since": None, "latest": {}}
 _tin_lock = threading.Lock()
 TOR_WINDOW = 3600
+# Pruebas propias del .onion (autoprueba.py): el panel corta tras aceptar /noise y el atomic_xmr lo apunta como
+# «Incoming connection failed». Esos fallos no son de clientes: no cuentan como entrantes cortadas.
+_selftest_marks = deque(maxlen=50)   # [inicio, fin, usada]
+SELFTEST_SLACK = 30
+
+
+def selftest_mark(start, end):
+    with _tin_lock:
+        _selftest_marks.append([int(start) - 2, int(end) + SELFTEST_SLACK, False])
+
+
+def _selftest_failure(t):
+    """True (y gasta la marca) si el fallo entrante de las t es una prueba propia del panel (con _tin_lock tomado)."""
+    for m in _selftest_marks:
+        if not m[2] and m[0] <= t <= m[1]:
+            m[2] = True
+            return True
+    return False
 # Ping de libp2p con los clientes conectados por Tor: la mediana de los últimos 10 min dice lo lenta que va
 # la red Tor para este ASB. La app de los clientes corta la conexión a los 10 s, así que con pings de
 # varios segundos (CPU saturada, conexión lenta) muchos clientes no llegan aunque el .onion esté publicado.
@@ -292,7 +311,9 @@ def _libp2p_line(ln):
     elif b"Incoming connection failed" in ln:
         # El cliente llegó al .onion pero la conexión se cayó antes de completarse (circuito lento o cortado)
         t = _iso_epoch(ln)
-        if t:
+        if t and _selftest_failure(t):
+            _conn_ev(t, "self_test", "prueba propia del panel")
+        elif t:
             _tin["inc_fail"].append(t)
             _conn_ev(t, "in_fail", _fail_reason(ln.decode("utf-8", "replace")))
     elif b"Rendezvous handshake timed out" in ln:
@@ -479,6 +500,8 @@ CONN_CATS = [
     ("tor_warn", "Avisos de Tor", "warn", "Mensajes WARN/ERROR del registro de arti."),
     ("onion_status", "Cambios de estado del .onion", "info", "Bootstrapping, Running, DegradedReachable…: arti renueva su publicación."),
     ("closed", "Conexiones cerradas", "info", "Conexiones que terminaron (con su motivo)."),
+    ("self_test", "Pruebas propias del panel", "info", "El panel llama por Tor a tu .onion para comprobar que responde y corta tras "
+                                                      "el saludo: el atomic_xmr lo apunta como entrante cortada, pero no cuenta como fallo."),
 ]
 
 
@@ -603,7 +626,8 @@ def conexiones_data(public=False):
         "asb": {"peer_id": (res("peer_id") or {}).get("peer_id"),
                 "multiaddresses": (res("multiaddresses") or {}).get("multiaddresses") or [],
                 "active_connections": (res("active_connections") or {}).get("connections"),
-                "onion": {"state": on.get("state"), "reachable": on.get("reachable"), "working": on.get("working"), "incoming": on.get("incoming")},
+                "onion": {"state": on.get("state"), "reachable": on.get("reachable"), "working": on.get("working"), "incoming": on.get("incoming"),
+                          "selftest": SELFTEST.summary()},
                 "listen": [{"ip": h, "port": p, "what": "RPC del atomic_xmr (asb-controller)" if p == rpc_port else "P2P (conexiones directas, sin Tor)",
                             "local_only": h in ("127.0.0.1", "::1")} for h, p in listen]},
         "rendezvous": [{"address": r.get("address"), "connection": r.get("connection"), "registration": r.get("registration"),
@@ -5336,6 +5360,31 @@ def _rendezvous_points():
 RENDEZVOUS = RV.Rendezvous(CONFIG_FILE, HERE / "rendezvous-comprobaciones.json", _rendezvous_points,
                            lambda text: AVISOS.notify("rendezvous", text))
 
+# Prueba propia del .onion: el panel llama por Tor a su .onion:<puerto P2P> (multistream-select + /noise).
+import autoprueba as AP  # noqa: E402
+
+_own_onion = {"t": 0, "v": None}
+
+
+def own_onion_target():
+    """(host.onion, puerto) que anuncia el atomic_xmr en marcha, o None. Se pregunta como mucho cada 5 min."""
+    now = time.time()
+    if not asb_online():
+        return None
+    if _own_onion["v"] and now - _own_onion["t"] < 300:
+        return _own_onion["v"]
+    v = None
+    if PASSWORD_FILE.exists():
+        ma = str(rpc_call("multiaddresses", PASSWORD_FILE.read_text().strip()).get("result"))
+        m = re.search(r"/onion3/([a-z2-7]{56}):(\d{1,5})", ma)
+        v = (m.group(1) + ".onion", int(m.group(2))) if m else None
+    _own_onion.update(t=now, v=v)
+    return v
+
+
+SELFTEST = AP.SelfTest(HERE / "autoprueba-onion.json", own_onion_target,
+                       lambda text: AVISOS.notify("onion_selftest", text), on_probe=selftest_mark)
+
 
 def rendezvous_action(data):
     a, peer = data.get("action"), str(data.get("peer_id") or "").strip()
@@ -6234,7 +6283,10 @@ class PublicHandler(BaseHTTPRequestHandler):
         notice = notice or (n if n in NOTICES else None)
         self._lang, self._note = lang, self._note or notice
         cap = WP_CAPTCHA.new() if st["contact"] else None
-        return self._out(200, WP.render(public_data(), st, lang, notice, captcha=cap, form=form).encode())
+        # «Probar conexión»: tras pulsarlo (?p=t) se enseña el último resultado con su hora; ?p=busy, el límite.
+        p = q.get("p", [""])[0]
+        test = {"result": SELFTEST.public_result() if p == "t" else None, "notice": "test_busy" if p == "busy" else None}
+        return self._out(200, WP.render(public_data(), st, lang, notice, captcha=cap, form=form, test=test).encode())
 
     def do_GET(self):
         if urlsplit(self.path).path != "/":
@@ -6248,6 +6300,8 @@ class PublicHandler(BaseHTTPRequestHandler):
         st = WP_SETTINGS.get()
         if self.loopback and not st["enabled"]:
             self._note = "web_off"
+        if self.loopback and st["enabled"] and urlsplit(self.path).path == "/probar":
+            return self._probar()
         if not self.loopback or not st["enabled"] or not st["contact"] or urlsplit(self.path).path != "/contact":
             return self._out(404, WP.NOT_FOUND)
         try:
@@ -6277,6 +6331,29 @@ class PublicHandler(BaseHTTPRequestHandler):
         self._lang = self._post_lang(q)
         # Redirige (POST → GET) para que recargar la página no reenvíe el mensaje.
         return self._out(303, b"", "text/plain", {"Location": f"/?lang={self._post_lang(q)}&n={code}#contact"})
+
+    def _probar(self):
+        """Botón «Probar conexión»: una prueba de verdad a la vez, el resultado vale 60 s para todos y cada
+        visitante (cookie «v») puede pedir 3 cada 10 min. Nunca enseña errores internos: solo el código."""
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            n = 0
+        if 0 < n <= 1024:
+            self.rfile.read(n)
+        q = parse_qs(urlsplit(self.path).query)
+        lang = self._lang = self._post_lang(q)
+        vid, _new = WP.visitor(self.headers.get("Cookie"))
+        if not SELFTEST.allow_visitor(vid):
+            self._note = "test_busy"
+            return self._out(303, b"", "text/plain", {"Location": f"/?lang={lang}&p=busy#probar"})
+        try:
+            r = SELFTEST.run("web", max_age=AP.CACHE_S)
+            self._note = "test_" + ("cached" if r.get("cached") else "ok" if r.get("ok") else "fail" if r.get("ok") is False else "na")
+        except Exception as e:  # noqa: BLE001
+            print("web pública, prueba:", e, flush=True)
+            self._note = "test_error"
+        return self._out(303, b"", "text/plain", {"Location": f"/?lang={lang}&p=t#probar"})
 
     @staticmethod
     def _post_lang(q):
@@ -6504,6 +6581,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/identity": identity_data,
             "/api/avisos": avisos_data,
             "/api/rendezvous": RENDEZVOUS.state,
+            "/api/onion-autoprueba": SELFTEST.summary,
             "/api/ajustes": ajustes_data,
             "/api/gpu": gpu_remote_data,
             "/api/updates": lambda: updates_data(qs.get("force", ["0"])[0] == "1"),
@@ -6520,8 +6598,9 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         if path == "/web-publica":  # vista previa de la web de la .onion (con sesión del panel)
             lang = WP.pick_lang(qs.get("lang", [""])[0], self.headers.get("Accept-Language"))
             body = WP.render(public_data(), WP_SETTINGS.get(), lang, base="/web-publica",
-                             captcha=CAP.Captchas().new()).replace(
-                'action="/contact', 'onsubmit="return false" action="/contact').encode()
+                             captcha=CAP.Captchas().new(), test={"result": None}).replace(
+                'action="/contact', 'onsubmit="return false" action="/contact').replace(
+                'action="/probar', 'onsubmit="return false" action="/probar').encode()
             return self._send(200, body, "text/html; charset=utf-8")
         if path == "/api/qr/xmr":
             r = rpc_call("monero_address", PASSWORD_FILE.read_text().strip()) if PASSWORD_FILE.exists() else {}
@@ -6667,6 +6746,10 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, RENDEZVOUS.dismiss(data.get("peer_id")))
             except RV.RendezvousError as e:
                 return self._json(400, {"error": str(e)})
+        # Estado / Red → «Probar ahora»: prueba propia del .onion por Tor (no cambia nada).
+        if path == "/api/onion-autoprueba":
+            SELFTEST.start("panel")
+            return self._json(200, SELFTEST.summary())
         if path == "/api/avisos" and data.get("action") == "test":
             try:
                 return self._json(200, AVISOS.test())
@@ -6813,6 +6896,7 @@ if __name__ == "__main__":
     threading.Thread(target=datos_loop, daemon=True).start()
     threading.Thread(target=PRECIOS.loop, daemon=True).start()
     threading.Thread(target=RENDEZVOUS.loop, daemon=True).start()  # desactivados: comprobación cada hora
+    threading.Thread(target=SELFTEST.loop, daemon=True).start()  # prueba propia del .onion cada 30 min
     # Vigilante de la compra de XMR: reanuda los swaps sin terminar (tras un reinicio o un corte), con margen al arrancar.
     threading.Thread(target=lambda: (CPX.ensure_bin(HERE), time.sleep(45), COMPRA.supervise()), daemon=True).start()
     threading.Thread(target=btc_loop, daemon=True).start()

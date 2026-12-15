@@ -307,7 +307,10 @@ function torInfo(on) {
   // Un fallo entrante suelto (un cliente que abandona a medio saludo) es normal en Tor: solo informa.
   // El amarillo lo decide el panel con los fallos repetidos de los últimos 10 min (inc.fail_alarm).
   const alarm = inc?.fail_alarm || "";
+  // Prueba propia (cada 30 min o con «Probar ahora»): el panel llama por Tor a su .onion:<puerto P2P>.
+  const st = selftestOf(v), stLine = selftestText(st, when), stWarn = !!st?.warn;
   const text = [
+    ...(stWarn ? [`El .onion no responde a una prueba propia: ${st.streak} fallos seguidos.`] : []),
     ...(alarm ? [`Fallos entrantes repetidos: ${alarm}.`] : []),
     `Última conexión aceptada por Tor: ${when(accepted)}.`,
     `Último fallo entrante: ${when(failed?.t)}${failed?.reason ? " (" + failed.reason + ")" : ""}.`,
@@ -316,10 +319,47 @@ function torInfo(on) {
   if (working && v.state !== "Running") text.push(`arti informa «${v.state}» (renueva su publicación), pero siguen entrando conexiones.`);
   if (inc?.rtt_med != null) text.push(`Ping mediano: ${inc.rtt_med.toLocaleString("es-ES")} s.`);
   if (inc?.cpu?.busy) text.push("Carga de CPU elevada.");
-  return { level: alarm && level === "ok" ? "warn" : level, what: alarm && level === "ok" ? "el .onion recibe conexiones que fallan una y otra vez" : "",
-           label: alarm ? "Fallos entrantes repetidos" : v.state === "Running" || working ? "En marcha" : v.state || "Sin datos",
+  if (stLine) text.push(stLine);
+  const warnWhy = stWarn ? "una llamada del propio panel por Tor a tu .onion falla una y otra vez"
+    : alarm ? "el .onion recibe conexiones que fallan una y otra vez" : "";
+  return { level: (stWarn || alarm) && level === "ok" ? "warn" : level, what: level === "ok" ? warnWhy : "",
+           label: stWarn ? "El .onion no responde a una prueba propia" : alarm ? "Fallos entrantes repetidos" : v.state === "Running" || working ? "En marcha" : v.state || "Sin datos",
            short: accepted ? "Última entrada " + when(accepted) : "Sin entrada registrada",
            text: text.join("\n"), problem: v.problem || "" };
+}
+
+// Prueba propia del .onion: lo último de /api/status o, tras «Probar ahora», de /api/onion-autoprueba.
+let STX = null;
+function selftestOf(v) {
+  const a = v && v.selftest, b = STX;
+  if (!a) return b;
+  if (!b) return a;
+  return b.running || (b.last?.t || 0) >= (a.last?.t || 0) ? b : a;
+}
+function selftestText(st, when) {
+  if (!st) return "";
+  if (st.running) return "Prueba propia por Tor: probando…";
+  const l = st.last;
+  if (!l) return "Prueba propia por Tor: aún no se ha hecho (se repite cada 30 min).";
+  const s = (x) => x == null ? "?" : Number(x).toLocaleString("es-ES", { maximumFractionDigits: 1 });
+  if (l.ok === true) return `Prueba propia por Tor (puerto ${l.port}): responde en ${s(l.total_s)} s (Tor ${s(l.connect_s)} s, primer byte ${s(l.first_byte_s)} s) · ${when(l.t)}.`;
+  if (l.ok === false) return `Prueba propia por Tor (puerto ${l.port}): no responde (${l.reason || l.error}) · ${when(l.t)}${st.streak > 1 ? ` · ${st.streak} fallos seguidos` : ""}.`;
+  return `Prueba propia por Tor: no se pudo hacer (${l.reason || l.error}) · ${when(l.t)}.`;
+}
+async function selftestNow() {
+  try {
+    const r = await fetch("/api/onion-autoprueba", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: "{}" });
+    const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
+    if (!r.ok) { if (r.status !== 401 || !j.login) alert(j.error || "Error"); return; }
+    STX = { ...j, running: true };
+    rerender();
+    for (let i = 0; i < 40; i++) {
+      await new Promise(ok => setTimeout(ok, 3000));
+      STX = await readJSON("/api/onion-autoprueba");
+      rerender();
+      if (!STX.running) break;
+    }
+  } catch (e) { alert("No se pudo contactar con el panel"); }
 }
 
 // Con Nym activado: si el Tor del atomic_xmr sale directo o por Nym, y el reinicio pendiente tras cambiar Nym.
@@ -953,6 +993,8 @@ function render(d) {
       <section class="card"><h2>${ico("onion")}Servicio Tor</h2><span class="pill ${tor.level}">${esc(tor.label)}</span>
         ${tor.text ? `<p class="sub" style="margin:8px 0 0;white-space:pre-line">${esc(tor.text)}</p>` : ""}
         ${torRouteHtml(d)}
+        <div style="margin-top:8px"><button type="button" class="btn sm" data-selftest="1" ${selftestOf(val(m.onion_service_status).v)?.running ? "disabled" : ""}
+          title="El panel llama por Tor a tu .onion, al puerto P2P, y hace el saludo libp2p (multistream + /noise), como un cliente">Probar ahora</button></div>
         ${tor.problem ? `<details data-k="tor"><summary>Detalle técnico</summary><div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(tor.problem)}</div></details>` : ""}
         <div class="foot"><a href="/red">Red →</a></div></section>
       <section class="card"><h2>${ico("nodes")}Rendezvous${rv.paused ? '<span class="sub cnt">en pausa: sin XMR para ofrecer</span>' : rv.active.length ? `<span class="sub cnt">registrado en ${rv.ok} de ${rv.active.length}</span>` : ""}</h2>
@@ -1070,6 +1112,8 @@ document.addEventListener("click", (e) => {
   if (rvb) { e.preventDefault(); rvAction(rvb.dataset.rv, rvb.dataset.peer, rvb.dataset.name || ""); return; }
   const xs = e.target.closest && e.target.closest("[data-xmrscan]");
   if (xs) { e.preventDefault(); xmrRescan(); return; }
+  const stb = e.target.closest && e.target.closest("[data-selftest]");
+  if (stb) { e.preventDefault(); stb.disabled = true; selftestNow(); return; }
   const ab = e.target.closest && e.target.closest("[data-asb]");
   if (ab) { e.preventDefault(); asbAction(ab.dataset.asb); return; }
 

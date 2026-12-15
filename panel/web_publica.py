@@ -491,6 +491,126 @@ T = {
         "captcha": "Tajpu la 5 ciferojn el la bildo", "captcha_bad": "La kodo estis malĝusta aŭ eksvalidiĝis. Provu per ĉi tiu nova.",
     },
 }
+# «Probar conexión»: el servidor llama por Tor a su propia .onion (puerto P2P) y hace la apertura libp2p.
+# {s}: segundos, {port}: puerto, {why}: motivo (r_*), {time}: hora UTC de la prueba.
+TEST_T = {
+    "es": {"test_h": "Probar conexión con el maker", "test_btn": "Probar conexión",
+           "test_sub": "El servidor llama por Tor a esta .onion, al puerto de los swaps, como haría tu cartera.",
+           "test_ok": "✓ El maker responde por Tor en {s} s (puerto {port})", "test_bad": "✗ No responde: {why}",
+           "test_at": "Prueba de las {time}", "test_busy": "Demasiadas pruebas seguidas. Espera unos minutos.",
+           "test_na": "Ahora mismo no se puede hacer la prueba.", "r_unreachable": "Tor no llega a la .onion",
+           "r_timeout": "tiempo agotado", "r_closed": "conexión cortada", "r_proto": "respuesta inesperada"},
+    "en": {"test_h": "Test the connection to the maker", "test_btn": "Test connection",
+           "test_sub": "The server dials this .onion over Tor, on the swap port, just like your wallet would.",
+           "test_ok": "✓ The maker answers over Tor in {s} s (port {port})", "test_bad": "✗ No answer: {why}",
+           "test_at": "Test at {time}", "test_busy": "Too many tests in a row. Please wait a few minutes.",
+           "test_na": "The test can't run right now.", "r_unreachable": "Tor can't reach the .onion",
+           "r_timeout": "timed out", "r_closed": "connection dropped", "r_proto": "unexpected reply"},
+    "de": {"test_h": "Verbindung zum Maker testen", "test_btn": "Verbindung testen",
+           "test_sub": "Der Server ruft diese .onion über Tor am Swap-Port an, so wie es deine Wallet tun würde.",
+           "test_ok": "✓ Der Maker antwortet über Tor in {s} s (Port {port})", "test_bad": "✗ Keine Antwort: {why}",
+           "test_at": "Test um {time}", "test_busy": "Zu viele Tests hintereinander. Warte ein paar Minuten.",
+           "test_na": "Der Test ist gerade nicht möglich.", "r_unreachable": "Tor erreicht die .onion nicht",
+           "r_timeout": "Zeitüberschreitung", "r_closed": "Verbindung abgebrochen", "r_proto": "unerwartete Antwort"},
+    "fr": {"test_h": "Tester la connexion au maker", "test_btn": "Tester la connexion",
+           "test_sub": "Le serveur appelle cette .onion via Tor, sur le port des swaps, comme le ferait votre portefeuille.",
+           "test_ok": "✓ Le maker répond via Tor en {s} s (port {port})", "test_bad": "✗ Pas de réponse : {why}",
+           "test_at": "Test de {time}", "test_busy": "Trop de tests d’affilée. Attendez quelques minutes.",
+           "test_na": "Le test est impossible pour le moment.", "r_unreachable": "Tor n’atteint pas la .onion",
+           "r_timeout": "délai dépassé", "r_closed": "connexion coupée", "r_proto": "réponse inattendue"},
+    "it": {"test_h": "Prova la connessione con il maker", "test_btn": "Prova connessione",
+           "test_sub": "Il server chiama questa .onion via Tor, sulla porta degli swap, come farebbe il tuo wallet.",
+           "test_ok": "✓ Il maker risponde via Tor in {s} s (porta {port})", "test_bad": "✗ Nessuna risposta: {why}",
+           "test_at": "Prova delle {time}", "test_busy": "Troppe prove di seguito. Aspetta qualche minuto.",
+           "test_na": "In questo momento la prova non è possibile.", "r_unreachable": "Tor non raggiunge la .onion",
+           "r_timeout": "tempo scaduto", "r_closed": "connessione interrotta", "r_proto": "risposta inattesa"},
+    "pt": {"test_h": "Testar a conexão com o maker", "test_btn": "Testar conexão",
+           "test_sub": "O servidor liga para esta .onion via Tor, na porta dos swaps, como faria a sua carteira.",
+           "test_ok": "✓ O maker responde via Tor em {s} s (porta {port})", "test_bad": "✗ Sem resposta: {why}",
+           "test_at": "Teste das {time}", "test_busy": "Testes demais seguidos. Espere alguns minutos.",
+           "test_na": "O teste não pode ser feito agora.", "r_unreachable": "o Tor não chega à .onion",
+           "r_timeout": "tempo esgotado", "r_closed": "conexão cortada", "r_proto": "resposta inesperada"},
+    "ru": {"test_h": "Проверить связь с мейкером", "test_btn": "Проверить связь",
+           "test_sub": "Сервер подключается к этому .onion через Tor на порт свопов — так же, как ваш кошелёк.",
+           "test_ok": "✓ Мейкер отвечает через Tor за {s} с (порт {port})", "test_bad": "✗ Нет ответа: {why}",
+           "test_at": "Проверка в {time}", "test_busy": "Слишком много проверок подряд. Подождите несколько минут.",
+           "test_na": "Сейчас проверка недоступна.", "r_unreachable": "Tor не может достучаться до .onion",
+           "r_timeout": "время ожидания истекло", "r_closed": "соединение оборвалось", "r_proto": "неожиданный ответ"},
+    "tr": {"test_h": "Piyasa yapıcıyla bağlantıyı dene", "test_btn": "Bağlantıyı dene",
+           "test_sub": "Sunucu, cüzdanınızın yapacağı gibi Tor üzerinden bu .onion'un takas portuna bağlanır.",
+           "test_ok": "✓ Piyasa yapıcı Tor üzerinden {s} sn içinde yanıt veriyor (port {port})", "test_bad": "✗ Yanıt yok: {why}",
+           "test_at": "Deneme saati: {time}", "test_busy": "Arka arkaya çok fazla deneme. Birkaç dakika bekleyin.",
+           "test_na": "Deneme şu anda yapılamıyor.", "r_unreachable": "Tor .onion'a ulaşamıyor",
+           "r_timeout": "zaman aşımı", "r_closed": "bağlantı kesildi", "r_proto": "beklenmeyen yanıt"},
+    "zh": {"test_h": "测试与做市商的连接", "test_btn": "测试连接",
+           "test_sub": "服务器会像你的钱包一样，通过 Tor 连接此 .onion 的交换端口。",
+           "test_ok": "✓ 做市商通过 Tor 在 {s} 秒内响应（端口 {port}）", "test_bad": "✗ 无响应：{why}",
+           "test_at": "测试时间 {time}", "test_busy": "测试过于频繁，请等几分钟。",
+           "test_na": "目前无法进行测试。", "r_unreachable": "Tor 无法连到该 .onion",
+           "r_timeout": "超时", "r_closed": "连接中断", "r_proto": "响应异常"},
+    "ja": {"test_h": "メイカーへの接続をテスト", "test_btn": "接続をテスト",
+           "test_sub": "サーバーがウォレットと同じように、Tor 経由でこの .onion のスワップ用ポートに接続します。",
+           "test_ok": "✓ メイカーは Tor 経由で {s} 秒で応答しました（ポート {port}）", "test_bad": "✗ 応答なし：{why}",
+           "test_at": "テスト時刻 {time}", "test_busy": "テストが続きすぎています。数分お待ちください。",
+           "test_na": "現在テストできません。", "r_unreachable": "Tor が .onion に到達できません",
+           "r_timeout": "タイムアウト", "r_closed": "接続が切れました", "r_proto": "予期しない応答"},
+    "ko": {"test_h": "메이커 연결 테스트", "test_btn": "연결 테스트",
+           "test_sub": "서버가 지갑처럼 Tor를 통해 이 .onion의 스왑 포트에 접속합니다.",
+           "test_ok": "✓ 메이커가 Tor로 {s}초 만에 응답했습니다 (포트 {port})", "test_bad": "✗ 응답 없음: {why}",
+           "test_at": "{time} 테스트", "test_busy": "테스트가 너무 잦습니다. 몇 분 후에 다시 시도하세요.",
+           "test_na": "지금은 테스트할 수 없습니다.", "r_unreachable": "Tor가 .onion에 닿지 못함",
+           "r_timeout": "시간 초과", "r_closed": "연결 끊김", "r_proto": "예상치 못한 응답"},
+    "fa": {"test_h": "آزمایش اتصال به بازارساز", "test_btn": "آزمایش اتصال",
+           "test_sub": "سرور مانند کیف پول شما، از راه Tor به درگاه سوآپ همین ‎.onion وصل می‌شود.",
+           "test_ok": "✓ بازارساز از راه Tor در {s} ثانیه پاسخ می‌دهد (درگاه {port})", "test_bad": "✗ پاسخی نیامد: {why}",
+           "test_at": "آزمایش ساعت {time}", "test_busy": "آزمایش‌های پشت سر هم زیاد است. چند دقیقه صبر کنید.",
+           "test_na": "اکنون امکان آزمایش نیست.", "r_unreachable": "Tor به ‎.onion نمی‌رسد",
+           "r_timeout": "زمان تمام شد", "r_closed": "اتصال قطع شد", "r_proto": "پاسخ غیرمنتظره"},
+    "ar": {"test_h": "اختبار الاتصال بصانع السوق", "test_btn": "اختبار الاتصال",
+           "test_sub": "يتصل الخادم بعنوان ‎.onion هذا عبر Tor على منفذ المبادلات، كما تفعل محفظتك.",
+           "test_ok": "✓ يستجيب صانع السوق عبر Tor خلال {s} ث (المنفذ {port})", "test_bad": "✗ لا استجابة: {why}",
+           "test_at": "اختبار الساعة {time}", "test_busy": "اختبارات كثيرة متتالية. انتظر بضع دقائق.",
+           "test_na": "لا يمكن إجراء الاختبار الآن.", "r_unreachable": "لا يصل Tor إلى ‎.onion",
+           "r_timeout": "انتهت المهلة", "r_closed": "انقطع الاتصال", "r_proto": "استجابة غير متوقعة"},
+    "eo": {"test_h": "Provi la konekton al la ofertanto", "test_btn": "Provi konekton",
+           "test_sub": "La servilo vokas ĉi tiun .onion per Tor, ĉe la pordo de la interŝanĝoj, same kiel via monujo.",
+           "test_ok": "✓ La ofertanto respondas per Tor en {s} s (pordo {port})", "test_bad": "✗ Neniu respondo: {why}",
+           "test_at": "Provo je {time}", "test_busy": "Tro da provoj sinsekve. Atendu kelkajn minutojn.",
+           "test_na": "Nun ne eblas fari la provon.", "r_unreachable": "Tor ne atingas la .onion",
+           "r_timeout": "tempo elĉerpiĝis", "r_closed": "konekto rompiĝis", "r_proto": "neatendita respondo"},
+}
+for _k, _v in TEST_T.items():
+    T[_k].update(_v)
+TEST_REASON = {"unreachable": "r_unreachable", "timeout": "r_timeout", "closed": "r_closed", "proto": "r_proto",
+               "noise": "r_proto"}
+DECIMAL_COMMA = {"es", "de", "fr", "it", "pt", "ru", "tr", "eo"}
+
+
+def test_html(lang, result, notice=None):
+    """Tarjeta «Probar conexión» (formulario sin JavaScript). result: autoprueba.SelfTest.public_result()."""
+    t = T[lang]
+    e = html.escape
+    line = ""
+    if notice == "test_busy":
+        line = f"<div class='notice bad'>{e(t['test_busy'])}</div>"
+    elif result and result.get("ok") is True:
+        s = f"{float(result.get('total_s') or 0):.1f}"
+        s = s.replace(".", ",") if lang in DECIMAL_COMMA else s
+        line = f"<div class='notice ok'>{e(t['test_ok'].format(s=s, port=int(result.get('port') or 0)))}</div>"
+    elif result and result.get("ok") is False:
+        why = t[TEST_REASON.get(result.get("error"), "r_closed")]
+        line = f"<div class='notice bad'>{e(t['test_bad'].format(why=why))}</div>"
+    elif result:
+        line = f"<div class='notice bad'>{e(t['test_na'])}</div>"
+    when = ""
+    if result and result.get("t") and notice != "test_busy":
+        hm = datetime.fromtimestamp(result["t"], timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        when = f"<div class=sub style='margin:-4px 0 10px'>{e(t['test_at'].format(time=hm))}</div>"
+    return (f"<div class=card id=probar><h2>{e(t['test_h'])}</h2>{line}{when}"
+            f"<div class=sub style='margin-bottom:10px'>{e(t['test_sub'])}</div>"
+            f"<form method=post action=\"/probar?lang={lang}#probar\"><button type=submit>{e(t['test_btn'])}</button></form></div>")
+
+
 HTML_LANG = {"zh": "zh-Hans"}
 RTL = {"fa", "ar"}                      # se leen de derecha a izquierda
 ORDER = ["es", "en", "de", "fr", "it", "pt", "ru", "tr", "zh", "ja", "ko", "fa", "ar", "eo"]   # orden del menú
@@ -589,10 +709,11 @@ def lang_menu(lang, base="/"):
             f'<span class=caret>▾</span></summary><ul>{items}</ul></details>')
 
 
-def render(data, settings, lang="en", notice=None, base="/", captcha=None, form=None):
+def render(data, settings, lang="en", notice=None, base="/", captcha=None, form=None, test=None):
     """HTML completo, sin JavaScript ni recursos externos (Tor Browser en modo «Más seguro» lo ve igual).
     base: la ruta de la página, para los enlaces de idioma (la vista previa del panel no está en «/»).
-    captcha: {"id", "img"} de captcha.Captchas.new(); form: lo que se había escrito, si hay que repetir."""
+    captcha: {"id", "img"} de captcha.Captchas.new(); form: lo que se había escrito, si hay que repetir.
+    test: None (sin tarjeta «Probar conexión») o {"result": …, "notice": …} (result None: aún sin probar)."""
     lang = lang if lang in T else "en"
     t = T[lang]
     e = html.escape
@@ -661,6 +782,8 @@ textarea{{min-height:120px}}button{{background:#f26822;color:#fff;border:0;borde
         out.append(f"<div class=card><h2>{e(t['id'])}</h2><table>{ident}</table></div>")
     if rows:
         out.append(f"<div class=card><h2>{e(t['offer'])}</h2><table>{''.join(rows)}</table></div>")
+    if test is not None:
+        out.append(test_html(lang, test.get("result"), test.get("notice")))
     if settings.get("contact"):
         form = form or {}
         captcha_html = ""
