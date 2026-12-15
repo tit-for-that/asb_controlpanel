@@ -47,6 +47,34 @@ class LogHintTests(unittest.TestCase):
         self.assertIsNone(entries[0]["hint"])
         self.assertIn("comisión de red BTC", entries[1]["hint"])
 
+    def test_client_hangups_are_not_errors(self):
+        """Un cliente que cierra a media petición (normal en Tor) no cuenta como ERROR; un ERROR de verdad sí."""
+        gone = "Failed to receive request-response request from peer"
+        lines = [
+            {"timestamp": "2026-12-15T13:58:22Z", "level": "ERROR",
+             "fields": {"message": gone, "error": "ConnectionClosed", "peer": "12D3KooW", "protocol": "/comit/xmr/btc/bid-quote/1.0.0"}},
+            {"timestamp": "2026-12-15T13:58:30Z", "level": "ERROR",
+             "fields": {"message": gone, "error": "Io(Custom { kind: Other, error: EndReceived(MISC) })", "peer": "12D3KooW"}},
+            {"timestamp": "2026-12-15T13:58:40Z", "level": "ERROR",
+             "fields": {"message": gone, "error": "Timeout", "peer": "12D3KooW"}},
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "asb.log"
+            log.write_text("".join(json.dumps(x) + "\n" for x in lines))
+            with patch.object(app, "LOG_FILE", log):
+                s = app.log_summary()
+            self.assertEqual(s["counts_in_window"], {"WARN": 0, "ERROR": 0})
+            self.assertEqual((s["recent"], s["client_gone"]), ([], 3))
+            lines.append({"timestamp": "2026-12-15T13:59:00Z", "level": "ERROR",
+                          "fields": {"message": gone, "error": "ResponseOmission", "peer": "12D3KooW"}})
+            lines.append({"timestamp": "2026-12-15T13:59:01Z", "level": "ERROR",
+                          "fields": {"message": "Failed to persist or start the new swap", "error": "db"}})
+            log.write_text("".join(json.dumps(x) + "\n" for x in lines))
+            with patch.object(app, "LOG_FILE", log):
+                s = app.log_summary()
+        self.assertEqual(s["counts_in_window"]["ERROR"], 2)
+        self.assertEqual(len(s["recent"]), 2)
+
     def test_floor_is_editable_between_one_and_three(self):
         specs = app.edit_specs({"maker": {"btc_swap_fee_rate_floor_sat_per_vb": 3}}, {})
         self.assertEqual(specs["maker.btc_swap_fee_rate_floor_sat_per_vb"], ("float", 1, 3))

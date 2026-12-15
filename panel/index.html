@@ -304,8 +304,11 @@ function torInfo(on) {
   const failed = latest.failed;
   const quote = latest.quote?.t;
   const when = t => t ? new Date(t * 1000).toLocaleTimeString("es-ES") + " · " + ago(Date.now() / 1000 - t) : "sin registro";
-  const recentFailure = failed && failed.t > (accepted || 0) && Date.now() / 1000 - failed.t < 600;
+  // Un fallo entrante suelto (un cliente que abandona a medio saludo) es normal en Tor: solo informa.
+  // El amarillo lo decide el panel con los fallos repetidos de los últimos 10 min (inc.fail_alarm).
+  const alarm = inc?.fail_alarm || "";
   const text = [
+    ...(alarm ? [`Fallos entrantes repetidos: ${alarm}.`] : []),
     `Última conexión aceptada por Tor: ${when(accepted)}.`,
     `Último fallo entrante: ${when(failed?.t)}${failed?.reason ? " (" + failed.reason + ")" : ""}.`,
     `Última petición P2P de cotización recibida: ${when(quote)}.`,
@@ -313,8 +316,8 @@ function torInfo(on) {
   if (working && v.state !== "Running") text.push(`arti informa «${v.state}» (renueva su publicación), pero siguen entrando conexiones.`);
   if (inc?.rtt_med != null) text.push(`Ping mediano: ${inc.rtt_med.toLocaleString("es-ES")} s.`);
   if (inc?.cpu?.busy) text.push("Carga de CPU elevada.");
-  return { level: recentFailure && level === "ok" ? "warn" : level,
-           label: recentFailure ? "Fallo entrante reciente" : v.state === "Running" || working ? "En marcha" : v.state || "Sin datos",
+  return { level: alarm && level === "ok" ? "warn" : level, what: alarm && level === "ok" ? "el .onion recibe conexiones que fallan una y otra vez" : "",
+           label: alarm ? "Fallos entrantes repetidos" : v.state === "Running" || working ? "En marcha" : v.state || "Sin datos",
            short: accepted ? "Última entrada " + when(accepted) : "Sin entrada registrada",
            text: text.join("\n"), problem: v.problem || "" };
 }
@@ -554,7 +557,7 @@ function health(d) {
              by: qw && qw.electrum ? "electrum" : "" });
     const tor = torInfo(val(m.onion_service_status));
     const tr = torRoute(d);
-    t.push({ k: "tor", icon: "onion", label: "Tor (.onion)", href: "/red", level: tr && tr.warn && tor.level === "ok" ? "warn" : tor.level, value: tor.label,
+    t.push({ k: "tor", icon: "onion", label: "Tor (.onion)", href: "/red", level: tr && tr.warn && tor.level === "ok" ? "warn" : tor.level, value: tor.label, what: tr && tr.warn && tor.level === "ok" ? "" : tor.what,
              detail: tr && tr.warn ? tr.short : tor.short });
     const rv = rendezvousRows(m.registration_status);
     const noff = rv.rows.length - rv.active.length;

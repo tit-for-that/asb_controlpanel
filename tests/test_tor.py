@@ -135,6 +135,80 @@ class OnionWorking(unittest.TestCase):
         self.assertTrue(app.onion_working({"state": "Running", "reachable": True, "problem": None}))
 
 
+class FallosEntrantes(unittest.TestCase):
+    """Un fallo entrante suelto (cliente que abandona a medio saludo) no es un aviso; solo los repetidos."""
+    ACC = f"Listener {{ local_addr: {ONION}, send_back_addr: {ONION} }}"
+    FAIL = "Incoming connection failed: Transport(Apply(Right(Io(Custom { kind: Other, error: EndReceived(MISC) }))))"
+
+    def track(self, state, lines, now, reachable=False, problem=None):
+        res = {"state": state, "reachable": reachable, "problem": problem}
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "tracing-libp2p.2026-12-15-13.log").write_text("\n".join(lines) + "\n")
+            app._tin.update(pos={}, ok=app.deque(), fail=app.deque(), inc_fail=app.deque(), rtt=app.deque(), conn=app.deque(), t=0,
+                            open={}, since=None, latest={})
+            with patch.object(app, "LOG_DIR", Path(d)), patch.object(app.time, "time", return_value=now), \
+                    patch.object(app.SVC, "started", return_value=None):
+                app.track_onion({"result": res})
+        return res
+
+    def test_un_fallo_suelto_no_avisa(self):
+        now = 1796220000
+        lines = [line(now - 2700, "Connection established", peer="12D3KooWa", endpoint=self.ACC),
+                 line(now - 30, self.FAIL)]
+        inc = self.track("Running", lines, now, reachable=True)["incoming"]
+        self.assertEqual((inc["ok_recent"], inc["fail_recent"]), (0, 1))
+        self.assertIsNone(inc["fail_alarm"])
+        self.assertEqual(inc["latest"]["failed"]["t"], now - 30)   # se sigue informando
+
+    def test_caso_ismael_degradedreachable_con_entradas(self):
+        """13:58:21 aceptada, 13:58:22 fallo «negociando protocolo · el cliente cerró», 13:58:19 cotización;
+        arti DegradedReachable por DescriptorUpload(CircTimeout): funciona y no hay aviso."""
+        now = 1796220000
+        lines = [line(now - 5, "P2P quote request received"),
+                 line(now - 3, "Connection established", peer="12D3KooWtaker", endpoint=self.ACC),
+                 line(now - 2, "Incoming connection failed: Transport(Select(ProtocolError(IoError(EndReceived(MISC)))))"),
+                 line(now - 1, "ping succeeded", rtt="290ms")]
+        res = self.track("DegradedReachable", lines, now, reachable=True,
+                         problem="DescriptorUpload(RetryError { errors: [CircTimeout(None) ×13] })")
+        inc = res["incoming"]
+        self.assertTrue(res["working"])
+        self.assertIsNone(inc["fail_alarm"])
+        self.assertFalse(inc["rtt_slow"])
+        self.assertEqual(inc["latest"]["failed"]["reason"], "negociando protocolo · el cliente cerró")
+
+    def test_fallos_repetidos_sin_entradas_avisan(self):
+        now = 1796220000
+        lines = [line(now - 3000, "Connection established", peer="12D3KooWa", endpoint=self.ACC),
+                 line(now - 400, self.FAIL), line(now - 200, self.FAIL),
+                 line(now - 60, "Rendezvous handshake timed out, dropping it")]
+        inc = self.track("Running", lines, now, reachable=True)["incoming"]
+        self.assertEqual((inc["ok_recent"], inc["fail_recent"]), (0, 3))
+        self.assertEqual(inc["fail_alarm"], "3 fallos entrantes en 10 min y ninguna conexión aceptada")
+
+    def test_fallos_intercalados_con_entradas_no_avisan(self):
+        now = 1796220000
+        lines = []
+        for i in range(4):
+            lines += [line(now - 500 + i * 100, self.FAIL),
+                      line(now - 480 + i * 100, "Connection established", peer=f"12D3KooW{i}", endpoint=self.ACC)]
+        inc = self.track("Running", lines, now, reachable=True)["incoming"]
+        self.assertEqual((inc["ok_recent"], inc["fail_recent"]), (4, 4))
+        self.assertIsNone(inc["fail_alarm"])
+
+    def test_fallos_antiguos_no_cuentan(self):
+        now = 1796220000
+        lines = [line(now - 900 + i, self.FAIL) for i in range(5)]
+        self.assertIsNone(self.track("Running", lines, now, reachable=True)["incoming"]["fail_alarm"])
+
+    def test_umbral_de_proporcion(self):
+        self.assertIsNone(app.tor_fail_alarm(1, 1))
+        self.assertIsNone(app.tor_fail_alarm(0, 2))
+        self.assertIsNone(app.tor_fail_alarm(1, 3))       # 4 intentos: pocos para juzgar
+        self.assertEqual(app.tor_fail_alarm(1, 4), "4 de 5 conexiones entrantes fallaron en 10 min")
+        self.assertIsNone(app.tor_fail_alarm(2, 5))       # 71 %
+        self.assertIsNotNone(app.tor_fail_alarm(2, 8))    # 80 %
+
+
 class XmrWalletFiles(unittest.TestCase):
     def test_altura_como_argumento_y_confirmada(self):
         """monero-wallet-cli sin conexión pregunta «Still apply restore height?» con una altura reciente;

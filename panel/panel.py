@@ -145,6 +145,26 @@ TOR_WINDOW = 3600
 # la red Tor para este ASB. La app de los clientes corta la conexión a los 10 s, así que con pings de
 # varios segundos (CPU saturada, conexión lenta) muchos clientes no llegan aunque el .onion esté publicado.
 RTT_WINDOW = 600
+# Fallos entrantes por Tor. Que un cliente abandone a medio saludo («el cliente cerró») es normal en Tor y un
+# solo fallo no dice nada: la tarjeta solo se pone en amarillo cuando se repiten sin que entre nada.
+TOR_FAIL_WINDOW = 600      # se miran los últimos 10 min
+TOR_FAIL_MIN = 3           # ≥3 fallos y ninguna entrada aceptada en la ventana
+TOR_FAIL_RATIO = 0.8       # o ≥80 % de fallos…
+TOR_FAIL_RATIO_MIN = 5     # …con al menos 5 intentos (aceptadas + fallidas) en la ventana
+
+
+def tor_fail_alarm(ok, fails):
+    """Motivo (texto) si los fallos entrantes de la ventana indican un problema real, o None.
+    ok / fails: entradas aceptadas / fallidas por el .onion en los últimos TOR_FAIL_WINDOW s."""
+    mins = TOR_FAIL_WINDOW // 60
+    if fails >= TOR_FAIL_MIN and not ok:
+        return f"{fails} fallos entrantes en {mins} min y ninguna conexión aceptada"
+    n = ok + fails
+    if n >= TOR_FAIL_RATIO_MIN and fails >= TOR_FAIL_RATIO * n:
+        return f"{fails} de {n} conexiones entrantes fallaron en {mins} min"
+    return None
+
+
 # Página Logs → Conexiones: eventos de conexión de las últimas horas (lo que guarda el ASB, unas 6 h).
 CONN_WINDOW = 6 * 3600
 RTT_SLOW = 3.0
@@ -379,10 +399,15 @@ def tor_incoming():
         since = time.time() - RTT_WINDOW
         rtts = sorted(v for t, v in _tin["rtt"] if t >= since)
         med = rtts[len(rtts) // 2] if rtts else None
+        fsince = time.time() - TOR_FAIL_WINDOW
+        ok10 = sum(1 for t in _tin["ok"] if t >= fsince)
+        fail10 = sum(1 for t in _tin["inc_fail"] if t >= fsince) + sum(1 for t in _tin["fail"] if t >= fsince)
         return {"latest": dict(_tin["latest"]), "count": len(_tin["ok"]), "last": _tin["ok"][-1] if _tin["ok"] else None,
                 "rend_fail": len(_tin["fail"]), "inc_fail": len(_tin["inc_fail"]), "window": TOR_WINDOW,
                 "rtt_med": round(med, 2) if med is not None else None, "rtt_n": len(rtts),
                 "rtt_slow": med is not None and med >= RTT_SLOW, "rtt_window": RTT_WINDOW,
+                "ok_recent": ok10, "fail_recent": fail10, "fail_window": TOR_FAIL_WINDOW,
+                "fail_alarm": tor_fail_alarm(ok10, fail10),
                 "cpu": cpu_load()}
 
 
@@ -897,10 +922,24 @@ def log_time(ts):
         return None
 
 
+# El ASB anota como ERROR «Failed to receive request-response request from peer» cuando el cliente se va a
+# media petición (cierra la conexión o el circuito de Tor, o no llega a mandarla a tiempo). En Tor eso es lo
+# normal y no es un fallo del atomic_xmr: no cuenta como error ni sale en «Avisos recientes».
+CLIENT_GONE_MSG = "Failed to receive request-response request from peer"
+_CLIENT_GONE_ERR = ("ConnectionClosed", "EndReceived", "CircuitClosed", "ConnectionReset", "BrokenPipe",
+                    "UnexpectedEof", "Timeout", "TimedOut")
+
+
+def client_gone(msg, err):
+    """True si la línea del log es un cliente que colgó a media petición (no un error de verdad)."""
+    return msg == CLIENT_GONE_MSG and any(k in str(err) for k in _CLIENT_GONE_ERR)
+
+
 def log_summary():
     last_quote = None
     events = []
     counts = {"WARN": 0, "ERROR": 0}
+    client_gone_n = 0
     quotes = []
     electrum_entries = []
     for line in tail_lines(LOG_FILE):
@@ -920,8 +959,11 @@ def log_summary():
             if m:
                 quotes.append([ts, float(m.group(1))])
         if lvl in counts:
-            counts[lvl] += 1
             err = f.get("err") or f.get("error") or ""
+            if client_gone(msg, err):
+                client_gone_n += 1
+                continue
+            counts[lvl] += 1
             events.append({
                 "timestamp": ts,
                 "level": lvl,
@@ -934,6 +976,7 @@ def log_summary():
         "quote_history": quotes[-120:],
         "recent": collapse_repeats(events[::-1])[:25],
         "counts_in_window": counts,
+        "client_gone": client_gone_n,
         "electrum_servers": electrum_server_health(
             electrum_entries, flatten(effective_config() or {}).get("bitcoin.electrum_rpc_urls") or [], time.time()),
     }

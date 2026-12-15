@@ -788,13 +788,25 @@ test("Tor distinguishes recent inbound failures from historical connections and 
   ctx.on = {v: {state: "Running", reachable: true, incoming: {count: 1, latest: {
     accepted: {t: now - 2700}, failed: {t: now - 30, reason: "tiempo agotado al abrir el circuito Tor"}
   }}}};
-  const info = vm.runInContext("torInfo(on)", ctx);
-  assert.equal(info.label, "Fallo entrante reciente");
+  // Un fallo suelto solo se informa (línea gris), sin amarillo
+  let info = vm.runInContext("torInfo(on)", ctx);
+  assert.deepEqual([info.level, info.label, info.what], ["ok", "En marcha", ""]);
   assert.match(info.text, /45 min/);
-  assert.match(info.text, /tiempo agotado/);
+  assert.match(info.text, /Último fallo entrante: .*tiempo agotado/);
   assert.match(info.text, /cotización recibida: sin registro/);
-  ctx.on.v.incoming.latest.accepted.t = now;
-  assert.equal(vm.runInContext("torInfo(on).level", ctx), "ok");
+  // Fallos repetidos (lo decide el panel): amarillo con el motivo
+  ctx.on.v.incoming.fail_alarm = "3 fallos entrantes en 10 min y ninguna conexión aceptada";
+  info = vm.runInContext("torInfo(on)", ctx);
+  assert.deepEqual([info.level, info.label], ["warn", "Fallos entrantes repetidos"]);
+  assert.match(info.what, /fallan una y otra vez/);
+  assert.match(info.text, /^Fallos entrantes repetidos: 3 fallos/);
+  // Caso real: DegradedReachable por DescriptorUpload con entradas y cotizaciones llegando, un fallo 1 s después
+  ctx.on = {v: {state: "DegradedReachable", reachable: true, working: true, problem: "DescriptorUpload(RetryError { CircTimeout ×13 })",
+    incoming: {rtt_med: 0.29, fail_alarm: null, latest: {accepted: {t: now - 4}, failed: {t: now - 3, reason: "negociando protocolo · el cliente cerró"},
+      quote: {t: now - 6}}}}};
+  info = vm.runInContext("torInfo(on)", ctx);
+  assert.deepEqual([info.level, info.label], ["ok", "En marcha"]);
+  assert.match(info.problem, /DescriptorUpload/);
 });
 
 test("Tor con Nym: la tarjeta dice si pasa por Nym y el reinicio pendiente", () => {
