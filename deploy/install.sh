@@ -10,7 +10,7 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   apt-get install -y --no-install-recommends curl ca-certificates openssl iproute2 python3 python3-tomlkit python3-cryptography supervisor xz-utils procps gpg </dev/null
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  base="https://github.com/$repo/releases/download/v1.0.65"
+  base="https://github.com/$repo/releases/download/v1.0.66"
   if [ "$#" -eq 1 ]; then
     cp "$1" "$tmp/atomic-market-amd64.tar.gz"
     cp "$1.sha256" "$tmp/atomic-market-amd64.tar.gz.sha256"
@@ -38,21 +38,21 @@ else
 13f093be6d1587ab29108f97f5ea6954b83e51f75675e56417b7983acd545d59  panel/service.py
 bd81052f8e62c0fb1e66fa75e2c3c90b566c4a2e339756a67458e90702c6e3c0  panel/config.html
 f630e4175e727b46c3c2210ccae8c9e75fee8553bb1370d28ccb31dd9b9413fb  panel/conexiones.py
-6752b82ca4eade02fba3f766782e05a5d257fa5f7352b4d13bfa6f131e0234c4  panel/panel.py
+710d93ca412efbb5ec45f0e670f601f85c6631281e7bf86ced3936b25e2191a0  panel/panel.py
 83977a5089a7bd9baa04c086122cdd2fb575ef3724a9dd30a55e9338cc6c1df6  panel/precios.py
 9ce1c747d5dabf0cefefa593894b6100f92587958fc949a98ca779eff4abb70d  panel/mercado.html
 03958f83657c1e8f07875f43890f7abc1dbc84a7a21ca236c5e65bc35b50adc1  scripts/instalar-asb.sh
 52cdbc61fa20c7bb0052352ea263609906c6e82c02422b7d2e1c34bbacea66ae  panel/updates.html
 d3d2ddfcee307dbfb349eafdce026d6656b3ce37ea9feced98c27b2da8eaf98a  panel/nav.js
-997ae692874bf49cf979b4833dbebdccf8ea0ed4762ee86e71bf2e8d376db822  panel/conexiones.html
+b82052b6471f0287109779f554d39888fbfe44493b5411936a432c91e07531e0  panel/conexiones.html
 1aa43b184d029f1e72b840a16a34bb996675f9c807e62d7803b841e12ff19865  panel/logs.html
-cbfbc2bf591b55e31f0312259944248377292b441bb57c4ecef42f5c95779453  panel/index.html
-923cef033036ed72513aca5346bf04bb3e293094bd7680bef9fa34d467c9bea4  deploy/VERSION
+c0bb721c317d51e8e00a422e589c727db515f5fe878f82dfe61a2d4437baa0a6  panel/index.html
+d99d6629a14e267b7f370c8e13e6d0a5872c4f6deda15f4d37bb6716dcc1d1e4  deploy/VERSION
 d50032b7804b7fb2377fdf30cbf5025325f8f864ee553d9f252de7198ad3d694  deploy/update.py
 1b184f475e3b9fef812bee899571cc9197bf693c30105d8000462abddc7c5b34  deploy/atomic-market-update.path
 5fbc06fde9ea85020508b76a1a384924bee7bb97401da6001f76448cd3254cf0  deploy/atomic-market-update.service
 9bc84d9a0a29f8628bbc84512d83730b033a4f56fbfce8133d2a4f325335e0b0  panel/datos.py
-37bb66122d0f011a5e5aeda13cbad5bc62bb0f4dbc10c956924534b7d239dc19  panel/web_publica.py
+2ae2f89b0159b473040dfb9efa096f9a2b6f4ec742c382495319e2533e217b8f  panel/web_publica.py
 b1be3834ad1648b54db03402607620e87bcc7de05375a0f0d7070a813d7ce3a3  panel/red_info.py
 cc2751c7c08fb964290b673b9813f0010f2d2125dcdca824ca6921ca0ace6769  deploy/default.toml
 168ba5fec640dfb7bdabaef266b5509a7938436e727ae8191d9bed349f030d36  deploy/atomic_xmr-start
@@ -68,7 +68,7 @@ c180f881eab95a89c1117f629e5d2108ae018919916ab7e7cac9f801be8d7e63  bin/atomic_btc
 5b3cfe24361af8e9ddce542fb7483e936c2ac50dd33293d769259d25cf285f42  scripts/nym-helper.py
 6345afd177c7b510a3d1dd8fe695d4b1250c4a37d85246fb32487169c371dbc0  scripts/instalar-nym.sh
 0c6bf9f389a12c92fc20ca878be7324a3d07a37e9f7afa075033ebcb4969b80b  deploy/start
-e5fdc8348de05ffb907b4d694e4b6533e4b2651904006c1c4bb5687af1424777  panel/avisos.py
+d2f5c4bb073e110434968d5bee7810312db4cf1db192d41ce82bf0bb805771d4  panel/avisos.py
 49689198d14abe9002169d4afcdc39c9a08ead2dae0255802e2bc1c46c8bf611  panel/backup.py
 b4f85f9d489c64e647e11ada67893000640c963c4b9d61bdf84befa7e6721cc5  panel/restoration.py
 37b92ee5b17bee070fd2b8bddef0cb92a89f355570c9cfaf10d9f2fd6fdf105b  panel/retiradas.py
@@ -88,14 +88,15 @@ a286a6292cc620924f1419c602538cf60eb1206ed79e7c3aae872f854267523b  panel/withdraw
 bec10b69e69f8200c45775beb3f47b60cc330a12e0585b7da8219a786b7ba312  panel/xmr_retiro.py
 dbaa2247d2d6dd11a3dd282baefd8bc8e34c49a4a33117ceac9791d534757f95  panel/pasos.py
 a1d6c61ce3ae129d25519298647c1c11ff9e612eaeb065dbfd5b32b2de449fee  panel/timeline.js
-17ff0a1f8799c6e7075609eaef3b4feefcbb9985db00bfe8c17218e404c46884  panel/rotacion.py'
-  files="deploy/setup.html deploy/firstboot.py panel/service.py panel/config.html panel/conexiones.py panel/panel.py panel/precios.py panel/mercado.html scripts/instalar-asb.sh panel/updates.html panel/nav.js panel/conexiones.html panel/logs.html panel/index.html deploy/VERSION deploy/update.py deploy/atomic-market-update.path deploy/atomic-market-update.service panel/datos.py panel/web_publica.py panel/red_info.py deploy/default.toml deploy/atomic_xmr-start deploy/simplex-start deploy/asb-start panel/panel.html panel/compra_xmr.py panel/compra.html bin/atomic_btc-5.1.0.xz bin/atomic_btc-5.1.0.sha256 panel/style.css panel/nym.py scripts/nym-helper.py scripts/instalar-nym.sh deploy/start panel/avisos.py panel/backup.py panel/restoration.py panel/retiradas.py panel/status_cache.py panel/withdrawals.py panel/avisos.html panel/identity.html panel/login.html panel/node.html panel/swaps.html panel/wallets.html panel/precios.html panel/exportar.py panel/wallet_export.py panel/rendezvous.py panel/ajustes.py panel/xmr_retiro.py panel/pasos.py panel/timeline.js panel/rotacion.py"
+17ff0a1f8799c6e7075609eaef3b4feefcbb9985db00bfe8c17218e404c46884  panel/rotacion.py
+b50221129490b6edcc0147591c5e3bc1051b8756f28b0dd5982e80b2aafed134  panel/autoprueba.py'
+  files="deploy/setup.html deploy/firstboot.py panel/service.py panel/config.html panel/conexiones.py panel/panel.py panel/precios.py panel/mercado.html scripts/instalar-asb.sh panel/updates.html panel/nav.js panel/conexiones.html panel/logs.html panel/index.html deploy/VERSION deploy/update.py deploy/atomic-market-update.path deploy/atomic-market-update.service panel/datos.py panel/web_publica.py panel/red_info.py deploy/default.toml deploy/atomic_xmr-start deploy/simplex-start deploy/asb-start panel/panel.html panel/compra_xmr.py panel/compra.html bin/atomic_btc-5.1.0.xz bin/atomic_btc-5.1.0.sha256 panel/style.css panel/nym.py scripts/nym-helper.py scripts/instalar-nym.sh deploy/start panel/avisos.py panel/backup.py panel/restoration.py panel/retiradas.py panel/status_cache.py panel/withdrawals.py panel/avisos.html panel/identity.html panel/login.html panel/node.html panel/swaps.html panel/wallets.html panel/precios.html panel/exportar.py panel/wallet_export.py panel/rendezvous.py panel/ajustes.py panel/xmr_retiro.py panel/pasos.py panel/timeline.js panel/rotacion.py panel/autoprueba.py"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   if ! (cd "$target" && printf '%s\n' "$setup_hashes" | sha256sum --check --status); then
     mkdir "$tmp/deploy" "$tmp/panel" "$tmp/scripts" "$tmp/bin"
     for file in $files; do
-      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.65/$file" -o "$tmp/$file"
+      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.66/$file" -o "$tmp/$file"
     done
     (cd "$tmp" && printf '%s\n' "$setup_hashes" | sha256sum --check --status)
     for file in $files; do
@@ -106,7 +107,7 @@ a1d6c61ce3ae129d25519298647c1c11ff9e612eaeb065dbfd5b32b2de449fee  panel/timeline
     done
     refresh_setup=1
   fi
-  for file in service.py config.html conexiones.py nym.py panel.py precios.py mercado.html updates.html nav.js conexiones.html logs.html index.html datos.py web_publica.py red_info.py panel.html compra_xmr.py compra.html style.css avisos.py backup.py restoration.py retiradas.py status_cache.py withdrawals.py avisos.html identity.html login.html node.html swaps.html wallets.html precios.html exportar.py wallet_export.py rendezvous.py ajustes.py xmr_retiro.py pasos.py timeline.js rotacion.py; do
+  for file in service.py config.html conexiones.py nym.py panel.py precios.py mercado.html updates.html nav.js conexiones.html logs.html index.html datos.py web_publica.py red_info.py panel.html compra_xmr.py compra.html style.css avisos.py backup.py restoration.py retiradas.py status_cache.py withdrawals.py avisos.html identity.html login.html node.html swaps.html wallets.html precios.html exportar.py wallet_export.py rendezvous.py ajustes.py xmr_retiro.py pasos.py timeline.js rotacion.py autoprueba.py; do
     live=/var/lib/atomic-market/panel/$file
     if ! cmp -s "$target/panel/$file" "$live"; then
       runuser -u atomic-market -- install -m 600 "$target/panel/$file" "$live.new"
@@ -114,9 +115,9 @@ a1d6c61ce3ae129d25519298647c1c11ff9e612eaeb065dbfd5b32b2de449fee  panel/timeline
       refresh_setup=1
     fi
   done
-  asb_hash='d2be6e923ec83b781f2d327b3b48b601ee3ef85020dfb0f4492ef8a7f6c7daff  atomic_xmr'
+  asb_hash='826c2f79aebef0bcac40ef6bbf2696f982480cdbd968a12c0d29fbd6305d8318  atomic_xmr'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
-    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.65/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
+    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.66/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
     xz -dc "$tmp/atomic_xmr.xz" > "$tmp/atomic_xmr"
     (cd "$tmp" && printf '%s\n' "$asb_hash" | sha256sum --check --status)
     install -m 755 "$tmp/atomic_xmr" "$target/bin/atomic_xmr.new"
