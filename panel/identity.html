@@ -29,6 +29,62 @@
   .grp:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
   td.v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
   .pill.chk::before { content: "✓"; width: auto; height: auto; background: none; border-radius: 0; }
+  /* Arriba, fija al bajar: la identidad actual (una línea por dato), las pestañas y el último mensaje */
+  .idtop { grid-column: 1 / -1; position: sticky; top: 0; z-index: 20; background: var(--bg); margin: -8px 0 0; padding: 8px 0 0;
+           display: grid; gap: 8px; }
+  .idtop .tabs { background: var(--bg); }
+  .idcard { padding: 8px 14px; }
+  .idg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 24px; }
+  @media (max-width: 900px) { .idg { grid-template-columns: minmax(0, 1fr); } }
+  .idr { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto 28px; align-items: center; gap: 8px; min-height: 30px; }
+  .idl { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+  .idl .ico, .idl .coin { width: 14px; height: 14px; color: var(--accent); }
+  .ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  /* Recorte por el medio: el principio se corta con «…» y el final (los últimos caracteres) se ve siempre */
+  .idv { display: flex; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; white-space: nowrap; cursor: default; }
+  .idv .a { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .idv .b { flex: none; }
+  .idv.empty { color: var(--muted); font-family: inherit; font-style: italic; }
+  .idb { display: inline-flex; gap: 4px; justify-content: flex-end; white-space: nowrap; }
+  .idb .pill, .idb .tag { font-size: 11px; padding: 1px 7px; }
+  .idb .pill { cursor: help; }
+  .idc { font: inherit; width: 28px; height: 26px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px;
+         background: var(--bg); color: var(--muted); cursor: pointer; padding: 0; }
+  .idc:hover { color: var(--text); } .idc.done { color: var(--ok); }
+  .idc .ico { width: 14px; height: 14px; }
+  .tabs a small { font-weight: 500; font-size: 12px; margin-left: 5px; color: var(--muted); }
+  .tabs a .tdot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-left: 6px; vertical-align: 1px; }
+  .idmsg:empty { display: none; }
+  .idmsg { font-size: 13px; padding: 0 2px 4px; }
+  .idtop .tabs { flex-wrap: nowrap; }  /* style.css deja que los <nav> pasen a dos líneas en pantallas estrechas */
+  @media (max-width: 560px) {
+    main { padding-left: 12px; padding-right: 12px; }
+    .idcard { padding: 4px 10px; }
+    .idr { grid-template-columns: 52px minmax(0, 1fr) auto 26px; gap: 6px; min-height: 26px; }
+    .idl .ico, .idl .coin { display: none; }
+    .idc { width: 26px; height: 22px; }
+    /* Los avisos se quedan en el punto de color (el texto, en el tooltip) y las etiquetas se ocultan */
+    .idb .tag { display: none; }
+    .idb .pill { font-size: 0; padding: 0; gap: 0; width: 10px; height: 10px; justify-content: center; }
+    .idtop .tabs { gap: 0; }
+    .idtop .tabs a { padding: 8px 6px; }
+    .idtop .tabs a small { display: none; }
+    td.v { min-width: 190px; }  /* en las tablas, la dirección no se parte letra a letra: la tabla se desplaza */
+  }
+  /* En pantallas muy bajas (móvil apaisado) no se queda fija: ocuparía casi todo */
+  @media (max-height: 520px) { .idtop { position: static; } }
+  /* Globos de ayuda (como en Configuración): la explicación sale al pasar el ratón por el nombre, al enfocarlo o al tocarlo */
+  .has-tip { position: relative; display: inline-block; max-width: 100%; cursor: help; border-radius: 3px; }
+  .has-tip .kn { text-decoration: underline dotted color-mix(in srgb, var(--muted) 75%, transparent); text-underline-offset: 3px; }
+  .has-tip:focus { outline: none; }
+  .has-tip:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
+  .tipi { margin-left: 4px; color: var(--muted); font: 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-transform: none; }
+  .tip { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; width: max-content; max-width: min(440px, 82vw);
+         padding: 8px 11px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--text);
+         box-shadow: 0 8px 24px rgba(0,0,0,.35); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         text-transform: none; letter-spacing: normal; font-weight: 400; white-space: normal; overflow-wrap: break-word; cursor: auto; }
+  .has-tip:hover .tip, .has-tip:focus .tip, .has-tip:focus-within .tip, .has-tip.open .tip { display: block; }
+  .card h2 .has-tip { text-transform: uppercase; }
 </style>
 </head>
 <body>
@@ -51,11 +107,30 @@ let D = null, form = { peer: { text: "", pos: "start", icase: true }, onion: { t
   btc: { text: "", pos: "start" }, xmr: { text: "", pos: "start", icase: false } }, EST = {};
 const KINDS = {
   peer:  { title: "Peer ID", help: "Caracteres base58 (sin 0, O, I ni l). Siempre empieza por 12D3KooW.", ph: "p. ej. Xmr", icase: true, pos: ["start", "middle", "end"] },
-  onion: { title: "dirección .onion", help: "Solo letras a-z y números 2-7. Siempre termina en «d».", ph: "p. ej. xmr", icase: false, pos: ["start", "middle", "end"] },
-  btc:   { title: "dirección Bitcoin (bc1q…)", help: "a-z y 0-9 sin 1, b, i ni o. Para tu wallet personal / destino de cobro.", ph: "p. ej. xmr", icase: false, pos: ["start", "middle", "end"] },
-  xmr:   { title: "dirección Monero (4…)", help: "Base58. Al principio: justo tras el 4 solo puede ir 1-9, A o B. En medio: tras el 4 y un carácter libre (cualquier letra).", ph: "p. ej. AXMR", icase: true, pos: ["start", "middle"] },
+  onion: { title: ".onion", help: "Solo letras a-z y números 2-7. Siempre termina en «d».", ph: "p. ej. xmr", icase: false, pos: ["start", "middle", "end"] },
+  btc:   { title: "Bitcoin · bc1q", help: "a-z y 0-9 sin 1, b, i ni o. Para tu wallet personal / destino de cobro.", ph: "p. ej. xmr", icase: false, pos: ["start", "middle", "end"] },
+  xmr:   { title: "Monero · 4…", help: "Base58. Al principio: justo tras el 4 solo puede ir 1-9, A o B. En medio: tras el 4 y un carácter libre (cualquier letra).", ph: "p. ej. AXMR", icase: true, pos: ["start", "middle"] },
 };
 const KLABEL = { peer: "Peer ID", onion: ".onion", btc: "Bitcoin", xmr: "Monero" };
+
+// Globo de ayuda (el patrón de Configuración): `label` y `desc` ya escapados (pueden llevar <code>).
+let TIPN = 0;
+const tipH = (label, desc) => { const id = "tip" + (++TIPN);
+  return `<span class="has-tip" tabindex="0" aria-describedby="${id}"><span class="kn">${label}</span><span class="tipi" aria-hidden="true">ⓘ</span><span class="tip" role="tooltip" id="${id}">${desc}</span></span>`; };
+
+// ------------------------------------------------------------ pestañas
+// #generar, #mineria, #guardadas, #carteras, #copias. Sin #, la última que se usó (localStorage).
+// Los nombres antiguos o en otras palabras llevan a la pestaña que toca.
+const TABS = [["generar", "Generar"], ["mineria", "Minería"], ["guardadas", "Guardadas"], ["carteras", "Carteras"], ["copias", "Copias"]];
+const TAB_ALIAS = { "minería": "mineria", minar: "generar", grupo: "generar", "minado-en-grupo": "generar", nuevo: "generar",
+  minado: "mineria", "en-curso": "mineria", grupos: "mineria", job: "mineria",
+  resultados: "guardadas", lista: "guardadas", identidades: "guardadas", guardados: "guardadas",
+  wallets: "carteras", cartera: "carteras", "copias-de-identidades-anteriores": "copias", backups: "copias", anteriores: "copias", restaurar: "copias" };
+const tabFrom = (h) => { h = decodeURIComponent(String(h || "").replace(/^#/, "")).toLowerCase(); h = TAB_ALIAS[h] || h;
+  return TABS.some(t => t[0] === h) ? h : null; };
+const LSget = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+const LSset = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* sin almacenamiento */ } };
+let TAB = tabFrom(location.hash) || tabFrom(LSget("id_tab")) || "generar";
 
 function mark(value, r) {
   if (!r || !r.text) return esc(value);
@@ -85,7 +160,7 @@ async function updateEst(kind) {
 function renderEst(kind) {
   const el = $("#est-" + kind); if (!el) return;
   const e = EST[kind];
-  el.innerHTML = !e ? '<span class="sub">Escribe un texto para ver cuánto tardaría.</span>'
+  el.innerHTML = !e ? '<span class="sub">Escribe un texto para estimar el tiempo.</span>'
     : e.error ? `<span class="msg-bad">${esc(e.error)}</span>`
     : `Tiempo medio estimado: <b>${fmtDur(e.tries / e.rate)}</b> <span class="sub">(${fmtN(Math.round(e.tries))} intentos de media a ~${fmtN(e.rate)}/s)</span>
        ${e.tries / e.rate > 86400 ? `<div class="warnbox">Más de un día de cálculo ${esc(engineText())} al máximo. Prueba con menos caracteres.</div>` : ""}`;
@@ -94,9 +169,8 @@ function renderEst(kind) {
 function minerCard(kind) {
   const f = form[kind], K = KINDS[kind];
   return `<section class="card">
-    <h2>Minar ${K.title}</h2>
-    <div class="sub">${K.help}</div>
-    <div class="frm">
+    <h2>${tipH(esc(K.title), esc(K.help))}</h2>
+    <div class="frm" style="margin-top:0">
       <input class="field t" data-k="${kind}" data-f="text" value="${esc(f.text)}" placeholder="${K.ph}" maxlength="12" spellcheck="false" autocomplete="off">
       <select class="field" data-k="${kind}" data-f="pos">${K.pos.map(k => `<option value="${k}" ${f.pos === k ? "selected" : ""}>${POS[k]}</option>`).join("")}</select>
       ${K.icase ? `<label style="font-size:13px;display:inline-flex;gap:5px;align-items:center"><input type="checkbox" data-k="${kind}" data-f="icase" ${f.icase ? "checked" : ""}> sin distinguir mayúsculas</label>` : ""}
@@ -128,14 +202,12 @@ function gTotal() {
   if (!on.length) return "";
   if (on.some(k => G.rows[k].err)) return '<span class="msg-bad">Corrige o desmarca las filas en rojo.</span>';
   const t = on.reduce((a, k) => a + (G.rows[k].seconds || 0), 0);
-  return `Tiempo medio total: <b>${fmtDur(t)}</b> ${esc(engineText())} · se minan uno tras otro, del más rápido al más lento.`;
+  return `Tiempo medio total: <b>${fmtDur(t)}</b> ${esc(engineText())} · una tras otra, de la más rápida a la más lenta.`;
 }
 function groupFormCard() {
   const has = Object.keys(G.rows).length;
-  return `<section class="card wide"><h2>Minado en grupo</h2>
-    <div class="sub">Una palabra en las cuatro direcciones a la vez: Peer ID, .onion, Bitcoin y Monero. Se guardan juntas y se aplican de una vez.
-      Cada tipo tiene su alfabeto, así que la palabra se adapta donde haga falta (en Bitcoin no existen o, i, b ni 1: «monero» pasa a «m0ner0»). Puedes cambiar cada fila.</div>
-    <div class="frm"><input class="field t" id="g-word" value="${esc(G.word)}" placeholder="p. ej. monero" maxlength="12" spellcheck="false" autocomplete="off" style="max-width:240px">
+  return `<section class="card wide"><h2>${tipH("Grupo · las cuatro a la vez", "Una palabra en Peer ID, .onion, Bitcoin y Monero a la vez. Se guardan juntas y se aplican de una vez.<br><br>Cada tipo tiene su alfabeto, así que la palabra se adapta donde haga falta (en Bitcoin no existen o, i, b ni 1: «monero» pasa a «m0ner0»). Puedes cambiar cada fila.")}</h2>
+    <div class="frm" style="margin-top:0"><input class="field t" id="g-word" value="${esc(G.word)}" placeholder="p. ej. monero" maxlength="12" spellcheck="false" autocomplete="off" style="max-width:240px">
       <button class="btn primary" data-act="start_group" ${has ? "" : "disabled"}>Minar grupo</button></div>
     ${has ? `<div class="scroll" style="margin-top:10px"><table class="grow"><thead><tr><th></th><th>Tipo</th><th>Texto</th><th>Posición</th><th></th><th>Así quedaría</th><th>Tiempo medio</th></tr></thead>
       <tbody>${GORDER.map(gRow).join("")}</tbody></table></div><div class="est" id="g-total">${gTotal()}</div>` : ""}
@@ -146,7 +218,7 @@ const IST = { pending: "en espera", running: "minando…", cancelled: "cancelado
 function groupsCard(gs) {
   if (!gs || !gs.length) return "";
   const resById = Object.fromEntries((D.results || []).map(r => [r.id, r]));
-  return `<section class="card wide"><h2>Grupos</h2>${gs.map(g => {
+  return `<section class="card wide"><h2>${tipH("Grupos", "«Aplicar grupo» cambia de una vez lo encontrado: Peer ID y .onion del atomic_xmr, el destino de cobro BTC y la wallet Monero del atomic_xmr. Antes lo comprueba todo; el atomic_xmr se para una sola vez y se guarda copia de lo anterior.<br><br>Borrar un grupo no borra sus resultados ni sus carteras.")}</h2>${gs.map(g => {
     const [lbl, cls] = GST[g.status] || [g.status, "warn"];
     const nfound = g.items.filter(i => i.status === "found").length;
     const rows = GORDER.map(k => g.items.find(i => i.kind === k)).filter(Boolean).map(i => {
@@ -167,9 +239,7 @@ function groupsCard(gs) {
           : `${nfound ? `<button class="btn primary" data-act="apply_group" data-id="${esc(g.id)}">Aplicar grupo</button>` : ""}
              <button class="btn" data-act="delete_group" data-id="${esc(g.id)}">Borrar</button>`}</div>
       <div class="scroll"><table style="margin-top:6px"><tbody>${rows}</tbody></table></div></div>`;
-  }).join("")}
-  <p class="sub">«Aplicar grupo» cambia de una vez lo encontrado: Peer ID y .onion del atomic_xmr, el destino de cobro BTC y la wallet Monero del atomic_xmr. Antes comprueba todo; el atomic_xmr se para una sola vez y se guarda copia de lo anterior.
-    Borrar un grupo no borra sus resultados ni sus carteras.</p></section>`;
+  }).join("")}</section>`;
 }
 
 async function gPlan() {
@@ -233,9 +303,7 @@ function walletsCard(w) {
       ${!x.active ? `<button class="btn" data-act="trash" data-kind="${kind}" data-id="${esc(x.id)}">Quitar</button>` : ""}</td></tr>`;
   const table = (list, kind) => list.length ? `<div class="scroll"><table><thead><tr><th>Nombre</th><th>Dirección</th><th>Estado</th><th></th></tr></thead>
     <tbody>${list.map(x => row(x, kind)).join("")}</tbody></table></div>` : '<p class="empty">Ninguna todavía: las que mines aparecen aquí solas.</p>';
-  return `<section class="card wide"><h2>Carteras</h2>
-    <p class="sub" style="margin-top:-4px">Guardadas en <code>${esc(w.dir)}</code> (solo accesible para tu usuario). La wallet que usa el atomic_xmr sigue en la carpeta <code>data/monero/wallets/</code> del atomic_xmr: al cambiar, la actual vuelve aquí y la elegida pasa allí.</p>
-    <h2 style="margin-top:14px">Monero</h2>${table(w.xmr, "xmr")}
+  return `<section class="card wide"><h2>${tipH("Monero", `Las carteras se guardan en <code>${esc(w.dir)}</code> (solo accesible para tu usuario). La wallet que usa el atomic_xmr sigue en la carpeta <code>data/monero/wallets/</code> del atomic_xmr: al cambiar, la actual vuelve aquí y la elegida pasa allí.`)}</h2>${table(w.xmr, "xmr")}
     ${!w.monero_cli ? `<div class="warnbox">No encuentro monero-wallet-cli: las wallets Monero minadas se guardan solo como claves, sin archivos para el atomic_xmr. Los archivos que falten se crearán solos en cuanto esté instalado, sin cambiar la wallet del atomic_xmr.<div style="margin-top:8px">${moneroCliAction(w.monero_cli_setup)}</div></div>` : ""}
     <h2 style="margin-top:18px">Bitcoin</h2>${table(w.btc, "btc")}
     <div class="sub" style="margin-top:6px">Destino de cobro actual: ${w.btc_external ? `<code>${esc(w.btc_external)}</code> <button class="btn" data-act="use_internal_btc">Volver a la wallet interna</button>` : "wallet interna del atomic_xmr"}</div>
@@ -249,7 +317,7 @@ function jobCard(j) {
   const est = j.expected || null;
   const pct = est ? Math.min(99, (1 - Math.exp(-j.tries / est)) * 100) : null;
   const label = { running: "minando…", found: "¡encontrado!", cancelled: "cancelado", stopped: "detenido" }[j.status] || j.status;
-  return `<section class="card wide"><h2>Minado ${running ? "en curso" : "último"}</h2>
+  return `<section class="card wide"><h2>${running ? "En curso" : "Último minado"}</h2>
     <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
       <span class="pill ${j.status === "found" ? "ok" : running ? "warn" : "bad"}">${esc(label)}</span>
       <span>${KLABEL[j.kind] || j.kind} con «<b class="mono">${esc(j.text)}</b>» ${esc(POS[j.pos] || "")}</span>
@@ -263,42 +331,87 @@ function jobCard(j) {
       ${j.value ? `<dt>Resultado</dt><dd class="mono">${mark(j.value, j)}</dd>` : ""}</dl></section>`;
 }
 
+// ------------------------------------------------------------ identidad actual (arriba, fija)
+const P = {
+  key: '<circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 7l2.5 2.5M14 9l2 2"/>',
+  onion: '<path d="M12 3c0 2.5-6 5.5-6 11a6 6 0 0 0 12 0c0-5.5-6-8.5-6-11z"/><path d="M12 9c-1.5 2-3 3.5-3 6a3 3 0 0 0 6 0c0-2.5-1.5-4-3-6z"/><path d="M12 3v3"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+};
+const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ""}</svg>`;
+// Monedas: los mismos dibujos que en Estado.
+const COIN = {
+  btc: '<svg class="coin" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#f7931a"/><path fill="#fff" d="M22.6 14.1c.3-2.1-1.3-3.3-3.5-4l.7-2.9-1.7-.4-.7 2.8-1.4-.3.7-2.8-1.7-.4-.7 2.9-1.1-.3-2.4-.6-.5 1.9 1.3.3c.7.2.8.6.8 1l-.8 3.3.2.1-.2-.1-1.2 4.6c-.1.2-.3.6-.9.4l-1.3-.3-.9 2 2.3.6 1.2.3-.7 2.9 1.7.4.7-2.9 1.4.3-.7 2.9 1.7.4.7-2.9c3 .6 5.2.3 6.1-2.4.8-2.1 0-3.4-1.6-4.2 1.2-.3 2-1 2.2-2.6zm-4 5.6c-.5 2.1-4.1 1-5.3.7l.9-3.8c1.2.3 4.9.9 4.4 3.1zm.5-5.6c-.5 1.9-3.5.9-4.4.7l.9-3.4c1 .2 4.1.7 3.5 2.7z"/></svg>',
+  xmr: '<svg class="coin" viewBox="-1 -1 26 26" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#fff"/><path fill="#f26822" stroke="#000" stroke-width="0.8" stroke-linejoin="round" d="M12 0C5.37 0 0 5.37 0 12c0 1.33.23 2.61.62 3.82h3.58V5.73L12 13.55l7.8-7.82v10.1h3.58c.39-1.21.62-2.49.62-3.82C24 5.37 18.63 0 12 0z"/><path fill="#1c1c1c" d="M12 17.1l-5.2-5.21v6.35H1.76C3.87 21.69 7.68 24 12 24s8.13-2.31 10.24-5.76H17.2v-6.35z"/><circle cx="12" cy="12" r="12" fill="none" stroke="#000" stroke-width="1.2"/></svg>',
+};
+// Una línea: etiqueta, valor recortado por el medio (entero en el tooltip), avisos pequeños y botón de copiar.
+function idRow(icon, label, value, o = {}) {
+  const lab = `<span class="idl">${icon}${esc(label)}</span>`, badges = `<span class="idb">${o.badges || ""}</span>`;
+  if (!value) return `<div class="idr">${lab}<span class="idv empty">${esc(o.empty || "—")}</span>${badges}<span></span></div>`;
+  const v = String(value), cut = Math.min(10, Math.floor(v.length / 2)), name = o.full || label;
+  return `<div class="idr">${lab}<span class="idv" title="${esc(v)}"><span class="a">${esc(v.slice(0, v.length - cut))}</span><span class="b">${esc(v.slice(v.length - cut))}</span></span>${badges}`
+    + `<button type="button" class="idc" data-copy="${esc(v)}" title="Copiar ${esc(name)}" aria-label="Copiar ${esc(name)}">${ico("copy")}</button></div>`;
+}
+function currentCard(d) {
+  const w = d.wallets || {}, noRpc = "sin respuesta del atomic_xmr";
+  const blk = d.peer_blockers && d.peer_blockers.length
+    ? `<span class="pill warn" title="${esc("Ahora no se puede aplicar un Peer ID nuevo: " + d.peer_blockers.join(" · "))}">cambio bloqueado</span>` : "";
+  const xw = (w.xmr || []).find(x => x.active);
+  const xb = !xw ? "" : (xw.mined ? `<span class="tag" title="Minada">${esc(xw.label || "")}</span>` : "")
+    + (xw.mined && !xw.height_ok ? '<span class="pill warn" title="Sus archivos de wallet pueden tener altura de inicio 0: «Corregir altura» en Carteras">revisar altura</span>' : "")
+    + (xw.files === false ? '<span class="pill warn" title="Sin archivos de wallet todavía">sin archivos</span>' : "");
+  const ext = w.btc_external || null, bw = ext && (w.btc || []).find(x => x.address === ext);
+  const bb = ext ? (bw && bw.label ? `<span class="tag" title="Minada">${esc(bw.label)}</span>` : "") + '<span class="tag" title="El BTC de los swaps se cobra en esta dirección, fuera de la wallet interna">externa</span>' : "";
+  return `<section class="card idcard" aria-label="Identidad actual"><div class="idg">
+    ${idRow(ico("key"), "Peer ID", d.peer_id, { badges: blk, empty: noRpc })}
+    ${idRow(ico("onion"), "Onion", d.onion ? d.onion + ".onion" : null, { full: "dirección .onion", empty: d.peer_id ? "sin .onion anunciada" : noRpc })}
+    ${idRow(COIN.xmr, "XMR", xw && xw.address, { badges: xb, full: "dirección XMR del atomic_xmr" })}
+    ${idRow(COIN.btc, "BTC", ext, { badges: bb, full: "dirección BTC de cobro", empty: "wallet interna del atomic_xmr" })}
+  </div></section>`;
+}
+function tabsNav(d) {
+  const running = (d.job && d.job.status === "running") || (d.groups || []).some(g => g.status === "running");
+  const w = d.wallets || {};
+  const n = { guardadas: (d.results || []).length, carteras: (w.xmr || []).length + (w.btc || []).length, copias: (d.backups || []).length };
+  return `<nav class="tabs" aria-label="Secciones">${TABS.map(([k, l]) => `<a href="#${k}"${k === TAB ? ' class="on" aria-current="page"' : ""}>${esc(l)}`
+    + (k === "mineria" && running ? '<span class="tdot" title="Minando ahora" aria-label="minando ahora"></span>' : "")
+    + (n[k] ? `<small>${n[k]}</small>` : "") + "</a>").join("")}</nav>`;
+}
+const pane = (k, html) => `<div class="pane" data-pane="${k}"${k === TAB ? "" : " hidden"}>${html}</div>`;
+
 function render() {
   const d = D;
-  let html = `<section class="card wide"><h2>Identidad actual</h2>
-    <div class="two" style="grid-column:auto">
-      <div><div class="label sub" style="margin-bottom:4px">Peer ID</div><div class="idval">${esc(d.peer_id || "—")}</div></div>
-      <div><div class="label sub" style="margin-bottom:4px">Dirección .onion</div><div class="idval">${esc(d.onion ? d.onion + ".onion" : "—")}</div></div>
-    </div>
-    <p class="sub" style="margin-bottom:0">Las claves nunca se muestran ni salen de esta VM. Al aplicar un cambio se guarda copia de lo anterior y se reinicia el atomic_xmr.</p></section>`;
-  html += groupFormCard();
-  html += groupsCard(d.groups);
-  html += `<div class="two">${minerCard("peer")}${minerCard("onion")}${minerCard("btc")}${minerCard("xmr")}</div>`;
-  html += jobCard(d.job);
+  TIPN = 0;
+  let html = `<div class="idtop">${currentCard(d)}${tabsNav(d)}<div class="idmsg" id="msg" role="status" aria-live="polite"></div></div>`;
+
+  html += pane("generar", groupFormCard()
+    + `<div class="two">${minerCard("peer")}${minerCard("onion")}${minerCard("btc")}${minerCard("xmr")}</div>`);
+
+  const mine = jobCard(d.job) + groupsCard(d.groups);
+  html += pane("mineria", mine || `<section class="card wide"><p class="empty" style="margin:0">Nada en marcha. Empieza en <a href="#generar">Generar</a>.</p></section>`);
 
   const res = d.results || [];
-  html += `<section class="card wide"><h2>Resultados minados</h2>
-    ${d.peer_blockers && d.peer_blockers.length ? `<div class="warnbox"><b>Ahora no se puede aplicar un Peer ID nuevo:</b> ${d.peer_blockers.map(esc).join(" · ")}</div>` : ""}
+  html += pane("guardadas", `<section class="card wide"><h2>Resultados</h2>
+    ${d.peer_blockers && d.peer_blockers.length ? `<div class="warnbox" style="margin:0 0 10px"><b>Ahora no se puede aplicar un Peer ID nuevo:</b> ${d.peer_blockers.map(esc).join(" · ")}</div>` : ""}
     ${res.length ? `<div class="scroll"><table><thead><tr><th>Tipo</th><th>Valor</th><th>Encontrado</th><th></th></tr></thead><tbody>
       ${res.map(r => `<tr><td>${KLABEL[r.kind] || r.kind}</td><td class="v">${mark(r.value + (r.kind === "onion" ? ".onion" : ""), r)}</td>
         <td class="sub" style="white-space:nowrap">${new Date(r.found * 1000).toLocaleString("es-ES")}<br>${fmtDur(r.seconds)} · ${fmtN(r.tries)} intentos</td>
         <td style="white-space:nowrap">${r.kind === "peer" || r.kind === "onion"
           ? `<button class="btn primary" data-act="apply" data-id="${esc(r.id)}" data-kind="${r.kind}" data-val="${esc(r.value)}">Aplicar</button>`
-          : r.wallet ? '<span class="pill ok">guardada en Carteras</span>' : r.wallet_error ? `<span class="pill bad" title="${esc(r.wallet_error)}">error al guardar</span>` : ""}
+          : r.wallet ? '<a class="pill ok" href="#carteras" style="text-decoration:none">en Carteras</a>' : r.wallet_error ? `<span class="pill bad" title="${esc(r.wallet_error)}">error al guardar</span>` : ""}
           <button class="btn" data-act="delete" data-id="${esc(r.id)}">Borrar</button></td></tr>`).join("")}
       </tbody></table></div>` : '<p class="empty">Todavía no has minado nada.</p>'}
-    <div class="frm"><span id="msg"></span></div>
-  </section>`;
+  </section>`);
 
-  html += walletsCard(d.wallets);
+  html += pane("carteras", walletsCard(d.wallets));
   const bks = d.backups || [];
-  html += `<section class="card wide"><h2>Copias de identidades anteriores</h2>
+  html += pane("copias", `<section class="card wide"><h2>${tipH("Copias anteriores", "Se crean al aplicar un cambio, en <code>panel/backups/identidad-*</code>. «Restaurar» vuelve a poner la anterior (guardando copia de la actual).")}</h2>
     ${bks.length ? `<div class="scroll"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Anterior</th><th>Cambiado a</th><th></th></tr></thead><tbody>
       ${bks.map(b => `<tr><td class="sub" style="white-space:nowrap">${b.fecha ? new Date(b.fecha * 1000).toLocaleString("es-ES") : esc(b.name)}</td>
         <td>${b.kind === "peer" ? "Peer ID + seed" : ".onion"}</td><td class="v">${esc(b.anterior || "—")}</td><td class="v">${esc(b.nuevo || "—")}</td>
         <td><button class="btn" data-act="restore" data-name="${esc(b.name)}">Restaurar</button></td></tr>`).join("")}
-      </tbody></table></div><p class="sub">Copias en <code>panel/backups/identidad-*</code>. «Restaurar» vuelve a poner la identidad anterior (guardando copia de la actual).</p>`
-    : '<p class="empty">Sin copias todavía: se crean al aplicar un cambio.</p>'}</section>`;
+      </tbody></table></div>`
+    : '<p class="empty">Sin copias todavía: se crean al aplicar un cambio.</p>'}</section>`);
 
   const keepFocus = document.activeElement && document.activeElement.dataset ? [document.activeElement.dataset.k, document.activeElement.dataset.f, document.activeElement.selectionStart] : null;
   const keepId = document.activeElement && document.activeElement.id && document.activeElement.id.startsWith("g-") ? [document.activeElement.id, document.activeElement.selectionStart] : null;
@@ -326,8 +439,28 @@ async function post(body) {
   const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status); return j;
 }
 
+// Globos de ayuda: en pantallas táctiles se abren y cierran tocando el nombre.
+function toggleTip(e) {
+  const kt = e.target.closest ? e.target.closest(".has-tip") : null;
+  document.querySelectorAll(".has-tip.open").forEach(x => { if (x !== kt) x.classList.remove("open"); });
+  if (!kt || e.target.closest(".tip")) return !!kt;
+  if (kt.classList.contains("open")) { kt.classList.remove("open"); kt.blur(); } else kt.classList.add("open");
+  return true;
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && e.target.classList && e.target.classList.contains("has-tip")) { e.target.classList.remove("open"); e.target.blur(); }
+});
+
 document.addEventListener("click", async (e) => {
-  const act = e.target.dataset.act;
+  if (toggleTip(e)) return;
+  const cp = e.target.closest && e.target.closest("[data-copy]");
+  if (cp) {
+    const text = cp.dataset.copy, done = () => { cp.classList.add("done"); cp.innerHTML = ico("check"); setTimeout(() => { cp.classList.remove("done"); cp.innerHTML = ico("copy"); }, 1500); };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, () => {});
+    else { const r = document.createRange(); r.selectNodeContents(cp.parentElement.querySelector(".idv")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); try { document.execCommand("copy"); done(); } catch (_) {} }
+    return;
+  }
+  const act = e.target.dataset && e.target.dataset.act;
   if (!act) return;
   const msg = $("#msg");
   try {
@@ -337,6 +470,7 @@ document.addEventListener("click", async (e) => {
       if (EST[k] && EST[k].tries / EST[k].rate > 86400 && !confirm(`Esto puede tardar ${fmtDur(EST[k].tries / EST[k].rate)} ${engineText()}. ¿Empezar igualmente?`)) return;
       await post({ action: "start", kind: k, text: f.text, pos: f.pos, icase: !!f.icase });
       JOB_EXPECTED = EST[k] ? EST[k].tries : null;
+      location.hash = "#mineria";
     } else if (act === "start_group") {
       const items = GORDER.filter(k => G.rows[k] && G.rows[k].on).map(k => ({ kind: k, text: G.rows[k].text, pos: G.rows[k].pos, icase: !!G.rows[k].icase }));
       if (!items.length) throw new Error("Marca al menos un tipo.");
@@ -345,6 +479,7 @@ document.addEventListener("click", async (e) => {
       if (tot > 86400 && !confirm(`El grupo puede tardar ${fmtDur(tot)} ${engineText()}. ¿Empezar igualmente?`)) return;
       await post({ action: "start_group", word: G.word, items });
       G = { word: "", rows: {} };
+      location.hash = "#mineria";
     } else if (act === "cancel_group") {
       if (!confirm("¿Cancelar el grupo? Lo ya encontrado se conserva.")) return;
       await post({ action: "cancel_group", id: e.target.dataset.id });
@@ -427,15 +562,38 @@ document.addEventListener("click", async (e) => {
       const r = await post({ action: "restore", name: e.target.dataset.name });
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
     }
-    // Las acciones de grupo están lejos del mensaje: el resultado se avisa también en una ventana.
-    if (act === "apply_group" || act === "delete_group") alert(msg.textContent);
     setTimeout(load, 800);
   } catch (err) {
     if (msg) msg.innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`;
-    if (!msg || /group/.test(act)) alert(err.message);
+    else alert(err.message);
     if (/group/.test(act)) setTimeout(load, 800);  // vuelve a activar el botón
   }
 });
+
+// Cambiar de pestaña no vuelve a pedir datos: se muestran unas y se ocultan otras.
+// Las claves reveladas («Ver claves») no se quedan en la página al salir de Carteras.
+function showTab(next) {
+  if (!next) return;
+  const prev = TAB;
+  TAB = next; LSset("id_tab", next);
+  if ("#" + next !== location.hash) history.replaceState(null, "", "#" + next);
+  if (prev !== next) {
+    const rv = $("#reveal"); if (rv && rv.innerHTML) { rv.innerHTML = ""; HOLD = false; setTimeout(load, 0); }
+    const m = $("#msg"); if (m) m.innerHTML = "";
+  }
+  document.querySelectorAll("[data-pane]").forEach(p => { p.hidden = p.dataset.pane !== next; });
+  document.querySelectorAll(".idtop .tabs a").forEach(a => {
+    const on = a.getAttribute("href") === "#" + next;
+    a.classList.toggle("on", on);
+    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  // Si ya se había bajado, la pestaña nueva empieza justo debajo de la tarjeta fija.
+  const y = $("#app").offsetTop;
+  if (window.scrollY > y) window.scrollTo(0, y);
+}
+window.addEventListener("hashchange", () => showTab(tabFrom(location.hash)));
+if (location.hash !== "#" + TAB) history.replaceState(null, "", "#" + TAB);
+LSset("id_tab", TAB);
 
 let JOB_EXPECTED = null, HOLD = false;
 async function load() {

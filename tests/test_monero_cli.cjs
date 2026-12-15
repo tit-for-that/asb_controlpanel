@@ -72,7 +72,9 @@ const idHtml = fs.readFileSync(path.join(__dirname, "../panel/identity.html"), "
 const cardSrc = idHtml.slice(idHtml.indexOf("function walletsCard(w)"));
 const card = cardSrc.slice(0, cardSrc.indexOf("\n}\n") + 3);
 const idCtx = vm.createContext({});
-vm.runInContext(idHtml.match(/const esc = .*\n/)[0] + "const mark = a => a;\n" + part + card + "this.walletsCard = walletsCard;", idCtx);
+// tipH: los globos de ayuda (la explicación de dónde se guardan las carteras va en el de «Monero»).
+vm.runInContext(idHtml.match(/const esc = .*\n/)[0] + "const mark = a => a;\n" + idHtml.slice(idHtml.indexOf("let TIPN = 0;"), idHtml.indexOf("// ---", idHtml.indexOf("const tipH = ")))
+  + part + card + "this.walletsCard = walletsCard;", idCtx);
 const xmrRow = (x, extra = {}) => idCtx.walletsCard({ xmr: [{ id: "AXMR", label: "AXMR", address: "4AXMR", mined: true, ...x }],
   btc: [], monero_cli: true, dir: "/w", ...extra });
 

@@ -127,6 +127,15 @@ En **Identidad** puedes buscar un texto en:
 - **Bitcoin** (`bc1q…`): para cobrar los swaps en una dirección tuya.
 - **Monero** (`4…`): la wallet del atomic_xmr.
 
+Arriba, fija al bajar, va la identidad actual: Peer ID, .onion, dirección XMR del atomic_xmr y dirección BTC de cobro, una por línea, recortadas por el medio (enteras al pasar el ratón) y con botón de copiar. Debajo, pestañas (con enlace propio, y el panel recuerda la última):
+- **Generar** (`#generar`): una palabra en las cuatro a la vez, o cada tipo suelto.
+- **Minería** (`#mineria`): el minado en curso y los grupos (aplicar, reintentar, cancelar).
+- **Guardadas** (`#guardadas`): los resultados, para aplicar o borrar.
+- **Carteras** (`#carteras`): las carteras Monero y Bitcoin minadas («Usar…», «Ver claves», «Corregir altura»).
+- **Copias** (`#copias`): las identidades anteriores, para restaurarlas.
+
+Las explicaciones largas salen al pasar el ratón (o tocar) por el nombre marcado con ⓘ, como en Configuración.
+
 Cada tipo tiene su alfabeto (por ejemplo, bech32 no tiene `o`, `i`, `b` ni `1`), así que el panel adapta la palabra y estima el tiempo antes de empezar. Cada resultado se vuelve a calcular en Python antes de guardarlo. Las claves se guardan solo en el equipo, con permisos 600; las de BTC/XMR van a la colección `~/wallets`.
 
 ## Configuración
