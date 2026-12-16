@@ -10,7 +10,7 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   apt-get install -y --no-install-recommends curl ca-certificates openssl iproute2 python3 python3-tomlkit python3-cryptography supervisor xz-utils procps gpg </dev/null
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  base="https://github.com/$repo/releases/download/v1.0.67"
+  base="https://github.com/$repo/releases/download/v1.0.68"
   if [ "$#" -eq 1 ]; then
     cp "$1" "$tmp/atomic-market-amd64.tar.gz"
     cp "$1.sha256" "$tmp/atomic-market-amd64.tar.gz.sha256"
@@ -38,7 +38,7 @@ else
 3f7aced0f2bf349cb1b1f894251b41424af844ccf50441f5e9b4b96b92457fd2  panel/service.py
 bd81052f8e62c0fb1e66fa75e2c3c90b566c4a2e339756a67458e90702c6e3c0  panel/config.html
 f630e4175e727b46c3c2210ccae8c9e75fee8553bb1370d28ccb31dd9b9413fb  panel/conexiones.py
-0af63e0c09c345e244d2737d4a732d50e40e66055a9b79e32784eb4607814dfd  panel/panel.py
+dbdc9564c1f5fd2db582b7d3cc554a7c32ffd63fd439abe7c0b6c18f730f5fd3  panel/panel.py
 550832720ddb1a5110bc979715a6684df0ed87e2dac336bb8bef0ac8167b80b1  panel/precios.py
 9ce1c747d5dabf0cefefa593894b6100f92587958fc949a98ca779eff4abb70d  panel/mercado.html
 03958f83657c1e8f07875f43890f7abc1dbc84a7a21ca236c5e65bc35b50adc1  scripts/instalar-asb.sh
@@ -47,7 +47,7 @@ d3d2ddfcee307dbfb349eafdce026d6656b3ce37ea9feced98c27b2da8eaf98a  panel/nav.js
 9c239cf24151018c8755a10e1bc41436c45d79bcc2da91cc290327c9b25153f5  panel/conexiones.html
 1aa43b184d029f1e72b840a16a34bb996675f9c807e62d7803b841e12ff19865  panel/logs.html
 d7ca9af67de309d28bf32b01d8b4eb1c69db3b01eb920705da5591a0d02e0df7  panel/index.html
-f041560fc8176feedf0a7b69d7b961aa0f0d2eb919276aa509df25e82fe531e0  deploy/VERSION
+f29a2c2457f8795f115142f6fc254e2541c8c64925b634d36cf401be0775c7a1  deploy/VERSION
 4ff071464cf7b87b6ce81c54eba0a75abba5744e8bd6d6432e1c69d672484139  deploy/update.py
 1b184f475e3b9fef812bee899571cc9197bf693c30105d8000462abddc7c5b34  deploy/atomic-market-update.path
 5fbc06fde9ea85020508b76a1a384924bee7bb97401da6001f76448cd3254cf0  deploy/atomic-market-update.service
@@ -75,7 +75,7 @@ b4f85f9d489c64e647e11ada67893000640c963c4b9d61bdf84befa7e6721cc5  panel/restorat
 dc29f9789bf6d5bb23ae7cb871b74413c3dcc0edb8e41d694ca886197ca49c6f  panel/status_cache.py
 a286a6292cc620924f1419c602538cf60eb1206ed79e7c3aae872f854267523b  panel/withdrawals.py
 522234c534477d733491f712beb629c1ddfeec70d68441d73b3fdc4dacc160a0  panel/avisos.html
-361ad722402ada8b2da8a22853d0b4807dc6660b8eaaa0bfbd448285318d4026  panel/identity.html
+073830270f27c82a9cfe08bd1fb56ab56c27b062f5fd1606f0a4787f4dc90494  panel/identity.html
 51ce9bfc354cbe87f0dad951758cae82652d4f4b4890d306e360952ac6b2eb1d  panel/login.html
 8551abf252f2b1afaba12d591c6c35829bf778598a43d31ecfe0bfe5598bd83e  panel/node.html
 726370e86ed673b6bb5bda151c46b035f5d6a8766488857ca368d4e9f900f477  panel/swaps.html
@@ -88,7 +88,7 @@ a286a6292cc620924f1419c602538cf60eb1206ed79e7c3aae872f854267523b  panel/withdraw
 bec10b69e69f8200c45775beb3f47b60cc330a12e0585b7da8219a786b7ba312  panel/xmr_retiro.py
 dbaa2247d2d6dd11a3dd282baefd8bc8e34c49a4a33117ceac9791d534757f95  panel/pasos.py
 a1d6c61ce3ae129d25519298647c1c11ff9e612eaeb065dbfd5b32b2de449fee  panel/timeline.js
-17ff0a1f8799c6e7075609eaef3b4feefcbb9985db00bfe8c17218e404c46884  panel/rotacion.py
+f98a498da5bed635dda9d991ea8f4867f30ef137afd2dea63948a1fae7a46260  panel/rotacion.py
 035808f1724cd387a788265cf3c082271a0de2b79f602d2d81ccd1731eb9fa82  panel/autoprueba.py
 67f0d98b314b01476cea2937091222d1dca4bc5b4b7a37a06845a29c8f2853a8  panel/tor_panel.py
 fded2dbc2c8442ab7a1402a52e992ed077dc1eabfb92407a4f5088cccc4f7cff  deploy/tor-start
@@ -99,7 +99,7 @@ fded2dbc2c8442ab7a1402a52e992ed077dc1eabfb92407a4f5088cccc4f7cff  deploy/tor-sta
   if ! (cd "$target" && printf '%s\n' "$setup_hashes" | sha256sum --check --status); then
     mkdir "$tmp/deploy" "$tmp/panel" "$tmp/scripts" "$tmp/bin"
     for file in $files; do
-      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.67/$file" -o "$tmp/$file"
+      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.68/$file" -o "$tmp/$file"
     done
     (cd "$tmp" && printf '%s\n' "$setup_hashes" | sha256sum --check --status)
     for file in $files; do
@@ -120,7 +120,7 @@ fded2dbc2c8442ab7a1402a52e992ed077dc1eabfb92407a4f5088cccc4f7cff  deploy/tor-sta
   done
   asb_hash='826c2f79aebef0bcac40ef6bbf2696f982480cdbd968a12c0d29fbd6305d8318  atomic_xmr'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
-    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.67/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
+    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.68/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
     xz -dc "$tmp/atomic_xmr.xz" > "$tmp/atomic_xmr"
     (cd "$tmp" && printf '%s\n' "$asb_hash" | sha256sum --check --status)
     install -m 755 "$tmp/atomic_xmr" "$target/bin/atomic_xmr.new"
