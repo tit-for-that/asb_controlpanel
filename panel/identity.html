@@ -435,9 +435,10 @@ function rotStatus(r) {
   else if (st.rotate || st.done) next = "Ahora";
   else {
     const hard = (st.reasons || []).filter(x => !["recent", "timer", "fail"].includes(x.code));
-    next = hard.length ? `cuando no haya swaps durante ${mins} min (ahora no se puede: ${esc(hard.map(x => x.text).join(" · "))})`
-      : st.next_at ? `${st.next_at <= now ? "en la próxima comprobación" : fmtWhen(st.next_at)}, si no hay swaps durante ${mins} min`
-      : `cuando no haya swaps durante ${mins} min`;
+    const idle = `${mins} min sin swaps desde que terminó el último`;
+    next = hard.length ? `tras ${idle} (ahora no se puede: ${esc(hard.map(x => x.text).join(" · "))})`
+      : st.next_at ? `${st.next_at <= now ? "en la próxima comprobación" : fmtWhen(st.next_at)}, si siguen ${idle}`
+      : `tras ${idle}`;
     if ((st.reasons || []).length) why = `<dt>Esperando</dt><dd><ul>${st.reasons.map(x => `<li>${esc(x.text)}</li>`).join("")}</ul></dd>`;
   }
   const tgt = r.enabled && st && st.target ? `<dt>Siguiente Peer ID</dt><dd>${midCut(st.target)}</dd>` : "";
@@ -449,8 +450,8 @@ function rotationCards(d) {
   if (!r) return `<section class="card wide"><p class="empty" style="margin:0">Sin datos de la rotación.</p></section>`;
   const f = rotDraft(r), err = rotMinutesError(f.minutes, r), n = f.pool.size;
   const help = "El panel cambia solo el Peer ID del atomic_xmr al siguiente marcado de la lista (en orden, volviendo al principio), "
-    + "cuando no hay ningún swap sin terminar (tampoco esperando cancelación, reembolso o el depósito anti-spam), no ha empezado ninguno "
-    + "en ese tiempo y el Peer ID actual lleva al menos ese tiempo.<br><br>Es lo mismo que «Aplicar» a mano: copia de lo anterior en "
+    + "cuando no hay ningún swap sin terminar (tampoco esperando cancelación, reembolso o el depósito anti-spam), ha pasado ese tiempo "
+    + "desde que terminó el último (y desde que empezó, si es más reciente) y el Peer ID actual lleva al menos ese tiempo.<br><br>Es lo mismo que «Aplicar» a mano: copia de lo anterior en "
     + "<code>backups/</code> y reinicio del atomic_xmr (unos 10 s). La .onion, la wallet Monero y el destino BTC no cambian. "
     + "No rota si detuviste el atomic_xmr a mano ni si el cambio de Peer ID está bloqueado (p. ej. wallet BTC interna con saldo).";
   const rows = (r.items || []).map(i => {
@@ -678,7 +679,7 @@ document.addEventListener("click", async (e) => {
     } else if (act === "rot_save") {
       const items = (D.rotation && D.rotation.items) || [], pool = items.map(i => i.peer).filter(p => ROT.pool.has(p));
       if (ROT.enabled && pool.length < 2) throw new Error("Marca al menos dos Peer ID para poder rotar entre ellos.");
-      if (ROT.enabled && !confirm(`¿Activar la rotación automática del Peer ID?\n\nCada ${ROT.minutes} min sin swaps, el panel cambiará el Peer ID al siguiente de los ${pool.length} marcados y reiniciará el atomic_xmr (unos 10 s). Guarda copia de cada cambio y te avisa por SimpleX.`)) return;
+      if (ROT.enabled && !confirm(`¿Activar la rotación automática del Peer ID?\n\nTras ${ROT.minutes} min sin swaps desde que terminó el último, el panel cambiará el Peer ID al siguiente de los ${pool.length} marcados y reiniciará el atomic_xmr (unos 10 s). Guarda copia de cada cambio y te avisa por SimpleX.`)) return;
       const r = await post({ action: "rotation_save", enabled: ROT.enabled, minutes: ROT.minutes, pool });
       ROT = null;
       msg.innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;

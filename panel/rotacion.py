@@ -117,9 +117,10 @@ def decide(cfg, now, order, current, since, swaps, held=False, busy=False):
     """¿Toca rotar ahora? → {"rotate", "to", "reasons": [{"code", "text"}], "next_at"}.
 
     cfg: los ajustes (enabled, minutes, pool, fail). order: Peer ID disponibles (con clave) en el orden de la lista.
-    swaps: {"unfinished": n, "last_start": epoch|None, "error": str|None}: los swaps sin terminar (cualquier estado que
-    no sea final, también los que esperan cancelación, reembolso, castigo o el depósito anti-spam) y el último que
-    empezó. held: atomic_xmr detenido a mano. busy: otro cambio de identidad en marcha.
+    swaps: {"unfinished": n, "last_start": epoch|None, "last_end": epoch|None, "error": str|None}: los swaps sin
+    terminar (cualquier estado que no sea final, también los que esperan cancelación, reembolso, castigo o el depósito
+    anti-spam), cuándo empezó el último y cuándo terminó el último (entró en su estado final; los intentos que no
+    pasaron del inicio, su último estado). Cuentan los N minutos desde lo más tarde de los dos. held: atomic_xmr detenido a mano. busy: otro cambio de identidad en marcha.
     Las condiciones del Peer ID (wallet BTC interna vacía…) las mira panel.py justo antes de aplicar."""
     n = cfg["minutes"] * 60
     reasons, waits = [], []
@@ -144,8 +145,11 @@ def decide(cfg, now, order, current, since, swaps, held=False, busy=False):
     if swaps.get("unfinished"):
         k = swaps["unfinished"]
         r("swap", f"{k} swap en curso" if k == 1 else f"{k} swaps en curso")
-    ls = swaps.get("last_start")
-    if ls and now - ls < n:
+    ls, le = swaps.get("last_start"), swaps.get("last_end")
+    if le and now - le < n and le >= (ls or 0):
+        r("recent", f"swap reciente (terminó hace {int(max(0, now - le) // 60)} min)")
+        waits.append(le + n)
+    elif ls and now - ls < n:
         r("recent", f"swap reciente (empezó hace {int((now - ls) // 60)} min)")
         waits.append(ls + n)
     if current and since and now - since < n:

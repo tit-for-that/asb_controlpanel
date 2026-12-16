@@ -4003,7 +4003,7 @@ def restore_identity(name):
 
 # ----------------------------------------------------- rotación del Peer ID ---
 # Identidad → Rotación: el panel cambia solo el Peer ID cada N minutos entre los marcados, cuando no hay swaps
-# sin terminar ni ha empezado ninguno en esos N minutos. Mismo camino que «Aplicar» a mano (apply_identity).
+# sin terminar ni ha empezado ni terminado ninguno en esos N minutos. Mismo camino que «Aplicar» a mano (apply_identity).
 import rotacion as RO  # noqa: E402
 
 ROTATION = RO.Store(HERE / "rotacion.json")
@@ -4045,12 +4045,14 @@ def peer_applied_at(peer):
 
 
 def rotation_swaps():
-    """{"unfinished", "last_start", "error"} para decidir la rotación. Sin terminar = cualquier estado no final
-    (también esperando cancelación, reembolso, castigo o el depósito anti-spam): lo que dice el RPC del atomic_xmr
+    """{"unfinished", "last_start", "last_end", "error"} para decidir la rotación. Sin terminar = cualquier estado no
+    final (también esperando cancelación, reembolso, castigo o el depósito anti-spam): lo que dice el RPC del atomic_xmr
     (completed=false) y su base de datos. Último inicio: de cualquier swap de su base de datos, también los intentos
-    que no llegaron a bloquear BTC. Si algo no se puede leer, error (y no se rota)."""
+    que no llegaron a bloquear BTC. Último final: cuándo entró en su último estado (el final) el que terminó más tarde
+    de los que no están sin terminar; los intentos que no pasaron del inicio cuentan por su último estado.
+    Si algo no se puede leer, error (y no se rota)."""
     import sqlite3
-    out = {"unfinished": 0, "last_start": None, "error": None}
+    out = {"unfinished": 0, "last_start": None, "last_end": None, "error": None}
     ids = set()
     try:
         ids |= {str(s.get("swap_id")) for s in active_swaps()}
@@ -4061,13 +4063,16 @@ def rotation_swaps():
         ids |= {str(s["swap_id"]) for s in db_swaps if not s.get("completed")}
         c = sqlite3.connect(f"file:{swap_db()}?mode=ro", uri=True, timeout=3)
         try:
-            first = {}
+            first, last = {}, {}
             for sid, at in c.execute("select swap_id, entered_at from swap_states order by id"):
                 first.setdefault(sid, at)   # el primer estado de cada swap: cuándo empezó
+                last[str(sid)] = at         # el último: cuándo terminó (si ya no está sin terminar)
         finally:
             c.close()
         starts = [t for t in map(PASOS.epoch, first.values()) if t]
         out["last_start"] = int(max(starts)) if starts else None
+        ends = [t for t in (PASOS.epoch(at) for sid, at in last.items() if sid not in ids) if t]
+        out["last_end"] = int(max(ends)) if ends else None
     except Exception as e:  # noqa: BLE001
         out["error"] = out["error"] or f"no se pudo leer la base de datos del atomic_xmr ({scrub(str(e))[:120]})"
     out["unfinished"] = len(ids)

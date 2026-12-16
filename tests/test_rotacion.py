@@ -73,6 +73,21 @@ class Decide(unittest.TestCase):
         self.assertEqual(d["next_at"], NOW - 10 * 60 + N * 60)
         self.assertTrue(RO.decide(cfg(), NOW + 20 * 60, P, P[0], 1, sw)["rotate"])
 
+    def test_timer_counts_from_when_the_last_swap_finished(self):
+        t0 = NOW   # 10:00 empieza, 10:50 termina; N = 30
+        sw = dict(quiet(), last_start=t0, last_end=t0 + 50 * 60)
+        d = RO.decide(cfg(), t0 + 51 * 60, P, P[0], 1, sw)
+        self.assertFalse(d["rotate"])
+        self.assertEqual(d["reasons"], [{"code": "recent", "text": "swap reciente (terminó hace 1 min)"}])
+        self.assertEqual(d["next_at"], t0 + 80 * 60)
+        self.assertFalse(RO.decide(cfg(), t0 + 79 * 60, P, P[0], 1, sw)["rotate"])
+        self.assertTrue(RO.decide(cfg(), t0 + 80 * 60, P, P[0], 1, sw)["rotate"])   # 11:20
+        # uno que empezó después de que terminara el último (aún en el inicio) también cuenta
+        sw = dict(quiet(), last_start=t0 + 70 * 60, last_end=t0 + 50 * 60)
+        d = RO.decide(cfg(), t0 + 81 * 60, P, P[0], 1, sw)
+        self.assertEqual(d["reasons"], [{"code": "recent", "text": "swap reciente (empezó hace 11 min)"}])
+        self.assertEqual(d["next_at"], t0 + 100 * 60)
+
     def test_unfinished_swap_blocks_whatever_the_time(self):
         d = RO.decide(cfg(), NOW, P, P[0], 1, dict(quiet(), unfinished=1))
         self.assertFalse(d["rotate"])
@@ -176,6 +191,8 @@ class Swaps(unittest.TestCase):
         self.assertEqual(r["unfinished"], 3)
         self.assertIsNone(r["error"])
         self.assertEqual(r["last_start"], calendar.timegm((2026, 12, 3, 10, 0, 0)))   # el que empezó más tarde
+        # el que terminó más tarde, sin contar los que siguen sin terminar (refund 13:00)
+        self.assertEqual(r["last_end"], calendar.timegm((2026, 12, 3, 9, 40, 0)))
 
     def test_rpc_and_db_are_merged_and_errors_stop_it(self):
         r = self.run_with({"done": [("2026-12-03 9:05:03 +00:00:00", SEEN), ("2026-12-03 9:40:00 +00:00:00", {"Alice": {"Done": "BtcRedeemed"}})]},
@@ -191,6 +208,11 @@ class Swaps(unittest.TestCase):
         r = self.run_with({"try": [("2026-12-04 08:00:00 +00:00:00", {"Alice": {"Started": {}}})]})
         self.assertEqual(r["unfinished"], 0)
         self.assertEqual(r["last_start"], calendar.timegm((2026, 12, 4, 8, 0, 0)))
+
+    def test_last_end_of_an_attempt_is_its_last_state(self):
+        r = self.run_with({"try2": [("2026-12-05 08:00:00 +00:00:00", {"Alice": {"Started": {}}}),
+                                    ("2026-12-05 08:03:00 +00:00:00", {"Alice": {"SafelyAborted": None}})]})
+        self.assertEqual(r["last_end"], calendar.timegm((2026, 12, 5, 8, 3, 0)))   # su último estado
 
 
 class Tick(unittest.TestCase):

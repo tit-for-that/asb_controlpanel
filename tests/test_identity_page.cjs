@@ -158,16 +158,16 @@ test("Rotación: the draft survives the 15 s reloads until it is saved or discar
 
 test("Rotación state: last rotation, next earliest one and why it is waiting", () => {
   const now = Math.floor(Date.now() / 1000);
-  const st = { rotate: false, target: P1, next_at: now + 600, reasons: [{ code: "recent", text: "swap reciente (empezó hace 20 min)" }] };
+  const st = { rotate: false, target: P1, next_at: now + 600, reasons: [{ code: "recent", text: "swap reciente (terminó hace 20 min)" }] };
   const { run } = rotBoot({ ...ROTD, enabled: true, last: { t: now - 3600, from: P1, to: P2 }, status: st, checked: now });
   const h = run("rotStatus(D.rotation)");
   assert.match(h, new RegExp(`…${P1.slice(-6)} → …${P2.slice(-6)}`));
-  assert.match(h, /si no hay swaps durante 30 min/);
-  assert.match(h, /<dt>Esperando<\/dt><dd><ul><li>swap reciente \(empezó hace 20 min\)<\/li>/);
+  assert.match(h, /si siguen 30 min sin swaps desde que terminó el último/);
+  assert.match(h, /<dt>Esperando<\/dt><dd><ul><li>swap reciente \(terminó hace 20 min\)<\/li>/);
   assert.match(h, /<dt>Siguiente Peer ID<\/dt>/);
   run(`D.rotation.status = ${JSON.stringify({ rotate: false, next_at: null, reasons: [{ code: "swap", text: "1 swap en curso" }, { code: "held", text: "atomic_xmr detenido a mano" }] })}`);
   const h2 = run("rotStatus(D.rotation)");
-  assert.match(h2, /cuando no haya swaps durante 30 min \(ahora no se puede: 1 swap en curso · atomic_xmr detenido a mano\)/);
+  assert.match(h2, /tras 30 min sin swaps desde que terminó el último \(ahora no se puede: 1 swap en curso · atomic_xmr detenido a mano\)/);
   const t = run("tabsNav(D)");
   assert.match(t, /Rotación<span class="tdot on"/);
 });
