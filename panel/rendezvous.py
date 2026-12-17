@@ -26,6 +26,7 @@ import threading
 import time
 from pathlib import Path
 
+import avisos_textos as AT
 import precios as PR
 
 FILE_NAME = "rendezvous-desactivados.json"
@@ -241,7 +242,7 @@ class Rendezvous:
         self._save()
         if notify:
             try:
-                self.notify(f"🟢 El rendezvous {name} vuelve a responder; puedes activarlo en Estado → Rendezvous")
+                self.notify(AT.render("rendezvous_back", nombre=name))
             except Exception as e:  # noqa: BLE001
                 print("rendezvous: no se pudo avisar:", e, flush=True)
         return self.checks[peer]

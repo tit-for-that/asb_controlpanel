@@ -17,6 +17,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs
 
+import avisos_textos as AT
+
+
 DEFAULTS = {
     "enabled": False,
     "name": "",
@@ -270,7 +273,7 @@ class Inbox:
             fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             with os.fdopen(fd, "a") as f:
                 f.write(json.dumps({"t": int(now), "message": msg, "contact": contact}) + "\n")
-        self.notify("📩 Mensaje desde la web de tu .onion:\n\n" + msg + (f"\n\nContacto: {contact}" if contact else ""))
+        self.notify(AT.render("web_mensaje", mensaje=msg, contacto=f"\n\nContacto: {contact}" if contact else ""))
         return True, "sent"
 
     def recent(self, n=10):

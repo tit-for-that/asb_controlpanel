@@ -115,7 +115,9 @@ Con el bot instalado (`scripts/instalar-simplex-bot.sh`, o desde el instalador):
    - El nodo Monero caído o desincronizado.
    - El atomic_xmr más de 15 minutos sin poder dar precio (los clientes no lo ven), con el motivo: nodo Monero o fuentes de precio.
    - Saldo XMR bajo, disco casi lleno y fallos de la GPU.
-4. Puedes escribir al bot `/estado`, `/saldo` (incluye la dirección de cobro BTC externa, si la usas), `/swaps` (los 5 últimos con su estado y las cantidades de BTC y XMR) o `/ayuda`. Son órdenes de solo lectura: nunca mueven fondos ni muestran claves.
+4. Puedes escribir al bot `/estado`, `/saldo` (cada cartera de **Wallets → Carteras** con saldo, en uso o no: las BTC minadas o guardadas, la dirección de cobro externa, el monedero de atomic_btc y las Monero; la wallet XMR del atomic_xmr siempre, la BTC interna solo si no está a 0; con su etiqueta, la dirección acortada, lo pendiente o bloqueado y los totales), `/swaps` (los 5 últimos con su estado y las cantidades de BTC y XMR) o `/ayuda`. Son órdenes de solo lectura: nunca mueven fondos ni muestran claves.
+
+5. En **Avisos → Configuración** (`#configuracion`) puedes cambiar el texto de cada aviso, agrupados (Swaps, estados de los swaps, Comprar XMR, atomic_xmr, Red y Tor, Carteras y retiradas, Sistema). Cada uno muestra sus `{marcadores}` (se insertan con un clic; los obligatorios van resaltados), una vista previa con datos de ejemplo, «Restaurar» (vuelve al de fábrica) y «Enviar prueba» (lo manda al móvil con los datos de ejemplo, aunque no esté guardado). Al guardar se comprueba que no haya marcadores desconocidos ni falten los obligatorios, que no pase de 1000 caracteres y que no lleve HTML. Solo se guardan los textos cambiados, en `panel/avisos-textos.json` (entra en los backups); si uno fallara al enviarse, sale el de fábrica y se anota en el registro. Los estados de los swaps cambian en los avisos y en `/swaps`; la línea de tiempo de la página **Swaps** sigue con los de fábrica.
 
 La API del bot (`simplex-chat`) escucha solo en `127.0.0.1:5225`. El binario se descarga de las releases oficiales y se verifica su SHA-256.
 

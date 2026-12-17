@@ -2439,9 +2439,8 @@ def config_raw_save(text, base_sha):
             f.write(json.dumps({"fecha": stamp, "editor": "config.toml a mano", "cambios": shown},
                                ensure_ascii=False, default=str) + "\n")
     keys = list(shown)
-    _notify("📝 config.toml editado a mano desde el panel" +
-            (": " + ", ".join(keys[:8]) + (f" y {len(keys) - 8} más" if len(keys) > 8 else "") if keys else " (solo comentarios o formato)") +
-            ". Se aplica al reiniciar el atomic_xmr.")
+    _notify(AT.render("config_toml", claves=(": " + ", ".join(keys[:8]) + (f" y {len(keys) - 8} más" if len(keys) > 8 else "")
+                                              if keys else " (solo comentarios o formato)")))
     try:
         STATUS.invalidate()
     except Exception:  # noqa: BLE001
@@ -4129,7 +4128,7 @@ def rotate_peer(old, new, cfg, now):
                              "minutos": cfg["minutes"]}) + "\n")
     tags = {v: (r.get("text") or "") for v, r in peer_order()}
     lbl = lambda p: RO.tail(p) + (f" ({tags[p]})" if tags.get(p) else "")  # noqa: E731
-    AVISOS.notify("peer_rotation", f"🔄 Peer ID rotado: {lbl(old)} → {lbl(new)}")
+    AVISOS.notify("peer_rotation", AT.render("peer_rotation", antes=lbl(old), despues=lbl(new)))
     STATUS.invalidate()
     return True
 
@@ -5280,6 +5279,9 @@ def request_update(tag):
 
 # ---------------------------------------------------------------- avisos ---
 import avisos as AV  # noqa: E402
+import avisos_textos as AT  # noqa: E402
+
+AT.configure(HERE)   # Configuración → Avisos → Configuración: textos propios en avisos-textos.json
 
 AVISOS_PORT = int(os.environ.get("SIMPLEX_PORT", "5225"))
 AVISOS_SERVICE = os.environ.get("SIMPLEX_SERVICE", "simplex-bot")
@@ -5330,11 +5332,46 @@ def btc_redeem_balance():
     return {"address": addr, "confirmed": b.get("confirmed"), "unconfirmed": b.get("unconfirmed"), "error": b.get("error")}
 
 
+def saldo_wallets():
+    """/saldo del bot: las carteras de Wallets → Carteras (en uso o no), la dirección de cobro externa y el monedero de
+    atomic_btc (Comprar XMR). Solo etiqueta, dirección, saldo y desglose: nunca claves ni seeds. El bot puede esperar
+    unos segundos, así que los saldos BTC de más de 1 minuto se piden ahora a Electrum."""
+    rpc = {}
+    if PASSWORD_FILE.exists():
+        pw = PASSWORD_FILE.read_text().strip()
+        rpc = {m: rpc_call(m, pw) for m in ("monero_address", "monero_balance", "bitcoin_balance", "get_external_bitcoin_redeem_address")}
+    ext = btc_redeem_cached(rpc.get("get_external_bitcoin_redeem_address"))
+    addrs = [m["address"] for m in mined_btc() if m.get("address")] + ([ext["address"]] if ext else [])
+    stale = [a for a in addrs if time.time() - _btcbal.get(a, {}).get("at", 0) > 60]
+    if stale:
+        _btc_balances_refresh(stale)
+    rows = all_wallets(rpc)
+    if ext and not any(r.get("address") == ext["address"] for r in rows):
+        b = _btcbal.get(ext["address"]) or {}
+        conf, unc = b.get("confirmed"), b.get("unconfirmed")
+        rows.append({"key": "btc:cobro", "kind": "btc", "label": "Dirección de cobro externa", "address": ext["address"],
+                     "balance": conf + (unc or 0) if isinstance(conf, int) else None, "available": conf, "pending": unc,
+                     "error": b.get("error"), "tags": ["cobro"]})
+    try:
+        c = COMPRA.wallet_balance()
+    except Exception:  # noqa: BLE001
+        c = None
+    if c and (isinstance(c.get("total"), int) or isinstance(c.get("spendable"), int)):
+        tot = c["total"] if isinstance(c.get("total"), int) else c["spendable"]
+        sp = c["spendable"] if isinstance(c.get("spendable"), int) else None
+        rows.append({"key": "btc:atomic_btc", "kind": "btc", "label": "Monedero de atomic_btc (Comprar XMR)", "address": c.get("address"),
+                     "balance": tot, "available": sp, "locked": tot - sp if sp is not None and tot > sp else None, "at": c.get("at"),
+                     "tags": []})
+    keep = ("key", "kind", "label", "address", "balance", "available", "pending", "locked", "error", "tags", "syncing")
+    return [{k: r.get(k) for k in keep} for r in rows]
+
+
 AVISOS = AV.Avisos(HERE, {
     "service": service_status,
     "swaps": swaps_data,
     "balances": lambda: {"xmr": _rpc_num("monero_balance"), "btc": _rpc_num("bitcoin_balance")},
     "btc_redeem": btc_redeem_balance,
+    "wallets": saldo_wallets,
     "node": lambda: _node_hist["primary"][-1] if _node_hist["primary"] else None,
     "quote": latest_log_quote,
     "quote_health": quote_health,
@@ -5527,6 +5564,8 @@ def avisos_data():
     st["service_active"] = SVC.is_active(AVISOS_SERVICE)
     st["host"] = socket.gethostname()
     st["simplex"] = simplex_setup()
+    st["texts"] = AT.TEXTOS.catalog()
+    st["texts_max"] = AT.MAX_LEN
     if st["pending"]:
         st["pending"]["qr"] = qr_svg(st["pending"]["link"]).decode()
     return st
@@ -5547,6 +5586,14 @@ def avisos_action(data):
             r = AVISOS.rename(data.get("name"))
             _log_change({"bot_simplex_nombre": r["name"]})
             return r
+        if a == "texts_save":   # Configuración → Avisos → Configuración: {clave: texto, o null para el de fábrica}
+            changes = data.get("changes") or {}
+            AT.TEXTOS.save(changes)
+            _log_change({"avisos_textos": {k: ("de fábrica" if v is None else "propio") for k, v in changes.items()}})
+            return {"ok": True, "texts": AT.TEXTOS.catalog()}
+        if a == "texts_test":
+            text = data.get("text")
+            return AVISOS.test_text(str(data.get("key") or ""), None if text is None else str(text))
     except (RuntimeError, ValueError, AV.WSError) as e:
         raise EditError(str(e))
     raise EditError("Acción no válida")
@@ -5662,7 +5709,7 @@ def change_panel_password(current, new, new2):
     AJ.write_secret(PANEL_PASSWORD_FILE, new)
     _sessions.clear()  # cierra todas las sesiones abiertas (también en otros navegadores)
     _log_change({"panel": "contraseña del panel cambiada"})
-    _notify("🔑 Se ha cambiado la contraseña para entrar al panel.")
+    _notify(AT.render("panel_password"))
     return {"ok": True, "message": "Contraseña cambiada. Se han cerrado todas las sesiones: vuelve a entrar con la nueva."}
 
 
@@ -5713,7 +5760,7 @@ def _rot_verify(old_pid, pw, old_pw, auth, old_auth, secs=900):
         r = rpc_call("peer_id", pw)
         if "result" in r:
             _rot.update(state="ok", msg="El atomic_xmr ya usa la contraseña nueva", at=int(time.time()))
-            _notify("🔑 Se ha regenerado la contraseña interna del RPC del atomic_xmr desde el panel.")
+            _notify(AT.render("rpc_password"))
             return
         if "401" in r.get("error", "") and "result" in rpc_call("peer_id", old_pw):
             # el ASB sigue con la anterior: se deja todo como estaba
@@ -5787,7 +5834,7 @@ def ajustes_action(data):
             relaxed = any((k.startswith("withdraw") and v) or (k == "login" and not v) for k, v in diff.items())
             if "xmr_sync" in diff:
                 XP.sync_now()
-            _notify(("⚠️ " if relaxed else "") + "Ajustes del panel cambiados: " + txt)
+            _notify(AT.render("ajustes_relajados" if relaxed else "ajustes", cambios=txt))
         return {"ok": True, **ajustes_data()}
     if a == "panel_password":
         return change_panel_password(str(data.get("current") or ""), str(data.get("new") or ""), str(data.get("new2") or ""))
@@ -5871,7 +5918,7 @@ def make_backup():
         DATOS.checkpoint()   # que datos.sqlite tenga todo (sin depender del -wal)
         man = BK.create(tmp / name, meta, _service_texts(), **backup_sources())
         _log_change({"backup": name, "archivos": len(man["files"]), "bytes": man["total_bytes"]})
-        _notify(f"🗄️ Se ha descargado un backup completo del atomic_xmr desde el panel ({name}). Contiene las claves de las wallets.")
+        _notify(AT.render("backup", archivo=name))
         return tmp / name, name, man
     finally:
         _backup_lock.release()
@@ -6220,7 +6267,7 @@ def web_set(changes):
     if diff:
         _log_change({"web_publica": {k: (v if isinstance(v, bool) else f"{len(v)} caracteres") for k, v in diff.items()}})
         if "enabled" in diff:
-            _notify(f"🌐 Web pública de la .onion {'activada' if after['enabled'] else 'desactivada'}")
+            _notify(AT.render("web_publica", activada="activada" if after["enabled"] else "desactivada"))
     with _wp_lock:
         _wp_cache["t"] = 0
     return {"ok": True, **ajustes_data()}
@@ -6451,8 +6498,7 @@ def tls_renew(names, new_ca):
     if ca_changed:
         entry["autoridad"] = f"nueva ({fp})"
     _log_change(entry)
-    _notify(("⚠️ Autoridad del panel NUEVA: hay que instalarla otra vez en tus equipos. " if ca_changed and had_ca else "") +
-            "🔐 Certificado HTTPS del panel renovado para " + ", ".join(ips + hosts))
+    _notify(AT.render("tls_nueva_ca" if ca_changed and had_ca else "tls", nombres=", ".join(ips + hosts)))
     return {"ok": True, "urls": [f"https://{h}:{TLS_PORT}/" for h in ips + hosts], "new_ca": ca_changed,
             "ca_fingerprint": fp, "reloaded": TLS_CTX is not None, **ajustes_data()}
 
@@ -6675,7 +6721,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         try:
             _log_change(dict(note, ip=ip))
             what = "las carteras Monero" if note["exportar_wallets"] == "xmr" else "el wallet.dat de Bitcoin Core"
-            _notify(f"🔐 Se han descargado {what} desde el panel ({name}). Dan control total sobre los fondos.")
+            _notify(AT.render("claves_descargadas", que=what, archivo=name))
             self.send_response(200)
             for k, v in (("Content-Type", "application/zip"), ("Content-Length", str(f.stat().st_size)),
                          ("Content-Disposition", f'attachment; filename="{name}"'),

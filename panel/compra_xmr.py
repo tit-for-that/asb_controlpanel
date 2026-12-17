@@ -39,6 +39,7 @@ import time
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+import avisos_textos as AT
 import pasos
 
 BIN_ENV = "ASB_PANEL_SWAP_BIN"
@@ -519,6 +520,12 @@ class Compra:
             self.st["net"] = net
             self._save()
 
+    def wallet_balance(self):
+        """Último saldo leído del monedero BTC de atomic_btc (para /saldo del bot): sin pedir nada a la herramienta."""
+        with self.lock:
+            return {"spendable": self.st["balance_sat"], "total": self.st.get("balance_total"), "at": self.st["balance_at"],
+                    "address": self.st["deposit"]}
+
     def state(self, view=False):
         """view=True: lo pide la página. Mantiene viva la búsqueda de makers y crea la primera dirección si no hay."""
         if view:
@@ -768,20 +775,16 @@ class Compra:
             if k in LONG and not res["stopped"]:
                 s = next((x for x in self.swaps(50) if x["swap_id"] == swap_id), None) if swap_id else None
                 if s and s["done"]:
-                    self.notify(f"Compra de XMR: el swap {swap_id[:8]} terminó ({s['state']}).")
+                    self.notify(AT.render("compra_fin", swap=swap_id[:8], estado=s["state"]))
                 elif code != 0 and in_db and self.st["retries"].get(swap_id, [0])[0] in (1, 4):
-                    self.notify(f"Compra de XMR: la orden «{res['title']}» se cortó ({err or 'sin mensaje'}). "
-                                + ("El panel la reanuda solo; revísalo en Swaps → BTC → XMR." if self.settings()["auto_resume"]
-                                   else "Reanudar solo está desactivado: pulsa «Reanudar» en Swaps → BTC → XMR."))
+                    self.notify(AT.render("compra_cortada_auto" if self.settings()["auto_resume"] else "compra_cortada_manual",
+                                          orden=res["title"], error=err or "sin mensaje"))
                 elif relaunch == "manual":
-                    self.notify(f"Compra de XMR: la compra se cortó antes de empezar el swap ({err or 'sin mensaje'}). "
-                                "Reanudar solo está desactivado: vuelve a lanzarla en Swaps → BTC → XMR.")
+                    self.notify(AT.render("compra_no_empezo_manual", error=err or "sin mensaje"))
                 elif relaunch == "gave_up":
-                    self.notify(f"Compra de XMR: la compra no llegó a empezar tras {ORDER_MAX_FAILS} intentos ({err or 'sin mensaje'}). "
-                                "El panel la deja; vuelve a lanzarla en Swaps → BTC → XMR.")
+                    self.notify(AT.render("compra_abandonada", intentos=ORDER_MAX_FAILS, error=err or "sin mensaje"))
                 elif relaunch in (1, 4):
-                    self.notify(f"Compra de XMR: la compra se cortó antes de empezar el swap ({err or 'sin mensaje'}). "
-                                "El panel la vuelve a lanzar sola con el mismo maker y precio máximo.")
+                    self.notify(AT.render("compra_no_empezo_auto", error=err or "sin mensaje"))
 
     @staticmethod
     def _seller(x):

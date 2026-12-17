@@ -16,6 +16,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+import avisos_textos as AT
 from simplex_client import SimplexClient, WSError
 
 EVENTS = {  # clave: (texto en el panel, activo por defecto)
@@ -118,8 +119,13 @@ STATE_LABELS = [
 ]
 
 
+AT.register_states(list(STATE_TEXTS.values()) + [lbl for _, lbl in STATE_LABELS])
+
+
 def state_label(state):
-    """Explica un estado del ASB en castellano; si no se conoce, devuelve el texto tal cual."""
+    """Explica un estado del ASB en castellano; si no se conoce, devuelve el texto tal cual. Siempre el texto de
+    fábrica (la línea de tiempo de Swaps, pasos.py, y la comparación para no repetir avisos); el que ve el móvil,
+    con los textos propios de Configuración → Avisos, es state_text()."""
     s = str(state or "").strip()
     low = s.lower()
     if low in STATE_TEXTS:
@@ -128,6 +134,21 @@ def state_label(state):
         if re.search(rx, low):
             return label
     return s or "estado desconocido"
+
+
+def state_text(state):
+    """state_label con el texto propio del usuario, si lo cambió (solo avisos y órdenes del bot)."""
+    return AT.TEXTOS.state(state_label(state))
+
+
+def swap_values(sw, det):
+    """Marcadores de importes de un swap para los textos de los avisos."""
+    btc, xmr = pick(sw, "btc_amount"), pick(sw, "xmr_amount")
+    price = (f"{(btc / 1e8) / (xmr / 1e12):.8f} BTC/XMR" if isinstance(btc, (int, float)) and isinstance(xmr, (int, float)) and xmr > 0
+             else "no disponible")
+    if not det:
+        return {"importes": "", "importe_btc": "oculto", "importe_xmr": "oculto", "precio": "oculto"}
+    return {"importes": f" · {amounts(sw)}", "importe_btc": fmt(btc, 1e8, "BTC", 8), "importe_xmr": fmt(xmr, 1e12, "XMR", 4), "precio": price}
 
 
 def pick(o, *keys):
@@ -149,6 +170,66 @@ def fmt(v, div, unit, dec):
     if not isinstance(v, (int, float)):
         return "no disponible"
     return (f"{v / div:.{dec}f}".rstrip("0").rstrip(".") or "0") + " " + unit
+
+
+def short_addr(a):
+    a = str(a or "")
+    return f"{a[:6]}…{a[-4:]}" if len(a) > 14 else a
+
+
+COINS = (("btc", "Bitcoin", 1e8, "BTC", 8), ("xmr", "Monero", 1e12, "XMR", 6))
+
+
+def saldo_text(rows):
+    """/saldo con las filas de Wallets → Carteras: cada cartera con saldo (en uso o no), con su etiqueta, dirección
+    acortada y desglose (sin confirmar, desbloqueado, bloqueado). La wallet XMR del atomic_xmr sale siempre (es la
+    que vende); la interna BTC solo si tiene algo. Las demás, solo con saldo > 0. Nunca claves ni seeds."""
+    out, missing = [], []
+    for kind, name, div, unit, dec in COINS:
+        lines, total = [], 0
+        for r in rows or []:
+            if r.get("kind") != kind:
+                continue
+            bal, key = r.get("balance"), r.get("key")
+            label = str(r.get("label") or key or "?")
+            if not isinstance(bal, (int, float)) or isinstance(bal, bool):
+                if key == "xmr:asb":
+                    lines.append(f"• {label}: no disponible" + (f" ({str(r['error'])[:80]})" if r.get("error") else ""))
+                elif r.get("error") or r.get("syncing"):
+                    missing.append(label + (" (sincronizando)" if r.get("syncing") else ""))
+                continue
+            if bal <= 0 and key != "xmr:asb":
+                continue
+            total += bal
+            f = lambda v: fmt(v, div, unit, dec)  # noqa: E731
+            extra = []
+            pend, avail, locked = r.get("pending"), r.get("available"), r.get("locked")
+            num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0  # noqa: E731
+            if kind == "btc":
+                if num(pend):
+                    extra.append(f"{f(pend)} sin confirmar")
+                if num(locked):
+                    extra.append(f"{f(locked)} reservado")
+            else:
+                if isinstance(avail, (int, float)) and avail != bal:
+                    extra.append(f"desbloqueado {f(avail)}")
+                if num(pend):
+                    extra.append(f"entrando {f(pend)}")
+                if num(locked):
+                    extra.append(f"bloqueado {f(locked)}")
+            if r.get("syncing"):
+                extra.append("sincronizando")
+            elif r.get("error"):
+                extra.append("último dato conocido")
+            tag = " · cobro" if "cobro" in (r.get("tags") or []) else ""
+            addr = f" {short_addr(r.get('address'))}" if r.get("address") else ""
+            lines.append(f"• {label}{tag}{addr}: {f(bal)}" + (f" ({', '.join(extra)})" if extra else ""))
+        out.append(f"{name}\n" + ("\n".join(lines) if lines else f"• Ninguna cartera {unit} con saldo")
+                   + f"\nTotal {unit}: {fmt(total, div, unit, dec)}")
+    text = "💰 Saldos (Wallets → Carteras)\n\n" + "\n\n".join(out)
+    if missing:
+        text += "\n\nSin dato ahora: " + ", ".join(missing)
+    return text
 
 
 class Avisos:
@@ -311,9 +392,7 @@ class Avisos:
                     self._save_state()
                     if old and old["id"] != cid:
                         self._delete_contact(old["id"])
-                    threading.Thread(target=self.send, daemon=True, args=(
-                        "Móvil vinculado al panel atomic_xmr. Recibirás aquí los avisos.\nEscribe /ayuda para ver las órdenes.",
-                        False)).start()
+                    threading.Thread(target=self.send, daemon=True, args=(AT.render("bot_vinculado"), False)).start()
                 else:
                     # Nadie más puede conectarse: el enlace es de un solo uso, pero por si acaso.
                     threading.Thread(target=self._delete_contact, args=(cid,), daemon=True).start()
@@ -362,19 +441,29 @@ class Avisos:
         self._save_state()
         if o:
             try:
-                self.client.send_text(o["id"], "Este móvil se ha desvinculado del panel atomic_xmr. No recibirás más avisos.")
+                self.client.send_text(o["id"], AT.render("bot_desvinculado"))
             except (OSError, WSError, AttributeError):
                 pass
             self._delete_contact(o["id"])
         return {"ok": True}
 
-    def test(self):
+    def test(self, text=None):
+        """«Enviar prueba»: el aviso de prueba o, desde Configuración, un aviso concreto con valores de ejemplo."""
         if not self.owner():
             raise RuntimeError("Primero vincula tu móvil.")
         if not self.connected():
             raise RuntimeError("El bot de SimpleX no está conectado.")
-        ok = self.send("Aviso de prueba del panel atomic_xmr. Si lo lees, los avisos funcionan.", record=False)
+        ok = self.send(text or AT.render("prueba"), record=False)
         return {"ok": ok, "message": "Enviado" if ok else "En cola: se enviará cuando haya conexión"}
+
+    def test_text(self, key, text=None):
+        """Configuración → «Enviar prueba» de una fila: el texto escrito (aunque no esté guardado) o el actual, con los
+        valores de ejemplo. Marcado como prueba para que no se confunda con un aviso de verdad."""
+        if key not in AT.TEMPLATES:
+            raise ValueError("Aviso desconocido")
+        tpl = AT.validate(key, text) if text is not None else AT.TEXTOS.text(key)
+        body = tpl.format_map(AT.examples(key))
+        return self.test("🧪 Prueba («" + AT.TEMPLATES[key]["name"] + "», con datos de ejemplo):\n" + body)
 
     def status(self):
         p = self.pending_link
@@ -405,7 +494,7 @@ class Avisos:
             elif cmd == "/swaps":
                 reply = self._swaps()
             else:
-                reply = ("Órdenes (solo lectura):\n/estado – atomic_xmr, nodo y minado\n/saldo – saldos del atomic_xmr\n"
+                reply = ("Órdenes (solo lectura):\n/estado – atomic_xmr, nodo y minado\n/saldo – saldo de cada cartera (Wallets → Carteras)\n"
                          "/swaps – últimos swaps\n\nEl bot no mueve fondos ni muestra claves.")
         except Exception as e:  # noqa: BLE001
             reply = "No se pudo obtener: " + str(e)[:150]
@@ -433,6 +522,8 @@ class Avisos:
     def _saldo(self):
         if not self.settings()["detail"]:
             return "Los importes están desactivados en el panel (Configuración → Avisos)."
+        if "wallets" in self.src:
+            return saldo_text(self.src["wallets"]())
         b = self.src["balances"]()
         try:
             ext = self.src["btc_redeem"]() if "btc_redeem" in self.src else None
@@ -460,7 +551,7 @@ class Avisos:
         out = []
         for s in lst:
             st = self._state_of(s)
-            line = f"{str(pick(s, 'start_date') or '')[:16]} · {str(pick(s, 'swap_id', 'id') or '')[:8]} · {swap_cat(st)}\n  {state_label(st)}"
+            line = f"{str(pick(s, 'start_date') or '')[:16]} · {str(pick(s, 'swap_id', 'id') or '')[:8]} · {swap_cat(st)}\n  {state_text(st)}"
             if det:
                 line += f"\n  {amounts(s)}"
             out.append(line)
@@ -554,23 +645,22 @@ class Avisos:
                         continue
                 else:
                     old_cat = swap_cat(old) if old is not None else None
-                amt = f" · {amounts(sw)}" if det else ""
-                label = state_label(st)
+                label = state_label(st)   # el de fábrica: para no repetir el mismo aviso
                 if cat != old_cat and cat in ("completado", "depósito devuelto"):
-                    kind, text = "swap_end", f"✅ Swap {sid[:8]} {cat}: {label}{amt}"
+                    kind = "swap_end"
                 elif cat != old_cat and cat in ("reembolsado", "fallido", "retenido"):
-                    kind, text = "swap_problem", f"⚠️ Swap {sid[:8]} {cat}: {label}{amt}. Míralo en el panel."
+                    kind = "swap_problem"
                 elif old is None and old_cat is None:
-                    kind, text = "swap_new", f"🔄 Swap nuevo {sid[:8]}: {label}{amt}"
+                    kind = "swap_new"
                 elif st.strip().lower() in QUIET_STATES:
                     continue
                 else:  # otro paso dentro de la misma categoría (p. ej. del reembolso: cancelado → BTC devuelto → XMR recuperado)
-                    kind, text = "swap_step", f"➡️ Swap {sid[:8]}: {label}"
+                    kind = "swap_step"
                 if notified.get(sid) == label:  # ese mismo aviso ya se dio (dos estados con el mismo texto)
                     continue
                 notified[sid] = label
                 if ev.get(kind, True):
-                    out.append(text)
+                    out.append(AT.render(kind, swap=sid[:8], estado=AT.TEXTOS.state(label), resultado=cat, **swap_values(sw, det)))
             if upgrade:
                 self.state.pop("seen_swaps", None)
             if len(seen) > 500:  # no crecer sin fin: se quedan los que siguen en la lista del ASB
@@ -592,16 +682,14 @@ class Avisos:
         sv = self.src["service"]()
         # Detenido a mano (held): no es un fallo
         self._flag("asb", sv.get("active") != "active" and not sv.get("held"), 2,
-                   f"🔴 El atomic_xmr está parado ({sv.get('active')}/{sv.get('sub')})",
-                   "🟢 El atomic_xmr vuelve a estar en marcha", "asb")
+                   AT.render("asb_down", detalle_estado=f"{sv.get('active')}/{sv.get('sub')}"), AT.render("asb_up"), "asb")
 
         # Nodo
         n = self.src["node"]()
         if n:
-            self._flag("node_down", not n.get("ok"), 3, "🔴 El nodo Monero no responde desde hace 3 min",
-                       "🟢 El nodo Monero vuelve a responder", "node")
+            self._flag("node_down", not n.get("ok"), 3, AT.render("node_down"), AT.render("node_up"), "node")
             self._flag("node_sync", n.get("ok") and n.get("synced") is False, 10,
-                       "⚠️ El nodo Monero lleva 10 min sin estar sincronizado", "🟢 El nodo Monero está sincronizado", "node")
+                       AT.render("node_unsync"), AT.render("node_sync"), "node")
 
         # Precio: el ASB no puede calcularlo (y los clientes no le ven). Solo si el ASB está en marcha.
         qh = self.src.get("quote_health")
@@ -609,9 +697,7 @@ class Avisos:
             q = qh()
             mins = int((time.time() - q["since"]) / 60) if q.get("since") else 15
             self._flag("no_quote", q.get("bad"), 15,
-                       f"🔴 El atomic_xmr lleva al menos {mins} min sin poder dar precio: los clientes no lo ven. Motivo: {q.get('reason')}. "
-                       "Si es el precio y no se arregla solo, reinicia el atomic_xmr.",
-                       "🟢 El atomic_xmr vuelve a dar precio", "quote")
+                       AT.render("quote_bad", minutos=mins, motivo=q.get("reason")), AT.render("quote_ok"), "quote")
 
         # Saldo XMR
         xmr = self.src["balances"]().get("xmr")
@@ -619,19 +705,18 @@ class Avisos:
             low_was = self.state["flags"].get("xmr_low")
             limit = s["xmr_min"] * (1.1 if low_was else 1.0) * 1e12  # margen para no avisar en bucle
             amount = f": {fmt(xmr, 1e12, 'XMR', 4)}" if det else ""
-            self._flag("xmr_low", xmr < limit, 1, f"⚠️ Saldo XMR por debajo de {s['xmr_min']} XMR{amount}",
-                       f"🟢 El saldo XMR vuelve a estar por encima del mínimo{amount}", "xmr_low")
+            self._flag("xmr_low", xmr < limit, 1, AT.render("xmr_low", minimo=s["xmr_min"], saldo=amount),
+                       AT.render("xmr_ok", saldo=amount), "xmr_low")
 
         # Disco
         du = shutil.disk_usage(self.src["disk_path"])
         pct = 100 * du.used / du.total
-        self._flag("disk", pct >= s["disk_pct"], 1, f"⚠️ Disco al {pct:.0f}% ({du.free // 2**30} GB libres)",
-                   f"🟢 El disco vuelve a estar al {pct:.0f}%", "disk")
+        self._flag("disk", pct >= s["disk_pct"], 1, AT.render("disk_full", uso=f"{pct:.0f}", libres=du.free // 2**30),
+                   AT.render("disk_ok", uso=f"{pct:.0f}"), "disk")
 
         # GPU (solo si el minero GPU está compilado)
         if self.src["gpu_expected"]():
-            self._flag("gpu", not self.src["gpu_ok"](), 3, "⚠️ La GPU no responde: el minado irá por CPU. Revisa el driver, ejecuta gpu/build.sh o, si es remota, su servicio asb-gpu-worker",
-                       "🟢 La GPU vuelve a funcionar", "gpu")
+            self._flag("gpu", not self.src["gpu_ok"](), 3, AT.render("gpu_down"), AT.render("gpu_up"), "gpu")
 
         # Swaps: nuevos, cada cambio de estado y final
         self.check_swaps()
@@ -650,7 +735,7 @@ class Avisos:
                     val = r.get("value", "")
                     shown = val if det or r.get("kind") in ("onion", "peer") else val[:12] + "…"
                     eng = (r.get("engine") or "cpu").upper()
-                    self.send(f"⛏️ Minado encontrado ({names.get(r.get('kind'), r.get('kind'))}, {eng}, "
-                              f"{r.get('seconds', 0)} s): {shown}")
+                    self.send(AT.render("found", tipo=names.get(r.get("kind"), r.get("kind")), motor=eng,
+                                        segundos=r.get("seconds", 0), valor=shown))
             self.state["seen_vanity"] = ids[:200]
         self._save_state()

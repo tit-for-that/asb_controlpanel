@@ -20,6 +20,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+import avisos_textos as AT
 import precios as PR
 
 MS = b"/multistream/1.0.0\n"
@@ -232,11 +233,10 @@ class SelfTest:
                 st["streak"] += 1
                 if st["streak"] >= NOTIFY_STREAK and not st["notified"]:
                     st["notified"] = True
-                    texts.append(f"🧅 Tu .onion no responde a una prueba propia por Tor ({st['streak']} veces seguidas): "
-                                 f"{REASONS.get(r['error'], r['error'])}. Mira Red → Conexiones en el panel.")
+                    texts.append(AT.render("onion_fail", veces=st["streak"], motivo=REASONS.get(r["error"], r["error"])))
             elif r["ok"] is True:
                 if st["notified"]:
-                    texts.append(f"🟢 Tu .onion vuelve a responder a la prueba propia por Tor ({fmt_s(r.get('total_s'))} s).")
+                    texts.append(AT.render("onion_ok", segundos=fmt_s(r.get("total_s"))))
                 st["streak"], st["notified"] = 0, False
             self._save()
         for text in texts:

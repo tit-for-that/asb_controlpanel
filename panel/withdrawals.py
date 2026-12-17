@@ -2,6 +2,7 @@
 import json
 import threading
 
+import avisos_textos as AT
 import btc_spend as BS
 import retiradas as RT
 import xmr_retiro as XR
@@ -143,8 +144,8 @@ class Withdrawals:
         book = next((x["label"] for x in self.rules.settings()["addresses"] if x["address"] == addr), None)
         self.rules.record({"kind": "btc", "ok": True, "from": key, "address": addr, "sats": tx["amount"], "fee": tx["fee"], "txid": txid, "label": book})
         self.log_change({"retirada_btc": addr, "desde": info["address"], "sats": tx["amount"], "txid": txid})
-        self.notify(f"💸 Retirada BTC desde el panel: {RT.fmt_btc(tx['amount'])} BTC de {info['address'][:10]}… a {addr[:12]}…{addr[-6:]}"
-                + (f" ({book})" if book else "") + f"\ntx {txid}")
+        self.notify(AT.render("retirada_btc", importe=f"{RT.fmt_btc(tx['amount'])} BTC", desde=f"{info['address'][:10]}…",
+                              hacia=f"{addr[:12]}…{addr[-6:]}", etiqueta=f" ({book})" if book else "", tx=txid))
         self.invalidate_btc_balance(info["address"])
         return {"ok": True, "txid": txid, "amount": RT.fmt_btc(tx["amount"]), "fee": RT.fmt_btc(tx["fee"]), "network": self.btc_network()}
 
@@ -200,8 +201,9 @@ class Withdrawals:
         self.rules.record({"kind": "xmr", "ok": True, "from": key, "address": addr, "atomic": prep["amount"], "fee": prep["fee"],
                    "txid": txids[0] if txids else None, "txids": txids, "label": book})
         self.log_change({"retirada_xmr": addr, "desde": key, "xmr": RT.fmt_xmr(prep["amount"]), "txids": txids})
-        self.notify(f"💸 Retirada XMR desde el panel: {RT.fmt_xmr(prep['amount'])} XMR de {srcs[wid]['label']} a {addr[:10]}…{addr[-6:]}"
-                + (f" ({book})" if book else "") + f"\ntx {', '.join(t or '?' for t in txids)}")
+        self.notify(AT.render("retirada_xmr", importe=f"{RT.fmt_xmr(prep['amount'])} XMR", desde=srcs[wid]["label"],
+                              hacia=f"{addr[:10]}…{addr[-6:]}", etiqueta=f" ({book})" if book else "",
+                              tx=", ".join(t or "?" for t in txids)))
         self.invalidate_status()
         return {"ok": True, "txids": txids, "amount": RT.fmt_xmr(prep["amount"]), "fee": RT.fmt_xmr(prep["fee"])}
 
@@ -274,9 +276,8 @@ class Withdrawals:
         self.rules.record({"kind": "xmr_split", "ok": True, "from": key, "address": prep["address"], "atomic": prep["amount"],
                            "fee": prep["fee"], "parts": parts, "outputs": outs, "txid": txids[0] if txids else None, "txids": txids})
         self.log_change({"reparto_xmr": key, "partes": outs, "xmr": RT.fmt_xmr(prep["amount"]), "txids": txids})
-        self.notify(f"🔀 Saldo XMR repartido desde el panel: {RT.fmt_xmr(prep['amount'])} XMR de {srcs[wid]['label']} "
-                    f"en {outs} partes de ≈{RT.fmt_xmr(per)} XMR (comisión {RT.fmt_xmr(prep['fee'])})."
-                    f" Se desbloquean en unos 20 min.\ntx {', '.join(t or '?' for t in txids)}")
+        self.notify(AT.render("reparto_xmr", importe=f"{RT.fmt_xmr(prep['amount'])} XMR", desde=srcs[wid]["label"], partes=outs,
+                              por_parte=RT.fmt_xmr(per), comision=RT.fmt_xmr(prep["fee"]), tx=", ".join(t or "?" for t in txids)))
         self.invalidate_status()
         return {"ok": True, "txids": txids, "amount": RT.fmt_xmr(prep["amount"]), "fee": RT.fmt_xmr(prep["fee"]),
                 "parts": parts, "outputs": outs, "per_part": RT.fmt_xmr(per)}
@@ -325,7 +326,8 @@ class Withdrawals:
         sent, txid = int(res.get("amount") or sats or 0), res.get("txid")
         self.rules.record({"kind": "btc", "ok": True, "address": addr, "sats": sent, "txid": txid, "label": book})
         self.log_change({"retirada_btc": addr, "sats": sent, "txid": txid})
-        self.notify(f"💸 Retirada BTC desde el panel: {RT.fmt_btc(sent)} BTC a {addr[:12]}…{addr[-6:]}" + (f" ({book})" if book else "") + f"\ntx {txid}")
+        self.notify(AT.render("retirada_btc_asb", importe=f"{RT.fmt_btc(sent)} BTC", hacia=f"{addr[:12]}…{addr[-6:]}",
+                              etiqueta=f" ({book})" if book else "", tx=txid))
         self.invalidate_status()
         return {"ok": True, "txid": txid, "sats": sent, "amount": RT.fmt_btc(sent), "network": self.btc_network()}
 
@@ -338,7 +340,7 @@ class Withdrawals:
                     else RT.validate_btc(str(data.get("address") or ""), self.btc_network()))
             self.rules.add_address(kind, addr, str(data.get("label") or ""))
             self.log_change({"libreta_añadida": addr})
-            self.notify(f"📒 Nueva dirección de confianza para retiradas: {addr[:12]}…{addr[-6:]}")
+            self.notify(AT.render("libreta_nueva", direccion=f"{addr[:12]}…{addr[-6:]}"))
             return {"ok": True}
         if a == "remove_address":
             self.rules.remove_address(str(data.get("address") or ""))
@@ -352,8 +354,7 @@ class Withdrawals:
             for k in ("daily_limit_btc", "daily_limit_xmr"):
                 relaxed |= (s[k] or 1e12) > (before[k] or 1e12) or (before[k] is not None and s[k] is None)
             if relaxed:
-                self.notify("⚠️ Se han relajado las reglas de retirada del panel: "
-                        f"solo libreta {'sí' if s['allowlist_only'] else 'no'}, límite 24 h {s['daily_limit_btc'] or 'sin límite'} BTC / "
-                        f"{s['daily_limit_xmr'] or 'sin límite'} XMR")
+                self.notify(AT.render("reglas_relajadas", solo_libreta="sí" if s["allowlist_only"] else "no",
+                                      limite_btc=s["daily_limit_btc"] or "sin límite", limite_xmr=s["daily_limit_xmr"] or "sin límite"))
             return {"ok": True, "rules": {k: s[k] for k in ("allowlist_only", "daily_limit_btc", "daily_limit_xmr")}}
         raise RT.WithdrawError("Acción desconocida")

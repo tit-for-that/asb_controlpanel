@@ -15,6 +15,35 @@
   .hist td:last-child { white-space: pre-wrap; }
   ol.steps { padding-left: 20px; margin: 8px 0; } ol.steps li { margin: 4px 0; }
   .link { font-size: 11px; overflow-wrap: anywhere; color: var(--muted); }
+  .tabs { overflow-y: hidden; }
+  /* Configuración: textos de cada aviso */
+  .tgroup > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted);
+                      text-transform: uppercase; letter-spacing: .06em; font-weight: 600; margin: 0; }
+  .tgroup > summary::-webkit-details-marker { display: none; }
+  .tgroup > summary::before { content: "▸"; transition: transform .15s; display: inline-block; }
+  .tgroup[open] > summary::before { transform: rotate(90deg); }
+  .tgroup > summary .tag { text-transform: none; letter-spacing: 0; }
+  .trow { border-top: 1px solid var(--line); padding: 14px 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 20px; }
+  .trow:first-of-type { margin-top: 12px; }
+  .trow .th { grid-column: 1 / -1; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .trow .th b { font-size: 14px; }
+  .trow textarea { width: 100%; min-height: 64px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.45; }
+  .trow textarea.bad { border-color: var(--bad); }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .chip { font: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; padding: 2px 7px; border-radius: 999px; cursor: pointer;
+          border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .chip:hover { border-color: var(--accent); }
+  .chip.req { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+  .chip.used { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
+  .bubble { background: color-mix(in srgb, var(--accent) 9%, var(--bg)); border: 1px solid var(--line); border-radius: 12px 12px 12px 3px; padding: 8px 11px;
+            white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+  .tcount { font-variant-numeric: tabular-nums; }
+  .terr { color: var(--bad); font-size: 12px; min-height: 0; }
+  .tact { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+  .tact .btn { padding: 5px 11px; font-size: 12px; }
+  .ttools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .ttools .field { flex: 1 1 220px; max-width: 360px; }
+  @media (max-width: 760px) { .trow { grid-template-columns: minmax(0, 1fr); } }
 </style>
 </head>
 <body>
@@ -31,10 +60,10 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 const fmtDate = (t) => t ? new Date(t * 1000).toLocaleString("es-ES") : "—";
 let D = null, editing = false;
 
-async function post(body) {
+async function post(body, onErr) {
   const r = await fetch("/api/avisos", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
-  if (!r.ok) { msg(j.error || "Error", false); return null; }
+  if (!r.ok) { (onErr || ((e) => msg(e, false)))(j.error || "Error"); return null; }
   return j;
 }
 function msg(t, ok = true) { const m = $("#msg"); if (m) { m.textContent = t; m.className = ok ? "msg-ok" : "msg-bad"; } }
@@ -110,8 +139,166 @@ function historyCard(d) {
     <p class="sub">Órdenes que entiende el bot (solo lectura): <code>/estado</code>, <code>/saldo</code>, <code>/swaps</code>, <code>/ayuda</code>.</p></section>`;
 }
 
+// ---- Pestañas: «Avisos» (bot, móvil, qué avisar, historial) y «Configuración» (el texto de cada aviso)
+const TABS = [["avisos", "Avisos"], ["configuracion", "Configuración"]];
+const tabFrom = (h) => { h = String(h || "").replace(/^#/, ""); return TABS.some(t => t[0] === h) ? h : null; };
+let TAB = tabFrom(location.hash) || "avisos";
+const tabsNav = () => `<nav class="tabs" aria-label="Secciones">${TABS.map(([k, l]) =>
+  `<a href="#${k}"${k === TAB ? ' class="on" aria-current="page"' : ""}>${esc(l)}</a>`).join("")}</nav>`;
+window.addEventListener("hashchange", () => { const t = tabFrom(location.hash); if (t && t !== TAB) { TAB = t; if (D) render(D); } });
+
+// ---- Configuración: textos de los avisos. DRAFT guarda lo escrito y aún sin guardar (sobrevive a los refrescos).
+const DRAFT = {}, TMSG = {};
+let TQ = "", TONLY = false;
+const OPEN = new Set(["Swaps"]);
+const tByKey = (k) => (D && D.texts || []).find(t => t.key === k);
+const tCur = (t) => DRAFT[t.key] ?? t.text;
+
+function tCheck(t, text) {
+  const max = (D && D.texts_max) || 1000, body = text.replace(/\r\n/g, "\n").trim();
+  if (!body) return "El texto no puede quedar vacío (usa «Restaurar» para volver al de fábrica)";
+  if (body.length > max) return `Demasiado largo: ${body.length} caracteres (máximo ${max})`;
+  if (/<\s*\/?\s*[a-zA-Z!][^>]*>/.test(body) || /&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(body)) return "Sin HTML: los avisos son texto plano";
+  const names = t.vars.map(v => v.name), used = new Set();
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if ((c === "{" || c === "}") && body[i + 1] === c) { i++; continue; }
+    if (c === "}") return "Llave suelta: para escribir una llave usa }} (o {{)";
+    if (c === "{") {
+      const j = body.indexOf("}", i);
+      if (j < 0) return "Llaves sin cerrar: los marcadores van así, {swap}";
+      const f = body.slice(i + 1, j);
+      if (!names.includes(f)) return `Marcador desconocido: {${f}}` + (names.length ? `. Este aviso admite: ${names.map(n => "{" + n + "}").join(", ")}` : ". Este aviso no admite marcadores");
+      used.add(f); i = j;
+    }
+  }
+  const miss = t.required.filter(r => !used.has(r));
+  return miss.length ? `Falta ${miss.map(m => "{" + m + "}").join(", ")}: este aviso lo necesita` : "";
+}
+function tPreview(t, text) {
+  const ex = Object.fromEntries(t.vars.map(v => [v.name, v.example]));
+  return text.trim().replace(/\{\{|\}\}|\{([a-z_]+)\}/g, (m, n) => m === "{{" ? "{" : m === "}}" ? "}" : (n in ex ? ex[n] : m));
+}
+function tUsed(text) { const u = new Set(); text.replace(/\{\{|\{([a-z_]+)\}/g, (m, n) => { if (n) u.add(n); return m; }); return u; }
+
+function tRow(t) {
+  const cur = tCur(t), err = tCheck(t, cur), dirty = DRAFT[t.key] !== undefined && DRAFT[t.key] !== t.text;
+  const used = tUsed(cur), max = (D && D.texts_max) || 1000, m = TMSG[t.key];
+  const chips = t.vars.length ? t.vars.map(v => `<button type="button" class="chip${t.required.includes(v.name) ? " req" : ""}${used.has(v.name) ? " used" : ""}"
+      data-chip="${esc(v.name)}" title="${esc(v.help + " · ejemplo: " + v.example.replace(/\n/g, " "))}${t.required.includes(v.name) ? " · obligatorio" : ""}">{${esc(v.name)}}</button>`).join("")
+    : '<span class="sub">Sin marcadores: texto fijo.</span>';
+  return `<div class="trow" data-key="${esc(t.key)}">
+    <div class="th"><b>${esc(t.name)}</b>${t.custom ? ' <span class="tag">propio</span>' : ""}${dirty ? ' <span class="tag" style="color:var(--warn)">sin guardar</span>' : ""}
+      ${t.event && D.events[t.event] && !D.settings.events[t.event] ? '<span class="sub">· este aviso está desactivado en «Qué avisar»</span>' : ""}</div>
+    <div><textarea class="field${err ? " bad" : ""}" data-tkey="${esc(t.key)}" maxlength="${max + 200}" aria-label="Texto de «${esc(t.name)}»" spellcheck="false">${esc(cur)}</textarea>
+      <div class="chips">${chips}</div>
+      <div class="terr" data-terr>${esc(err)}</div></div>
+    <div><div class="sub" style="margin-bottom:4px">Vista previa con datos de ejemplo · <span class="tcount" data-tcount>${cur.trim().length}/${max}</span></div>
+      <div class="bubble" data-prev>${esc(err ? tPreview(t, t.text) : tPreview(t, cur))}</div>
+      <div class="tact"><button class="btn primary" data-tsave ${dirty && !err ? "" : "disabled"}>Guardar</button>
+        <button class="btn" data-treset ${t.custom || dirty ? "" : "disabled"} title="Volver al texto de fábrica">Restaurar</button>
+        <button class="btn" data-ttest ${err ? "disabled" : ""} title="Envía este aviso al móvil con los datos de ejemplo">Enviar prueba</button>
+        <span data-tmsg class="${m ? (m.ok ? "msg-ok" : "msg-bad") : ""}" style="font-size:12px">${esc(m ? m.t : "")}</span></div></div>
+  </div>`;
+}
+
+function configPane(d) {
+  const q = TQ.trim().toLowerCase(), groups = [];
+  for (const t of d.texts || []) {
+    if (TONLY && !t.custom && DRAFT[t.key] === undefined) continue;
+    if (q && !(t.name + " " + t.text + " " + t.default + " " + t.group).toLowerCase().includes(q)) continue;
+    let g = groups.find(x => x.name === t.group);
+    if (!g) groups.push(g = { name: t.group, rows: [] });
+    g.rows.push(t);
+  }
+  const own = (d.texts || []).filter(t => t.custom).length;
+  const head = `<section class="card wide"><h2>Textos de los avisos</h2>
+    <p class="sub" style="margin-top:0">Cambia lo que dice cada aviso de SimpleX. Los <b>{marcadores}</b> se sustituyen por los datos reales al enviar (pulsa uno para insertarlo; los resaltados son obligatorios).
+    Solo texto plano, sin HTML. Si un texto propio fallara al enviarse, el panel manda el de fábrica. Los estados de los swaps cambian en los avisos y en <code>/swaps</code>, pero la línea de tiempo de la página Swaps sigue con los de fábrica.</p>
+    <div class="ttools"><input class="field" id="tq" type="search" placeholder="Buscar aviso o texto…" value="${esc(TQ)}" aria-label="Buscar aviso">
+      <label class="ev" style="margin:0"><input type="checkbox" id="tonly" ${TONLY ? "checked" : ""}> Solo los cambiados (${own})</label></div></section>`;
+  const body = groups.length ? groups.map(g => {
+    const open = q || TONLY || OPEN.has(g.name), n = g.rows.filter(t => t.custom).length;
+    return `<section class="card wide"><details class="tgroup" data-group="${esc(g.name)}" ${open ? "open" : ""}><summary>${esc(g.name)}
+      <span class="tag">${g.rows.length}</span>${n ? `<span class="tag">${n} propio${n > 1 ? "s" : ""}</span>` : ""}</summary>${g.rows.map(tRow).join("")}</details></section>`;
+  }).join("") : '<section class="card wide"><div class="empty">Ningún aviso coincide.</div></section>';
+  return head + body;
+}
+
+function tRefreshRow(key) {
+  const t = tByKey(key), el = document.querySelector(`.trow[data-key="${CSS.escape(key)}"]`);
+  if (!t || !el) return;
+  const ta = el.querySelector("textarea"), focus = document.activeElement === ta, a = ta.selectionStart, b = ta.selectionEnd;
+  el.outerHTML = tRow(t);
+  if (focus) { const n = document.querySelector(`.trow[data-key="${CSS.escape(key)}"] textarea`); n.focus(); n.setSelectionRange(a, b); }
+}
+// Al escribir solo se tocan la vista previa, el error y los botones (el textarea no se repinta: no se pierde el cursor).
+function tLive(key, text) {
+  const t = tByKey(key), el = document.querySelector(`.trow[data-key="${CSS.escape(key)}"]`);
+  if (!t || !el) return;
+  if (text === t.text) delete DRAFT[key]; else DRAFT[key] = text;
+  delete TMSG[key];
+  const err = tCheck(t, text), max = (D && D.texts_max) || 1000, used = tUsed(text), dirty = DRAFT[key] !== undefined;
+  el.querySelector("textarea").classList.toggle("bad", !!err);
+  el.querySelector("[data-terr]").textContent = err;
+  el.querySelector("[data-prev]").textContent = tPreview(t, err ? t.text : text);
+  el.querySelector("[data-tcount]").textContent = `${text.trim().length}/${max}`;
+  el.querySelector("[data-tsave]").disabled = !dirty || !!err;
+  el.querySelector("[data-treset]").disabled = !(t.custom || dirty);
+  el.querySelector("[data-ttest]").disabled = !!err;
+  el.querySelector("[data-tmsg]").textContent = "";
+  el.querySelectorAll("[data-chip]").forEach(c => c.classList.toggle("used", used.has(c.dataset.chip)));
+}
+
+async function tSave(key, value) {
+  const j = await post({ action: "texts_save", changes: { [key]: value } }, (e) => { TMSG[key] = { t: e, ok: false }; tRefreshRow(key); });
+  if (!j) return;
+  D.texts = j.texts; delete DRAFT[key];
+  TMSG[key] = { t: value === null ? "Restaurado el de fábrica ✓" : "Guardado ✓", ok: true };
+  render(D);
+}
+
+function bindConfig() {
+  const app = $("#app");
+  $("#tq").oninput = (e) => { TQ = e.target.value; const pos = e.target.selectionStart; render(D); const n = $("#tq"); n.focus(); n.setSelectionRange(pos, pos); };
+  $("#tonly").onchange = (e) => { TONLY = e.target.checked; render(D); };
+  app.querySelectorAll("details.tgroup").forEach(dt => dt.addEventListener("toggle", () => { dt.open ? OPEN.add(dt.dataset.group) : OPEN.delete(dt.dataset.group); }));
+  app.querySelectorAll("textarea[data-tkey]").forEach(ta => ta.addEventListener("input", () => tLive(ta.dataset.tkey, ta.value)));
+}
+function onConfigClick(e) {
+  const row = e.target.closest(".trow"); if (!row) return;
+  const key = row.dataset.key, t = tByKey(key), ta = row.querySelector("textarea");
+  const chip = e.target.closest("[data-chip]");
+  if (chip) {
+    const ins = "{" + chip.dataset.chip + "}", a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
+    ta.value = ta.value.slice(0, a) + ins + ta.value.slice(b);
+    ta.focus(); ta.setSelectionRange(a + ins.length, a + ins.length);
+    tLive(key, ta.value); return;
+  }
+  if (e.target.closest("[data-tsave]")) return tSave(key, ta.value);
+  if (e.target.closest("[data-treset]")) {
+    if (!t.custom) { delete DRAFT[key]; delete TMSG[key]; tRefreshRow(key); return; }   // solo se deshace lo escrito
+    if (!confirm(`¿Volver al texto de fábrica de «${t.name}»?\n\n${t.default}`)) return;
+    return tSave(key, null);
+  }
+  if (e.target.closest("[data-ttest]")) {
+    const b = e.target.closest("[data-ttest]"); b.disabled = true;
+    const body = { action: "texts_test", key };
+    if (DRAFT[key] !== undefined) body.text = DRAFT[key];
+    post(body, (err) => { TMSG[key] = { t: err, ok: false }; }).then(j => {
+      if (j) TMSG[key] = { t: j.ok ? "Prueba enviada al móvil ✓" : j.message, ok: !!j.ok };
+      tRefreshRow(key);
+    });
+  }
+}
+
 function render(d) {
-  $("#app").innerHTML = botCard(d) + phoneCard(d) + settingsCard(d)
+  if (TAB === "configuracion") {
+    $("#app").innerHTML = tabsNav() + configPane(d);
+    bindConfig();
+    return;
+  }
+  $("#app").innerHTML = tabsNav() + botCard(d) + phoneCard(d) + settingsCard(d)
     + `<section class="card wide"><div class="frm" style="margin-top:0">
        <button class="btn primary" id="save">Guardar avisos</button><span id="msg"></span></div></section>`
     + historyCard(d);
@@ -148,13 +335,22 @@ function render(d) {
 async function load() {
   try {
     const r = await fetch("/api/avisos", { cache: "no-store" });
-    D = await r.json();
-    render(D);
+    const d = await r.json();
+    // En «Configuración» no se repinta mientras escribes (se perdería el foco); lo escrito sigue en DRAFT.
+    const busy = TAB === "configuracion" && D && document.activeElement && document.activeElement.closest && document.activeElement.closest("#app");
+    D = d;
+    if (!busy) render(D);
     $("#meta").textContent = "Actualizado " + new Date().toLocaleTimeString("es-ES");
   } catch (e) { $("#meta").textContent = "Error: " + e; }
 }
 let BOTNAME = null;   // lo escrito en el campo del nombre (sobrevive al refresco)
-$("#app").addEventListener("input", (e) => { if (e.target.id === "botname") { BOTNAME = e.target.value; return; } editing = true; });
+$("#app").addEventListener("input", (e) => {
+  if (e.target.id === "botname") { BOTNAME = e.target.value; return; }
+  if (e.target.closest(".trow") || e.target.id === "tq") return;   // Configuración: DRAFT, sin parar el refresco
+  editing = true;
+});
+$("#app").addEventListener("click", (e) => { if (TAB === "configuracion") onConfigClick(e); });
+if (location.hash !== "#" + TAB) history.replaceState(null, "", "#" + TAB);
 load();
 // Mientras se espera a que el móvil escanee, o el bot arranca, refresca solo (sin pisar lo que estés editando).
 setInterval(() => { if (!editing && D && (D.pending || !D.connected)) load(); }, 3000);
