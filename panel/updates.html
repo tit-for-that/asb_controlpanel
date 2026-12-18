@@ -7,20 +7,81 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
-  .vers { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 14px; }
-  .vers .big { margin-top: 2px; }
-  .state { display: flex; align-items: center; min-height: 44px; }
-  #status { margin: 0 0 12px; }
-  #status:empty, #job:empty { display: none; }
-  #job { margin: 0 0 12px; border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-  #job.bad { border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); color: inherit; }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .confirm { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 10px; max-width: 420px; }
-  .confirm[hidden] { display: none; }
-  .confirm label { font-weight: 600; font-size: 13px; }
-  .confirm .field { display: block; width: 100%; margin-top: 4px; }
-  .links { margin: 14px 0 0; }
-  #notes { max-height: 60vh; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; line-height: 1.5; }
+  .upd { grid-column: 1 / -1; width: 100%; max-width: 820px; margin: 0 auto; display: grid; gap: 16px; }
+  .upd .card { padding: 24px; text-align: center; }
+  .upd h2 { text-align: center; }
+  .upd-title { font-size: 22px; font-weight: 650; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .vers { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; margin: 20px auto 16px; max-width: 560px; }
+  .ver { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px 10px; min-width: 0; }
+  .ver .big { margin-top: 4px; overflow-wrap: anywhere; }
+  .ver.new { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
+  .arrow { color: var(--muted); font-size: 22px; }
+  #state { font-size: 13px; padding: 4px 14px; }
+  #status { margin: 12px auto 0; max-width: 560px; color: var(--muted); }
+  #status:empty { display: none; }
+  .actions[hidden], #status[hidden] { display: none; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; align-items: center; margin-top: 20px; }
+  .btn.lg { font-size: 15px; padding: 11px 26px; border-radius: 999px; }
+  .btn.primary.lg { box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 30%, transparent); }
+  .hint { margin: 10px auto 0; max-width: 520px; }
+  #err { margin: 14px auto 0; max-width: 560px; text-align: left; border-left-color: var(--bad);
+         background: color-mix(in srgb, var(--bad) 9%, transparent); }
+  #err:empty, #err[hidden] { display: none; }
+  #last { margin-top: 14px; }
+  #last:empty { display: none; }
+  /* Progreso */
+  #progress[hidden] { display: none; }
+  .bar { position: relative; height: 30px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line);
+         overflow: hidden; margin: 22px auto 10px; max-width: 640px; }
+  #progress { margin-bottom: 6px; }
+  .bar .fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 999px; transition: width .6s ease;
+               background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 75%, #ffb347), var(--accent)); }
+  .bar .fill::after { content: ""; position: absolute; inset: 0; border-radius: inherit;
+                      background: repeating-linear-gradient(-45deg, rgba(255,255,255,.16) 0 12px, transparent 12px 24px);
+                      background-size: 34px 34px; }
+  .bar.ind .fill { width: 35% !important; }
+  .bar .pct { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+              font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--text);
+              text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg); }
+  .bar.done .fill { background: var(--ok); }
+  .bar.done .fill::after, .bar.failed .fill::after { display: none; }
+  .bar.failed .fill { background: var(--bad); }
+  @media (prefers-reduced-motion: no-preference) {
+    .bar:not(.done):not(.failed) .fill::after { animation: upd-stripes 1s linear infinite; }
+    .bar.ind .fill { animation: upd-slide 1.4s ease-in-out infinite; }
+  }
+  @keyframes upd-stripes { to { background-position: 34px 0; } }
+  @keyframes upd-slide { 0% { left: -35%; } 100% { left: 100%; } }
+  #detail { font-size: 15px; font-weight: 600; margin: 0; min-height: 22px; overflow-wrap: anywhere; }
+  #detail.is-bad { color: var(--bad); }
+  #detail.is-ok { color: var(--ok); }
+  #elapsed { margin-top: 4px; min-height: 16px; }
+  .steps { list-style: none; padding: 0; margin: 20px auto 0; max-width: 460px; text-align: left; display: grid; gap: 2px; }
+  .steps li { display: flex; gap: 12px; align-items: center; padding: 6px 10px; border-radius: 8px; color: var(--muted); }
+  .steps li .ic { flex: 0 0 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px;
+                  font-weight: 700; border: 2px solid var(--line); box-sizing: border-box; }
+  .steps li.done { color: var(--text); }
+  .steps li.done .ic { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .steps li.cur { color: var(--text); font-weight: 600; background: color-mix(in srgb, var(--accent) 9%, transparent); }
+  .steps li.cur .ic { border-color: var(--accent); border-top-color: transparent; }
+  @media (prefers-reduced-motion: no-preference) { .steps li.cur .ic { animation: upd-spin .9s linear infinite; } }
+  @keyframes upd-spin { to { transform: rotate(360deg); } }
+  .steps li.fail { color: var(--bad); font-weight: 600; background: color-mix(in srgb, var(--bad) 9%, transparent); }
+  .steps li.fail .ic { background: var(--bad); border-color: var(--bad); color: #fff; }
+  /* Notas de la versión */
+  #notes { text-align: left; line-height: 1.6; max-height: 60vh; overflow: auto; font-size: 14px; }
+  #notes h3, #notes h4 { margin: 16px 0 6px; font-size: 15px; } #notes h3:first-child, #notes h4:first-child { margin-top: 0; }
+  #notes p { margin: 6px 0; } #notes ul, #notes ol { margin: 6px 0; padding-left: 22px; } #notes li { margin: 3px 0; }
+  #notes pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  #notes code { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  #notes pre code { border: 0; padding: 0; background: none; }
+  #notes a, .links a { color: var(--accent); }
+  .links { margin: 18px 0 0; }
+  @media (max-width: 560px) {
+    .upd .card { padding: 18px 14px; }
+    .vers { grid-template-columns: 1fr; } .arrow { transform: rotate(90deg); }
+    .btn.lg { width: 100%; }
+  }
 </style>
 </head>
 <body>
@@ -30,82 +91,239 @@
   <div class="meta" id="meta">Cargando…</div>
 </header>
 <main>
-<section class="card wide"><h2>Actualizaciones de Atomic Market</h2>
+<div class="upd">
+<section class="card"><h2>Actualizaciones</h2>
+  <p class="upd-title">Atomic Market</p>
+  <span class="pill" id="state">Comprobando…</span>
   <div class="vers">
-    <div><div class="sub">Versión instalada</div><div class="big" id="installed">—</div></div>
-    <div><div class="sub">Última estable en GitHub</div><div class="big" id="latest">—</div></div>
-    <div class="state"><span class="pill" id="state">Comprobando…</span></div>
+    <div class="ver"><div class="sub">Versión instalada</div><div class="big" id="installed">—</div></div>
+    <div class="arrow" aria-hidden="true">→</div>
+    <div class="ver" id="latestbox"><div class="sub">Última estable en GitHub</div><div class="big" id="latest">—</div></div>
   </div>
-  <p id="status" class="notice" role="status"></p>
-  <p id="job" class="notice" role="status"></p>
-  <div class="actions">
-    <button class="btn primary" id="apply" hidden>Actualizar ahora</button>
+  <div id="progress" hidden aria-live="polite">
+    <div class="bar" id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Progreso de la actualización">
+      <div class="fill" id="fill"></div><div class="pct" id="pct"></div>
+    </div>
+    <p id="detail"></p>
+    <div class="sub" id="elapsed"></div>
+    <ol class="steps" id="steps"></ol>
+  </div>
+  <p id="status" role="status"></p>
+  <div class="actions" id="actions">
+    <button class="btn primary lg" id="apply" hidden>Actualizar ahora</button>
     <button class="btn" id="check">Comprobar ahora</button>
   </div>
-  <form id="confirm" class="confirm" hidden>
-    <div class="sub">Se descarga el paquete, se comprueba su SHA-256 y se reinicia el servicio. Si hay swaps en curso, no se instala.</div>
-    <div class="actions"><button class="btn primary">Instalar y reiniciar</button> <button class="btn" type="button" id="cancel">Cancelar</button></div>
-  </form>
+  <p class="sub hint" id="hint" hidden>Un clic: se descarga el paquete, se verifica su SHA-256 y se instala. El panel se
+    reinicia unos segundos y esta página sigue sola. Si hay swaps en curso, no se instala nada.</p>
+  <p id="err" class="notice" role="alert" hidden></p>
+  <p class="sub" id="last"></p>
   <p class="links sub"><a href="https://github.com/tit-for-that/asb_controlpanel/releases" target="_blank" rel="noopener">Publicaciones en GitHub →</a></p>
 </section>
-<section id="release" class="card wide" hidden><h2>Notas de la versión</h2><pre id="notes"></pre></section>
+<section id="release" class="card" hidden><h2 id="relh">Notas de la versión</h2><div id="notes"></div></section>
+</div>
 </main><script>
 const el = id => document.getElementById(id);
-let tag, polling, installing = false;
+// Pasos de deploy/update.py (status.json → step), en orden.
+const STEPS = [
+  ["queued", "Solicitud enviada al actualizador"],
+  ["check", "Comprobando la publicación en GitHub"],
+  ["download", "Descargando el paquete"],
+  ["verify", "Verificando la firma SHA-256"],
+  ["extract", "Desempaquetando los archivos"],
+  ["swaps", "Comprobando que no hay swaps en curso"],
+  ["install", "Instalando el panel y atomic_xmr"],
+  ["restart", "Reiniciando servicios"],
+  ["probe", "Comprobando que el panel responde"],
+  ["extras", "Preparando componentes (Nym, Monero, SimpleX, Tor)"],
+  ["done", "Actualización instalada"],
+];
+const ACTIVE = ["queued", "downloading", "applying"];
+const RECENT = 30 * 60;   // un resultado (hecho o error) se muestra con la barra durante 30 min
+let tag, timer, watching = false, down = false, last = null;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const num = (n, d = 1) => n.toLocaleString("es-ES", {minimumFractionDigits: d, maximumFractionDigits: d});
+const mb = n => num(n / 1e6) + " MB";
+const speed = b => b >= 1e6 ? num(b / 1e6) + " MB/s" : num(b / 1e3, 0) + " KB/s";
+function ago(s) {
+  s = Math.max(0, Math.round(s));
+  return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + String(s % 60).padStart(2, "0") + " s";
+}
+
+// Markdown sencillo de las notas de GitHub, escapado (nada de HTML del texto).
+function inline(t) {
+  return esc(t).replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+}
+function markdown(src) {
+  const out = [], lines = String(src).replace(/\r/g, "").split("\n");
+  let list = null, para = [], code = null;
+  const flush = () => {
+    if (para.length) { out.push("<p>" + inline(para.join(" ")) + "</p>"); para = []; }
+    if (list) { out.push(`</${list}>`); list = null; }
+  };
+  for (const line of lines) {
+    if (code !== null) {
+      if (/^```/.test(line)) { out.push("<pre><code>" + esc(code.join("\n")) + "</code></pre>"); code = null; }
+      else code.push(line);
+      continue;
+    }
+    let m;
+    if (/^```/.test(line)) { flush(); code = []; }
+    else if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { flush(); const h = m[1].length <= 2 ? "h3" : "h4"; out.push(`<${h}>${inline(m[2])}</${h}>`); }
+    else if ((m = line.match(/^\s*(?:[-*+]|(\d+)[.)])\s+(.*)$/))) {
+      if (para.length) { out.push("<p>" + inline(para.join(" ")) + "</p>"); para = []; }
+      const kind = m[1] ? "ol" : "ul";
+      if (list !== kind) { if (list) out.push(`</${list}>`); out.push(`<${kind}>`); list = kind; }
+      out.push("<li>" + inline(m[2]) + "</li>");
+    }
+    else if (!line.trim()) flush();
+    else if (list && /^\s+/.test(line)) out[out.length - 1] = out[out.length - 1].replace(/<\/li>$/, " " + inline(line.trim()) + "</li>");
+    else { if (list) { out.push(`</${list}>`); list = null; } para.push(line.trim()); }
+  }
+  if (code !== null) out.push("<pre><code>" + esc(code.join("\n")) + "</code></pre>");
+  flush();
+  return out.join("\n");
+}
+
+// Paso actual de un trabajo (también los de los actualizadores anteriores, que no daban «step»).
+function stepOf(job) {
+  if (job.step) return job.step;
+  return {queued: "queued", downloading: "download", applying: "restart", done: "done"}[job.phase] || null;
+}
+
+// Lo que pinta la barra para un trabajo: {pct (null = sin porcentaje), text, cls, step, failed}.
+function view(job, now = Date.now() / 1000) {
+  const st = stepOf(job), idx = STEPS.findIndex(s => s[0] === st);
+  if (job.phase === "done") return {pct: 100, cls: "done", step: "done", idx: STEPS.length - 1,
+    text: job.message || `Actualización a ${job.tag} instalada`};
+  if (job.phase === "error") return {pct: job.percent ?? null, cls: "failed", step: st, idx, failed: true,
+    text: "Error" + (idx >= 0 ? " en «" + STEPS[idx][1] + "»" : "") + ": " + (job.message || "la actualización no terminó.")};
+  let text = job.message || "";
+  if (st === "download" && job.bytes != null) {
+    text = "Descargando paquete… " + mb(job.bytes) + (job.total ? " / " + mb(job.total) : "") + (job.bps ? " · " + speed(job.bps) : "");
+  }
+  const pct = job.percent ?? {queued: 0, applying: 80}[job.phase] ?? null;
+  return {pct, cls: "", step: st, idx, text};
+}
+
+function paintSteps(v) {
+  el("steps").innerHTML = STEPS.map(([id, label], i) => {
+    let cls = "", ic = "";
+    if (v.cls === "done" || i < v.idx) { cls = "done"; ic = "✓"; }
+    else if (i === v.idx) { cls = v.failed ? "fail" : (id === "done" ? "done" : "cur"); ic = v.failed ? "✕" : (id === "done" ? "✓" : ""); }
+    if (id === "done" && v.tag) label = `Actualización a ${v.tag} instalada`;
+    return `<li class="${cls}"${cls === "cur" ? ' aria-current="step"' : ""}><span class="ic" aria-hidden="true">${ic}</span>${esc(label)}</li>`;
+  }).join("");
+}
+
+function paintProgress(job, extra) {
+  const v = {...view(job), tag: job.tag, ...extra};
+  el("progress").hidden = false;
+  const bar = el("bar");
+  bar.className = "bar " + v.cls + (v.pct == null ? " ind" : "");
+  el("fill").style.width = (v.pct ?? 0) + "%";
+  el("pct").textContent = v.pct == null ? "" : num(v.pct, 0) + " %";
+  if (v.pct == null) bar.removeAttribute("aria-valuenow"); else bar.setAttribute("aria-valuenow", String(Math.round(v.pct)));
+  el("detail").textContent = v.text;
+  el("detail").className = v.cls === "failed" ? "is-bad" : v.cls === "done" ? "is-ok" : "";
+  el("elapsed").textContent = job.since && v.cls !== "done" && v.cls !== "failed" ? "Tiempo transcurrido: " + ago(Date.now() / 1000 - job.since) : "";
+  paintSteps(v);
+}
+
+function paintState(d) {
+  const job = d.job || {};
+  tag = d.latest?.tag;
+  el("installed").textContent = d.installed || "Desconocida";
+  el("latest").textContent = tag || "—";
+  el("latestbox").classList.toggle("new", !!d.update_available);
+  el("meta").textContent = d.checked ? "Comprobado " + new Date(d.checked * 1000).toLocaleString("es-ES") : "";
+  el("status").textContent = d.error ? "Error al consultar GitHub: " + d.error :
+    !d.installed ? "Esta instalación no registra su versión de Atomic Market." :
+    d.update_available ? (d.native ? (d.latest.ready ? `Hay una versión nueva: ${tag}.` : "GitHub está publicando el paquete; vuelve a comprobarlo en unos minutos.") :
+    d.docker ? "Hay una actualización. Descarga la nueva imagen y recrea el contenedor conservando el volumen." :
+    "Hay una actualización. Usa el instalador de tu sistema.") : "Tienes la versión más reciente disponible para esta instalación.";
+  const running = ACTIVE.includes(job.phase);
+  const [lvl, txt] = running ? ["warn", "Actualizando…"] : job.phase === "error" && d.update_available ? ["bad", "La actualización falló"]
+    : d.error ? ["bad", "Error"] : !d.installed ? ["warn", "Versión desconocida"]
+    : d.update_available ? ["warn", "Actualización disponible"] : ["ok", "Al día"];
+  el("state").className = "pill " + lvl; el("state").textContent = txt;
+  el("apply").hidden = !d.can_update;
+  el("apply").textContent = job.phase === "error" ? "Reintentar la actualización" : `Actualizar ahora a ${tag}`;
+  el("apply").disabled = false;
+  el("hint").hidden = !d.can_update;
+  el("check").disabled = running;
+  el("actions").hidden = el("status").hidden = running || watching;   // mientras actualiza, solo la barra
+  const recent = job.t && Date.now() / 1000 - job.t < RECENT;
+  if (running || watching || (job.phase === "error" && (recent || !job.t)) || (job.phase === "done" && recent)) paintProgress(job);
+  else el("progress").hidden = true;
+  el("last").textContent = job.phase === "done" && !(recent || watching)
+    ? `Última actualización: ${job.tag}` + (job.t ? " · " + new Date(job.t * 1000).toLocaleString("es-ES") : "") : "";
+  if (job.phase === "done" || job.phase === "error") watching = false;
+  el("notes").innerHTML = d.latest?.notes ? markdown(d.latest.notes) : "";
+  el("relh").textContent = tag ? `Notas de la versión ${tag}` : "Notas de la versión";
+  el("release").hidden = !d.latest?.notes;
+  return running;
+}
+
+function schedule(ms) { clearTimeout(timer); timer = setTimeout(() => load(), ms); }
+
 async function load(force = false) {
   el("check").disabled = true;
+  let running = false;
   try {
-    const r = await fetch("/api/updates" + (force ? "?force=1" : ""), {cache:"no-store"});
-    if (r.status === 401) { location.assign("/login"); return; }
+    const r = await fetch("/api/updates" + (force ? "?force=1" : ""), {cache: "no-store"});
+    if (r.status === 401) {   // tras reiniciarse el panel puede hacer falta volver a entrar: luego vuelve aquí
+      location.assign((watching || down) ? "/login?next=/updates" : "/login");
+      return;
+    }
     if (!r.ok) throw Error("No se pudo consultar el panel.");
     const d = await r.json();
-    if (tag !== d.latest?.tag) el("confirm").hidden = true;
-    tag = d.latest?.tag;
-    el("installed").textContent = d.installed || "Desconocida";
-    el("latest").textContent = tag || "—";
-    el("meta").textContent = "Comprobado " + new Date(d.checked * 1000).toLocaleString("es-ES");
-    el("status").textContent = d.error ? "Error al consultar GitHub: " + d.error :
-      !d.installed ? "Esta instalación no registra su versión de Atomic Market." :
-      d.update_available ? (d.native ? (d.latest.ready ? "Hay una actualización disponible." : "GitHub está publicando el paquete.") :
-      d.docker ? "Hay una actualización. Descarga la nueva imagen y recrea el contenedor conservando el volumen." :
-      "Hay una actualización. Usa el instalador de tu sistema.") : "Tienes la versión más reciente disponible para esta instalación.";
-    const [lvl, txt] = d.error ? ["bad", "Error"] : !d.installed ? ["warn", "Versión desconocida"]
-      : d.update_available ? ["warn", "Actualización disponible"] : ["ok", "Al día"];
-    el("state").className = "pill " + lvl; el("state").textContent = txt;
-    el("status").hidden = lvl === "ok";
-    el("apply").hidden = !d.can_update || !el("confirm").hidden;
-    if (!d.can_update) el("confirm").hidden = true;
-    el("job").textContent = d.job?.message || "";
-    el("job").classList.toggle("bad", d.job?.phase === "error");
-    el("notes").textContent = d.latest?.notes || "";
-    el("release").hidden = !el("notes").textContent;
-    installing = ["queued","downloading","applying"].includes(d.job?.phase);
+    if (down) { location.reload(); return; }   // el panel ha vuelto (quizá con otra versión): página nueva
+    last = d;
+    running = paintState(d);
   } catch (error) {
-    el("status").hidden = false;
-    el("status").textContent = installing ? "Esperando a que vuelva el panel…" : error.message;
-    if (!installing) { el("state").className = "pill bad"; el("state").textContent = "Error"; }
+    if (watching || ACTIVE.includes(last?.job?.phase)) {
+      down = true; running = true;
+      paintProgress({...(last?.job || {}), phase: "applying", step: "restart", percent: Math.max(last?.job?.percent ?? 0, 75),
+        message: "Reiniciando el panel… esta página se recarga sola cuando vuelva."});
+    } else {
+      el("status").textContent = error.message;
+      el("state").className = "pill bad"; el("state").textContent = "Error";
+      el("check").disabled = false;
+    }
   }
-  finally {
-    el("check").disabled = false;
-    clearTimeout(polling);
-    if (installing) polling = setTimeout(() => load(), 3000);
-  }
+  if (running || watching) schedule(down ? 2000 : 1500);
 }
-el("check").onclick = () => load(true);
-el("apply").onclick = () => { el("apply").hidden = true; el("confirm").hidden = false; el("confirm").querySelector("button.primary").focus(); };
-el("cancel").onclick = () => { el("confirm").hidden = true; load(); };
-el("confirm").onsubmit = async event => {
-  event.preventDefault();
-  const button = event.submitter;
-  button.disabled = true;
+
+el("check").onclick = () => { el("err").hidden = true; load(true); };
+el("apply").onclick = async () => {
+  const button = el("apply");
+  button.disabled = true; button.textContent = "Iniciando…";
+  el("err").hidden = true;
+  watching = true;
+  el("actions").hidden = el("status").hidden = true;
+  paintProgress({phase: "queued", step: "queued", percent: 0, tag, message: "Enviando la solicitud…"});
   try {
-    const r = await fetch("/api/updates/apply",{method:"POST", headers:{"Content-Type":"application/json","X-Panel":"1"},
-      body:JSON.stringify({tag})});
-    const d = await r.json();
+    const r = await fetch("/api/updates/apply", {method: "POST", headers: {"Content-Type": "application/json", "X-Panel": "1"},
+      body: JSON.stringify({tag})});
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401 && d.login) { location.assign("/login?next=/updates"); return; }
     if (!r.ok) throw Error(d.error || "No se pudo solicitar la actualización.");
-    el("confirm").hidden = true; installing = true; el("job").textContent = d.message; await load();
-  } catch(error) { el("job").textContent = error.message; }
-  finally { button.disabled = false; }
+    paintProgress({phase: "queued", step: "queued", percent: 1, tag, message: "Actualización solicitada: esperando al actualizador…"});
+    schedule(800);
+  } catch (error) {
+    watching = false;
+    el("progress").hidden = true;
+    el("actions").hidden = el("status").hidden = false;
+    el("err").textContent = error.message;
+    el("err").hidden = false;
+    button.disabled = false;
+    button.textContent = `Actualizar ahora a ${tag}`;
+  }
 };
-load();
+if (typeof module === "object") module.exports = {view, markdown, stepOf, STEPS};
+else load();
 </script></body></html>

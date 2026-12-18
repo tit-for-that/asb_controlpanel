@@ -60,6 +60,8 @@ LAST_SIMPLEX = {}
 TOR_REQUEST = "tor"
 TOR_BIN = Path("/usr/bin/tor")
 LAST_TOR = {}
+# Durante una actualización, los pasos de monero-cli, simplex y tor se ven también en la barra de Updates.
+ON_REPORT = None
 
 
 def version(tag):
@@ -68,10 +70,35 @@ def version(tag):
     return tuple(map(int, tag[1:].split(".")))
 
 
-def status(tag, phase, message):
+# Pasos de la actualización, en orden, con el porcentaje de la barra del panel (Updates) al empezar cada uno.
+# status.json lleva el paso («step»), el porcentaje («percent») y, al descargar, los bytes; con un error se queda el
+# paso en el que falló. La página Updates tiene la misma lista (los textos de cada paso).
+STEPS = {"check": 0, "download": 3, "verify": 55, "extract": 60, "swaps": 65, "install": 69, "restart": 73,
+         "probe": 86, "extras": 93}
+JOB = {}  # paso y porcentaje actuales de la actualización en curso (para el error)
+
+
+def status(tag, phase, message, step=None, percent=None, **extra):
+    """status.json para el panel. phase: downloading, applying, done o error (lo que ya entendían las versiones
+    anteriores del panel); step/percent/extra: el detalle de la barra de progreso."""
+    if step:
+        JOB.update(step=step, percent=STEPS.get(step, 0) if percent is None else percent)
+    elif percent is not None:
+        JOB["percent"] = percent
+    if phase == "done":
+        JOB["percent"] = 100
+    if phase in ("downloading", "applying", "done", "error") and "since" not in JOB:
+        JOB["since"] = int(time.time())
+    data = dict(tag=tag, phase=phase, message=message, t=int(time.time()), **JOB, **extra)
+    if "percent" in data:
+        data["percent"] = round(min(100, max(0, data["percent"])), 1)
     tmp = STATE / "status.tmp"
-    tmp.write_text(json.dumps(dict(tag=tag, phase=phase, message=message)))
+    tmp.write_text(json.dumps(data))
     tmp.replace(STATE / "status.json")
+
+
+def step(tag, name, message, percent=None, **extra):
+    status(tag, "downloading" if STEPS.get(name, 0) < STEPS["install"] else "applying", message, name, percent, **extra)
 
 
 def exchange(a, b):
@@ -144,6 +171,11 @@ def prepare_nym():
 
 def monero_report(phase, message, **extra):
     """Estado de la instalación de monero-wallet-cli para el panel (monero-cli.json, legible por su usuario)."""
+    if ON_REPORT:
+        try:
+            ON_REPORT(phase, message)
+        except Exception:  # noqa: BLE001  (la barra es secundaria)
+            pass
     LAST_MONERO.clear()
     LAST_MONERO.update(phase=phase, message=message)
     try:
@@ -173,8 +205,10 @@ def progress_text(name, done, total, bps):
     return f"Descargando {name}: {size} · {_speed(bps)}"
 
 
-def _download(url, dest, timeout=60, progress=None, limit=None, clock=time.monotonic):
-    """Descarga url en dest. progress(hechos, total, bytes/s) cada PROGRESS_EVERY s; limit: tiempo total máximo."""
+def _download(url, dest, timeout=60, progress=None, limit=None, clock=time.monotonic, every=None):
+    """Descarga url en dest. progress(hechos, total, bytes/s) cada PROGRESS_EVERY s (o every); limit: tiempo total
+    máximo."""
+    every = PROGRESS_EVERY if every is None else every
     req = urllib.request.Request(url, headers={"User-Agent": "Atomic-Market"})
     start = last = clock()
     done = last_done = 0
@@ -195,9 +229,12 @@ def _download(url, dest, timeout=60, progress=None, limit=None, clock=time.monot
                     got = _mb(done) + ("/" + _mb(total) if total else "")
                     raise ValueError(f"La descarga de {url.rsplit('/', 1)[-1]} superó el límite de {limit // 60:.0f} min "
                                      f"({got} MB): la conexión es demasiado lenta. Vuelve a intentarlo más tarde.")
-                if progress and now - last >= PROGRESS_EVERY:
+                if progress and now - last >= every:
                     progress(done, total, (done - last_done) / (now - last))
                     last, last_done = now, done
+            if progress:
+                end = clock()
+                progress(done, total or done, done / (end - start) if end > start else 0)
     except OSError as exc:
         raise ValueError(f"No se pudo descargar {url} ({getattr(exc, 'reason', exc)}). ¿Hay conexión a internet?") from None
 
@@ -307,6 +344,11 @@ def prepare_monero_cli():
 
 def simplex_report(phase, message, **extra):
     """Estado de la instalación de simplex-chat para el panel (simplex.json, legible por su usuario)."""
+    if ON_REPORT:
+        try:
+            ON_REPORT(phase, message)
+        except Exception:  # noqa: BLE001  (la barra es secundaria)
+            pass
     LAST_SIMPLEX.clear()
     LAST_SIMPLEX.update(phase=phase, message=message)
     try:
@@ -412,6 +454,11 @@ def prepare_simplex():
 
 def tor_report(phase, message):
     """Estado de la instalación de tor para el panel (tor.json, legible por su usuario)."""
+    if ON_REPORT:
+        try:
+            ON_REPORT(phase, message)
+        except Exception:  # noqa: BLE001  (la barra es secundaria)
+            pass
     LAST_TOR.clear()
     LAST_TOR.update(phase=phase, message=message)
     try:
@@ -486,7 +533,18 @@ def started(out, held=False):
     return state.get("panel") == "RUNNING" and (held or state.get("asb") == "RUNNING")
 
 
+def _mb_es(n):
+    return f"{n / 1e6:.1f}".replace(".", ",")
+
+
+def download_text(done, total, bps):
+    """«Descargando el paquete… 12,3 MB / 40,0 MB · 1,2 MB/s»."""
+    size = f"{_mb_es(done)} MB / {_mb_es(total)} MB" if total else f"{_mb_es(done)} MB"
+    return f"Descargando el paquete… {size}" + (f" · {_speed(bps).replace('.', ',')}" if bps else "")
+
+
 def apply(tag):
+    step(tag, "check", "Comprobando la publicación en GitHub…")
     if version(tag) <= version((ROOT / "deploy/VERSION").read_text().strip()):
         raise ValueError("La versión solicitada ya está instalada.")
     with urllib.request.urlopen(RELEASES_API, timeout=30) as response:
@@ -501,11 +559,21 @@ def apply(tag):
         stage = Path(directory)
         archive = stage / ASSET
         url = f"https://github.com/{REPO}/releases/download/{tag}/{ASSET}"
-        with urllib.request.urlopen(url, timeout=90) as response, archive.open("wb") as out:
-            shutil.copyfileobj(response, out)
+        lo, hi = STEPS["download"], STEPS["verify"]
+        size = asset.get("size") if isinstance(asset.get("size"), int) else 0
+        step(tag, "download", "Descargando el paquete…", bytes=0, total=size)
+
+        def progress(done, total, bps):
+            total = total or size
+            step(tag, "download", download_text(done, total, bps),
+                 lo + (hi - lo) * min(done / total, 1) if total else lo, bytes=done, total=total, bps=int(bps))
+
+        _download(url, archive, timeout=90, progress=progress, limit=MONERO_DOWNLOAD_LIMIT, every=1)
+        step(tag, "verify", "Verificando la firma SHA-256 del paquete…")
         with archive.open("rb") as f:
             if hashlib.file_digest(f, "sha256").hexdigest() != digest[7:]:
                 raise ValueError("El paquete descargado no coincide con la suma de GitHub.")
+        step(tag, "extract", "Desempaquetando los archivos…")
         with tarfile.open(archive) as tar:
             if any(not (m.isfile() or m.isdir()) for m in tar):
                 raise ValueError("El paquete contiene entradas inesperadas.")
@@ -516,44 +584,46 @@ def apply(tag):
         conf = package / "deploy/supervisord.conf"
         conf.write_text(conf.read_text().replace("stdout_logfile=/dev/stdout", "stdout_logfile=/var/lib/atomic-market/panel.log")
                         .replace("stdout_logfile_maxbytes=0", "stdout_logfile_maxbytes=2MB"))
+        step(tag, "swaps", "Comprobando que no hay swaps en curso…")
         check_swaps()
-        status(tag, "applying", "Aplicando la actualización y reiniciando el servicio…")
+        step(tag, "install", "Instalando los archivos del panel y atomic_xmr…")
         exchange(ROOT, package)
         try:
+            step(tag, "restart", "Reiniciando servicios (el panel deja de responder unos segundos)…")
             subprocess.run(["systemctl", "restart", "atomic-market.service"], check=True, timeout=150)
-            for _ in range(60):
+            lo, hi = STEPS["probe"], STEPS["extras"]
+            step(tag, "probe", "Comprobando que el panel y atomic_xmr responden…")
+            for i in range(60):
                 time.sleep(1)
                 probe = subprocess.run(["runuser", "-u", "atomic-market", "--", "supervisorctl",
                                         "-c", str(ROOT / "deploy/supervisord.conf"), "status", "panel", "asb"],
                                        capture_output=True, text=True, timeout=10)
                 if probe.returncode == 0 and started(probe.stdout, HELD.exists()):
                     break
+                step(tag, "probe", f"Comprobando que el panel y atomic_xmr responden… ({i + 1} s)",
+                     lo + (hi - lo) * (i + 1) / 60)
             else:
                 raise RuntimeError("El servicio no ha completado el arranque.")
         except Exception:
             exchange(ROOT, package)
             subprocess.run(["systemctl", "restart", "atomic-market.service"], check=True)
             raise RuntimeError("Falló el arranque. Se ha restaurado la versión anterior.") from None
-    try:
-        fix_links()  # /usr/local/bin/atomic_xmr (y asb) al binario de la versión nueva
-    except Exception:
-        pass
-    try:
-        prepare_nym()  # con el instalar-nym.sh de la versión nueva; si falla, la pestaña Nym lo dice
-    except Exception:
-        pass
-    try:
-        prepare_monero_cli()  # si falta o hay versión nueva firmada; si falla, Identidad y Wallets lo dicen
-    except Exception:
-        pass
-    try:
-        prepare_simplex()  # el bot de avisos; si falla, Configuración → Avisos lo dice y lo vuelve a pedir
-    except Exception:
-        pass
-    try:
-        prepare_tor()  # el Tor del panel; si falla, la prueba propia del .onion lo dice y el panel lo vuelve a pedir
-    except Exception:
-        pass
+    global ON_REPORT
+    extras = (("Rehaciendo los enlaces de /usr/local/bin…", fix_links),  # al binario de la versión nueva
+              ("Preparando el ayudante de Nym…", prepare_nym),  # si falla, la pestaña Nym lo dice
+              ("Comprobando monero-wallet-cli…", prepare_monero_cli),  # si falla, Identidad y Wallets lo dicen
+              ("Comprobando simplex-chat (bot de avisos)…", prepare_simplex),  # si falla, Configuración → Avisos
+              ("Comprobando tor (el Tor del panel)…", prepare_tor))  # si falla, la prueba propia del .onion
+    for n, (text, prepare) in enumerate(extras):
+        pct = STEPS["extras"] + (99 - STEPS["extras"]) * n / len(extras)
+        step(tag, "extras", "Preparando componentes: " + text[0].lower() + text[1:], pct)
+        ON_REPORT = lambda phase, message, pct=pct: step(tag, "extras", "Preparando componentes: " + message, pct)  # noqa: E731
+        try:
+            prepare()
+        except Exception:  # noqa: BLE001  (no deshacen la actualización)
+            pass
+        finally:
+            ON_REPORT = None
 
 
 def main():
@@ -594,9 +664,9 @@ def main():
         return
     try:
         version(tag)
-        status(tag, "downloading", "Descargando y verificando el paquete…")
+        JOB.clear()
         apply(tag)
-        status(tag, "done", "Actualización instalada.")
+        status(tag, "done", f"Actualización a {tag} instalada.")
     except Exception as exc:
         status(tag, "error", str(exc))
         raise

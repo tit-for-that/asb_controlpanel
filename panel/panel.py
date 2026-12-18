@@ -5238,7 +5238,8 @@ def updates_data(force=False):
         status_file = UPDATE_STATE / "status.json"
         job = json.loads(status_file.read_text())
         if job.get("phase") in ("downloading", "applying") and time.time() - status_file.stat().st_mtime > 960:
-            job = {"phase": "error", "message": "La actualización se interrumpió. Vuelve a comprobar la versión."}
+            job = {**{k: job[k] for k in ("step", "percent") if k in job},  # el paso en el que se quedó
+                   "phase": "error", "message": "La actualización se interrumpió. Vuelve a comprobar la versión."}
     except (OSError, ValueError):
         pass
     if not isinstance(job, dict):
@@ -5259,7 +5260,8 @@ def updates_data(force=False):
         except OSError:
             asked = None
         if time.time() - last < 60 and (not status_file.exists() or last > status_file.stat().st_mtime) and asked:
-            job = {"phase": "queued", "message": "Actualización solicitada…"}
+            job = {"phase": "queued", "step": "queued", "percent": 0, "tag": request.read_text()[:64].strip(),
+                   "message": "Actualización solicitada: esperando al actualizador…"}
     native = os.access(request, os.W_OK)
     return {**cache, "installed": installed, "update_available": newer, "native": native,
             "docker": Path("/.dockerenv").exists(), "job": job, "releases_page": RELEASES_PAGE,
@@ -5273,8 +5275,51 @@ def request_update(tag):
         if not state["can_update"] or tag != state["latest"]["tag"]:
             raise EditError("La actualización no está disponible. Vuelve a comprobar la versión.")
         restart_check_only()
+        keep_sessions_for_update()
         (UPDATE_STATE / "request").write_text(tag + "\n")
     return {"message": "Actualización solicitada."}
+
+
+# Las sesiones viven en memoria: al reiniciarse el panel durante una actualización se perderían y la página Updates
+# no podría seguir la barra de progreso. Al pedir la actualización se guardan (solo el SHA-256 de cada cookie, 600)
+# y el panel nuevo las recupera si arranca en los 20 minutos siguientes. Se borran al leerlas y al cerrar sesiones.
+SESSIONS_RESUME = HERE / "sesiones-actualizacion.json"
+SESSIONS_RESUME_SECS = 20 * 60
+_resumed = {}
+
+
+def _token_hash(tok):
+    return hashlib.sha256(tok.encode()).hexdigest()
+
+
+def keep_sessions_for_update():
+    now = time.time()
+    keep = {_token_hash(k): e for k, e in _sessions.items() if e > now}
+    try:
+        AJ.write_secret(SESSIONS_RESUME, json.dumps({"t": int(now), "s": keep}))
+    except OSError:
+        pass
+
+
+def load_update_sessions(now=None):
+    now = now or time.time()
+    try:
+        data = json.loads(SESSIONS_RESUME.read_text())
+    except (OSError, ValueError):
+        return 0
+    finally:
+        SESSIONS_RESUME.unlink(missing_ok=True)
+    if not isinstance(data, dict) or not isinstance(data.get("s"), dict) or not 0 <= now - data.get("t", 0) < SESSIONS_RESUME_SECS:
+        return 0
+    _resumed.update({h: e for h, e in data["s"].items() if isinstance(e, (int, float)) and e > now})
+    return len(_resumed)
+
+
+def drop_sessions():
+    """Cierra todas las sesiones (también las guardadas para después de una actualización)."""
+    _sessions.clear()
+    _resumed.clear()
+    SESSIONS_RESUME.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------- avisos ---
@@ -5738,7 +5783,7 @@ def change_panel_password(current, new, new2):
     if PASSWORD_FILE.exists() and hmac.compare_digest(new.encode(), PASSWORD_FILE.read_text().strip().encode()):
         raise EditError("Usa otra contraseña")
     AJ.write_secret(PANEL_PASSWORD_FILE, new)
-    _sessions.clear()  # cierra todas las sesiones abiertas (también en otros navegadores)
+    drop_sessions()  # cierra todas las sesiones abiertas (también en otros navegadores)
     _log_change({"panel": "contraseña del panel cambiada"})
     _notify(AT.render("panel_password"))
     return {"ok": True, "message": "Contraseña cambiada. Se han cerrado todas las sesiones: vuelve a entrar con la nueva."}
@@ -6079,7 +6124,7 @@ def _restore_apply(tok, force):
         if tok not in _restore:
             shutil.rmtree(r["work"], ignore_errors=True)
 
-    _sessions.clear()
+    drop_sessions()
     threading.Timer(2, lambda: os._exit(0)).start()
     _log_change({"backup_restaurado": r["man"].get("host"), "del": r["man"].get("created"), "anterior": str(prev)})
     message = "Restaurado. El panel se está reiniciando."
@@ -6624,6 +6669,10 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             k, _, v = part.strip().partition("=")
             if k == "asb_session":
                 exp = _sessions.get(v)
+                if not exp and _resumed:
+                    exp = _resumed.pop(_token_hash(v), None)  # sesión de antes del reinicio de una actualización
+                    if exp:
+                        _sessions[v] = exp
                 if exp and exp > time.time():
                     return True
                 _sessions.pop(v, None)
@@ -6652,6 +6701,9 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 k, _, v = part.strip().partition("=")
                 if k == "asb_session":
                     _sessions.pop(v, None)
+                    _resumed.pop(_token_hash(v), None)
+            if SESSIONS_RESUME.exists():
+                keep_sessions_for_update()  # que el panel nuevo no recupere la sesión que se acaba de cerrar
             return self._send(302, b"", "text/plain", {"Location": "/login",
                               "Set-Cookie": "asb_session=; Path=/; Max-Age=0; " + COOKIE_FLAGS})
         if path in MOVED:
@@ -6988,6 +7040,7 @@ if __name__ == "__main__":
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(TLS_DIR / "server.crt", TLS_DIR / "server.key")
     TLS_CTX = ctx
+    load_update_sessions()
 
     threading.Thread(target=node_loop, daemon=True).start()
     LOGIDX.update()

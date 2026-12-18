@@ -271,7 +271,7 @@ class Updater(unittest.TestCase):
     def test_an_update_installs_it(self):
         src = (ROOT / "deploy/update.py").read_text()
         body = src[src.index("def apply("):src.index("def main(")]
-        self.assertIn("prepare_tor()", body)
+        self.assertRegex(body, r"\(\"[^\"]*tor[^\"]*\", prepare_tor\)")  # en la lista de componentes de después
 
 
 class Package(unittest.TestCase):

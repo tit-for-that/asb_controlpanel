@@ -47,7 +47,9 @@ document.getElementById("f").addEventListener("submit", async (e) => {
       // Chrome, Edge…: le pide al gestor de contraseñas del navegador que la guarde (el navegador pregunta antes).
       try { await navigator.credentials.store(new PasswordCredential(e.target)); } catch (_) {}
     }
-    location.href = "/";
+    // ?next=/updates (p. ej. la página Updates tras reiniciarse el panel): solo rutas propias del panel.
+    const next = new URLSearchParams(location.search).get("next") || "";
+    location.href = /^\/[A-Za-z0-9_\-\/]*$/.test(next) && !next.startsWith("//") ? next : "/";
   } catch (err) { msg.textContent = err.message; b.disabled = false; }
 });
 </script>

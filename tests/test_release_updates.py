@@ -30,6 +30,7 @@ class ReleaseUpdateTest(unittest.TestCase):
         (self.tmp / "request").touch()
         for mod, key, value in [(panel, "RELEASE_VERSION", version), (panel, "UPDATE_STATE", self.tmp),
                                 (panel, "UPDATES_CACHE", self.tmp / "cache"), (worker, "ROOT", self.root),
+                                (panel, "SESSIONS_RESUME", self.tmp / "sesiones.json"),
                                 (worker, "STATE", self.tmp)]:
             self.enterContext(patch.object(mod, key, value))
         archive = io.BytesIO()
@@ -135,6 +136,114 @@ class ReleaseUpdateTest(unittest.TestCase):
             run.return_value = Mock(returncode=0, stdout="panel RUNNING\nasb RUNNING")
             worker.apply("v1.0.10")
         self.assertEqual((self.root / "deploy/VERSION").read_text(), "v1.0.10")
+
+    def test_status_reports_steps_percent_and_download_bytes(self):
+        """status.json lleva el paso, el porcentaje y los bytes de la descarga para la barra de Updates."""
+        seen = []
+        real = worker.status
+        def spy(*a, **k):
+            real(*a, **k)
+            seen.append(json.loads((self.tmp / "status.json").read_text()))
+        self.release["assets"][0]["size"] = len(self.archive)
+        with patch.object(worker, "check_swaps"), patch("time.sleep"), patch("subprocess.run") as run, \
+                patch.object(worker, "status", side_effect=spy), patch.object(worker, "prepare_nym"), \
+                patch.object(worker, "prepare_monero_cli"), patch.object(worker, "prepare_simplex"), \
+                patch.object(worker, "prepare_tor"):
+            run.return_value = Mock(returncode=0, stdout="panel RUNNING\nasb RUNNING")
+            worker.JOB.clear()
+            worker.apply("v1.0.10")
+            worker.status("v1.0.10", "done", "Actualización a v1.0.10 instalada.")
+        steps = [s["step"] for s in seen]
+        order = ["check", "download", "verify", "extract", "swaps", "install", "restart", "probe", "extras"]
+        self.assertEqual([x for i, x in enumerate(steps) if i == 0 or steps[i - 1] != x], order)
+        percents = [s["percent"] for s in seen]
+        self.assertEqual(percents, sorted(percents))
+        self.assertEqual(seen[-1]["percent"], 100)
+        self.assertEqual(seen[-1]["phase"], "done")
+        last_dl = [s for s in seen if s["step"] == "download"][-1]
+        self.assertEqual((last_dl["bytes"], last_dl["total"]), (len(self.archive), len(self.archive)))
+        self.assertEqual(last_dl["percent"], worker.STEPS["verify"])
+        self.assertIn("Descargando el paquete…", last_dl["message"])
+        self.assertTrue(all(s["phase"] == "downloading" for s in seen if s["step"] in order[:5]))
+        self.assertTrue(all(s["phase"] == "applying" for s in seen[:-1] if s["step"] in order[5:]))
+
+    def test_error_keeps_the_step_where_it_failed(self):
+        (self.tmp / "request").write_text("v1.0.10\n")
+        with patch.object(worker, "check_swaps", side_effect=ValueError("Hay swaps en curso")):
+            with self.assertRaises(ValueError):
+                worker.main()
+        job = json.loads((self.tmp / "status.json").read_text())
+        self.assertEqual((job["phase"], job["step"], job["message"]), ("error", "swaps", "Hay swaps en curso"))
+        self.assertEqual(job["percent"], worker.STEPS["swaps"])
+        self.assertEqual((self.root / "deploy/VERSION").read_text(), "v1.0.7")
+        d = panel.updates_data()
+        self.assertEqual(d["job"]["step"], "swaps")
+
+    def test_component_reports_show_in_the_update_bar(self):
+        msgs = []
+        with patch.object(worker, "check_swaps"), patch("time.sleep"), patch("subprocess.run") as run, \
+                patch.object(worker, "prepare_nym") as nym, patch.object(worker, "prepare_simplex") as simplex, \
+                patch.object(worker, "prepare_tor") as tor, patch.object(worker, "fix_links") as links, \
+                patch.object(worker, "prepare_monero_cli", side_effect=lambda: worker.monero_report("running", "Descargando monero 5/85 MB")), \
+                patch.object(worker, "status", side_effect=lambda *a, **k: msgs.append(a[2])):
+            run.return_value = Mock(returncode=0, stdout="panel RUNNING\nasb RUNNING")
+            worker.apply("v1.0.10")
+        self.assertIn("Preparando componentes: Descargando monero 5/85 MB", msgs)
+        for prep in (nym, simplex, tor, links):
+            prep.assert_called_once()
+        self.assertIsNone(worker.ON_REPORT)
+
+    def test_queued_job_has_its_step(self):
+        (self.tmp / "request").write_text("v1.0.10\n")
+        (self.tmp / "status.json").unlink(missing_ok=True)
+        job = panel.updates_data()["job"]
+        self.assertEqual((job["phase"], job["step"], job["percent"], job["tag"]), ("queued", "queued", 0, "v1.0.10"))
+
+
+class UpdateSessionsTest(unittest.TestCase):
+    """Las sesiones abiertas sobreviven al reinicio del panel durante una actualización (y solo entonces)."""
+
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(panel, "SESSIONS_RESUME", self.tmp / "sesiones.json"))
+        self.enterContext(patch.dict(panel._sessions, clear=True))
+        self.enterContext(patch.dict(panel._resumed, clear=True))
+
+    def handler(self, tok):
+        h = panel.Handler.__new__(panel.Handler)
+        h.headers = {"Cookie": f"asb_session={tok}"}
+        return h
+
+    def restart(self, now=None):
+        panel._sessions.clear()
+        panel._resumed.clear()
+        return panel.load_update_sessions(now)
+
+    def test_sessions_survive_the_update_restart(self):
+        panel._sessions["tok-a"] = panel.time.time() + 100
+        panel._sessions["old"] = panel.time.time() - 1
+        panel.keep_sessions_for_update()
+        f = panel.SESSIONS_RESUME
+        self.assertEqual(f.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("tok-a", f.read_text())   # solo el SHA-256 de la cookie
+        self.assertEqual(self.restart(), 1)
+        self.assertFalse(f.exists())
+        with patch.object(panel, "login_password", return_value="x"), patch.object(panel.PS, "get", return_value={"login": True}):
+            self.assertTrue(self.handler("tok-a")._session())
+            self.assertTrue(self.handler("tok-a")._session())
+            self.assertFalse(self.handler("old")._session())
+            self.assertFalse(self.handler("otra")._session())
+
+    def test_old_file_is_ignored_and_closing_sessions_removes_it(self):
+        panel._sessions["tok-a"] = panel.time.time() + 100
+        panel.keep_sessions_for_update()
+        self.assertEqual(self.restart(panel.time.time() + panel.SESSIONS_RESUME_SECS + 5), 0)
+        panel._sessions["tok-a"] = panel.time.time() + 100
+        panel.keep_sessions_for_update()
+        panel.drop_sessions()
+        self.assertFalse(panel.SESSIONS_RESUME.exists())
+        self.assertEqual(self.restart(), 0)
+
 
 class NymSetupHookTest(unittest.TestCase):
     """El actualizador (root) prepara el ayudante de Nym con scripts/instalar-nym.sh, sin comandos a mano."""
