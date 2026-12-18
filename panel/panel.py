@@ -3004,9 +3004,19 @@ def swaps_data():
     swaps = DATOS.swaps()
     xtx = {s["swap_id"]: {"txid": s["_panel"]["xmr_lock_txid"], "sent": s["_panel"]["xmr_lock_sent"]}
            for s in swaps if s["_panel"].get("xmr_lock_txid")}
+    chains, prices = DATOS.swap_chains(), DATOS.swap_prices()
+    tip = DATOS.meta("btc_tip") or {}
+    xmr_need = xmr_finality()
     for s in swaps:
-        s["_panel"]["timeline"] = swap_timeline(s)
+        P = s["_panel"]
+        P["txs"] = swap_txs(s, (chains.get(s["swap_id"]) or {}).get("data"), tip.get("height"), xmr_need)
+        P["price"] = SD.price_for(DATOS, s, prices.get(s["swap_id"]))
+        P["timeline"] = swap_timeline(s, P["txs"])
+    now_price = {c: DATOS.price_latest(c) for c in ("btc", "xmr")}
     return {"configured": True, "swaps": swaps, "xmr_lock_txids": xtx, "explorers": EXPLORERS.get(),
+            "price_now": {"btc_eur": now_price["btc"][1], "xmr_eur": now_price["xmr"][1],
+                          "at": min(now_price["btc"][0], now_price["xmr"][0])} if all(now_price.values()) else None,
+            "btc_tip": tip or None, "chain_error": _datos.get("chain_error"),
             "updated": _datos["swaps_at"], "source": _datos["swaps_source"], "warning": _datos["swaps_error"]}
 
 
@@ -3031,25 +3041,54 @@ def swaps_activos(now=None):
 XMR_LOCK_SENT = "xmr lock transaction sent"
 
 
-def swap_timeline(s):
+# Paso de la línea de tiempo → la transacción cuyas confirmaciones se enseñan en él («[ N / 10 ]»). Va en el primero
+# de la lista que haya pasado el swap (el panel puede no haber visto alguno).
+STEP_TXS = (("lock", ("bitcoin lock transaction in mempool", "btc is locked")),
+            ("xmr_lock", (XMR_LOCK_SENT, "xmr is locked", "xmr lock transfer proof sent")),
+            ("redeem", ("bitcoin redeem transaction published", "btc is redeemed")),
+            ("early_refund", ("btc is early refundable", "btc is early refunded")),
+            ("cancel", ("btc is cancelled",)),
+            ("refund", ("btc is refunded", "btc is partially refunded", "xmr is refundable")),
+            ("punish", ("btc is punished",)),
+            ("amnesty", ("btc withhold published", "btc withheld", "btc mercy published", "btc mercy confirmed")))
+NOT_CONFIRMED = re.compile(r",?\s*sin confirmar$", re.I)
+
+
+def swap_timeline(s, txs=None):
     """Línea de tiempo del detalle de un swap (pasos.alice): los estados con la hora a la que entró en cada uno,
-    de la base de datos del atomic_xmr (state_history) o, si no está, de lo que fue viendo el panel cada 15 s."""
+    de la base de datos del atomic_xmr (state_history) o, si no está, de lo que fue viendo el panel cada 15 s.
+    txs: las de swap_txs; cada una pone sus confirmaciones («conf») en su paso."""
     P = s.get("_panel") or {}
     hist = s.get("state_history") if isinstance(s.get("state_history"), list) else None
     if not hist:
         hist = [{"state": e.get("state"), "at": e.get("at")} for e in P.get("events") or []]
-    state = s.get("state")
-    notes = {}
-    if state == XMR_LOCK_SENT and P.get("xmr_lock_txid"):
-        conf = xmr_lock_confirmations(P["xmr_lock_txid"])
-        if conf:
-            notes[XMR_LOCK_SENT] = f"{conf[0]}/{conf[1]} confirmaciones"
-    return PASOS.alice(hist, state, bool(s.get("completed")), notes)
+    tl = PASOS.alice(hist, s.get("state"), bool(s.get("completed")))
+    by = {t["kind"]: t for t in txs or []}
+    for kind, states in STEP_TXS:
+        t = by.get(kind)
+        step = next((st for st in tl["steps"] if st["state"] in states and st["status"] != "future"), None) if t else None
+        if not step:
+            continue
+        step["conf"] = {"n": t["conf"], "need": t["need"], "coin": t["coin"], "txid": t["txid"]}
+        if isinstance(t["conf"], int) and t["conf"] > 0:
+            step["label"] = NOT_CONFIRMED.sub("", step["label"])   # «BTC del cliente visto en la red, sin confirmar»
+    return tl
 
 
-def xmr_lock_confirmations(txid):
+def xmr_finality():
+    """Las confirmaciones del bloqueo de XMR que pide el atomic_xmr (monero.finality_confirmations; 10 por defecto)."""
+    import tomllib
+    try:
+        need = (tomllib.loads(CONFIG_FILE.read_text()).get("monero") or {}).get("finality_confirmations")
+    except (OSError, ValueError):
+        need = None
+    return need if isinstance(need, int) and not isinstance(need, bool) and need > 0 else XR.UNLOCK_CONF
+
+
+def xmr_lock_confirmations(txid, need=None):
     """(confirmaciones, las que pide el atomic_xmr) del bloqueo de XMR, con la altura de la copia de la cartera del
-    atomic_xmr que sincroniza el panel (cada 2 min). → None si no se sabe (sin sincronizar o aún sin bloque)."""
+    atomic_xmr que sincroniza el panel (cada 2 min). Sin tope: 25 son 25. → None si no se sabe (sin sincronizar o
+    aún sin bloque)."""
     try:
         height = (XP.snapshot().get("wallets") or {}).get("asb", {}).get("height")
         txh = DATOS.tx_height("xmr", txid)
@@ -3057,13 +3096,58 @@ def xmr_lock_confirmations(txid):
         return None
     if not isinstance(height, int) or not isinstance(txh, int) or txh <= 0 or height < txh:
         return None
-    import tomllib
-    try:
-        need = (tomllib.loads(CONFIG_FILE.read_text()).get("monero") or {}).get("finality_confirmations")
-    except (OSError, ValueError):
-        need = None
-    need = need if isinstance(need, int) and not isinstance(need, bool) and need > 0 else XR.UNLOCK_CONF
-    return min(height - txh, need), need
+    return height - txh, need or xmr_finality()
+
+
+BTC_TX_LABELS = {"lock": "Bloqueo BTC del cliente", "redeem": "Cobro BTC (redeem)", "cancel": "Cancelación BTC",
+                 "refund": "Reembolso BTC al cliente", "early_refund": "Reembolso anticipado BTC al cliente",
+                 "punish": "Castigo BTC (punish)", "amnesty": "Depósito anti-spam"}
+
+
+def swap_txs(s, chain, tip, xmr_need):
+    """Las transacciones de un swap, en orden, para el detalle: [{"kind", "coin", "label", "txid", "height", "time",
+    "conf", "need", "status", "note"}]. status: seen (en la red) · mempool (sin confirmar) · pending (aún no se ha
+    visto: la de cobro y la de castigo se conocen de antemano) · unknown (aún no se ha mirado en la cadena).
+    conf: confirmaciones, o None si no se saben."""
+    P = s.get("_panel") or {}
+    st = str(s.get("state") or "")
+    chain = [e for e in chain or [] if isinstance(e, dict) and e.get("txid")]
+    by = {e["kind"]: e for e in chain}
+    out = []
+
+    def btc(kind, e, note=""):
+        if e is None:
+            return
+        h = e.get("height")
+        status = "pending" if e.get("missing") else "unknown" if "height" not in e else "seen" if h else "mempool"
+        c = SD.confs(h, tip) if status in ("seen", "mempool") else None
+        label = BTC_TX_LABELS[kind]
+        if kind == "refund" and "partially" in st:
+            label = "Reembolso parcial BTC al cliente"
+        if kind == "amnesty":
+            label = ("Retención del depósito anti-spam" if "withh" in st else "Devolución del depósito anti-spam"
+                     if "mercy" in st else label)
+        out.append({"kind": kind, "coin": "btc", "label": label, "txid": e["txid"], "height": h, "time": e.get("time"),
+                    "conf": c, "need": SD.BTC_NEED, "status": status, "note": note})
+
+    lock = by.get("lock") or ({"txid": s["btc_lock_txid"]} if s.get("btc_lock_txid") else None)
+    btc("lock", lock)
+    xt = P.get("xmr_lock_txid")
+    if xt:
+        info = DATOS.tx_info("xmr", xt) or {}
+        conf = xmr_lock_confirmations(xt, xmr_need)
+        sent = P.get("xmr_lock_sent") is not False
+        out.append({"kind": "xmr_lock", "coin": "xmr", "label": "Bloqueo XMR (tuyo)", "txid": xt, "height": info.get("height"),
+                    "time": info.get("time"), "fee": info.get("fee"), "conf": conf[0] if conf else (0 if sent and info and not info.get("height") else None),
+                    "need": xmr_need, "status": "seen" if info.get("height") else "mempool" if info else "unknown" if sent else "pending",
+                    "note": "" if sent else "construida: puede que no llegara a publicarse"})
+    for kind in ("redeem", "early_refund", "cancel", "refund", "punish", "amnesty"):
+        btc(kind, by.get(kind))
+    if "redeem" not in by and s.get("btc_redeem_txid") and re.search(r"redeem", st):
+        btc("redeem", {"txid": s["btc_redeem_txid"], "missing": True}, "publicada por el atomic_xmr: aún no la da Electrum")
+    if "punish" not in by and s.get("btc_punish_txid") and re.search(r"punish", st):
+        btc("punish", {"txid": s["btc_punish_txid"], "missing": True}, "aún no la da Electrum")
+    return out
 
 
 def grant_mercy(swap_id):
@@ -3187,6 +3271,7 @@ XP = XR.Pool(HERE / "xmr-sync", lambda: xmr_sources())
 # del servidor Electrum. Así las páginas no esperan al asb y el historial no se pierde.
 import datos as DB  # noqa: E402
 import recogida as RC  # noqa: E402
+import swap_detalle as SD  # noqa: E402
 
 DATOS = DB.Store(HERE / "datos.sqlite")
 DATOS_EVERY = 15         # swaps
@@ -3229,7 +3314,12 @@ def collect_swaps():
     else:
         swaps, source = db_swaps, "asb-db"
     changes = DATOS.save_swaps(swaps, xtx)
-    _datos.update(swaps_at=int(time.time()), swaps_source=source, swaps_error=err if rpc_swaps is None else None)
+    try:
+        SD.remember_prices(DATOS, swaps)   # el precio de BTC y XMR del momento, a los swaps nuevos
+    except Exception as e:  # noqa: BLE001
+        print("swaps: no se pudo guardar el precio:", scrub(str(e))[:200], flush=True)
+    # Con el RPC respondiendo, un fallo de su base de datos también se avisa: de ella salen la tx XMR de bloqueo y las horas.
+    _datos.update(swaps_at=int(time.time()), swaps_source=source, swaps_error=err)
     if rpc_swaps is not None or db_ok:
         # Sin terminar, como en la rotación: cualquier estado no final (completed=false) del RPC o de su base de datos.
         # Si no se pudo leer ninguna de las dos, se queda lo de la vez anterior.
@@ -3504,6 +3594,40 @@ def datos_loop():
         datos_swaps()
         _datos_wake.wait(DATOS_EVERY)
         _datos_wake.clear()
+
+
+SWAP_CHAIN_EVERY = 20    # cadena BTC de los swaps en curso (confirmaciones en vivo)
+SWAP_CHAIN_IDLE = 300    # sin nada pendiente
+
+
+def collect_swap_chain():
+    """Las tx BTC de los swaps y la altura de la cadena (swap_detalle.collect), por el Electrum del atomic_xmr.
+    → True si queda algo por mirar (swaps sin terminar o sin todas sus confirmaciones)."""
+    swaps = [s for s in DATOS.swaps() if s.get("btc_lock_txid")]
+    if not SD.busy(swaps, DATOS.swap_chains()):
+        return False
+    url = electrum_url()
+    if not url:
+        _datos["chain_error"] = "El atomic_xmr no tiene servidor Electrum configurado"
+        return True
+    try:
+        with BS.Electrum(url) as el:
+            SD.collect(DATOS, swaps, el, RC.BtcHistory(el, DATOS.raw_get, DATOS.raw_put))
+        _datos["chain_error"] = None
+    except Exception as e:  # noqa: BLE001
+        _datos["chain_error"] = f"Electrum: {electrum_why(e)}"
+    return True
+
+
+def swap_chain_loop():
+    time.sleep(25)
+    while True:
+        busy = True
+        try:
+            busy = collect_swap_chain()
+        except Exception as e:  # noqa: BLE001
+            print("swaps: error al mirar la cadena BTC:", scrub(str(e))[:200], flush=True)
+        time.sleep(SWAP_CHAIN_EVERY if busy else SWAP_CHAIN_IDLE)
 
 
 def btc_loop():
@@ -7061,6 +7185,7 @@ if __name__ == "__main__":
     # Vigilante de la compra de XMR: reanuda los swaps sin terminar (tras un reinicio o un corte), con margen al arrancar.
     threading.Thread(target=lambda: (CPX.ensure_bin(HERE), time.sleep(45), COMPRA.supervise()), daemon=True).start()
     threading.Thread(target=btc_loop, daemon=True).start()
+    threading.Thread(target=swap_chain_loop, daemon=True).start()   # confirmaciones de las tx BTC de los swaps
     threading.Thread(target=NYM.setup_loop, daemon=True).start()  # Red → Nym: ayudante root vía el actualizador
     threading.Thread(target=links_loop, daemon=True).start()  # /usr/local/bin/atomic_xmr tras el cambio de nombre
     threading.Thread(target=monero_cli_loop, daemon=True).start()  # monero-wallet-cli en el paquete LXC

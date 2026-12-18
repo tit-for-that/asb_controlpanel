@@ -5,6 +5,8 @@
 - swap_events: cada cambio de estado de un swap, con la hora en que el panel lo vio.
 - balances: saldo de cada cartera cuando cambia (y al menos una vez por hora), para ver su evolución.
 - txs: movimientos de cada cartera (entradas y salidas, comisión, altura, hora).
+- swap_prices: precio de BTC y XMR en euros cuando el panel vio cada swap nuevo (swap_detalle.py).
+- swap_chain: las tx BTC de cada swap (bloqueo, cobro, cancelación, reembolso, castigo) con su bloque (swap_detalle.py).
 
 Las carteras van por su dirección («xmr:<dirección>»), no por su sitio en el panel: si el asb cambia de
 wallet, el historial de cada una sigue siendo suyo. La interna BTC del asb es «btc:asb».
@@ -40,6 +42,11 @@ create table if not exists meta (k text primary key, v text);
 create table if not exists rawtx (txid text primary key, hex text not null);
 create table if not exists prices (
     coin text not null, at integer not null, price real not null, market_cap real, volume real, primary key (coin, at));
+create table if not exists swap_prices (
+    swap_id text primary key, at integer not null, btc_eur real not null, xmr_eur real not null,
+    btc_at integer not null, xmr_at integer not null);
+create table if not exists swap_chain (
+    swap_id text primary key, data text not null, checked integer not null, settled integer not null default 0);
 """
 SWAP_FIELDS = ("start_date", "state", "completed", "btc_amount", "xmr_amount", "exchange_rate", "btc_redeem_fee",
                "btc_lock_txid", "btc_redeem_txid", "btc_punish_txid", "btc_redeem_address", "peer_id")
@@ -321,6 +328,72 @@ class Store:
         with self.lock:
             r = self.db().execute("select min(at) from prices").fetchone()
         return r[0] if r else None
+
+    def price_latest(self, coin):
+        """(hora, precio) del último precio guardado de esa moneda, o None."""
+        with self.lock:
+            r = self.db().execute("select at, price from prices where coin = ? order by at desc limit 1", (coin,)).fetchone()
+        return (r[0], r[1]) if r else None
+
+    def price_near(self, coin, at, window):
+        """(hora, precio) del punto del historial más cercano a `at`, como mucho a `window` segundos, o None."""
+        at = int(at)
+        with self.lock:
+            c = self.db()
+            rows = [c.execute("select at, price from prices where coin = ? and at <= ? and at >= ? order by at desc limit 1",
+                              (coin, at, at - window)).fetchone(),
+                    c.execute("select at, price from prices where coin = ? and at > ? and at <= ? order by at limit 1",
+                              (coin, at, at + window)).fetchone()]
+        rows = [r for r in rows if r]
+        if not rows:
+            return None
+        r = min(rows, key=lambda r: abs(r[0] - at))
+        return (r[0], r[1])
+
+    # ------------------------------------------------- detalle de los swaps ---
+    def save_swap_price(self, swap_id, at, btc_eur, xmr_eur, btc_at, xmr_at):
+        """El precio del momento de un swap: se guarda una vez y no se cambia."""
+        with self.lock:
+            c = self.db()
+            c.execute("insert or ignore into swap_prices (swap_id, at, btc_eur, xmr_eur, btc_at, xmr_at) values (?, ?, ?, ?, ?, ?)",
+                      (str(swap_id)[:80], int(at), float(btc_eur), float(xmr_eur), int(btc_at), int(xmr_at)))
+            c.commit()
+
+    def swap_prices(self):
+        with self.lock:
+            rows = self.db().execute("select * from swap_prices").fetchall()
+        return {r["swap_id"]: dict(r) for r in rows}
+
+    def save_swap_chain(self, swap_id, chain, checked, settled):
+        data = json.dumps(chain or [], separators=(",", ":"))[:20000]
+        with self.lock:
+            c = self.db()
+            c.execute("insert into swap_chain (swap_id, data, checked, settled) values (?, ?, ?, ?) on conflict(swap_id) do update set "
+                      "data = excluded.data, checked = excluded.checked, settled = excluded.settled",
+                      (str(swap_id)[:80], data, int(checked), int(bool(settled))))
+            c.commit()
+
+    def swap_chains(self):
+        """{swap_id: {"data": [...], "checked", "settled"}}"""
+        with self.lock:
+            rows = self.db().execute("select * from swap_chain").fetchall()
+        out = {}
+        for r in rows:
+            try:
+                data = json.loads(r["data"])
+            except ValueError:
+                data = []
+            out[r["swap_id"]] = {"data": data if isinstance(data, list) else [], "checked": r["checked"], "settled": bool(r["settled"])}
+        return out
+
+    def tx_info(self, kind, txid):
+        """{"height", "time", "fee"} de una transacción de cualquier cartera de ese tipo, o None."""
+        with self.lock:
+            r = self.db().execute("select max(height) as height, min(coalesce(time, first_seen)) as time, max(fee) as fee "
+                                  "from txs where kind = ? and txid = ?", (kind, str(txid or ""))).fetchone()
+        if not r or (r["height"] is None and r["time"] is None):
+            return None
+        return {"height": r["height"] if isinstance(r["height"], int) and r["height"] > 0 else None, "time": r["time"], "fee": r["fee"]}
 
     def tx_height(self, kind, txid):
         """Bloque de una transacción (de cualquier cartera de ese tipo) o None si aún no tiene."""

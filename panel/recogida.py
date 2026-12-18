@@ -31,7 +31,10 @@ STATE_TEXT = {
     # estados finales («Done» en la base de datos): AliceEndState → el AliceState que da get_swaps
     "BtcEarlyRefunded": "btc is early refunded", "BtcWithheld": "btc withheld",
 }
-FIRST_STATE = "BtcLockTransactionSeen"   # get_swaps solo da los swaps que empiezan así (el cliente bloqueó BTC)
+# get_swaps solo da los swaps que empiezan así (el cliente bloqueó BTC). Ojo: desde la 5.0.6 el atomic_xmr guarda antes un
+# estado «Started» al acordar el swap (persist_new_swap), y get_swaps se lo salta (all_paginated: «$.Alice.Started IS NULL»).
+# Aquí igual: si no, todos los swaps nuevos parecían intentos sin BTC y se perdían su tx XMR de bloqueo y sus horas.
+FIRST_STATE = "BtcLockTransactionSeen"
 # Estados que solo se alcanzan con el bloqueo de XMR ya publicado. Ojo: WaitingForCancelTimelockExpiration y los de
 # cancelación también llevan transfer_proof, pero se llega a ellos desde XmrLockTransactionConstructed sin publicar
 # nada si el timelock ya venció.
@@ -88,6 +91,8 @@ def asb_db_swaps(db):
                 name, body, done = _variant(json.loads(raw or "{}"))
             except ValueError:
                 name, body, done = None, {}, False
+            if name == "Started" and not done:
+                continue   # lo guarda el atomic_xmr al acordar el swap, antes del BTC del cliente: get_swaps tampoco lo cuenta
             first.setdefault(sid, name)
             if not name or first[sid] != FIRST_STATE:
                 continue

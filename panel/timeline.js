@@ -29,6 +29,16 @@
   const full = (sec) => new Date(sec * 1000).toLocaleString("es-ES", { dateStyle: "full", timeStyle: "medium" });
 
   const MARK = { ok: "✓", warn: "!", bad: "✕" };
+
+  // Confirmaciones de una transacción: «[ 3 / 10 ]» hasta llegar y «✓ 10+ conf.» después. c: {n, need, coin}.
+  function conf(c) {
+    if (!c || !c.need) return "";
+    const coin = c.coin === "xmr" ? "XMR" : "BTC";
+    if (typeof c.n !== "number") return `<span class="tl-conf unk" title="Confirmaciones de la tx ${coin}: aún no se saben">[ – / ${c.need} ]</span>`;
+    if (c.n >= c.need) return `<span class="tl-conf ok" title="${c.n} confirmaciones de la tx ${coin}">✓ ${c.need}+ conf.</span>`;
+    const pct = Math.round(100 * Math.max(0, c.n) / c.need);
+    return `<span class="tl-conf live" style="--pct:${pct}%" title="${c.n} de ${c.need} confirmaciones de la tx ${coin}${c.n ? "" : " (en el mempool)"}">[ ${c.n} / ${c.need} ]</span>`;
+  }
   const BADGE = { ok: "ok", warn: "warn", bad: "bad" };
 
   // tl: {steps, outcome, tone, started, ended}; now: segundos (para las pruebas).
@@ -54,7 +64,7 @@
       const extra = [s.hint, s.note].filter(Boolean).map(t => `<div class="tl-hint">${esc(t)}</div>`).join("");
       return `<li class="tl-step ${s.status} tone-${s.tone}${line}"${s.status === "current" ? ' aria-current="step"' : ""}>
         <span class="tl-dot" aria-hidden="true">${dot}</span>
-        <div class="tl-body"><div class="tl-label" title="${esc(s.state)}">${esc(s.label)}</div>${extra}${when}</div></li>`;
+        <div class="tl-body"><div class="tl-label" title="${esc(s.state)}">${esc(s.label)}${s.conf ? " " + conf(s.conf) : ""}</div>${extra}${when}</div></li>`;
     }).join("");
     const end = tl.ended || (tl.outcome === "En curso" ? now : null);
     const total = tl.started && end && end >= tl.started
@@ -63,5 +73,5 @@
       <ol class="tl-steps">${items}</ol></div>`;
   }
 
-  window.Timeline = { html, dur, clock };
+  window.Timeline = { html, dur, clock, conf };
 })();

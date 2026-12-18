@@ -164,6 +164,12 @@
   .tl-time time { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); cursor: help; }
   .tl-delta { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; padding: 0 6px; border-radius: 999px;
               background: color-mix(in srgb, var(--step) 12%, transparent); color: var(--step); }
+  /* Confirmaciones «[ 3 / 10 ]» (timeline.js → Timeline.conf): se rellena de izquierda a derecha según avanza. */
+  .tl-conf { display: inline-block; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+             font-weight: 600; padding: 0 7px; border-radius: 999px; vertical-align: 1px; color: var(--step);
+             background: linear-gradient(90deg, color-mix(in srgb, var(--step) 26%, transparent) var(--pct, 0%), color-mix(in srgb, var(--step) 10%, transparent) var(--pct, 0%)); }
+  .tl-conf.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+  .tl-conf.unk { color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, transparent); }
   @media (prefers-reduced-motion: no-preference) { .tl-step.current .tl-dot { animation: tl-halo 2.4s ease-in-out infinite; } }
   @keyframes tl-halo { 50% { box-shadow: 0 0 0 8px color-mix(in srgb, currentColor 8%, transparent); } }
 

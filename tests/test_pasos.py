@@ -160,15 +160,15 @@ class FromDatabasesTest(unittest.TestCase):
         s = {"swap_id": "s1", "state": "xmr lock transaction sent", "completed": 0,
              "state_history": h(("bitcoin lock transaction in mempool", 0), ("xmr lock transaction sent", 60)),
              "_panel": {"xmr_lock_txid": "ab" * 32}}
-        with patch.object(app, "xmr_lock_confirmations", return_value=(4, 10)):
-            tl = app.swap_timeline(s)
-        self.assertEqual(tl["steps"][1]["note"], "4/10 confirmaciones")
+        with patch.object(app, "xmr_lock_confirmations", return_value=(4, 10)), patch.object(app.DATOS, "tx_info", return_value=None):
+            tl = app.swap_timeline(s, app.swap_txs(s, [], None, 10))
+        self.assertEqual(tl["steps"][1]["conf"], {"n": 4, "need": 10, "coin": "xmr", "txid": "ab" * 32})
         with patch.object(app.XP, "snapshot", return_value={"wallets": {"asb": {"height": 105}}}), \
              patch.object(app.DATOS, "tx_height", return_value=100), patch.object(app, "CONFIG_FILE", Path("/nonexistent/config.toml")):
             self.assertEqual(app.xmr_lock_confirmations("ab" * 32), (5, 10))
         with patch.object(app.XP, "snapshot", return_value={"wallets": {"asb": {"height": 150}}}), \
              patch.object(app.DATOS, "tx_height", return_value=100), patch.object(app, "CONFIG_FILE", Path("/nonexistent/config.toml")):
-            self.assertEqual(app.xmr_lock_confirmations("ab" * 32), (10, 10))
+            self.assertEqual(app.xmr_lock_confirmations("ab" * 32), (50, 10))   # sin tope: «✓ 10+ conf.» lo pone la página
         with patch.object(app.DATOS, "tx_height", return_value=None):
             self.assertIsNone(app.xmr_lock_confirmations("ab" * 32))
 
