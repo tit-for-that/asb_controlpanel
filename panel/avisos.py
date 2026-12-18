@@ -14,6 +14,7 @@ import shutil
 import threading
 import time
 from collections import deque
+from datetime import date
 from pathlib import Path
 
 import avisos_textos as AT
@@ -172,6 +173,26 @@ def fmt(v, div, unit, dec):
     return (f"{v / div:.{dec}f}".rstrip("0").rstrip(".") or "0") + " " + unit
 
 
+MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+
+def fecha_corta(v, now=None):
+    """Fecha de un swap en la hora local del equipo: «hoy 05:42», «ayer 23:10» o «18 dic 2026, 05:42» (como la página
+    Swaps). Si no se entiende, el texto tal cual (recortado)."""
+    import pasos  # pasos importa este módulo
+    t = pasos.epoch(v)
+    if t is None:
+        return str(v or "")[:16] or "—"
+    d, n = time.localtime(t), time.localtime(time.time() if now is None else now)
+    hm = f"{d.tm_hour:02d}:{d.tm_min:02d}"
+    days = (date(n.tm_year, n.tm_mon, n.tm_mday) - date(d.tm_year, d.tm_mon, d.tm_mday)).days
+    if days == 0:
+        return f"hoy {hm}"
+    if days == 1:
+        return f"ayer {hm}"
+    return f"{d.tm_mday} {MESES[d.tm_mon - 1]} {d.tm_year}, {hm}"
+
+
 def short_addr(a):
     a = str(a or "")
     return f"{a[:6]}…{a[-4:]}" if len(a) > 14 else a
@@ -251,6 +272,8 @@ class Avisos:
         self.state = self._load(self.state_file, {})
         self.state.setdefault("history", [])
         self.state.setdefault("flags", {})
+        # Otros canales de los mismos avisos (hoy, Avisos del panel): cada uno con su «Qué avisar».
+        self.channels = []
 
     # ------------------------------------------------------------------ persistencia
     @staticmethod
@@ -373,8 +396,19 @@ class Avisos:
         return not self.outbox
 
     def notify(self, event, text):
-        """Aviso suelto de otra parte del panel, si ese tipo de aviso está activado."""
-        if self.settings()["events"].get(event, True):
+        """Aviso suelto de otra parte del panel, si ese tipo de aviso está activado (en cada canal, el suyo)."""
+        return self.emit(event, text)
+
+    def emit(self, event, text):
+        """Un aviso a todos los canales: SimpleX (si su «Qué avisar» lo tiene activado) y los demás (channels), cada
+        uno con sus propias casillas. event None: aviso que no se puede desactivar (cambios de seguridad, backups…).
+        Devuelve si salió por SimpleX (lo de antes)."""
+        for ch in list(self.channels):
+            try:
+                ch.deliver(event, text)
+            except Exception as e:  # noqa: BLE001  (un canal roto no deja sin avisos a los demás)
+                print("avisos: error en un canal:", repr(e), flush=True)
+        if event is None or self.settings()["events"].get(event, True):
             return self.send(text)
         return False
 
@@ -521,7 +555,7 @@ class Avisos:
 
     def _saldo(self):
         if not self.settings()["detail"]:
-            return "Los importes están desactivados en el panel (Configuración → Avisos)."
+            return "Los importes están desactivados en el panel (Configuración → Avisos SimpleX)."
         if "wallets" in self.src:
             return saldo_text(self.src["wallets"]())
         b = self.src["balances"]()
@@ -544,14 +578,15 @@ class Avisos:
                 f"Monero: {fmt(b.get('xmr'), 1e12, 'XMR', 6)}")
 
     def _swaps(self):
-        lst = sorted(self._swap_list(), key=lambda s: str(pick(s, "start_date") or ""), reverse=True)[:5]
+        import pasos  # pasos importa este módulo
+        lst = sorted(self._swap_list(), key=lambda s: pasos.epoch(pick(s, "start_date")) or 0, reverse=True)[:5]
         if not lst:
             return "No hay swaps."
         det = self.settings()["detail"]
         out = []
         for s in lst:
             st = self._state_of(s)
-            line = f"{str(pick(s, 'start_date') or '')[:16]} · {str(pick(s, 'swap_id', 'id') or '')[:8]} · {swap_cat(st)}\n  {state_text(st)}"
+            line = f"{fecha_corta(pick(s, 'start_date'))} · {str(pick(s, 'swap_id', 'id') or '')[:8]} · {swap_cat(st)}\n  {state_text(st)}"
             if det:
                 line += f"\n  {amounts(s)}"
             out.append(line)
@@ -572,17 +607,14 @@ class Avisos:
         n = self.counters.get(key, 0) + 1 if bad else 0
         self.counters[key] = n
         flags = self.state["flags"]
-        on = self.settings()["events"].get(event, True)
         if bad and n >= need and not flags.get(key):
             flags[key] = True
-            if on:
-                self.send(msg_bad)
             self._save_state()
+            self.emit(event, msg_bad)
         elif not bad and flags.get(key):
             flags[key] = False
-            if on:
-                self.send(msg_good)
             self._save_state()
+            self.emit(event, msg_good)
 
     def _check_loop(self):
         time.sleep(20)
@@ -616,7 +648,7 @@ class Avisos:
         self.lock, y el estado se guarda en disco antes de enviar, para que ninguna vuelta (ni un reinicio del panel
         a medias) mande otra vez el mismo aviso."""
         s = self.settings()
-        ev, det = s["events"], s["detail"]
+        det = s["detail"]
         d = self.src["swaps"]()
         if not (isinstance(d, dict) and "swaps" in d):
             return
@@ -659,8 +691,7 @@ class Avisos:
                 if notified.get(sid) == label:  # ese mismo aviso ya se dio (dos estados con el mismo texto)
                     continue
                 notified[sid] = label
-                if ev.get(kind, True):
-                    out.append(AT.render(kind, swap=sid[:8], estado=AT.TEXTOS.state(label), resultado=cat, **swap_values(sw, det)))
+                out.append((kind, AT.render(kind, swap=sid[:8], estado=AT.TEXTOS.state(label), resultado=cat, **swap_values(sw, det))))
             if upgrade:
                 self.state.pop("seen_swaps", None)
             if len(seen) > 500:  # no crecer sin fin: se quedan los que siguen en la lista del ASB
@@ -671,12 +702,12 @@ class Avisos:
                     del notified[k]
             self.swaps_active = active
             self._save_state()  # antes de enviar
-        for text in out:  # fuera del lock: enviar espera a simplex-chat
-            self.send(text)
+        for kind, text in out:  # fuera del lock: enviar espera a simplex-chat
+            self.emit(kind, text)
 
     def check(self):
         s = self.settings()
-        ev, det = s["events"], s["detail"]
+        det = s["detail"]
 
         # ASB
         sv = self.src["service"]()
@@ -730,12 +761,12 @@ class Avisos:
             self.state["seen_vanity"] = ids
         else:
             for r in res:
-                if r["id"] not in seen_v and ev["found"]:
+                if r["id"] not in seen_v:
                     names = {"btc": "Bitcoin", "xmr": "Monero", "onion": ".onion", "peer": "Peer ID"}
                     val = r.get("value", "")
                     shown = val if det or r.get("kind") in ("onion", "peer") else val[:12] + "…"
                     eng = (r.get("engine") or "cpu").upper()
-                    self.send(AT.render("found", tipo=names.get(r.get("kind"), r.get("kind")), motor=eng,
+                    self.emit("found", AT.render("found", tipo=names.get(r.get("kind"), r.get("kind")), motor=eng,
                                         segundos=r.get("seconds", 0), valor=shown))
             self.state["seen_vanity"] = ids[:200]
         self._save_state()

@@ -13,6 +13,8 @@ panel/backups/
 panel/avisos.json
 panel/avisos-state.json
 panel/avisos-textos.json
+panel/avisos-panel.json
+panel/avisos-panel-state.json
 # Red → Nym (modo, nodos, bypass LAN, bloqueo)
 panel/nym.json
 # GPU en red (enlace del panel; clave y certificado del servidor)

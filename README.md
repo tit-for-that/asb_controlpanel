@@ -93,7 +93,7 @@ El binario incluido es el `asb` 5.1.0 de eigenwallet con cambios propios (sigue 
 ## Herramientas que instala el paquete
 
 - **monero-wallet-cli** se instala solo en el LXC y en la imagen Docker (v1.0.41). Con él, las carteras Monero minadas solo como claves reciben sus archivos y su altura de inicio en segundo plano. **Identidad → Carteras** marca con «✓ OK» las carteras sin avisos.
-- **Bot de SimpleX**: en el LXC y en Docker es el programa `simplex-bot` de Supervisor (v1.0.47). **Configuración → Avisos** ofrece «Instalar e iniciar el bot» sin terminal. Ver [Avisos por SimpleX](docs/guia-panel.md#avisos-por-simplex).
+- **Bot de SimpleX**: en el LXC y en Docker es el programa `simplex-bot` de Supervisor (v1.0.47). **Configuración → Avisos SimpleX** ofrece «Instalar e iniciar el bot» sin terminal. **Configuración → Avisos del panel** (v1.0.70) da los mismos avisos en el navegador, con campana, sonido y notificaciones del escritorio ([Avisos del panel](docs/guia-panel.md#avisos-del-panel-campana-y-sonido)). Ver [Avisos por SimpleX](docs/guia-panel.md#avisos-por-simplex).
 - **Tor del panel** (v1.0.67): el `tor` de Debian como programa `tor` de Supervisor, solo cliente en `127.0.0.1:9052` (sin relé ni salida, unos 35-60 MB de RAM). Lo usan los precios, las comprobaciones de los rendezvous .onion y la prueba propia del .onion. En el LXC lo instala el actualizador (también al actualizar desde una versión anterior: el panel lo pide solo); con «atomic_xmr fuera de Nym» sale directo como el del atomic_xmr.
 - **Wallets → Exportar** descarga las carteras Monero (para monero-wallet-gui/cli, con su altura de inicio) y todas las claves BTC en un `wallet.dat` de Bitcoin Core, cifrado por defecto.
 

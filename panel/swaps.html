@@ -30,6 +30,9 @@
   .kpis.stats .big { font-size: 21px; overflow-wrap: anywhere; }
   .kpis .sub { margin-top: 4px; }
   td.price { white-space: nowrap; }
+  th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+  th.sortable:hover { color: var(--text); }
+  td time { cursor: help; }
   details.raw { margin-top: 8px; } details.raw summary { cursor: pointer; color: var(--muted); font-size: 12px; }
   tr.detail td { white-space: normal; }
   /* En el móvil la tabla se desplaza de lado: el detalle se queda fijo y del ancho de la pantalla. */
@@ -49,7 +52,8 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fmtTime = (ts) => { if (!ts) return "—"; const d = new Date(typeof ts === "number" ? ts * 1000 : ts); return isNaN(d) ? esc(ts) : d.toLocaleString("es-ES"); };
+// Fecha del swap en hora local: «hoy 05:42», «ayer 23:10», «18 dic 2026, 05:42»; con segundos e ISO en el globo (nav.js).
+const fmtTime = (ts, long) => swapDateHtml(ts, long);
 
 // Clasifica el estado en: en curso / completado / reembolsado / retenido / fallido
 function kind(state) {
@@ -85,7 +89,9 @@ function exLink(coin, kind, value, note) {
   return `<a href="${esc(ex.root + "/" + ex[kind] + "/" + v)}" target="_blank" rel="noopener noreferrer">${esc(v)} ↗</a>${n}`;
 }
 
-let DATA = null, open = new Set(), rawOpen = new Set(), filter = "todos";
+let DATA = null, open = new Set(), rawOpen = new Set(), filter = "todos", sort = { key: "fecha", dir: -1 };
+const numOr = (v) => typeof v === "number" ? v : null;
+const SORTS = { fecha: s => parseSwapDate(pick(s, "start_date")), btc: s => numOr(pick(s, "btc_amount")), xmr: s => numOr(pick(s, "xmr_amount")), precio: s => rateBtc(s) };
 
 function render() {
   const d = DATA;
@@ -118,17 +124,22 @@ function render() {
   }
 
   const shown = swaps.filter(s => filter === "todos" || kind(stateOf(s))[0] === filter);
+  if (sort.key !== "fecha" || sort.dir !== -1) {   // por defecto ya vienen de la más nueva a la más vieja
+    const val = SORTS[sort.key];
+    shown.sort((a, b) => { const x = val(a), y = val(b); return x == null ? 1 : y == null ? -1 : (x - y) * sort.dir; });
+  }
+  const th = (k, t) => `<th class="sortable" data-sort="${k}" aria-sort="${sort.key === k ? (sort.dir > 0 ? "ascending" : "descending") : "none"}" title="Ordenar por ${t.toLowerCase()}">${t}${sort.key === k ? (sort.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
   const filt = ["todos", "en curso", "completado", "reembolsado", "retenido", "fallido"]
     .map(f => `<button class="btn${f === filter ? " primary" : ""}" data-filter="${f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("");
 
   let table;
   if (!swaps.length) table = '<p class="empty">Todavía no hay swaps. Aparecerán aquí en cuanto un cliente haga el primero.</p>';
   else if (!shown.length) table = '<p class="empty">Ningún swap con ese estado.</p>';
-  else table = `<div class="scroll"><table><thead><tr><th>Fecha</th><th>ID</th><th>BTC</th><th>XMR</th><th>Precio (1 XMR)</th><th>Estado</th></tr></thead><tbody>
+  else table = `<div class="scroll"><table><thead><tr>${th("fecha", "Fecha")}<th>ID</th>${th("btc", "BTC")}${th("xmr", "XMR")}${th("precio", "Precio (1 XMR)")}<th>Estado</th></tr></thead><tbody>
     ${shown.map(s => {
       const id = String(pick(s, "swap_id", "id") || "");
       const st = stateOf(s), [k, c] = kind(st);
-      const row = `<tr class="swap" data-id="${esc(id)}"><td class="mono" style="white-space:nowrap">${fmtTime(pick(s, "start_date"))}</td>
+      const row = `<tr class="swap" data-id="${esc(id)}"><td style="white-space:nowrap">${fmtTime(pick(s, "start_date"))}</td>
         <td class="mono">${esc(id.slice(0, 8))}…</td><td class="mono">${amount(pick(s, "btc_amount"), "BTC", 1e8)}</td>
         <td class="mono">${amount(pick(s, "xmr_amount"), "XMR", 1e12)}</td><td class="mono price">${fmtRate(rateBtc(s))}</td>
         <td><span class="pill ${c}">${esc(k)}</span> <span class="sub">${esc(st || "")}</span></td></tr>`;
@@ -143,7 +154,7 @@ function render() {
         f("XMR", amount(pick(s, "xmr_amount"), "XMR", 1e12)),
         f("Precio de 1 XMR", fmtRate(rateBtc(s))),
         f("Comisión del cobro", typeof fee === "number" ? `${fee.toLocaleString("es-ES")} sats` : "—"),
-        f("Inicio", esc(fmtTime(pick(s, "start_date")))),
+        f("Inicio", fmtTime(pick(s, "start_date"), true)),
         f("Estado (atomic_xmr)", `<code>${esc(st || "—")}</code>`),
         f("ID del swap", `<code>${esc(id)}</code>`, true),
         f("Tx BTC de bloqueo (cliente)", exLink("btc", "tx", pick(s, "btc_lock_txid")), true),
@@ -171,6 +182,8 @@ function render() {
 document.addEventListener("click", async (e) => {
   const f = e.target.dataset.filter;
   if (f) { filter = f; return render(); }
+  const so = e.target.closest("th[data-sort]");
+  if (so) { const k = so.dataset.sort; sort = sort.key === k ? { key: k, dir: -sort.dir } : { key: k, dir: -1 }; return render(); }
   const m = e.target.dataset.mercy;
   if (m) {
     const out = $("#m-" + CSS.escape(m));

@@ -1312,7 +1312,7 @@ def withdraw_info():
 
 def _notify(text):
     try:
-        AVISOS.send(text)
+        AVISOS.emit(None, text)   # SimpleX y los demás canales (Avisos del panel); no se pueden desactivar
     except Exception:  # noqa: BLE001  (sin bot de avisos no pasa nada)
         pass
 
@@ -5281,7 +5281,7 @@ def request_update(tag):
 import avisos as AV  # noqa: E402
 import avisos_textos as AT  # noqa: E402
 
-AT.configure(HERE)   # Configuración → Avisos → Configuración: textos propios en avisos-textos.json
+AT.configure(HERE)   # Configuración → Avisos SimpleX → Configuración: textos propios en avisos-textos.json
 
 AVISOS_PORT = int(os.environ.get("SIMPLEX_PORT", "5225"))
 AVISOS_SERVICE = os.environ.get("SIMPLEX_SERVICE", "simplex-bot")
@@ -5381,6 +5381,37 @@ AVISOS = AV.Avisos(HERE, {
     "gpu_expected": lambda: os.access(GPU_EXE, os.X_OK) or bool(GR.load()),
     "gpu_ok": lambda: bool(gpu_name()),
 }, port=AVISOS_PORT, service=AVISOS_SERVICE)
+
+# Configuración → Avisos del panel: los mismos avisos en el navegador (campana del menú, sonido, escritorio).
+import avisos_panel as APN  # noqa: E402
+
+PANEL_AVISOS = APN.PanelFeed(HERE, AV.EVENTS)
+AVISOS.channels.append(PANEL_AVISOS)
+
+
+def avisos_panel_data():
+    st = PANEL_AVISOS.status()
+    st["shared"] = {k: AVISOS.settings()[k] for k in ("xmr_min", "disk_pct", "detail")}
+    return st
+
+
+def avisos_panel_action(data):
+    a = data.get("action")
+    try:
+        if a == "save":
+            return {"ok": True, "settings": PANEL_AVISOS.save_settings(data.get("settings") or {})}
+        if a == "read":
+            ids = data.get("ids")
+            return {"ok": True, "marked": PANEL_AVISOS.mark_read(ids if isinstance(ids, list) else None)}
+        if a == "test":
+            PANEL_AVISOS.push(AT.render("prueba"), test=True)
+            return {"ok": True, "message": "Aviso de prueba añadido a la campana"}
+        if a == "clear":
+            PANEL_AVISOS.clear()
+            return {"ok": True}
+    except (TypeError, ValueError) as e:
+        raise EditError(str(e))
+    raise EditError("Acción no válida")
 
 
 # ------------------------------------------------------------- rendezvous ---
@@ -5511,7 +5542,7 @@ def request_simplex():
 
 
 def simplex_start():
-    """Configuración → Avisos, «Iniciar el bot»: si falta simplex-chat en el paquete, lo pide (el programa arranca
+    """Configuración → Avisos SimpleX, «Iniciar el bot»: si falta simplex-chat en el paquete, lo pide (el programa arranca
     solo al terminar); si no, arranca el servicio con su gestor (Supervisor, systemd o launchd)."""
     s = simplex_setup()
     if not s["found"]:
@@ -5586,7 +5617,7 @@ def avisos_action(data):
             r = AVISOS.rename(data.get("name"))
             _log_change({"bot_simplex_nombre": r["name"]})
             return r
-        if a == "texts_save":   # Configuración → Avisos → Configuración: {clave: texto, o null para el de fábrica}
+        if a == "texts_save":   # Configuración → Avisos SimpleX → Configuración: {clave: texto, o null para el de fábrica}
             changes = data.get("changes") or {}
             AT.TEXTOS.save(changes)
             _log_change({"avisos_textos": {k: ("de fábrica" if v is None else "propio") for k, v in changes.items()}})
@@ -6076,6 +6107,7 @@ PUBLIC = {"/login", "/style.css", "/favicon.ico", "/favicon.svg", "/ca.crt"}
 PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html", "/panel": "panel.html", "/wallets": "wallets.html",
          "/swaps": "swaps.html", "/nodo": "node.html", "/logs": "logs.html", "/login": "login.html",
          "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html",
+         "/avisos/panel": "avisos-panel.html",
          "/red": "conexiones.html", "/mercado": "mercado.html", "/swaps/comprar": "compra.html",
          "/precios": "precios.html"}
 # Direcciones antiguas: Estado → Conexiones es ahora Red (/red).
@@ -6652,6 +6684,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/compra": _compra_state,
             "/api/identity": identity_data,
             "/api/avisos": avisos_data,
+            "/api/avisos/panel": avisos_panel_data,
+            "/api/avisos/feed": lambda: PANEL_AVISOS.feed(qs.get("after", ["0"])[0], qs.get("full", ["0"])[0] == "1"),
             "/api/rendezvous": RENDEZVOUS.state,
             "/api/onion-autoprueba": SELFTEST.summary,
             "/api/ajustes": ajustes_data,
@@ -6896,6 +6930,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, node_action(data))
             if path == "/api/avisos":
                 return self._json(200, avisos_action(data))
+            if path == "/api/avisos/panel":
+                return self._json(200, avisos_panel_action(data))
             if path == "/api/rendezvous":
                 return self._json(200, rendezvous_action(data))
             if path == "/api/identity" and data.get("action") in IDENTITY_EXCLUSIVE:

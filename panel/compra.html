@@ -341,7 +341,7 @@ function secSwaps(c, busy) {
   </section>`;
   if ((c.swaps || []).length) {
     h += `<section class="card"><h2>Swaps de compra</h2><div class="ctable">${c.swaps.map(sw => `<div class="crow2 cswap${COPEN.has(sw.swap_id) ? " on" : ""}" data-cpsw="${esc(sw.swap_id)}" title="Pulsa para ver los pasos del swap">
-      <span class="mono">${esc(sw.swap_id.slice(0, 8))}</span><span>${esc(sw.label || sw.state || "—")} <span class="note">${COPEN.has(sw.swap_id) ? "▾" : "▸"}</span></span><span class="note">${esc(String(sw.started).slice(0, 16))}</span>
+      <span class="mono">${esc(sw.swap_id.slice(0, 8))}</span><span>${esc(sw.label || sw.state || "—")} <span class="note">${COPEN.has(sw.swap_id) ? "▾" : "▸"}</span></span><span class="note">${swapDateHtml(sw.started)}</span>
       <span>${sw.done ? "" : `${sw.paused ? '<span class="note">detenido: no se reanuda solo</span> ' : sw.retries ? `<span class="note">${sw.retries} reintento${sw.retries > 1 ? "s" : ""}</span> ` : ""}<button class="btn" data-cp="reanudar" data-id="${esc(sw.swap_id)}" ${busy ? "disabled" : ""}>Reanudar</button>
         <button class="btn" data-cp="reembolso" data-id="${esc(sw.swap_id)}" ${busy ? "disabled" : ""}>Reembolsar</button>`}</span></div>${COPEN.has(sw.swap_id) && window.Timeline
           ? `<div class="cdetail">${Timeline.html(sw.timeline)}<div class="note" style="margin-top:10px">ID <span class="mono">${esc(sw.swap_id)}</span></div></div>` : ""}`).join("")}</div>

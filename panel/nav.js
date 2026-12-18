@@ -1,4 +1,217 @@
 // Menú común y manejo de sesión caducada. Cada página tiene <nav id="nav"></nav>.
+// Fechas de los swaps. Llegan como «2026-12-03 9:05:03.123 +00:00:00» (atomic_xmr / atomic_btc, la hora puede venir
+// sin cero delante), ISO o segundos desde 1970; sin zona se toman como UTC (como pasos.epoch en el servidor).
+// parseSwapDate → milisegundos o null. swapDate → {text: «hoy 05:42» | «ayer 23:10» | «18 dic 2026, 05:42»,
+// title: «2026-12-18T05:42:13+01:00» (hora local con segundos), ms} o null; `now` (ms) solo para las pruebas.
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+function parseSwapDate(v) {
+  if (v == null || v === "" || typeof v === "boolean") return null;
+  if (typeof v === "number") return v > 0 ? (v < 1e11 ? v * 1000 : v) : null;
+  const m = /(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{1,2}):(\d{1,2})(\.\d+)?\s*(Z|[+-]\d{1,2}(?::?\d{2}(?::?\d{2})?)?)?/i.exec(String(v));
+  if (!m) {
+    if (/^\d+(\.\d+)?$/.test(String(v).trim())) return parseSwapDate(Number(v));
+    return null;
+  }
+  let t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  if (m[7]) t += Math.round(parseFloat(m[7]) * 1000);
+  const z = m[8];
+  if (z && z.toUpperCase() !== "Z") {
+    let p = z.slice(1).split(":").map(Number);
+    if (p.length === 1 && z.length === 5) p = [Math.floor(p[0] / 100), p[0] % 100];   // «+0130»
+    const off = ((p[0] || 0) * 3600 + (p[1] || 0) * 60 + (p[2] || 0)) * 1000;
+    t -= z[0] === "+" ? off : -off;
+  }
+  return isNaN(t) ? null : t;
+}
+function swapDate(v, now) {
+  const ms = parseSwapDate(v);
+  if (ms == null) return null;
+  const d = new Date(ms), n = new Date(now == null ? Date.now() : now), p2 = x => String(x).padStart(2, "0");
+  const hm = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(n) - day(d)) / 86400000);   // días de calendario (Math.round: cambios de hora)
+  const text = diff === 0 ? `hoy ${hm}` : diff === 1 ? `ayer ${hm}` : `${d.getDate()} ${MESES_CORTOS[d.getMonth()]} ${d.getFullYear()}, ${hm}`;
+  const o = -d.getTimezoneOffset(), oa = Math.abs(o);
+  const title = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${hm}:${p2(d.getSeconds())}`
+    + (o === 0 ? "Z" : `${o > 0 ? "+" : "-"}${p2(Math.floor(oa / 60))}:${p2(oa % 60)}`);
+  return { text, title, ms, long: `${d.getDate()} ${MESES_CORTOS[d.getMonth()]} ${d.getFullYear()}, ${hm}:${p2(d.getSeconds())}` };
+}
+// <time> listo para la tabla: texto corto, ISO con segundos en el globo y data-ms para ordenar.
+function swapDateHtml(v, long) {
+  const f = swapDate(v);
+  const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  if (!f) return v == null || v === "" ? "—" : esc(v);
+  return `<time datetime="${new Date(f.ms).toISOString()}" title="${esc(f.title)}" data-ms="${f.ms}">${esc(long ? f.long : f.text)}</time>`;
+}
+
+// ---------------------------------------------------------------- avisos del panel: campana, sonido y escritorio
+// Los mismos avisos que van a SimpleX (con sus propias casillas en Configuración → Avisos del panel). El servidor
+// guarda los últimos 50; aquí se pregunta cada 15 s por los nuevos (no con la pestaña oculta, salvo si están
+// activadas las notificaciones del escritorio: entonces cada 60 s) y suena una vez por aviso nuevo. Al cargar una
+// página no suenan los viejos: solo los que llegaron hace menos de 90 s y ninguna pestaña había hecho sonar
+// (localStorage «am-avisos-sonado»). Los navegadores no dejan sonar hasta que se pulsa algo en la página: el primer
+// clic o tecla activa el audio; si antes llega un aviso, la campana lo dice.
+const BELL_HTML = `<div class="bell"><button type="button" class="bell-btn" aria-haspopup="true" aria-expanded="false" aria-label="Avisos del panel" title="Avisos del panel">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+  <span class="nb" hidden aria-hidden="true"></span></button><div class="bell-hint" hidden></div><div class="bell-menu" hidden role="dialog" aria-label="Últimos avisos"></div></div>`;
+
+// Sonidos hechos con WebAudio (sin archivos). tone: campana | doble | suave; volume: 0–100.
+const PanelSound = (() => {
+  let ctx = null;
+  const AC = typeof window !== "undefined" ? (window.AudioContext || window.webkitAudioContext) : null;
+  const unlock = () => {
+    if (!AC) return null;
+    try {
+      if (!ctx) ctx = new AC();
+      if (ctx.state === "suspended") ctx.resume();
+    } catch (_) { return null; }
+    return ctx;
+  };
+  const ready = () => !!(ctx && ctx.state === "running");
+  // Una nota: frecuencia, forma, inicio (s), ataque, caída y volumen relativo.
+  const note = (out, f, type, at, attack, decay, g) => {
+    const o = ctx.createOscillator(), v = ctx.createGain(), t = ctx.currentTime + at;
+    o.type = type; o.frequency.value = f;
+    v.gain.setValueAtTime(0.0001, t);
+    v.gain.exponentialRampToValueAtTime(Math.max(g, 0.0002), t + attack);
+    v.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+    o.connect(v); v.connect(out);
+    o.start(t); o.stop(t + attack + decay + 0.05);
+  };
+  const TONES = {
+    campana: out => { [[880, 1], [880 * 2.76, 0.35], [880 * 5.4, 0.12]].forEach(([f, g]) => note(out, f, "sine", 0, 0.005, 1.6, g)); },
+    doble: out => { note(out, 659.25, "triangle", 0, 0.01, 0.35, 0.9); note(out, 987.77, "triangle", 0.18, 0.01, 0.55, 0.9); },
+    suave: out => { note(out, 523.25, "sine", 0, 0.06, 0.9, 0.9); note(out, 1046.5, "sine", 0, 0.06, 0.6, 0.18); note(out, 783.99, "sine", 0.12, 0.06, 0.9, 0.5); },
+  };
+  const play = (tone = "campana", volume = 70) => {
+    if (!ready()) return false;
+    const master = ctx.createGain();
+    master.gain.value = Math.pow(Math.min(Math.max(+volume || 0, 0), 100) / 100, 2) * 0.6;
+    master.connect(ctx.destination);
+    (TONES[tone] || TONES.campana)(master);
+    return true;
+  };
+  return { unlock, ready, play, tones: Object.keys(TONES) };
+})();
+if (typeof window !== "undefined") window.PanelSound = PanelSound;
+
+// Notificaciones del escritorio: cada navegador las permite por su cuenta, así que se guardan en localStorage.
+const bellStore = {
+  get(k) { try { return window.localStorage.getItem(k); } catch (_) { return null; } },
+  set(k, v) { try { window.localStorage.setItem(k, String(v)); } catch (_) {} },
+};
+function panelDesktopOn() {
+  return bellStore.get("am-avisos-escritorio") === "1" && typeof Notification !== "undefined" && Notification.permission === "granted";
+}
+
+// Qué avisos nuevos tienen que sonar. items: los nuevos del servidor; played: el último que ya sonó (o null si este
+// navegador nunca ha cargado la campana); now: hora del servidor. Al cargar (initial) solo los recientes.
+function bellToPlay(items, played, now, initial) {
+  if (played == null) return [];
+  return (items || []).filter(i => i.id > played && (!initial || now - i.t <= 90)).sort((a, b) => a.id - b.id);
+}
+
+function bellWhen(t, now) {
+  const f = typeof swapDate === "function" ? swapDate(t, now != null ? now * 1000 : undefined) : null;
+  return f ? f.text : "";
+}
+
+function panelBell(bell) {
+  const btn = bell.querySelector(".bell-btn"), nb = bell.querySelector(".nb"), hint = bell.querySelector(".bell-hint");
+  const menu = bell.querySelector(".bell-menu");
+  const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  let lastId = null, unread = 0, sound = { on: true, volume: 70, tone: "campana" }, timer = null, busy = false, list = null, now = 0;
+  const paint = () => {
+    nb.hidden = !unread;
+    nb.textContent = unread > 99 ? "99+" : String(unread);
+    btn.setAttribute("aria-label", unread ? `Avisos del panel: ${unread} sin leer` : "Avisos del panel");
+    btn.title = unread ? `${unread} aviso${unread === 1 ? "" : "s"} sin leer` : "Avisos del panel";
+  };
+  const showHint = (on) => {
+    hint.hidden = !on;
+    if (on) hint.textContent = "🔇 Pulsa en cualquier sitio de la página para activar el sonido de los avisos";
+  };
+  const ring = () => { bell.classList.remove("ring"); void bell.offsetWidth; bell.classList.add("ring"); };
+  const announce = (items) => {
+    if (!items.length) return;
+    ring();
+    if (sound.on) {
+      if (PanelSound.ready()) items.slice(0, 3).forEach((_, k) => setTimeout(() => PanelSound.play(sound.tone, sound.volume), k * 900));
+      else showHint(true);
+    }
+    const hidden = document.hidden || (typeof document.hasFocus === "function" && !document.hasFocus());
+    if (hidden && panelDesktopOn()) {
+      items.slice(-3).forEach(i => {
+        try { new Notification(i.label ? "atomic_xmr · " + i.label : "atomic_xmr", { body: i.text, tag: "am-aviso-" + i.id }); } catch (_) {}
+      });
+    }
+    bellStore.set("am-avisos-sonado", items[items.length - 1].id);
+  };
+  const schedule = () => {
+    clearTimeout(timer);
+    if (!document.hidden) timer = setTimeout(load, 15000);
+    else if (panelDesktopOn()) timer = setTimeout(load, 60000);
+  };
+  const load = (initial) => {
+    if (busy) return;
+    busy = true;
+    const storedRaw = bellStore.get("am-avisos-sonado"), stored = storedRaw == null || storedRaw === "" ? null : +storedRaw;
+    const after = lastId != null ? lastId : stored != null ? stored : 1e15;
+    fetch("/api/avisos/feed?after=" + encodeURIComponent(after), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(d => {
+      if (!d) return;
+      now = d.now; unread = d.unread || 0; sound = d.sound || sound;
+      let played = stored;
+      if (played != null && played > d.last_id) played = null;   // el panel empezó de cero (otro equipo, restaurado)
+      if (played == null) bellStore.set("am-avisos-sonado", d.last_id);
+      const fresh = bellToPlay(d.items, played, d.now, initial === true);
+      lastId = d.last_id;
+      paint();
+      announce(fresh);
+      if ((d.items || []).length && !menu.hidden) openMenu(true);
+      document.dispatchEvent(new CustomEvent("panel-avisos", { detail: d }));
+    }).catch(() => {}).finally(() => { busy = false; schedule(); });
+  };
+  const item = (i) => `<button type="button" class="bell-item${i.read ? "" : " unread"}" data-aviso="${i.id}"><i aria-hidden="true"></i>
+    <span><span class="bt">${esc(bellWhen(i.t, now))}${i.label ? " · " + esc(i.label) : ""}${i.test ? " · prueba" : ""}</span><span class="bx">${esc(i.text)}</span></span></button>`;
+  const drawMenu = () => {
+    const items = list || [];
+    menu.innerHTML = `<div class="bell-head"><b>Avisos</b><button type="button" data-bell="all" ${unread ? "" : "disabled"}>Marcar todo como leído</button></div>
+      ${!sound.on ? "" : PanelSound.ready() ? "" : '<div class="bell-foot" style="border-bottom:1px solid var(--line)">🔇 El sonido se activa al pulsar en la página.</div>'}
+      <div class="bell-list">${items.length ? items.map(item).join("") : '<div class="bell-empty">Todavía no hay avisos.</div>'}</div>
+      <div class="bell-foot"><span>Últimos ${items.length} de 50</span><a href="/avisos/panel">Ajustes de los avisos</a></div>`;
+  };
+  const openMenu = (refresh) => {
+    if (!refresh) { menu.hidden = false; btn.setAttribute("aria-expanded", "true"); bell.classList.add("open"); drawMenu(); }
+    fetch("/api/avisos/feed?full=1", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(d => {
+      if (!d) return;
+      list = d.items; unread = d.unread || 0; now = d.now; paint();
+      if (!menu.hidden) drawMenu();
+    }).catch(() => {});
+  };
+  const closeMenu = () => { menu.hidden = true; btn.setAttribute("aria-expanded", "false"); bell.classList.remove("open"); };
+  const markRead = (ids) => fetch("/api/avisos/panel", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
+    body: JSON.stringify(ids ? { action: "read", ids } : { action: "read" }) }).then(() => openMenu(true)).catch(() => {});
+  btn.addEventListener("click", () => { showHint(false); menu.hidden ? openMenu() : closeMenu(); });
+  menu.addEventListener("click", e => {
+    const a = e.target.closest("[data-bell]"), it = e.target.closest("[data-aviso]");
+    if (a) { unread = 0; paint(); return markRead(null); }
+    if (it && it.classList.contains("unread")) { it.classList.remove("unread"); unread = Math.max(0, unread - 1); paint(); markRead([+it.dataset.aviso]); }
+  });
+  document.addEventListener("click", e => { if (!bell.contains(e.target)) closeMenu(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { closeMenu(); btn.focus(); } });
+  // Desbloquear el audio con el primer gesto del usuario (los navegadores no dejan sonar antes).
+  const unlock = () => {
+    const c = PanelSound.unlock();
+    if (c && typeof c.resume === "function") Promise.resolve(c.resume()).then(() => { if (PanelSound.ready()) showHint(false); }).catch(() => {});
+    if (PanelSound.ready()) showHint(false);
+  };
+  ["pointerdown", "keydown"].forEach(ev => document.addEventListener(ev, unlock, { capture: true, passive: true }));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) schedule(); else { clearTimeout(timer); load(); } });
+  document.addEventListener("panel-avisos-refresh", () => { clearTimeout(timer); load(); });
+  paint();
+  load(true);
+}
+
 (function () {
   // Grupos: la página principal de cada uno es el enlace; la flecha abre el resto. Sin items, enlace suelto.
   const groups = [
@@ -7,7 +220,7 @@
     { main: ["/mercado", "Mercado"], items: [] },
     { main: ["/wallets", "Wallets"], items: [] },
     { main: ["/red", "Red"], items: [] },  // Conexiones, Logs, Onion website, Información: pestañas dentro de /red
-    { main: ["/config", "Configuración"], items: [["/panel", "Panel"], ["/avisos", "Avisos"], ["/updates", "Updates"], ["/logs", "Logs"]] },
+    { main: ["/config", "Configuración"], items: [["/panel", "Panel"], ["/avisos", "Avisos SimpleX"], ["/avisos/panel", "Avisos del panel"], ["/updates", "Updates"], ["/logs", "Logs"]] },
   ];
   const here = location.pathname.replace(/\.html$/, "").replace(/\/index$/, "/") || "/";
   const nav = document.getElementById("nav");
@@ -19,7 +232,7 @@
       return `<div class="ng${on ? " active" : ""}">
         ${link(g.main, "ng-main")}<button type="button" class="ng-tog" aria-expanded="false" aria-controls="ngm${i}" aria-label="Más páginas de ${g.main[1]}">▾</button>
         <div class="ng-menu" id="ngm${i}">${g.items.map(it => link(it, "")).join("")}</div></div>`;
-    }).join("") + '<a href="/logout" class="logout" title="Cerrar sesión">Salir</a>';
+    }).join("") + (here === "/login" ? "" : BELL_HTML) + '<a href="/logout" class="logout" title="Cerrar sesión">Salir</a>';
     const close = except => nav.querySelectorAll(".ng.open").forEach(g => {
       if (g !== except) { g.classList.remove("open"); g.querySelector(".ng-tog").setAttribute("aria-expanded", "false"); }
     });
@@ -90,6 +303,9 @@
     document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else load(); });
     load();
   }
+  // Campana de los avisos del panel (Configuración → Avisos del panel): ver panelBell, más abajo.
+  const bell = nav && location.pathname !== "/login" ? nav.querySelector(".bell") : null;
+  if (bell && typeof setTimeout === "function") panelBell(bell);
   // Una sola contraseña: la del panel. Las acciones normales bastan con la sesión (se manda NO_PW).
   // Las críticas (mover fondos, cambiar a dónde van, ver o exportar claves, backups…) las marca el servidor:
   // contesta 401 con need_password y aquí se pide confirmar la contraseña del panel y se repite la petición.

@@ -268,3 +268,36 @@
   @media (prefers-reduced-motion: reduce) { .pswitch, .pbtn { transition: none; } .pswitch.from-up, .pswitch.from-down, .pswitch.from-mid { animation: none; } }
   @keyframes ps-blink { 50% { opacity: .05; } }
   @keyframes ps-spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
+  /* Campana de los avisos del panel (nav.js) */
+  .bell { position: relative; display: flex; align-items: center; margin-left: 4px; }
+  .bell-btn { position: relative; font: inherit; background: transparent; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer;
+              padding: 6px 8px; display: flex; align-items: center; }
+  .bell-btn:hover, .bell.open .bell-btn { color: var(--text); background: var(--card); }
+  .bell-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .bell-btn svg { width: 18px; height: 18px; display: block; }
+  .bell-btn .nb { top: -5px; right: -5px; }
+  .bell.ring .bell-btn svg { animation: bell-ring .9s ease-in-out; transform-origin: 50% 10%; }
+  @media (prefers-reduced-motion: reduce) { .bell.ring .bell-btn svg { animation: none; } }
+  @keyframes bell-ring { 0%, 100% { transform: rotate(0); } 15% { transform: rotate(14deg); } 30% { transform: rotate(-12deg); }
+                         45% { transform: rotate(9deg); } 60% { transform: rotate(-6deg); } 75% { transform: rotate(3deg); } }
+  .bell-hint { position: absolute; top: 100%; right: 0; margin-top: 6px; z-index: 31; white-space: nowrap; font-size: 12px; padding: 6px 10px;
+               border-radius: 8px; background: var(--card); border: 1px solid var(--warn); color: var(--text); box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+  .bell-hint[hidden], .bell-menu[hidden] { display: none; }
+  .bell-menu { position: absolute; top: 100%; right: 0; z-index: 32; margin-top: 6px; width: min(420px, 92vw); max-height: min(70vh, 560px);
+               display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+               box-shadow: 0 12px 32px rgba(0,0,0,.4); }
+  .bell-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .bell-head b { flex: 1; }
+  .bell-head button, .bell-foot a { font: inherit; font-size: 12px; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; }
+  .bell-head button:disabled { color: var(--muted); cursor: default; }
+  .bell-list { overflow-y: auto; flex: 1; }
+  .bell-item { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 4px 8px; padding: 9px 12px; border-bottom: 1px solid var(--line);
+               cursor: pointer; text-align: left; width: 100%; font: inherit; color: var(--text); background: none; border-left: 0; border-right: 0; border-top: 0; }
+  .bell-item:hover { background: var(--bg); }
+  .bell-item i { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: transparent; }
+  .bell-item.unread i { background: #d93a2b; }
+  .bell-item .bt { font-size: 11px; color: var(--muted); }
+  .bell-item .bx { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .bell-item:not(.unread) .bx { color: var(--muted); }
+  .bell-empty { padding: 18px 12px; color: var(--muted); font-size: 13px; font-style: italic; }
+  .bell-foot { padding: 8px 12px; display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }

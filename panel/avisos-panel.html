@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avisos del panel · Panel atomic_xmr</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .ev { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .frm { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .tones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .tone { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer; background: var(--bg); }
+  .tone:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  input[type=range] { width: 180px; accent-color: var(--accent); }
+  .hist td:first-child { white-space: nowrap; color: var(--muted); width: 1%; padding-right: 18px; }
+  .hist td:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .hist tr.unread td:last-child { font-weight: 600; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #d93a2b; margin-right: 6px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel <span>atomic_xmr</span></h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<nav class="dirtabs" aria-label="Canal de avisos"><a href="/avisos">Avisos SimpleX <small>bot en el móvil</small></a><a href="/avisos/panel" class="on" aria-current="page">Avisos del panel <small>campana y sonido</small></a></nav>
+<main id="app"></main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let D = null, FEED = null, MSG = {};
+
+async function post(body) {
+  const r = await fetch("/api/avisos/panel", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
+  if (!r.ok) throw new Error(j.error || "Error");
+  return j;
+}
+function say(id, t, ok = true) { MSG[id] = { t, ok }; const m = $("#msg-" + id); if (m) { m.textContent = t; m.className = ok ? "msg-ok" : "msg-bad"; } }
+const msgSpan = (id) => `<span id="msg-${id}" class="${MSG[id] ? (MSG[id].ok ? "msg-ok" : "msg-bad") : ""}">${esc(MSG[id] ? MSG[id].t : "")}</span>`;
+
+function audioState() {
+  if (!window.PanelSound || !(window.AudioContext || window.webkitAudioContext)) return '<span class="pill bad">este navegador no tiene WebAudio</span>';
+  return PanelSound.ready() ? '<span class="pill ok">sonido activado en esta pestaña</span>'
+    : '<span class="pill warn">pulsa en la página para activar el sonido</span>';
+}
+
+function soundCard(s) {
+  const tones = Object.entries(D.tones).map(([k, t]) => `<label class="tone"><input type="radio" name="tone" value="${esc(k)}" ${s.tone === k ? "checked" : ""}> ${esc(t)}</label>`).join("");
+  return `<section class="card span2"><h2>Sonido</h2>
+    <label class="ev"><input type="checkbox" id="sound" ${s.sound ? "checked" : ""}> Sonar con cada aviso nuevo</label>
+    <div class="frm"><label>Volumen <input type="range" id="volume" min="0" max="100" step="5" value="${esc(s.volume)}"></label><span id="volv" class="mono">${esc(s.volume)} %</span></div>
+    <div class="tones" role="radiogroup" aria-label="Sonido">${tones}</div>
+    <div class="frm"><button class="btn primary" id="probar">Probar sonido</button><span id="astate">${audioState()}</span> ${msgSpan("sound")}</div>
+    <p class="sub">Suena una vez por cada aviso que llega mientras tienes el panel abierto (en cualquier página). Los navegadores no dejan sonar
+    nada hasta que pulsas algo en la página: el primer clic o tecla lo activa, y si antes llega un aviso la campana te lo recuerda.
+    Al abrir el panel no vuelven a sonar los avisos viejos.</p></section>`;
+}
+
+function desktopCard() {
+  const sup = typeof Notification !== "undefined";
+  const perm = sup ? Notification.permission : "unsupported";
+  const on = localStorage.getItem("am-avisos-escritorio") === "1";
+  const st = !sup ? '<span class="pill bad">este navegador no las admite</span>'
+    : !window.isSecureContext ? '<span class="pill bad">solo por HTTPS</span>'
+    : perm === "granted" ? (on ? '<span class="pill ok">activadas</span>' : '<span class="pill warn">permitidas, pero apagadas aquí</span>')
+    : perm === "denied" ? '<span class="pill bad">bloqueadas en el navegador</span>' : '<span class="pill warn">sin permiso todavía</span>';
+  return `<section class="card"><h2>Notificaciones del escritorio</h2>${st}
+    <label class="ev" style="margin-top:10px"><input type="checkbox" id="desktop" ${on && perm === "granted" ? "checked" : ""} ${sup && window.isSecureContext && perm !== "denied" ? "" : "disabled"}> Mostrar los avisos también fuera del navegador</label>
+    <div class="frm"><button class="btn" id="dtest" ${on && perm === "granted" ? "" : "disabled"}>Probar notificación</button>${msgSpan("desktop")}</div>
+    <p class="sub">Salen cuando el panel está abierto en una pestaña que no estás mirando. Es un ajuste de este navegador (cada equipo lo activa por su cuenta).
+    ${perm === "denied" ? "Para volver a permitirlas, cambia el permiso de notificaciones de este sitio en el navegador." : "Al activarlas, el navegador te pide permiso."}
+    Con ellas activadas, la pestaña oculta sigue preguntando por avisos cada 60 s (sin ellas, deja de preguntar hasta que vuelves).</p></section>`;
+}
+
+function eventsCard(s) {
+  const evs = Object.entries(D.events).map(([k, t]) =>
+    `<label class="ev"><input type="checkbox" data-ev="${esc(k)}" ${s.events[k] ? "checked" : ""}> ${esc(t)}</label>`).join("");
+  const sh = D.shared || {};
+  return `<section class="card wide"><h2>Qué avisar</h2>${evs}
+    <div class="frm"><button class="btn primary" id="save">Guardar</button>${msgSpan("save")}</div>
+    <p class="sub">Casillas propias de la campana: puedes avisar aquí de cosas que no quieres en el móvil, o al revés. Son los mismos avisos y textos que los de SimpleX:
+    el saldo XMR mínimo (${esc(sh.xmr_min)} XMR), el disco (${esc(sh.disk_pct)} %), si se incluyen importes (${sh.detail ? "sí" : "no"}) y los textos se cambian en
+    <a href="/avisos#avisos">Avisos SimpleX</a> (y su pestaña <a href="/avisos#configuracion">Configuración</a>). Los avisos de seguridad (cambios de contraseña, ajustes, backups, claves descargadas) llegan siempre.</p></section>`;
+}
+
+function historyCard() {
+  const items = (FEED && FEED.items) || [];
+  const rows = items.map(i => `<tr class="${i.read ? "" : "unread"}"><td>${i.read ? "" : '<span class="dot" aria-label="sin leer"></span>'}<span title="${esc(swapDate(i.t) ? swapDate(i.t).title : "")}">${esc(swapDate(i.t) ? swapDate(i.t).long : "")}</span>
+    ${i.label ? `<div class="sub">${esc(i.label)}</div>` : ""}${i.test ? '<div class="sub">prueba</div>' : ""}</td><td>${esc(i.text)}</td></tr>`).join("");
+  return `<section class="card wide" id="hist-card"><h2>Últimos avisos <span class="sub">(${items.length} de 50 · ${FEED ? FEED.unread : 0} sin leer)</span></h2>
+    <div class="frm" style="margin-top:0;margin-bottom:10px"><button class="btn" id="readall" ${FEED && FEED.unread ? "" : "disabled"}>Marcar todo como leído</button>
+      <button class="btn" id="test">Enviar aviso de prueba</button><button class="btn" id="clear" ${items.length ? "" : "disabled"}>Vaciar la lista</button>${msgSpan("hist")}</div>
+    ${rows ? `<div class="scroll"><table class="hist">${rows}</table></div>` : '<div class="empty">Todavía no hay avisos.</div>'}</section>`;
+}
+
+function render() {
+  if (!D) return;
+  const s = D.settings;
+  $("#app").innerHTML = soundCard(s) + desktopCard() + eventsCard(s) + historyCard();
+}
+
+async function saveSound(patch) {
+  try { const j = await post({ action: "save", settings: patch }); D.settings = j.settings; say("sound", "Guardado ✓"); document.dispatchEvent(new CustomEvent("panel-avisos-refresh")); }
+  catch (e) { say("sound", e.message, false); }
+}
+
+const app = $("#app");
+app.addEventListener("change", async (e) => {
+  const t = e.target;
+  if (t.id === "sound") return saveSound({ sound: t.checked });
+  if (t.id === "volume") return saveSound({ volume: +t.value });
+  if (t.name === "tone") { PanelSound.unlock(); setTimeout(() => PanelSound.play(t.value, D.settings.volume), 30); return saveSound({ tone: t.value }); }
+  if (t.id === "desktop") {
+    if (t.checked) {
+      let p = Notification.permission;
+      if (p !== "granted") { try { p = await Notification.requestPermission(); } catch (_) { p = "denied"; } }
+      localStorage.setItem("am-avisos-escritorio", p === "granted" ? "1" : "0");
+      if (p !== "granted") say("desktop", "El navegador no dio permiso", false);
+    } else localStorage.setItem("am-avisos-escritorio", "0");
+    render();
+  }
+});
+app.addEventListener("input", (e) => { if (e.target.id === "volume") $("#volv").textContent = e.target.value + " %"; });
+app.addEventListener("click", async (e) => {
+  const id = e.target.id;
+  if (id === "probar") {
+    const c = PanelSound.unlock();
+    const go = () => { const ok = PanelSound.play(D.settings.tone, +$("#volume").value); say("sound", ok ? "" : "No se pudo activar el sonido en este navegador", ok); $("#astate").innerHTML = audioState(); };
+    if (c && c.state !== "running" && c.resume) c.resume().then(go, go); else go();
+  } else if (id === "dtest") {
+    try { new Notification("atomic_xmr · prueba", { body: "Así se ven los avisos del panel en el escritorio." }); say("desktop", "Enviada ✓"); }
+    catch (err) { say("desktop", err.message, false); }
+  } else if (id === "save") {
+    const events = {};
+    document.querySelectorAll("[data-ev]").forEach(c => events[c.dataset.ev] = c.checked);
+    try { const j = await post({ action: "save", settings: { events } }); D.settings = j.settings; say("save", "Guardado ✓"); }
+    catch (err) { say("save", err.message, false); }
+  } else if (id === "readall") {
+    await post({ action: "read" }).catch(() => {}); say("hist", ""); load();
+  } else if (id === "test") {
+    try { const j = await post({ action: "test" }); say("hist", j.message); document.dispatchEvent(new CustomEvent("panel-avisos-refresh")); setTimeout(load, 400); }
+    catch (err) { say("hist", err.message, false); }
+  } else if (id === "clear") {
+    if (!confirm("¿Vaciar la lista de avisos del panel? (No afecta a SimpleX.)")) return;
+    await post({ action: "clear" }).catch(() => {}); say("hist", "Lista vaciada"); load();
+  }
+});
+// El primer clic activa el audio (nav.js): se actualiza el estado.
+document.addEventListener("pointerdown", () => setTimeout(() => { const a = $("#astate"); if (a) a.innerHTML = audioState(); }, 150));
+// La campana trae avisos nuevos: se repinta la lista (sin tocar lo que estés editando).
+document.addEventListener("panel-avisos", (e) => { if ((e.detail.items || []).length) loadFeed(); });
+
+async function loadFeed() {
+  try { FEED = await (await fetch("/api/avisos/feed?full=1", { cache: "no-store" })).json(); } catch (_) {}
+  const h = $("#hist-card");
+  if (h) h.outerHTML = historyCard();
+}
+async function load() {
+  try {
+    const [d, f] = await Promise.all([fetch("/api/avisos/panel", { cache: "no-store" }).then(r => r.json()), fetch("/api/avisos/feed?full=1", { cache: "no-store" }).then(r => r.json())]);
+    // No pisar las casillas de «Qué avisar» si se están cambiando sin guardar.
+    const dirty = D && [...document.querySelectorAll("[data-ev]")].some(c => c.checked !== !!D.settings.events[c.dataset.ev]);
+    if (dirty) d.settings.events = Object.fromEntries([...document.querySelectorAll("[data-ev]")].map(c => [c.dataset.ev, c.checked]));
+    D = d; FEED = f; render();
+    $("#meta").textContent = "Actualizado " + new Date().toLocaleTimeString("es-ES");
+  } catch (e) { $("#meta").textContent = "Error: " + e; }
+}
+load();
+</script>
+</body>
+</html>

@@ -106,20 +106,31 @@ El certificado del servidor dura 825 días. Para renovarlo, o si cambia la IP de
 ## Avisos por SimpleX
 
 Con el bot instalado (`scripts/instalar-simplex-bot.sh`, o desde el instalador):
-1. En el panel, abre **Avisos → Vincular móvil**.
+1. En el panel, abre **Configuración → Avisos SimpleX → Vincular móvil**.
 2. Escanea el QR con la app de SimpleX. El enlace es de un solo uso: solo tu móvil queda vinculado.
 3. Recibirás avisos de:
    - Minados encontrados.
-   - Swaps nuevos, cada cambio de estado (BTC del cliente bloqueado, XMR bloqueado, firma recibida, BTC cobrado…), completados o con problemas. Con un swap en curso se mira cada 15 segundos. Los cambios de estado se pueden desactivar en **Avisos**.
+   - Swaps nuevos, cada cambio de estado (BTC del cliente bloqueado, XMR bloqueado, firma recibida, BTC cobrado…), completados o con problemas. Con un swap en curso se mira cada 15 segundos. Los cambios de estado se pueden desactivar en **Avisos SimpleX**.
    - El atomic_xmr caído o recuperado.
    - El nodo Monero caído o desincronizado.
    - El atomic_xmr más de 15 minutos sin poder dar precio (los clientes no lo ven), con el motivo: nodo Monero o fuentes de precio.
    - Saldo XMR bajo, disco casi lleno y fallos de la GPU.
 4. Puedes escribir al bot `/estado`, `/saldo` (cada cartera de **Wallets → Carteras** con saldo, en uso o no: las BTC minadas o guardadas, la dirección de cobro externa, el monedero de atomic_btc y las Monero; la wallet XMR del atomic_xmr siempre, la BTC interna solo si no está a 0; con su etiqueta, la dirección acortada, lo pendiente o bloqueado y los totales), `/swaps` (los 5 últimos con su estado y las cantidades de BTC y XMR) o `/ayuda`. Son órdenes de solo lectura: nunca mueven fondos ni muestran claves.
 
-5. En **Avisos → Configuración** (`#configuracion`) puedes cambiar el texto de cada aviso, agrupados (Swaps, estados de los swaps, Comprar XMR, atomic_xmr, Red y Tor, Carteras y retiradas, Sistema). Cada uno muestra sus `{marcadores}` (se insertan con un clic; los obligatorios van resaltados), una vista previa con datos de ejemplo, «Restaurar» (vuelve al de fábrica) y «Enviar prueba» (lo manda al móvil con los datos de ejemplo, aunque no esté guardado). Al guardar se comprueba que no haya marcadores desconocidos ni falten los obligatorios, que no pase de 1000 caracteres y que no lleve HTML. Solo se guardan los textos cambiados, en `panel/avisos-textos.json` (entra en los backups); si uno fallara al enviarse, sale el de fábrica y se anota en el registro. Los estados de los swaps cambian en los avisos y en `/swaps`; la línea de tiempo de la página **Swaps** sigue con los de fábrica.
+5. En **Avisos SimpleX → Configuración** (`/avisos#configuracion`; la dirección antigua `/avisos` sigue valiendo) puedes cambiar el texto de cada aviso, agrupados (Swaps, estados de los swaps, Comprar XMR, atomic_xmr, Red y Tor, Carteras y retiradas, Sistema). Cada uno muestra sus `{marcadores}` (se insertan con un clic; los obligatorios van resaltados), una vista previa con datos de ejemplo, «Restaurar» (vuelve al de fábrica) y «Enviar prueba» (lo manda al móvil con los datos de ejemplo, aunque no esté guardado). Al guardar se comprueba que no haya marcadores desconocidos ni falten los obligatorios, que no pase de 1000 caracteres y que no lleve HTML. Solo se guardan los textos cambiados, en `panel/avisos-textos.json` (entra en los backups); si uno fallara al enviarse, sale el de fábrica y se anota en el registro. Los estados de los swaps cambian en los avisos y en `/swaps`; la línea de tiempo de la página **Swaps** sigue con los de fábrica.
 
 La API del bot (`simplex-chat`) escucha solo en `127.0.0.1:5225`. El binario se descarga de las releases oficiales y se verifica su SHA-256.
+
+## Avisos del panel (campana y sonido)
+
+**Configuración → Avisos del panel** (`/avisos/panel`, v1.0.70) muestra los mismos avisos en el navegador, sin bot ni móvil:
+
+- Una **campana** en el menú de todas las páginas, con el número de avisos sin leer y un desplegable con los 50 últimos (marcar uno o todos como leídos). El panel guarda esos 50 en `panel/avisos-panel-state.json`.
+- **Sonido** al llegar cada aviso nuevo: activable, con volumen y tres sonidos (campana, doble tono, suave) hechos con WebAudio, sin archivos. **Probar sonido** lo reproduce. Los navegadores no dejan sonar nada hasta que pulsas algo en la página: el primer clic o tecla lo activa, y si antes llega un aviso la campana lo recuerda. Al abrir el panel no vuelven a sonar los avisos viejos.
+- **Notificaciones del escritorio** (opcionales, por navegador): al activarlas el navegador pide permiso; salen cuando la pestaña del panel no está a la vista.
+- Su propio **Qué avisar** (`panel/avisos-panel.json`): puedes tener en la campana avisos que no quieres en el móvil, o al revés. Los umbrales (saldo XMR mínimo, disco), los importes y los textos son los de Avisos SimpleX. Los avisos de seguridad (contraseñas, ajustes, backups, claves) llegan siempre.
+
+La campana pregunta cada 15 s y deja de preguntar con la pestaña oculta (cada 60 s si tienes las notificaciones del escritorio activadas).
 
 ## Minado de direcciones e identidades
 

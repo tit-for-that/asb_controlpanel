@@ -479,7 +479,8 @@ class Compra:
                 s["state"], s["done"], s["at"] = name, done, str(at)
                 if name and (not s["history"] or s["history"][-1]["state"] != name):
                     s["history"].append({"state": name, "at": pasos.epoch(at)})
-        rows = sorted(out.values(), key=lambda s: s["started"], reverse=True)[:limit]
+        # Por la fecha real: la hora puede venir sin cero delante («9:05» iría detrás de «10:00» como texto).
+        rows = sorted(out.values(), key=lambda s: pasos.epoch(s["started"]) or 0, reverse=True)[:limit]
         for s in rows:   # la línea de tiempo del detalle y el texto del estado (pasos.BOB_LABELS)
             s["timeline"] = pasos.bob(s.pop("history"), s["state"], s["done"])
             s["label"] = pasos.BOB_LABELS.get(s["state"], s["state"])
