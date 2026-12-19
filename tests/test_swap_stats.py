@@ -173,9 +173,39 @@ class StatsTest(Base):
         d = self.stats(p="24h")
         self.assertEqual(d["kpis"]["total"], 0)
         self.assertIsNone(d["kpis"]["success"])
-        self.assertEqual((d["sizes"], d["top"], d["swaps"]), ([], [], []))
+        self.assertEqual((d["sizes"], d["sizes_btc"], d["top"], d["swaps"]), ([], [], [], []))
         self.assertEqual(len(d["series"]), 25)
         self.assertEqual(d["prev"]["total"], 0)
+
+    def test_precio_medio_en_xmr_por_btc_ponderado_por_volumen(self):
+        # Uno pequeño caro y uno grande barato: la media ponderada (total XMR ÷ total BTC) no es la media de los precios.
+        self.add(swap("w1", NOW - 2 * DAY, xmr=100_000_000_000, btc=600_000),        # 0,1 XMR por 0,006 BTC → 16,6667
+                 swap("w2", NOW - 3 * DAY, xmr=900_000_000_000, btc=4_500_000),      # 0,9 XMR por 0,045 BTC → 20
+                 swap("w3", NOW - DAY, state="btc is refunded", xmr=5_000_000_000_000, btc=1),   # no completado: fuera
+                 swap("o1", NOW - 10 * DAY, xmr=1_000_000_000_000, btc=5_000_000))   # periodo anterior: 20
+        d = self.stats(p="7d")
+        k = d["kpis"]
+        self.assertAlmostEqual(k["xmr_per_btc"], 1.0 / 0.051)
+        self.assertNotAlmostEqual(k["xmr_per_btc"], (1 / 0.06 + 1 / 0.05) / 2)
+        self.assertAlmostEqual(k["xmr_per_btc"] * k["rate"], 1.0)
+        self.assertAlmostEqual(d["prev"]["xmr_per_btc"], 20.0)
+        self.assertIsNone(self.stats(p="24h")["kpis"]["xmr_per_btc"])
+        self.assertIsNone(SST.kpis([SST.swap_row(swap("z", NOW, btc=0), None)])["xmr_per_btc"])
+
+    def test_tamanos_en_btc(self):
+        self.add(swap("s1", NOW - DAY, btc=540_000), swap("s2", NOW - DAY, btc=1_650_000), swap("s3", NOW - DAY, btc=4_000_000),
+                 swap("s4", NOW - DAY, state="safely aborted", btc=90_000_000))
+        b = self.stats(p="7d")["sizes_btc"]
+        self.assertEqual(sum(x["n"] for x in b), 3)                     # solo los completados
+        self.assertTrue(b[0]["lo"] <= 0.0054 < b[0]["hi"])            # en BTC, no en satoshis
+        self.assertTrue(b[-1]["lo"] <= 0.04 < b[-1]["hi"])
+        step = b[0]["hi"] - b[0]["lo"]
+        self.assertAlmostEqual(step, 0.005)                             # (0,04 − 0,0054) / 8 → paso redondo 0,005
+        for x in b:                                                     # rangos seguidos y sin decimales raros
+            self.assertAlmostEqual(x["hi"] - x["lo"], step)
+            self.assertEqual(round(x["lo"] / step, 9) % 1, 0)
+        self.assertEqual(SST.sizes([SST.swap_row(swap("x", NOW, btc=300_000), None)], coin="btc")[0]["n"], 1)
+        self.assertEqual(SST.sizes([], coin="btc"), [])
 
     def test_tamanos_un_solo_valor(self):
         rows = [SST.swap_row(swap("x", NOW, xmr=500_000_000_000), None)]

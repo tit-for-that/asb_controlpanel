@@ -198,11 +198,13 @@ function kpiTiles(k, p) {
     ${t("Clientes únicos", nf(k.clients, 0), "por peer ID", delta(k.clients, P("clients")))}
     ${t("Swap medio", k.avg_xmr == null ? "—" : `${nf(k.avg_xmr / 1e12, 4)} <small>XMR</small>`, k.avg_eur == null ? "" : `≈ ${eur(k.avg_eur)}`, delta(k.avg_xmr, P("avg_xmr"), { better: 0 }))}
     ${t("Precio medio", k.rate == null ? "—" : `${nf(k.rate, 8)} <small>BTC/XMR</small>`, "BTC de los swaps ÷ XMR vendido", delta(k.rate, P("rate"), { better: 0 }))}
+    ${t("Precio medio en XMR", k.xmr_per_btc == null ? "—" : `${nf(k.xmr_per_btc, 4)} <small>XMR/BTC</small>`, "XMR por 1 BTC: XMR vendido ÷ BTC de los swaps", delta(k.xmr_per_btc, P("xmr_per_btc"), { better: 0 }),
+        "Ponderado por volumen: todo el XMR vendido ÷ todo el BTC pagado por los clientes en los swaps completados del periodo (no la media de los precios de cada swap). Es el inverso del precio medio en BTC/XMR.")}
   </div>`;
 }
 
 // ------------------------------------------------------------------- gráficos ---
-let D = null, VOL = "xmr", TABLE_N = 25;
+let D = null, VOL = "xmr", PRICE = "btc", TABLE_N = 25;
 const empty = (msg) => `<div class="st-empty">${esc(msg)}</div>`;
 const legend = (items) => `<div class="legend">${items.map(([name, color, cls]) => `<span><i class="${cls || "sq"}" style="background:${color};border-color:${color}"></i>${esc(name)}</span>`).join("")}</div>`;
 const card = (id, title, body, opts = {}) => `<section class="card${opts.wide ? " wide" : ""}" aria-labelledby="h-${id}"><div class="st-head"><h2 id="h-${id}">${title}</h2>${opts.right || ""}</div>${body}${opts.note ? `<div class="st-note">${opts.note}</div>` : ""}</section>`;
@@ -213,6 +215,26 @@ const VOLS = {
   eur: { name: "€", v: b => b.eur || 0, f: (v, full) => full ? eur(v) : Number(v).toLocaleString(ES, { maximumFractionDigits: 0 }) + " €" },
   btc: { name: "BTC", v: b => b.btc / 1e8, f: (v, full) => nf(v, full ? 8 : 0, full ? 8 : 4) + (full ? " BTC" : "") },
 };
+
+// Precio del gráfico de swaps vs. mercado: BTC por 1 XMR (como lo da el atomic_xmr) o XMR por 1 BTC (el inverso).
+const PRICES = {
+  btc: { name: "BTC por 1 XMR", v: r => r, f: (v, full) => full ? nf(v, 8) + " BTC" : nf(v, 5) },
+  xmr: { name: "XMR por 1 BTC", v: r => r ? 1 / r : null, f: (v, full) => full ? nf(v, 4) + " XMR" : nf(v, 0, 2) },
+};
+// Decimales justos para los rangos de un histograma con este paso (0,0025 → 4; 0,5 → 1; 10 → 0).
+function stepDec(step) {
+  for (let d = 0; d < 9; d++) if (Math.abs(step * 10 ** d - Math.round(step * 10 ** d)) < 1e-6) return d;
+  return 8;
+}
+// Histograma de tamaños (XMR o BTC): rangos legibles con los decimales del paso.
+function sizeChart(el, bins, unit) {
+  if (!el) return;
+  if (!bins || !bins.length) { el.innerHTML = empty("Ningún swap completado en este periodo."); return; }
+  const dec = stepDec(bins[0].hi - bins[0].lo), tdec = unit === "XMR" ? Math.max(dec, 4) : dec;
+  Charts.barChart(el, { height: 200, color: "var(--s1)", yFmt: v => Number.isInteger(v) ? String(v) : "",
+    bars: bins.map(b => ({ value: b.n, tick: `${nf(b.lo, 0, dec)}–${nf(b.hi, 0, dec)}`, b })),
+    tip: ({ b }) => `<div class="tt">De ${esc(nf(b.lo, 0, tdec))} a ${esc(nf(b.hi, 0, tdec))} ${unit}</div><b>${b.n}</b> swap${b.n === 1 ? "" : "s"}` });
+}
 
 function drawCharts() {
   if (!D || !D.series) return;
@@ -251,26 +273,19 @@ function drawCharts() {
     else {
       const t0 = S.length ? S[0].t : undefined, t1 = S.length ? S[S.length - 1].t : undefined;
       const byT = new Map(S.map((b, i) => [b.t, i]));
+      const PU = PRICES[PRICE];
       Charts.lineChart(pr, { height: 240, t0, t1, exact: true,
-        series: [{ name: "Swaps", color: "var(--s1)", points: S.map(b => [b.t, b.rate]), dots: true, line: sw.length > 1, nullText: "—" },
-                 { name: "Mercado", color: "var(--s2)", points: (D.market || []).map(p => [p[0], p[1]]), dash: "5 4", nullText: "—" }],
-        yFmt: (v, full) => full ? nf(v, 8) + " BTC" : nf(v, 5),
+        series: [{ name: "Swaps", color: "var(--s1)", points: S.map(b => [b.t, PU.v(b.rate)]), dots: true, line: sw.length > 1, nullText: "—" },
+                 { name: "Mercado", color: "var(--s2)", points: (D.market || []).map(p => [p[0], PU.v(p[1])]), dash: "5 4", nullText: "—" }],
+        yFmt: PU.f,
         tFmt: (t) => bucketLabel(t, g, next(byT.get(t))),
         tipExtra: (t) => { const b = S[byT.get(t)]; if (!b || b.rate == null || b.market_swaps == null) return "";
           const s = (b.rate / b.market_swaps - 1) * 100; return `<div class="sub" style="margin-top:4px">${s >= 0 ? "+" : "−"}${nf(Math.abs(s), 2)} % frente al mercado de esos swaps</div>`; } });
     }
   }
-  // Tamaños
-  const sz = $("#c-size");
-  if (sz) {
-    if (!D.sizes.length) sz.innerHTML = empty("Ningún swap completado en este periodo.");
-    else {
-      const dec = D.sizes.length && D.sizes[0].hi - D.sizes[0].lo < 0.1 ? 3 : D.sizes[0].hi - D.sizes[0].lo < 1 ? 2 : 1;
-      Charts.barChart(sz, { height: 200, color: "var(--s1)", yFmt: v => Number.isInteger(v) ? String(v) : "",
-        bars: D.sizes.map(b => ({ value: b.n, tick: `${nf(b.lo, 0, dec)}–${nf(b.hi, 0, dec)}`, b })),
-        tip: ({ b }) => `<div class="tt">De ${esc(nf(b.lo, 0, 4))} a ${esc(nf(b.hi, 0, 4))} XMR</div><b>${b.n}</b> swap${b.n === 1 ? "" : "s"}` });
-    }
-  }
+  // Tamaños: en XMR (lo enviado) y en BTC (lo que pagó el cliente)
+  sizeChart($("#c-size"), D.sizes, "XMR");
+  sizeChart($("#c-size-btc"), D.sizes_btc, "BTC");
   // Duración
   const du = $("#c-dur");
   if (du) {
@@ -335,16 +350,19 @@ function render() {
       : "Todavía no hay swaps guardados: las estadísticas aparecerán en cuanto un cliente haga el primero."}</div></section>`;
   }
   const volSeg = `<div class="seg" role="group" aria-label="Unidad del volumen">${Object.entries(VOLS).map(([key, v]) => `<button type="button" data-vol="${key}" class="${VOL === key ? "on" : ""}" aria-pressed="${VOL === key}">${v.name}</button>`).join("")}</div>`;
+  const priceSeg = `<div class="seg" role="group" aria-label="Unidad del precio">${Object.entries(PRICES).map(([key, v]) => `<button type="button" data-price="${key}" class="${PRICE === key ? "on" : ""}" aria-pressed="${PRICE === key}">${v.name}</button>`).join("")}</div>`;
   const outLegend = legend(OUT_KEYS.map(key => [OUT[key].label, OUT[key].color]));
   html += `<div class="st-grid">
     ${card("vol", "Volumen por " + GROUP_LABEL[r.group], `<div class="chart" id="c-vol"></div>`, { wide: true, right: volSeg,
       note: VOL === "eur" ? "XMR vendido al precio del momento de cada swap; «≈» en el tooltip si alguno es aproximado." : "Solo los swaps completados." })}
     ${card("res", "Swaps por resultado", `${outLegend}<div class="chart" id="c-res"></div>`)}
-    ${card("price", "Precio del swap frente al mercado", `${legend([["Precio de los swaps (BTC por 1 XMR)", "var(--s1)", "dot"], ["Mercado (XMR/EUR ÷ BTC/EUR)", "var(--s2)", "dash"]])}<div class="chart" id="c-price"></div>`,
-      { note: k.spread == null ? "" : `De media, los swaps del periodo fueron un ${nf(Math.abs(k.spread), 2)} % ${k.spread >= 0 ? "por encima" : "por debajo"} del mercado del momento.` })}
-    ${card("size", "Tamaño de los swaps (XMR)", `<div class="chart" id="c-size"></div>`, { note: "Swaps completados por tamaño." })}
+    ${card("price", "Precio del swap frente al mercado", `${legend([[`Precio de los swaps (${PRICES[PRICE].name})`, "var(--s1)", "dot"], [PRICE === "xmr" ? "Mercado (BTC/EUR ÷ XMR/EUR)" : "Mercado (XMR/EUR ÷ BTC/EUR)", "var(--s2)", "dash"]])}<div class="chart" id="c-price"></div>`,
+      { right: priceSeg, note: (k.spread == null ? "" : `De media, los swaps del periodo fueron un ${nf(Math.abs(k.spread), 2)} % ${k.spread >= 0 ? "por encima" : "por debajo"} del mercado del momento.`)
+        + (PRICE === "xmr" ? `${k.spread == null ? "" : " "}En XMR por 1 BTC, si los swaps quedan por debajo del mercado es que el cliente pagó más BTC por cada XMR que el mercado.` : "") })}
+    ${card("size", "Tamaño de los swaps (XMR)", `<div class="chart" id="c-size"></div>`, { note: "Swaps completados por XMR enviado." })}
+    ${card("size-btc", "Tamaño de los swaps (BTC)", `<div class="chart" id="c-size-btc"></div>`, { note: "Swaps completados por BTC pagado por el cliente." })}
     ${card("dur", "Duración de los swaps", `${legend(["completado", "reembolso", "castigo", "abortado"].map(key => [OUT[key].label, OUT[key].color]))}<div class="chart" id="c-dur"></div>`,
-      { note: k.dur_median == null ? "" : `Completados: media ${durS(k.dur_mean)}, mediana ${durS(k.dur_median)}.` })}
+      { wide: true, note: k.dur_median == null ? "" : `Completados: media ${durS(k.dur_mean)}, mediana ${durS(k.dur_median)}.` })}
     ${card("heat", "Actividad por día y hora", `<div class="chart" id="c-heat"></div>`, { wide: true, note: "Swaps empezados en cada hora (hora local de este navegador); más oscuro, más swaps." })}
     ${card("top", "Top clientes por volumen", topTable(d.top), { wide: true, note: "Por XMR comprado en swaps completados. Un mismo cliente puede usar varios peer ID." })}
     ${card("tbl", "Swaps del periodo", `<div id="tbl">${swapsTable()}</div>`, { wide: true, note: "Pulsa en el ID para abrir su detalle en el historial." })}
@@ -396,6 +414,8 @@ document.addEventListener("click", async (e) => {
   if (p) return setPeriod(p.dataset.p);
   const v = e.target.closest("[data-vol]");
   if (v) { VOL = v.dataset.vol; return render(); }
+  const pu = e.target.closest("[data-price]");
+  if (pu) { PRICE = pu.dataset.price; return render(); }
   if (e.target.closest("[data-more]")) { TABLE_N += 50; $("#tbl").innerHTML = swapsTable(); }
 });
 $("#custom").addEventListener("submit", (e) => {

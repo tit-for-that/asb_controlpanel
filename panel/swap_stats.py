@@ -9,7 +9,7 @@ la hora local del navegador, que manda su diferencia con UTC en minutos (tz, la 
 del periodo desplaza una hora los tramos de antes, como mucho).
 
 Cantidades: BTC en satoshis, XMR en piconeros (como el atomic_xmr). Precio de un swap: BTC del cliente ÷ XMR enviado
-(BTC por 1 XMR). Mercado: XMR/EUR ÷ BTC/EUR del momento. Beneficio frente al mercado: BTC recibido (ya sin la comisión
+(BTC por 1 XMR); el precio medio del periodo también va en XMR por 1 BTC (total XMR ÷ total BTC de los completados). Mercado: XMR/EUR ÷ BTC/EUR del momento. Beneficio frente al mercado: BTC recibido (ya sin la comisión
 del cobro) en € menos XMR enviado en €, ambos al precio del momento (sin la comisión XMR del bloqueo).
 """
 import calendar
@@ -137,6 +137,9 @@ def kpis(rows):
             "approx": any(r["approx"] for r in priced),
             "profit": profit, "spread": spread,
             "rate": btc / 1e8 / (xmr / 1e12) if xmr and btc else None,
+            # XMR por 1 BTC, ponderado por volumen: todo el XMR vendido ÷ todo el BTC de los clientes (no la media de
+            # los precios de cada swap, que contaría igual uno de 0,1 XMR que uno de 50).
+            "xmr_per_btc": xmr / 1e12 / (btc / 1e8) if xmr and btc else None,
             "dur_mean": sum(durs) / len(durs) if durs else None, "dur_median": _median(durs), "dur_n": len(durs),
             "clients": len(peers),
             "avg_xmr": xmr / len(done) if done else None, "avg_eur": eur / len(priced) if priced else None}
@@ -306,9 +309,13 @@ def _nice(x):
     return (1 if f <= 1 else 2 if f <= 2 else 2.5 if f <= 2.5 else 5 if f <= 5 else 10) * 10 ** e
 
 
-def sizes(rows, nbins=8):
-    """Histograma del tamaño (XMR) de los swaps completados: [{"lo", "hi", "n"}] en XMR."""
-    v = [r["xmr"] / 1e12 for r in rows if r["outcome"] == "completado" and r["xmr"]]
+SIZE_UNITS = {"xmr": 1e12, "btc": 1e8}   # piconeros / satoshis por moneda
+
+
+def sizes(rows, nbins=8, coin="xmr"):
+    """Histograma del tamaño de los swaps completados: [{"lo", "hi", "n"}] en XMR (coin="xmr", lo enviado) o en BTC
+    (coin="btc", lo que pagó el cliente). Los rangos van en pasos «redondos» (1, 2, 2,5 o 5 × 10ⁿ)."""
+    v = [r[coin] / SIZE_UNITS[coin] for r in rows if r["outcome"] == "completado" and r[coin]]
     if not v:
         return []
     lo, hi = min(v), max(v)
@@ -383,7 +390,7 @@ def stats(store, qs, now=None):
     return {"range": {**rg, "prev": list(rg["prev"]) if rg["prev"] else None, "now": now},
             "kpis": kpis(cur), "prev": kpis(prev) if prev is not None else None,
             "series": series(cur, starts, group, tz), "market": market_line(store, desde, hasta, starts, group, tz),
-            "sizes": sizes(cur), "durations": durations(cur), "heatmap": heatmap(cur, tz), "top": top_clients(cur),
+            "sizes": sizes(cur), "sizes_btc": sizes(cur, coin="btc"), "durations": durations(cur), "heatmap": heatmap(cur, tz), "top": top_clients(cur),
             "swaps": table[:MAX_SWAPS], "swaps_total": len(table), "all_swaps": len(rows),
             "first": min((r["t"] for r in rows), default=None),
             "price_now": {"btc_eur": latest["btc"][1], "xmr_eur": latest["xmr"][1]} if all(latest.values()) else None}

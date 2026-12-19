@@ -83,3 +83,77 @@ test("KPIs: cifras en castellano, «≈» si hay precios aproximados y estado va
   assert.match(none, /ningún swap terminado/);
   assert.doesNotMatch(none, /delta/);
 });
+
+test("KPI «Precio medio en XMR»: XMR por 1 BTC con 4 decimales, ▲/▼ y cómo se calcula", () => {
+  const { ctx } = page("");
+  const k = { total: 2, n_completado: 2, n_reembolso: 0, n_castigo: 0, n_abortado: 0, n_en_curso: 0, finished: 2, success: 100,
+    xmr: 1e12, btc: 5_100_000, fee: 0, btc_net: 5_100_000, eur: 500, eur_missing: 0, approx: false, profit: 1, spread: 0.5,
+    rate: 0.051, xmr_per_btc: 19.607843, dur_mean: 1800, dur_median: 1800, clients: 1, avg_xmr: 5e11, avg_eur: 250 };
+  const h = ctx.kpiTiles(k, { ...k, xmr_per_btc: 20 });
+  const tile = h.match(/<section class="card" title="([^"]*)"><h2>Precio medio en XMR<\/h2>(.*?)<\/section>/s);
+  assert.ok(tile, "falta la tarjeta");
+  assert.match(tile[1], /Ponderado por volumen: todo el XMR vendido ÷ todo el BTC/);
+  assert.match(tile[2], /19,6078 <small>XMR\/BTC<\/small>.*XMR por 1 BTC: XMR vendido ÷ BTC de los swaps/s);
+  assert.match(tile[2], /class="delta flat"[^>]*>▼ −2,0 %/);               // neutro: ni bueno ni malo
+  assert.match(h, /<h2>Precio medio<\/h2><div class="big">0,05100000 <small>BTC\/XMR<\/small>/);   // el de antes sigue
+  const none = ctx.kpiTiles({ ...k, xmr_per_btc: null }, null);
+  assert.match(none, /<h2>Precio medio en XMR<\/h2><div class="big">—<\/div>/);
+});
+
+test("stepDec: decimales justos para los rangos del histograma", () => {
+  const { ctx } = page("");
+  assert.equal(ctx.stepDec(10), 0);
+  assert.equal(ctx.stepDec(0.5), 1);
+  assert.equal(ctx.stepDec(0.25), 2);
+  assert.equal(ctx.stepDec(0.005), 3);
+  assert.equal(ctx.stepDec(0.0025), 4);
+  assert.equal(ctx.stepDec(0.00025000000000000044), 5);   // con ruido de coma flotante
+});
+
+const J = (v) => JSON.parse(JSON.stringify(v));   // arrays de otro contexto (vm) → de este
+function drawn(p, data) {
+  const bars = {}, lines = {};
+  p.ctx.Charts = { barChart: (el, o) => { bars[el.id] = o; }, lineChart: (el, o) => { lines[el.id] = o; }, heatmap() {} };
+  vm.runInContext(`D = ${JSON.stringify(data)};`, p.ctx);
+  p.ctx.drawCharts();
+  return { bars, lines };
+}
+const T0 = Date.UTC(2026, 10, 30, 23) / 1000;
+const DATA = {
+  range: { group: "dia" }, kpis: { total: 3, n_completado: 3 },
+  series: [{ t: T0, n: { completado: 3 }, xmr: 4e11, btc: 2_000_000, eur: 200, rate: 0.05, market_swaps: 0.0049 },
+           { t: T0 + 86400, n: { completado: 0 }, xmr: 0, btc: 0, eur: null, rate: null, market_swaps: null }],
+  market: [[T0, 0.004], [T0 + 86400, null]],
+  sizes: [{ lo: 0.1, hi: 0.2, n: 2 }, { lo: 0.2, hi: 0.3, n: 1 }],
+  sizes_btc: [{ lo: 0.005, hi: 0.0075, n: 2 }, { lo: 0.0075, hi: 0.01, n: 0 }, { lo: 0.01, hi: 0.0125, n: 1 }],
+  durations: [], heatmap: [],
+};
+
+test("histograma de tamaños en BTC junto al de XMR, con rangos legibles", () => {
+  const { bars } = drawn(page(""), DATA);
+  assert.deepEqual(J(bars["#c-size"].bars.map(b => b.tick)), ["0,1–0,2", "0,2–0,3"]);
+  const b = bars["#c-size-btc"];
+  assert.ok(b, "falta el histograma en BTC");
+  assert.deepEqual(J(b.bars.map(x => x.tick)), ["0,005–0,0075", "0,0075–0,01", "0,01–0,0125"]);
+  assert.deepEqual(J(b.bars.map(x => x.value)), [2, 0, 1]);
+  assert.match(b.tip(b.bars[0]), /De 0,005 a 0,0075 BTC<\/div><b>2<\/b> swaps/);
+  assert.match(bars["#c-size"].tip(bars["#c-size"].bars[1]), /De 0,2 a 0,3 XMR<\/div><b>1<\/b> swap$/);
+  const p = page("");
+  const e = drawn(p, { ...DATA, sizes_btc: [] });
+  assert.equal(e.bars["#c-size-btc"], undefined);
+  assert.match(p.els["#c-size-btc"].innerHTML, /Ningún swap completado/);
+});
+
+test("precio frente al mercado: selector BTC por 1 XMR / XMR por 1 BTC", () => {
+  const p = page("");
+  let { lines } = drawn(p, DATA);
+  let o = lines["#c-price"];
+  assert.deepEqual(J(o.series[0].points[0]), [T0, 0.05]);
+  assert.match(o.yFmt(0.05, true), /^0,05000000 BTC$/);
+  vm.runInContext(`PRICE = "xmr";`, p.ctx);
+  ({ lines } = drawn(p, DATA));
+  o = lines["#c-price"];
+  assert.deepEqual(J(o.series[0].points.map(x => x[1])), [20, null]);       // 1 ÷ 0,05; sin swaps: hueco
+  assert.deepEqual(J(o.series[1].points.map(x => x[1])), [250, null]);      // mercado: 1 ÷ 0,004
+  assert.equal(o.yFmt(19.60784, true), "19,6078 XMR");
+});
