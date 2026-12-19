@@ -3,6 +3,7 @@
 // internet (proxy muerto salvo para 127.0.0.1) y se cierra al terminar: browser.close().
 //   const b = await launch(); const p = await b.page({ width: 1360, height: 900 }); await p.goto(url);
 //   await p.eval("document.title"); await p.screenshot("x.png"); await b.close();
+// launch({ prefs: { "intl.accept_languages": "en-US, en" } }): preferencias de Firefox de más (p. ej. el idioma).
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -33,7 +34,7 @@ async function launch(opts = {}) {
   const baseDir = fs.realpathSync(bin).includes("/snap/") || fs.readFileSync(bin, "latin1").includes("snap") ? snapHome : os.tmpdir();
   fs.mkdirSync(baseDir, { recursive: true });
   const profile = fs.mkdtempSync(path.join(baseDir, "am-test-profile-"));
-  fs.writeFileSync(path.join(profile, "user.js"), Object.entries(PREFS).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join("\n"));
+  fs.writeFileSync(path.join(profile, "user.js"), Object.entries({ ...PREFS, ...(opts.prefs || {}) }).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join("\n"));
   const proc = spawn(bin, ["--headless", "--no-remote", "--profile", profile, "--remote-debugging-port", "0"],
     { env: { ...process.env, TZ: opts.tz || process.env.TZ || "Europe/Madrid", MOZ_HEADLESS: "1" }, stdio: ["ignore", "pipe", "pipe"] });
   const cleanup = () => { try { proc.kill("SIGTERM"); } catch (_) {} try { fs.rmSync(profile, { recursive: true, force: true }); } catch (_) {} };
