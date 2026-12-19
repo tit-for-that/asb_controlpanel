@@ -632,18 +632,44 @@ def apply(tag):
             ON_REPORT = None
 
 
+# Textos de la terminal en otro idioma: los de monero-cli, simplex y tor (también los que se ven en la barra de Updates)
+# son las plantillas updates.det.* de panel/i18n/es.json; con ATOMIC_LANG=en (lo pone deploy/install.sh) se escriben con
+# las de en.json. Los .json (simplex.json, status.json…) siguen en español: la página Updates los traduce.
+I18N_DIR = Path(__file__).resolve().parent.parent / "panel" / "i18n"
+_PH = re.compile(r"\{(\w+)\}")
+
+
+def cli_text(message, lang=None):
+    """message (español) en el idioma de la terminal (ATOMIC_LANG): si no hay plantilla o falta algo, tal cual."""
+    lang = os.environ.get("ATOMIC_LANG", "es") if lang is None else lang
+    if lang == "es" or not message:
+        return message
+    try:
+        es, tr = ((json.loads((I18N_DIR / f"{code}.json").read_text(encoding="utf-8"))["updates"]["det"])
+                  for code in ("es", lang))
+    except (OSError, ValueError, KeyError, TypeError):
+        return message
+    for key, tpl in es.items():
+        parts = _PH.split(tpl)
+        m = re.fullmatch("".join("(.+?)" if i % 2 else re.escape(p) for i, p in enumerate(parts)), message, re.S)
+        if m and isinstance(tr.get(key), str):
+            params = dict(zip(parts[1::2], m.groups()))
+            return _PH.sub(lambda g: params.get(g.group(1), g.group(0)), tr[key])
+    return message
+
+
 def main():
     if sys.argv[1:2] == [MONERO_REQUEST]:  # deploy/install.sh y la imagen Docker, como root
         ok = prepare_monero_cli()
-        print("monero-wallet-cli: " + LAST_MONERO.get("message", "hay que ejecutarlo como root."))
+        print("monero-wallet-cli: " + cli_text(LAST_MONERO.get("message", "hay que ejecutarlo como root.")))
         sys.exit(0 if ok or "--strict" not in sys.argv else 1)
     if sys.argv[1:2] == [SIMPLEX_REQUEST]:  # deploy/install.sh y la imagen Docker, como root
         ok = prepare_simplex()
-        print("simplex-chat: " + LAST_SIMPLEX.get("message", "hay que ejecutarlo como root."))
+        print("simplex-chat: " + cli_text(LAST_SIMPLEX.get("message", "hay que ejecutarlo como root.")))
         sys.exit(0 if ok or "--strict" not in sys.argv else 1)
     if sys.argv[1:2] == [TOR_REQUEST]:  # deploy/install.sh, como root
         ok = prepare_tor()
-        print("tor: " + LAST_TOR.get("message", "hay que ejecutarlo como root."))
+        print("tor: " + cli_text(LAST_TOR.get("message", "hay que ejecutarlo como root.")))
         sys.exit(0 if ok or "--strict" not in sys.argv else 1)
     with (STATE / "request").open() as f:
         tag = f.read(64).strip()

@@ -146,7 +146,49 @@ const UPDATE_MSGS = {
   "La actualización se interrumpió. Vuelve a comprobar la versión.": "err_interrumpida",
   "la actualización no terminó.": "err_no_termino",
 };
-// «Preparando componentes: …» (paso extras): qué componente, por el texto del ayudante.
+// «Preparando componentes: <detalle>» (paso extras): el detalle que escriben los ayudantes de update.py (monero-cli,
+// simplex, tor), por su plantilla en español (los {marcadores} valen cualquier texto). Las mismas que updates.det.* de
+// es.json, en el mismo orden: las más concretas primero (tests/test_updates_page.cjs lo comprueba).
+const EXTRA_DETAILS = [
+  ["Arquitectura no soportada por el paquete de Monero: {arch}", "monero_arch"],
+  ["Comprobando la firma de la versión actual de Monero…", "monero_firma"],
+  ["monero-wallet-cli {version} ya está instalado.", "monero_ya"],
+  ["Descargando {nombre} (unos 85 MB)…", "monero_descargando"],
+  ["El SHA-256 de {nombre} no coincide con hashes.txt. No se instala nada.", "monero_suma"],
+  ["Instalando monero-wallet-cli {version}…", "monero_instalando"],
+  ["El paquete no contiene monero-wallet-cli.", "monero_sin_cli"],
+  ["monero-wallet-cli {version} instalado.", "monero_instalado"],
+  ["No se pudo instalar gpg para comprobar la firma.", "gpg"],
+  ["La firma de hashes.txt no es de binaryFate ({huella}). No se instala nada.", "firma"],
+  ["hashes.txt no trae el paquete {nombre}.", "hashes_sin"],
+  ["No hay simplex-chat para este sistema ({sistema}).", "simplex_sin"],
+  ["simplex-chat {version} ya está instalado.", "simplex_ya"],
+  ["El SHA-256 de {nombre} no coincide con el fijado. No se instala nada.", "simplex_suma"],
+  ["Instalando las bibliotecas que necesita simplex-chat…", "simplex_libs"],
+  ["simplex-chat no arranca en este sistema.", "simplex_no_arranca"],
+  ["simplex-chat {version} instalado: el bot de avisos arranca solo.", "simplex_instalado"],
+  ["tor ya está instalado.", "tor_ya"], ["Hay que instalarlo como root.", "tor_root"],
+  ["Instalando tor (paquete de Debian)…", "tor_instalando"], ["apt terminó pero no está /usr/bin/tor.", "tor_sin_bin"],
+  ["tor instalado: el Tor del panel arranca solo.", "tor_instalado"], ["{orden}: código {codigo}", "orden_codigo"],
+  ["La descarga de {nombre} superó el límite de {min} min ({mb} MB): la conexión es demasiado lenta. Vuelve a intentarlo más tarde.", "limite"],
+  ["No se pudo descargar {url} ({motivo}). ¿Hay conexión a internet?", "sin_conexion"],
+  ["Descargando {nombre}: {progreso}", "descargando_progreso"],
+  ["Descargando {nombre} {version}…", "simplex_descargando"], ["hay que ejecutarlo como root.", "root"]
+];
+function detailText(m) {
+  for (const [tpl, key] of EXTRA_DETAILS) {
+    const parts = tpl.split(/\{(\w+)\}/);
+    const rx = new RegExp("^" + parts.map((p, i) => i % 2 ? "([\\s\\S]+?)" : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("") + "$");
+    const x = rx.exec(m);
+    if (x) {
+      const params = {};
+      parts.forEach((p, i) => { if (i % 2) params[p] = x[(i + 1) / 2]; });
+      return T("updates.det." + key, params);
+    }
+  }
+  return null;
+}
+// Si no se conoce el detalle: qué componente, por el texto del ayudante.
 const EXTRAS = [[/enlaces|\/usr\/local\/bin/i, "updates.msg.extras_links"], [/nym/i, "updates.msg.extras_nym"], [/monero/i, "updates.msg.extras_monero"],
   [/simplex/i, "updates.msg.extras_simplex"], [/\btor\b/i, "updates.msg.extras_tor"]];
 function msgText(m, st) {
@@ -157,7 +199,9 @@ function msgText(m, st) {
   if ((x = /^Comprobando que el panel y atomic_xmr responden… \((\d+) s\)$/.exec(m))) return T("updates.msg.probe_s", { n: +x[1] });
   if ((x = /^Actualización a (\S+) instalada\.?$/.exec(m))) return T("updates.msg.instalada", { tag: x[1] });
   if ((x = /^No se pudo descargar (\S+) \((.*)\)\. ¿Hay conexión a internet\?$/.exec(m))) return T("updates.msg.err_descarga", { url: x[1], motivo: x[2] });
-  if ((x = /^Preparando componentes: (.*)$/.exec(m))) {
+  if ((x = /^Preparando componentes: ([\s\S]*)$/.exec(m))) {
+    const d = detailText(x[1]);
+    if (d) return T("updates.msg.extras_detalle", { detalle: d });
     const c = EXTRAS.find(([rx]) => rx.test(x[1]));
     return T(c ? c[1] : "updates.msg.extras_otro");
   }
@@ -355,6 +399,6 @@ el("apply").onclick = async () => {
     button.textContent = T("updates.btn.ahora_a", {tag});
   }
 };
-if (typeof module === "object") module.exports = {view, markdown, stepOf, STEPS, msgText};
+if (typeof module === "object") module.exports = {view, markdown, stepOf, STEPS, msgText, EXTRA_DETAILS};
 else load();
 </script></body></html>

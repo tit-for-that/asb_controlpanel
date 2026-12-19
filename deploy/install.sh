@@ -1,8 +1,29 @@
 #!/bin/sh
 set -eu
+# Idioma de los mensajes (es/en): --lang en|es (o --lang=en), si no ATOMIC_LANG=en|es, si no el del entorno (LC_ALL,
+# LC_MESSAGES o LANG, el primero que tenga valor): «en…» → inglés; si no, español. El resto de argumentos no cambia.
+# --- idioma ---
+L=
+n=$#
+while [ "$n" -gt 0 ]; do
+  a=$1; shift; n=$((n - 1))
+  case "$a" in
+    --lang=*) L=${a#--lang=} ;;
+    --lang) if [ "$n" -gt 0 ]; then L=$1; shift; n=$((n - 1)); fi ;;
+    *) set -- "$@" "$a" ;;
+  esac
+done
+case "$L" in en|es) ;; *) L=${ATOMIC_LANG:-} ;; esac
+case "$L" in
+  en|es) ;;
+  *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in en*) L=en ;; *) L=es ;; esac ;;
+esac
+msg() { if [ "$L" = en ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
+# --- fin idioma ---
+export ATOMIC_LANG="$L"   # deploy/update.py (monero-cli, simplex, tor) escribe sus mensajes en el mismo idioma
 repo=${ATOMIC_REPO:-tit-for-that/asb_controlpanel}
-[ "$(id -u)" = 0 ] || { echo 'Ejecuta el instalador como root dentro del LXC.' >&2; exit 1; }
-[ "$(dpkg --print-architecture)" = amd64 ] && [ -d /run/systemd/system ] || { echo 'Se necesita Linux amd64 con systemd.' >&2; exit 1; }
+[ "$(id -u)" = 0 ] || { msg 'Ejecuta el instalador como root dentro del LXC.' 'Run the installer as root inside the LXC.' >&2; exit 1; }
+[ "$(dpkg --print-architecture)" = amd64 ] && [ -d /run/systemd/system ] || { msg 'Se necesita Linux amd64 con systemd.' 'Linux amd64 with systemd is required.' >&2; exit 1; }
 refresh_setup=0
 if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   export DEBIAN_FRONTEND=noninteractive
@@ -21,7 +42,7 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   "$tmp/package/bin/atomic_xmr" --version
   for name in atomic_xmr asb; do
     case "$(readlink "/usr/local/bin/$name" 2>/dev/null)" in /opt/atomic-market/bin/atomic_xmr|/opt/atomic-market/bin/asb) ;;
-      *) [ ! -e "/usr/local/bin/$name" ] && [ ! -L "/usr/local/bin/$name" ] || { echo "Ya existe /usr/local/bin/$name. Usa un LXC dedicado." >&2; exit 1; } ;;
+      *) [ ! -e "/usr/local/bin/$name" ] && [ ! -L "/usr/local/bin/$name" ] || { msg "Ya existe /usr/local/bin/$name. Usa un LXC dedicado." "/usr/local/bin/$name already exists. Use a dedicated LXC." >&2; exit 1; } ;;
     esac
   done
   install -d /opt/atomic-market
@@ -147,7 +168,8 @@ e7015a656918b85115370fedf80d09b16244d0e7131747b121c9c284dfd9613e  panel/vanity_c
     (cd "$tmp" && printf '%s\n' "$asb_hash" | sha256sum --check --status)
     install -m 755 "$tmp/atomic_xmr" "$target/bin/atomic_xmr.new"
     mv -f "$target/bin/atomic_xmr.new" "$target/bin/atomic_xmr"
-    echo 'atomic_xmr actualizado. Si ya estaba en marcha, aplica el cambio con Reiniciar atomic_xmr en el panel.'
+    msg 'atomic_xmr actualizado. Si ya estaba en marcha, aplica el cambio con Reiniciar atomic_xmr en el panel.' \
+      'atomic_xmr updated. If it was already running, apply the change with Restart atomic_xmr in the panel.'
   fi
   printf '%s\n' "$asb_hash" > "$target/bin/atomic_xmr.sha256"
   # Hasta v1.0.23 el maker era bin/asb y lo lanzaba deploy/asb-start (que ahora solo pasa a atomic_xmr-start). El
@@ -217,4 +239,5 @@ while [ ! -s /var/lib/atomic-market/panel-url ] || { [ ! -s /var/lib/atomic-mark
 done
 url=$(cat /var/lib/atomic-market/panel-url)
 if [ -s /var/lib/atomic-market/setup-token ]; then url="$url#$(cat /var/lib/atomic-market/setup-token)"; fi
-printf '\nAbre en tu red local: %s\n' "$url"
+printf '\n'
+msg "Abre en tu red local: $url" "Open on your local network: $url"

@@ -200,3 +200,64 @@ test("todos los mensajes fijos de deploy/update.py tienen traducción en la pág
     assert.notEqual(out, c.T("updates.paso.install") + "…", `sin traducción propia: ${t}`);
   }
 });
+
+// Paso extras: el detalle que escriben los ayudantes de update.py (monero-cli, simplex, tor) con «Preparando componentes:»
+// delante; el actualizador que corre es el de la versión anterior (español), así que se traduce por su plantilla.
+function exportsIn(lang) {
+  const m = { exports: {} }, c = vm.createContext({ module: m, document: { getElementById: () => fakeEl() } });
+  loadI18n(c, lang);
+  vm.runInContext(script, c);
+  return { ...m.exports, T: c.T };
+}
+
+test("las plantillas del detalle son las de updates.det.* de es.json, en el mismo orden", () => {
+  const es = JSON.parse(fs.readFileSync(path.join(__dirname, "../panel/i18n/es.json"), "utf8")).updates.det;
+  assert.deepEqual(JSON.parse(JSON.stringify(exportsIn("en").EXTRA_DETAILS.map(([tpl, key]) => [key, tpl]))), Object.entries(es));
+});
+
+test("en inglés, el detalle de la instalación del bot SimpleX sale traducido", () => {
+  const { msgText } = exportsIn("en");
+  const p = "Preparando componentes: ";
+  const cases = [
+    ["Descargando simplex-chat-ubuntu-24_04-x86_64 v7.1.5…", "Downloading simplex-chat-ubuntu-24_04-x86_64 v7.1.5…"],
+    ["Descargando simplex-chat-ubuntu-24_04-x86_64: 12/50 MB (24 %) · 1.2 MB/s",
+      "Downloading simplex-chat-ubuntu-24_04-x86_64: 12/50 MB (24 %) · 1.2 MB/s"],
+    ["Instalando las bibliotecas que necesita simplex-chat…", "Installing the libraries simplex-chat needs…"],
+    ["simplex-chat v7.1.5 instalado: el bot de avisos arranca solo.", "simplex-chat v7.1.5 installed: the alerts bot starts by itself."],
+    ["simplex-chat v7.1.5 ya está instalado.", "simplex-chat v7.1.5 is already installed."],
+    ["El SHA-256 de simplex-chat-ubuntu-24_04-x86_64 no coincide con el fijado. No se instala nada.",
+      "The SHA-256 of simplex-chat-ubuntu-24_04-x86_64 does not match the pinned one. Nothing is installed."],
+    ["simplex-chat no arranca en este sistema.", "simplex-chat does not start on this system."],
+    ["No hay simplex-chat para este sistema (ubuntu-24_04-None).", "There is no simplex-chat for this system (ubuntu-24_04-None)."],
+    ["No se pudo descargar https://github.com/x/simplex-chat (timed out). ¿Hay conexión a internet?",
+      "Could not download https://github.com/x/simplex-chat (timed out). Is there an internet connection?"],
+    ["La descarga de simplex-chat-ubuntu-24_04-x86_64 superó el límite de 30 min (12/50 MB): la conexión es demasiado lenta. Vuelve a intentarlo más tarde.",
+      "The download of simplex-chat-ubuntu-24_04-x86_64 exceeded the 30 min limit (12/50 MB): the connection is too slow. Try again later."],
+    ["Descargando monero-linux-x64-v0.18.4.4.tar.bz2 (unos 85 MB)…", "Downloading monero-linux-x64-v0.18.4.4.tar.bz2 (about 85 MB)…"],
+    ["tor instalado: el Tor del panel arranca solo.", "tor installed: the panel's Tor starts by itself."],
+  ];
+  for (const [es, en] of cases) assert.equal(msgText(p + es, "extras"), "Preparing components: " + en);
+  // Un error del sistema (en inglés) o un detalle que no se conoce: el componente, si se sabe.
+  assert.equal(msgText(p + "[Errno 28] No space left on device", "extras"), "Preparing components…");
+  assert.equal(msgText(p + "comprobando simplex-chat (bot de avisos)…", "extras"), "Preparing components: simplex-chat (alerts bot)…");
+  // En español, tal cual.
+  assert.equal(exportsIn("es").msgText(p + cases[0][0], "extras"), p + cases[0][0]);
+});
+
+test("todos los detalles fijos de los ayudantes de update.py tienen traducción", () => {
+  let src = fs.readFileSync(path.join(__dirname, "../deploy/update.py"), "utf8");
+  src = src.slice(src.indexOf("def _download("), src.indexOf("def check_release("));
+  const fixed = [...src.matchAll(/_report\("\w+", f?"([^"]+)"/g), ...src.matchAll(/raise (?:ValueError|RuntimeError)\(f?"([^"]+)"\)/g)]
+    .map(m => m[1]);
+  fixed.push(...[...src.matchAll(/raise ValueError\(f"([^"]+)"\s*f"([^"]+)"\)/g)].map(m => m[1] + m[2]));
+  assert.ok(fixed.length >= 20, fixed.join(" | "));
+  const { msgText, T } = exportsIn("en");
+  const generic = ["otro", "simplex", "monero", "tor", "links", "nym"].map(c => T("updates.msg.extras_" + c));
+  for (const f of fixed) {
+    const t = f.replace(/\{[^{}]*\}/g, s => /VERSION|^\{ver\}$/.test(s) ? "v7.1.5" : "x-1");
+    const out = msgText("Preparando componentes: " + t, "extras");
+    assert.match(out, /^Preparing components: /, t);
+    assert.doesNotMatch(out, /[áéíóúñ¿¡]/, `${t} → ${out}`);
+    assert.ok(!generic.includes(out), `sin traducción propia: ${t} → ${out}`);
+  }
+});

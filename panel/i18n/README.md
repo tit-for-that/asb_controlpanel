@@ -101,8 +101,14 @@ Asistente de instalación (`deploy/firstboot.py` sirve `deploy/setup.html`, que 
 errores del servidor son las claves `setup.*` de estos mismos archivos (firstboot.py los lee con `panel/i18n.py`) y van
 dentro de la página, todos los idiomas, para que el selector cambie de idioma sin recargar (el token del enlace ya no
 está en la dirección). Idioma inicial: el del navegador. Al terminar, el elegido se guarda como idioma del panel
-(`ajustes.json` → `lang`), así que el panel y la página de entrar arrancan ya en él. Los mensajes de terminal de
-`deploy/install.sh` siguen en español. Pruebas: `tests/test_setup_i18n.py` y `tests/test_setup_page.cjs`.
+(`ajustes.json` → `lang`), así que el panel y la página de entrar arrancan ya en él. Pruebas: `tests/test_setup_i18n.py` y
+`tests/test_setup_page.cjs`.
+
+Instalador del LXC (`deploy/install.sh`, terminal): sus mensajes van dentro del propio script, en español y en inglés
+(`msg 'español' 'English'`, sin leer JSON). Idioma: `--lang en|es`, si no `ATOMIC_LANG=en|es`, si no `LC_ALL`,
+`LC_MESSAGES` o `LANG` (el primero con valor): `en…` → inglés; si no, español. Lo exporta en `ATOMIC_LANG` para
+`deploy/update.py monero-cli|simplex|tor`, que escriben su línea de resultado con las plantillas `updates.det.*` (de
+español a ese idioma). Pruebas: `tests/test_install_lang.py`.
 
 Avisos: lo que se envía a SimpleX sale en el «Idioma de los avisos» (Avisos SimpleX → Configuración: Español, English o
 igual que el panel, que es el valor por defecto; se guarda en `panel/avisos.json` → `lang`, que va en los backups). Los
@@ -120,5 +126,8 @@ los valores (`avisos_textos.Msg`). Los textos propios salen tal cual.
 
 Updates: `deploy/update.py` escribe los mensajes de `status.json` en español (y al actualizar corre el actualizador ya
 instalado, el de la versión anterior): la página los traduce por el texto exacto (`UPDATE_MSGS` en updates.html) o, si
-no lo conoce, por el paso (`updates.paso.*`). Si cambia un texto de update.py, añádelo allí
-(`tests/test_updates_page.cjs` lo comprueba).
+no lo conoce, por el paso (`updates.paso.*`). El detalle del paso «Preparando componentes: …» (lo que escriben al instalar
+monero-wallet-cli, simplex-chat y tor) se traduce por su plantilla en español: `EXTRA_DETAILS` en updates.html, la misma
+lista y en el mismo orden que `updates.det.*` de es.json (los `{marcadores}` valen cualquier texto; las más concretas
+primero). Si cambia un texto de update.py, añádelo allí (`tests/test_updates_page.cjs` y `tests/test_install_lang.py` lo
+comprueban).
