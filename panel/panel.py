@@ -1910,11 +1910,11 @@ def validate_tip_address(value, network):
     subdirección de la red del atomic_xmr (como swap_env::config::developer_tip_address; integradas no)."""
     v = value.strip() if isinstance(value, str) else None
     if v is None:
-        raise EditError("maker.developer_tip_address: tiene que ser texto")
+        raise EditError(I18N.tr("config.srv.texto", clave="maker.developer_tip_address"))
     if not v:
         return None
     if len(v) == 106:
-        raise EditError("maker.developer_tip_address: las direcciones integradas no valen; usa una dirección normal o una subdirección")
+        raise EditError(I18N.tr("config.srv.tip_integrada", clave="maker.developer_tip_address"))
     try:
         return RT.validate_xmr(v, network)
     except RT.WithdrawError as e:
@@ -1929,33 +1929,33 @@ def coerce(key, value, spec):
         if isinstance(value, str):
             value = [x.strip() for x in re.split(r"[\n,]", value) if x.strip()]
         if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
-            raise EditError(f"{key}: tiene que ser una lista")
+            raise EditError(I18N.tr("config.srv.lista", clave=key))
         value = [x.strip() for x in value if x.strip()]
         for x in value:
             if kind == "urls" and not URL_RE.match(x):
-                raise EditError(f"{key}: URL no válida ({x})")
+                raise EditError(I18N.tr("config.srv.url_x", clave=key, x=x))
             if kind == "maddrs" and not re.match(r"^/[^\s\"'\\]+$", x):
-                raise EditError(f"{key}: dirección no válida, tiene que empezar por / ({x})")
+                raise EditError(I18N.tr("config.srv.maddr_x", clave=key, x=x))
             if re.search(r"[\s\"\\]", x) or "***" in x:
-                raise EditError(f"{key}: valor no válido ({x})")
+                raise EditError(I18N.tr("config.srv.valor_x", clave=key, x=x))
             if key == "network.rendezvous_point" and not PEER_RE.search(x):
-                raise EditError(f"{key}: falta /p2p/<id del nodo> al final ({x})")
+                raise EditError(I18N.tr("config.srv.rendezvous_x", clave=key, x=x))
             if key == "bitcoin.electrum_rpc_urls" and not ELECTRUM_RE.match(x):
-                raise EditError(f"{key}: tiene que ser tcp://máquina:puerto o ssl://máquina:puerto ({x})")
+                raise EditError(I18N.tr("config.srv.electrum_x", clave=key, x=x))
         if len(set(value)) != len(value):
             dup = next(x for i, x in enumerate(value) if x in value[:i])
-            raise EditError(f"{key}: repetido ({dup})")
+            raise EditError(I18N.tr("config.srv.repetido_x", clave=key, x=dup))
         return value
     if kind in ("str", "url", "secret", "nodeurl", "btcaddr"):
         if not isinstance(value, str):
-            raise EditError(f"{key}: tiene que ser texto")
+            raise EditError(I18N.tr("config.srv.texto", clave=key))
         v = value.strip()
         if not v or len(v) > 1000 or "***" in v or re.search(r"[\x00-\x1f]", v):
-            raise EditError(f"{key}: valor no válido")
+            raise EditError(I18N.tr("config.srv.valor", clave=key))
         if kind == "url" and not URL_RE.match(v):
-            raise EditError(f"{key}: URL no válida")
+            raise EditError(I18N.tr("config.srv.url", clave=key))
         if kind == "nodeurl" and not re.match(r"^https?://[^\s\"'\\]+$", v):
-            raise EditError(f"{key}: la URL debe empezar por http:// o https:// y no llevar espacios ni comillas")
+            raise EditError(I18N.tr("config.srv.nodeurl", clave=key))
         if kind == "btcaddr":
             v = validate_btc_mainnet(v)
         return v
@@ -1969,9 +1969,9 @@ def coerce(key, value, spec):
         else:
             v = float(str(value).strip().replace(",", "."))
     except (ValueError, TypeError):
-        raise EditError(f"{key}: valor no válido ({value!r})")
+        raise EditError(I18N.tr("config.srv.valor_x", clave=key, x=repr(value)))
     if (lo is not None and v < lo) or (hi is not None and v > hi):
-        raise EditError(f"{key}: debe estar entre {lo} y {hi if hi is not None else '∞'}")
+        raise EditError(I18N.tr("config.srv.rango", clave=key, lo=lo, hi=hi if hi is not None else "∞"))
     if kind == "decstr":
         return f"{v:.2f}"
     return v
@@ -2106,7 +2106,7 @@ def asb_validate(text):
     try:
         r = subprocess.run([ASB_BIN, "--config", str(tmp), "config"], capture_output=True, text=True, timeout=60)
     except Exception as e:  # noqa: BLE001
-        raise EditError(f"No se pudo validar con el atomic_xmr: {e}")
+        raise EditError(I18N.tr("config.srv.no_valida_asb", error=e))
     finally:
         tmp.unlink(missing_ok=True)
     if r.returncode != 0:
@@ -2115,16 +2115,16 @@ def asb_validate(text):
         if "Caused by:" in lines:  # la causa concreta (p. ej. «missing field `min_buy_btc`») es lo útil
             err = " · ".join(l.lstrip("0123456789: ") for l in lines[lines.index("Caused by:") + 1:][:3])
         else:
-            err = next((l for l in lines if l.startswith("Error:")), (lines[-1:] or ["error desconocido"])[0])
-        err = err.replace("missing field", "falta la clave")
-        raise EditError("El atomic_xmr no acepta este cambio: " + scrub(err.replace("Error: ", "")))
+            err = next((l for l in lines if l.startswith("Error:")), (lines[-1:] or [I18N.tr("config.srv.error_desconocido")])[0])
+        err = err.replace("missing field", I18N.tr("config.srv.falta_la_clave"))
+        raise EditError(I18N.tr("config.srv.asb_no_acepta", error=scrub(err.replace("Error: ", ""))))
 
 
 def save_config(changes):
     """changes: {clave: valor nuevo, o None para quitarla del archivo (vuelve al valor por defecto)}."""
     import tomllib
     if not isinstance(changes, dict):
-        raise EditError("No hay cambios")
+        raise EditError(I18N.tr("config.srv.no_cambios"))
     with _edit_lock:
         old = CONFIG_FILE.read_text()
         cur = tomllib.loads(old)
@@ -2133,34 +2133,34 @@ def save_config(changes):
         clean = {}
         for k, v in changes.items():
             if k not in specs:
-                raise EditError(f"{k} no se puede editar desde el panel")
+                raise EditError(I18N.tr("config.srv.no_editable", clave=k))
             clean[k] = None if v is None else coerce(k, v, specs[k])
         for k in BTC_AMOUNT_KEYS & clean.keys():
             if clean[k] is not None and not btc_8_decimals(changes[k]):
-                raise EditError(f"{k}: como mucho 8 decimales (1 satoshi)")
+                raise EditError(I18N.tr("config.srv.ocho_decimales", clave=k))
         flat = flatten(cur)
         clean = {k: v for k, v in clean.items() if not (v is None and k not in flat)}  # quitar lo que no está: nada que hacer
         if not clean:
-            raise EditError("No hay cambios")
+            raise EditError(I18N.tr("config.srv.no_cambios"))
 
         def now(key):
             return clean[key] if key in clean else flat.get(key)
 
         mn, mx = now("maker.min_buy_btc"), now("maker.max_buy_btc")
         if isinstance(mn, (int, float)) and isinstance(mx, (int, float)) and mn > mx:
-            raise EditError("El mínimo no puede ser mayor que el máximo")
+            raise EditError(I18N.tr("config.srv.min_max"))
         node_changed = "monero.daemon_url" in clean and clean["monero.daemon_url"] != flat.get("monero.daemon_url")
         if node_changed and clean["monero.daemon_url"]:
             r = probe_node(clean["monero.daemon_url"])
             if not r["ok"]:
-                raise EditError("Ese nodo Monero no responde ahora mismo; no se cambia: " + r.get("error", ""))
+                raise EditError(I18N.tr("config.srv.nodo_no_responde", error=r.get("error", "")))
             if r.get("synced") is False:
-                raise EditError("Ese nodo Monero responde pero no está sincronizado; no se cambia")
+                raise EditError(I18N.tr("config.srv.nodo_no_sincronizado"))
         new = apply_changes(old, clean)
         got = flatten(tomllib.loads(new))  # si no es TOML válido, no se escribe nada
         for k, v in clean.items():
             if (k in got) == (v is None) or (v is not None and got[k] != v):
-                raise EditError(f"No se pudo escribir {k} de forma segura en config.toml; edítalo a mano")
+                raise EditError(I18N.tr("config.srv.no_escribir", clave=k))
         asb_validate(new)
         backups = HERE / "backups"
         backups.mkdir(mode=0o700, exist_ok=True)
@@ -2185,7 +2185,7 @@ def save_config(changes):
         changed = {k: {"antes": shown(k, flat.get(k)), "ahora": shown(k, v)} for k, v in clean.items()}
         with open(backups / "cambios.log", "a") as f:
             f.write(json.dumps({"fecha": stamp, "cambios": changed}, ensure_ascii=False, default=str) + "\n")
-    return {"ok": True, "backup": f"backups/config-{stamp}.toml", "changed": changed}
+    return {"ok": True, "backup": f"backups/config-{stamp}.toml", "changed": _shown_tr(changed)}
 
 
 def clean_retired_keys():
@@ -2475,13 +2475,21 @@ def _sha(text):
 
 
 def _toml_error(e):
-    """Mensaje de tomllib en castellano y la línea del fallo (para marcarla en el editor)."""
+    """Mensaje de tomllib en el idioma del panel y la línea del fallo (para marcarla en el editor)."""
     msg = str(e)
     m = re.search(r"\(at line (\d+), column (\d+)\)", msg)
     line = int(m.group(1)) if m else getattr(e, "lineno", None)
     text = re.sub(r"\s*\(at (line \d+, column \d+|end of document)\)", "", msg)
-    where = f" (línea {m.group(1)}, columna {m.group(2)})" if m else (" (al final del archivo)" if "end of document" in msg else "")
-    return f"No es TOML válido{where}: {text}", line
+    where = (I18N.tr("config.srv.toml_linea", linea=m.group(1), columna=m.group(2)) if m
+             else (I18N.tr("config.srv.toml_final") if "end of document" in msg else ""))
+    return I18N.tr("config.srv.toml", donde=where, error=text), line
+
+
+def _shown_tr(changed):
+    """Copia de {clave: {antes, ahora}} para la respuesta, con «(por defecto)» y «(no está)» en el idioma del panel
+    (cambios.log se queda en español)."""
+    marks = {"(por defecto)": I18N.tr("config.srv.por_defecto"), "(no está)": I18N.tr("config.srv.no_esta")}
+    return {k: {a: (marks.get(v, v) if isinstance(v, str) else v) for a, v in c.items()} for k, c in changed.items()}
 
 
 def _shown_value(key, v):
@@ -2496,7 +2504,7 @@ def config_raw_load():
     try:
         text = CONFIG_FILE.read_text()
     except OSError as e:
-        raise EditError(f"No se pudo leer {CONFIG_FILE}: {e.strerror or e}") from None
+        raise EditError(I18N.tr("config.srv.no_leer", file=CONFIG_FILE, error=e.strerror or e)) from None
     st = CONFIG_FILE.stat()
     return {"text": text, "sha": _sha(text), "file": str(CONFIG_FILE),
             "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
@@ -2507,18 +2515,17 @@ def _raw_candidate(text, base_sha):
     """Comprueba el texto nuevo; devuelve (anterior, nuevo, claves cambiadas {clave: (antes, ahora)})."""
     import tomllib
     if not isinstance(text, str):
-        raise EditError("Falta el texto de config.toml")
+        raise EditError(I18N.tr("config.srv.falta_texto"))
     text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     if len(text.encode()) > RAW_MAX_BYTES:
-        raise EditError(f"El archivo es demasiado grande (máximo {RAW_MAX_BYTES // 1024} KB)")
+        raise EditError(I18N.tr("config.srv.grande", kb=RAW_MAX_BYTES // 1024))
     if "\x00" in text:
-        raise EditError("El texto tiene caracteres nulos")
+        raise EditError(I18N.tr("config.srv.nulos"))
     if text and not text.endswith("\n"):
         text += "\n"
     old = CONFIG_FILE.read_text()
     if base_sha and base_sha != _sha(old):
-        raise EditError("config.toml ha cambiado desde que lo abriste (otra pestaña, el otro editor o a mano). "
-                        "Copia tus cambios, pulsa «Recargar» y vuelve a aplicarlos.")
+        raise EditError(I18N.tr("config.srv.cambiado"))
     try:
         new_cfg = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
@@ -2534,7 +2541,7 @@ def _raw_candidate(text, base_sha):
         # El archivo actual ya estaba roto: se puede arreglar desde aquí. Las claves protegidas se comparan
         # con la última copia que sí se puede leer (si no hay ninguna, el ASB decide con `asb config`).
         old_flat = {}
-        ref, ref_note = _last_good_backup_flat(), " (comparado con la última copia buena de config.toml, porque el actual está dañado)"
+        ref, ref_note = _last_good_backup_flat(), I18N.tr("config.srv.protegidas_nota")
     touched = []
     if ref is not None:
         eff = None
@@ -2549,8 +2556,7 @@ def _raw_candidate(text, base_sha):
             elif ref.get(k) != new_flat.get(k):
                 touched.append(k)
     if touched:
-        raise EditError("No se puede cambiar ni quitar " + ", ".join(touched) + " desde el panel: el atomic_xmr se quedaría sin sus wallets "
-                        "(los valores tienen que quedar como estaban" + ref_note + "). Si de verdad hace falta, hazlo a mano con el atomic_xmr parado.")
+        raise EditError(I18N.tr("config.srv.protegidas", claves=", ".join(touched), nota=ref_note))
     changed = {k: (old_flat.get(k), new_flat.get(k)) for k in sorted(set(old_flat) | set(new_flat))
                if old_flat.get(k) != new_flat.get(k) or (k in old_flat) != (k in new_flat)}
     return old, text, changed
@@ -2573,17 +2579,17 @@ def config_raw_check(text, base_sha=None):
         old, new, changed = _raw_candidate(text, base_sha)
         if new != old:
             asb_validate(new)
-    return {"ok": True, "same": new == old, "changed": {k: {"antes": _shown_value(k, a), "ahora": _shown_value(k, b)}
-                                                         for k, (a, b) in changed.items()}}
+    return {"ok": True, "same": new == old, "changed": _shown_tr({k: {"antes": _shown_value(k, a), "ahora": _shown_value(k, b)}
+                                                                   for k, (a, b) in changed.items()})}
 
 
 def config_raw_save(text, base_sha):
     if not base_sha:
-        raise EditError("Recarga el editor antes de guardar")
+        raise EditError(I18N.tr("config.srv.recarga"))
     with _edit_lock:
         old, new, changed = _raw_candidate(text, base_sha)
         if new == old:
-            raise EditError("No hay cambios")
+            raise EditError(I18N.tr("config.srv.no_cambios"))
         asb_validate(new)
         backups = HERE / "backups"
         backups.mkdir(mode=0o700, exist_ok=True)
@@ -2614,7 +2620,7 @@ def config_raw_save(text, base_sha):
         STATUS.invalidate()
     except Exception:  # noqa: BLE001
         pass
-    return {"ok": True, "backup": f"backups/{bak.name}", "changed": shown, "sha": _sha(new)}
+    return {"ok": True, "backup": f"backups/{bak.name}", "changed": _shown_tr(shown), "sha": _sha(new)}
 
 
 BACKUP_NAME = re.compile(r"^config-[0-9]{8}-[0-9]{6}(-[0-9]+-[0-9]+)?\.toml$")
@@ -2637,12 +2643,12 @@ def config_backup_list(limit=30):
 def config_backup_get(name):
     name = str(name or "")
     if not BACKUP_NAME.match(name):
-        raise EditError("Copia no válida")
+        raise EditError(I18N.tr("config.srv.copia_no_valida"))
     f = HERE / "backups" / name
     if not f.is_file():
-        raise EditError("Esa copia ya no existe")
+        raise EditError(I18N.tr("config.srv.copia_no_existe"))
     if f.stat().st_size > RAW_MAX_BYTES:
-        raise EditError("Esa copia es demasiado grande")
+        raise EditError(I18N.tr("config.srv.copia_grande"))
     return {"name": name, "text": f.read_text(errors="replace")}
 
 
@@ -2656,7 +2662,7 @@ def config_raw_action(data):
         return config_raw_check(data.get("text"), data.get("base_sha"))
     if a == "save":
         return config_raw_save(data.get("text"), data.get("base_sha"))
-    raise EditError("Acción no válida")
+    raise EditError(I18N.tr("config.srv.accion"))
 
 
 # ------------------------------------------------- dirección de cobro BTC ---
@@ -2681,30 +2687,30 @@ def validate_btc_mainnet(addr):
     a = addr.strip()
     if a.lower().startswith("bc1"):
         if a != a.lower() and a != a.upper():
-            raise EditError("La dirección mezcla mayúsculas y minúsculas")
+            raise EditError(I18N.tr("config.srv.btc_mayusculas"))
         a = a.lower()
         hrp, _, data = a.rpartition("1")
         if hrp != "bc" or len(data) < 7 or any(c not in _B32 for c in data):
-            raise EditError("Dirección bech32 no válida")
+            raise EditError(I18N.tr("config.srv.btc_bech32"))
         d = [_B32.index(c) for c in data]
         pm = _bech32_polymod([ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp] + d)
         ver = d[0]
         if not ((ver == 0 and pm == 1) or (ver > 0 and pm == 0x2BC830A3)):
-            raise EditError("La suma de verificación no cuadra: revisa que la dirección esté bien copiada")
+            raise EditError(I18N.tr("config.srv.btc_suma"))
         return a
     if a[:1] in ("1", "3"):
         if any(c not in _B58 for c in a):
-            raise EditError("Dirección no válida")
+            raise EditError(I18N.tr("config.srv.btc_no_valida"))
         n = 0
         for c in a:
             n = n * 58 + _B58.index(c)
         raw = n.to_bytes(25, "big") if n.bit_length() <= 200 else b""
         if len(raw) != 25 or hashlib.sha256(hashlib.sha256(raw[:21]).digest()).digest()[:4] != raw[21:]:
-            raise EditError("La suma de verificación no cuadra: revisa que la dirección esté bien copiada")
+            raise EditError(I18N.tr("config.srv.btc_suma"))
         return a
     if a[:1] in ("m", "n", "2") or a.lower().startswith(("tb1", "bcrt1")):
-        raise EditError("Es una dirección de testnet; tu atomic_xmr está en mainnet")
-    raise EditError("No parece una dirección de Bitcoin")
+        raise EditError(I18N.tr("config.srv.btc_testnet"))
+    raise EditError(I18N.tr("config.srv.btc_no_parece"))
 
 
 def set_redeem_address(address):

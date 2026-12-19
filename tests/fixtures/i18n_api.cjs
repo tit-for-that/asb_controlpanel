@@ -88,11 +88,59 @@ function rendezvous() {
   };
 }
 
+// Configuración (/config y sus pestañas): config.toml con todas las secciones, valores por defecto del atomic_xmr
+// (etiqueta «por defecto»), listas, porcentajes, la propina sin dirección, cambios pendientes de reinicio y copias.
+const CFG_RV = `/dns4/rv1.example.org/tcp/443/wss/p2p/${RV1}`;
+function configData() {
+  const config = {
+    data: { dir: "/var/lib/atomic-market/asb" },
+    network: { listen: ["/ip4/0.0.0.0/tcp/9939", "/ip6/::/tcp/9939"], rendezvous_point: [CFG_RV, `/onion3/${ONION}:8888/p2p/${RV2}`], external_addresses: [] },
+    bitcoin: { electrum_rpc_urls: ["ssl://electrum.example.org:50002", "tcp://electrum2.example.org:50001"], target_block: 1, network: "Mainnet", finality_confirmations: 1 },
+    monero: { daemon_url: "http://node.example.org:18089", network: "Mainnet", finality_confirmations: 10, trusted_daemon: false },
+    tor: { register_hidden_service: true, hidden_service_num_intro_points: 5 },
+    maker: { min_buy_btc: 0.0005, max_buy_btc: 0.12, ask_spread: 0.02, developer_tip: 0.01, btc_swap_fee_rate_multiplier: 1, btc_redeem_base_fee_multiplier: "1.00",
+             api_key: "*** oculto ***", refund_policy: { anti_spam_deposit_ratio: 0.01 } },
+  };
+  const effective = JSON.parse(JSON.stringify(config));
+  Object.assign(effective.tor, { max_concurrent_rend_requests: 100, wormhole_enabled: false });
+  Object.assign(effective.maker, { developer_tip_address: null, btc_swap_fee_rate_floor_sat_per_vb: 3, price_ticker_validity_duration_secs: 3600,
+                                   external_bitcoin_redeem_address: null, hermes_enabled: false });
+  effective.network.prometheus_port = null;
+  const editable = {
+    "network.listen": ["maddrs", null, null], "network.rendezvous_point": ["maddrs", null, null], "network.external_addresses": ["maddrs", null, null],
+    "network.prometheus_port": ["int", 1, 65535], "bitcoin.electrum_rpc_urls": ["urls", null, null], "bitcoin.target_block": ["int", 1, 1008],
+    "bitcoin.finality_confirmations": ["int", 1, 100], "monero.daemon_url": ["nodeurl", null, null], "monero.finality_confirmations": ["int", 1, 1000],
+    "monero.trusted_daemon": ["bool", null, null], "tor.register_hidden_service": ["bool", null, null], "tor.hidden_service_num_intro_points": ["int", 1, 20],
+    "tor.max_concurrent_rend_requests": ["int", 1, 10000], "tor.wormhole_enabled": ["bool", null, null],
+    "maker.min_buy_btc": ["float", 0.0001, 100], "maker.max_buy_btc": ["float", 0.0001, 100], "maker.ask_spread": ["float", -0.5, 1],
+    "maker.developer_tip": ["float", 0, 0.2], "maker.developer_tip_address": ["xmraddr", null, null], "maker.btc_swap_fee_rate_multiplier": ["float", 1, 3],
+    "maker.btc_swap_fee_rate_floor_sat_per_vb": ["float", 1, 3], "maker.btc_redeem_base_fee_multiplier": ["decstr", 1, 10],
+    "maker.price_ticker_validity_duration_secs": ["int", 10, 86400], "maker.external_bitcoin_redeem_address": ["btcaddr", null, null],
+    "maker.hermes_enabled": ["bool", null, null], "maker.api_key": ["secret", null, null], "maker.refund_policy.anti_spam_deposit_ratio": ["float", 0, 0.2],
+  };
+  return {
+    file: "/var/lib/atomic-market/asb/config.toml", modified: "2026-12-18 10:15:00", config, effective, editable,
+    readonly: ["bitcoin.network", "data.dir", "monero.network"], pending_restart: true, can_edit: true,
+    exec_start: "/opt/atomic-market/bin/atomic_xmr --config /var/lib/atomic-market/asb/config.toml start",
+    market: { average_ask: "0.003541 BTC", ask_price: "0.003612 BTC", timestamp: iso(NOW - 600) },
+    developer_tip_default: { network: "mainnet", address: "4" + "B".repeat(94) },
+    external_redeem: { result: { address: null } },
+    config_backups: [{ name: "config-20261218-101500.toml", size: 2150, date: "2026-12-18 10:15:00" },
+                     { name: "config-20261201-090000.toml", size: 2088, date: "2026-12-01 09:00:00" }],
+  };
+}
+// /api/config/raw: la página lo pide (POST «load») al abrir la pestaña «Editar config.toml».
+function configRaw() {
+  return { text: "[maker]\nmin_buy_btc = 0.0005\nask_spread = 0.02\n", sha: "0".repeat(64), file: "/var/lib/atomic-market/asb/config.toml",
+           modified: "2026-12-18 10:15:00", readonly: ["bitcoin.network", "data.dir", "monero.network"], pending_restart: true };
+}
+
 // Swaps y estadísticas: los genera Python (pasos, swap_stats) en el idioma de la prueba; ver i18n_api_py.py.
 const PY = {};
 function setPython(lang, data) { PY[lang] = data; }
 
 function api(pathname, qs, method, lang) {
+  if (pathname === "/api/config/raw") return configRaw();
   if (method && method !== "GET") return { ok: true };
   const py = PY[lang] || {};
   switch (pathname) {
@@ -101,6 +149,7 @@ function api(pathname, qs, method, lang) {
     case "/api/precios": return precios();
     case "/api/node": return node();
     case "/api/rendezvous": return rendezvous();
+    case "/api/config": return configData();
     case "/api/onion-autoprueba": return status().rpc.methods.onion_service_status.result.selftest;
     case "/api/ajustes": return { login: true, lang };
     case "/api/updates": return { update_available: false };

@@ -22,7 +22,10 @@ const PAGINAS_TRADUCIDAS = {
   "/": "index.html",
   "/swaps": "swaps.html",
   "/swaps/estadisticas": "swaps-estadisticas.html",
+  "/config": "config.html",
 };
+// Lo que se abre de cada página (el #hash: un swap abierto, cada pestaña…); si no está, solo la página tal cual.
+const VISTAS = { "/swaps": ["#swap=" + SWAP_OPEN], "/config": ["", "#editar", "#toml", "#backup"] };
 const SHARED = ["/style.css", "/nav.js", "/charts.js", "/timeline.js", "/favicon.svg"];
 
 const flat = (tree, prefix = "", out = {}) => {
@@ -123,29 +126,32 @@ run("páginas traducidas: en inglés no queda texto en español, en español sal
       const srv = await serve(lang);
       const base = `http://127.0.0.1:${srv.address().port}`;
       try {
-        for (const [route, file] of Object.entries(PAGINAS_TRADUCIDAS).filter(([r]) => !process.env.I18N_PAGES || process.env.I18N_PAGES.split(",").includes(r))) {
-          const page = await browser.page({ width: 1360, height: 900 }, shots ? 2 : 1);
-          await page.goto(base + route + (route === "/swaps" ? "#swap=" + SWAP_OPEN : ""));
-          await new Promise(r => setTimeout(r, 2000));
-          assert.equal(await page.eval("document.documentElement.lang"), lang, `${file}: <html lang>`);
-          assert.equal(await page.eval("document.documentElement.classList.contains('i18n-wait')"), false);
-          const errors = page.logs.filter(l => l.level === "error" || /i18n: falta/.test(l.text || "")).map(l => l.text);
-          if (errors.length) problems.push(`${lang} ${file}: errores: ${errors.join(" | ")}`);
-          const items = await collect(page);
-          assert.ok(items.length > 20, `${file}: la página no se ha pintado`);
-          if (lang === "en") {
-            for (const it of items) {
-              const hit = spanishIn(it.text);
-              if (hit) problems.push(`en ${file} ${it.where}: «${hit}» en «${it.text.slice(0, 140)}»`);
+        for (const [route] of Object.entries(PAGINAS_TRADUCIDAS).filter(([r]) => !process.env.I18N_PAGES || process.env.I18N_PAGES.split(",").includes(r))) {
+          for (const hash of VISTAS[route] || [""]) {
+            const file = PAGINAS_TRADUCIDAS[route] + hash.replace(/=.*/, "");
+            const page = await browser.page({ width: 1360, height: 900 }, shots ? 2 : 1);
+            await page.goto(base + route + hash);
+            await new Promise(r => setTimeout(r, 2000));
+            assert.equal(await page.eval("document.documentElement.lang"), lang, `${file}: <html lang>`);
+            assert.equal(await page.eval("document.documentElement.classList.contains('i18n-wait')"), false);
+            const errors = page.logs.filter(l => l.level === "error" || /i18n: falta/.test(l.text || "")).map(l => l.text);
+            if (errors.length) problems.push(`${lang} ${file}: errores: ${errors.join(" | ")}`);
+            const items = await collect(page);
+            assert.ok(items.length > 20, `${file}: la página no se ha pintado`);
+            if (lang === "en") {
+              for (const it of items) {
+                const hit = spanishIn(it.text);
+                if (hit) problems.push(`en ${file} ${it.where}: «${hit}» en «${it.text.slice(0, 140)}»`);
+              }
+            } else {
+              const all = items.map(i => i.text).join("\n");
+              for (const en of ["Status", "Your offer", "Settings", "in progress", "Loading…"]) {
+                if (all.includes(en)) problems.push(`es ${file}: texto en inglés «${en}»`);
+              }
             }
-          } else {
-            const all = items.map(i => i.text).join("\n");
-            for (const en of ["Status", "Your offer", "Settings", "in progress", "Loading…"]) {
-              if (all.includes(en)) problems.push(`es ${file}: texto en inglés «${en}»`);
-            }
+            if (shots) await page.screenshot(path.join(shots, `${file.replace(".html", "").replace("#", "-")}-${lang}.png`));
+            await page.close();
           }
-          if (shots) await page.screenshot(path.join(shots, `${file.replace(".html", "")}-${lang}.png`));
-          await page.close();
         }
       } finally {
         srv.close();

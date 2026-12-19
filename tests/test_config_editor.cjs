@@ -3,13 +3,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { loadI18n } = require("./i18n_env.cjs");
 
 const html = fs.readFileSync(path.join(__dirname, "../panel/config.html"), "utf8");
 const script = html.match(/<script>([\s\S]*?)<\/script>/g).map(s => s.replace(/<\/?script>/g, "")).join("\n");
 
 function load(hash = "") {
   const app = { innerHTML: "" }, meta = { textContent: "" };
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({});
+  loadI18n(ctx, "es");   // T() e I18N, antes de que exista window (i18n.js se colgaría de él)
+  Object.assign(ctx, {
     location: { hash }, history: { replaceState() {} },
     document: { addEventListener() {}, querySelector: (s) => (s === "#app" ? app : s === "#meta" ? meta : null), getElementById: () => null },
     window: { addEventListener() {}, scrollTo() {}, scrollY: 0 },
@@ -331,7 +334,7 @@ test("read-only view: percentages as %, the unset tip address shows the default,
   assert.doesNotMatch(h, /class="kdesc"/);
   assert.match(h, /<div class="kname has-tip" tabindex="0" aria-describedby="tip-maker-developer-tip-address"><span class="kn">developer_tip_address<\/span><span class="tipi" aria-hidden="true">ⓘ<\/span> <span class="tag def"[^>]*>por defecto<\/span><span class="tip" role="tooltip" id="tip-maker-developer-tip-address">Dirección Monero que recibe la propina\./);
   // la descripción completa, sin recortar
-  const full = t.run('DESC["maker.ask_spread"]');
+  const full = t.run('descOf("maker.ask_spread")');
   assert.ok(h.includes(`id="tip-maker-ask-spread">${full.replace(/&/g, "&amp;")}</span>`));
   assert.match(full, /negativos hasta −50 %/);
 });
