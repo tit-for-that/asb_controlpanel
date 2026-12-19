@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Configurar Atomic Market</title>
+<title data-i18n="setup.titulo">Configurar Atomic Market</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1 -1 26 26'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23fff'/%3E%3Cpath fill='%23f26822' stroke='%23000' stroke-width='0.8' stroke-linejoin='round' d='M12 0C5.37 0 0 5.37 0 12c0 1.33.23 2.61.62 3.82h3.58V5.73L12 13.55l7.8-7.82v10.1h3.58c.39-1.21.62-2.49.62-3.82C24 5.37 18.63 0 12 0z'/%3E%3Cpath fill='%231c1c1c' d='M12 17.1l-5.2-5.21v6.35H1.76C3.87 21.69 7.68 24 12 24s8.13-2.31 10.24-5.76H17.2v-6.35z'/%3E%3Ccircle cx='12' cy='12' r='12' fill='none' stroke='%23000' stroke-width='1.2'/%3E%3C/svg%3E">
 <style>
   /* Mismo diseño que el panel (panel/style.css). Va en línea porque el asistente solo sirve esta página. */
@@ -71,104 +71,142 @@
     header { padding: 16px 16px 8px; } main { padding: 8px 16px 32px; }
     .pw { flex-wrap: wrap; } .generate { width: 100%; }
   }
+  .lang { margin-left: auto; align-self: flex-start; }
+  .lang select { font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid var(--line);
+                 border-radius: 6px; padding: 5px 6px; cursor: pointer; }
+  .lang select:hover, .lang select:focus-visible { color: var(--text); background: var(--card); }
+  .lang select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .lang option { color: var(--text); background: var(--card); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
 </head>
 <body>
 <header>
   <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1 -1 26 26'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23fff'/%3E%3Cpath fill='%23f26822' stroke='%23000' stroke-width='0.8' stroke-linejoin='round' d='M12 0C5.37 0 0 5.37 0 12c0 1.33.23 2.61.62 3.82h3.58V5.73L12 13.55l7.8-7.82v10.1h3.58c.39-1.21.62-2.49.62-3.82C24 5.37 18.63 0 12 0z'/%3E%3Cpath fill='%231c1c1c' d='M12 17.1l-5.2-5.21v6.35H1.76C3.87 21.69 7.68 24 12 24s8.13-2.31 10.24-5.76H17.2v-6.35z'/%3E%3Ccircle cx='12' cy='12' r='12' fill='none' stroke='%23000' stroke-width='1.2'/%3E%3C/svg%3E" alt="">
   <div>
-    <h1>Configurar Atomic <span>Market</span></h1>
-    <div class="sub">Configura el maker de Mainnet y crea las claves de acceso al panel.</div>
+    <h1 data-i18n-html="setup.h1_html">Configurar Atomic <span>Market</span></h1>
+    <div class="sub" data-i18n="setup.sub">Configura el maker de Mainnet y crea las claves de acceso al panel.</div>
   </div>
+  <label class="lang" hidden><span class="sr" data-i18n="setup.idioma">Idioma</span><select id="lang" data-i18n-aria-label="setup.idioma" aria-label="Idioma"></select></label>
 </header>
 <main>
 <form id="setup">
 
 <section class="card">
-  <h2>Contraseñas</h2>
+  <h2 data-i18n="setup.pw.titulo">Contraseñas</h2>
   <div class="credential">
-    <label class="f" for="password">Contraseña del panel</label>
+    <label class="f" for="password" data-i18n="setup.pw.panel">Contraseña del panel</label>
     <div class="pw">
       <div class="secret">
         <input class="field" id="password" type="password" name="password" required minlength="12" maxlength="256" autocomplete="new-password" spellcheck="false">
-        <button type="button" class="eye" aria-controls="password" aria-label="Mostrar contraseña del panel" aria-pressed="false" title="Mostrar u ocultar contraseña"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
+        <button type="button" class="eye" aria-controls="password" aria-label="Mostrar contraseña del panel" data-i18n-aria-label="setup.pw.panel_mostrar" aria-pressed="false" title="Mostrar u ocultar contraseña" data-i18n-title="setup.pw.mostrar_ocultar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
       </div>
-      <button type="button" class="btn generate" aria-controls="password">Generar</button>
+      <button type="button" class="btn generate" aria-controls="password" data-i18n="setup.pw.generar">Generar</button>
     </div>
-    <small>Para entrar en el panel. Al menos 12 caracteres.</small>
+    <small data-i18n="setup.pw.panel_ayuda">Para entrar en el panel. Al menos 12 caracteres.</small>
   </div>
   <div class="credential">
-    <label class="f" for="rpc">Contraseña para autorizar operaciones del atomic_xmr</label>
+    <label class="f" for="rpc" data-i18n="setup.pw.rpc">Contraseña para autorizar operaciones del atomic_xmr</label>
     <div class="pw">
       <div class="secret">
         <input class="field" id="rpc" type="password" name="rpc" required minlength="16" maxlength="256" autocomplete="new-password" spellcheck="false">
-        <button type="button" class="eye" aria-controls="rpc" aria-label="Mostrar contraseña del atomic_xmr" aria-pressed="false" title="Mostrar u ocultar contraseña"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
+        <button type="button" class="eye" aria-controls="rpc" aria-label="Mostrar contraseña del atomic_xmr" data-i18n-aria-label="setup.pw.rpc_mostrar" aria-pressed="false" title="Mostrar u ocultar contraseña" data-i18n-title="setup.pw.mostrar_ocultar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
       </div>
-      <button type="button" class="btn generate" aria-controls="rpc">Generar</button>
+      <button type="button" class="btn generate" aria-controls="rpc" data-i18n="setup.pw.generar">Generar</button>
     </div>
-    <small>16 caracteres ASCII como mínimo, con mayúsculas, minúsculas, números y signos, sin espacios.</small>
+    <small data-i18n="setup.pw.rpc_ayuda">16 caracteres ASCII como mínimo, con mayúsculas, minúsculas, números y signos, sin espacios.</small>
   </div>
-  <div class="notice">Guarda las dos contraseñas en un lugar seguro. Tienen que ser distintas.</div>
+  <div class="notice" data-i18n="setup.pw.aviso">Guarda las dos contraseñas en un lugar seguro. Tienen que ser distintas.</div>
 </section>
 
 <section class="card">
-  <h2>Configuración existente</h2>
-  <label class="f">Usar un config.toml de Mainnet (opcional)<input class="field" type="file" id="file" accept=".toml"></label>
-  <small>Se conservan los ajustes del archivo y se adapta la carpeta de datos. Un TOML no incluye carteras. Si eliges un archivo, se desactivan la configuración de atomic_xmr y la oferta inicial.</small>
+  <h2 data-i18n="setup.toml.titulo">Configuración existente</h2>
+  <label class="f"><span data-i18n="setup.toml.archivo">Usar un config.toml de Mainnet (opcional)</span><input class="field" type="file" id="file" accept=".toml"></label>
+  <small data-i18n="setup.toml.ayuda">Se conservan los ajustes del archivo y se adapta la carpeta de datos. Un TOML no incluye carteras. Si eliges un archivo, se desactivan la configuración de atomic_xmr y la oferta inicial.</small>
 </section>
 
-<fieldset id="limits"><legend>Configuración de atomic_xmr</legend>
+<fieldset id="limits"><legend data-i18n="setup.asb.titulo">Configuración de atomic_xmr</legend>
 <section class="card">
-  <h2>Configuración de atomic_xmr</h2>
-  <label class="f">Nodo Monero (URL del daemon)<input class="field" name="daemon" placeholder="http://mi-nodo:18089"></label>
-  <small style="margin:-8px 0 12px">Déjalo vacío para usar la selección automática de nodos de atomic_xmr. Si el nodo pide usuario y contraseña (<code>--rpc-login</code>): <code>http://usuario:contraseña@mi-nodo:18089</code>.</small>
-  <label class="check"><input type="checkbox" name="trusted"> Confío en este daemon Monero</label>
-  <label class="f">Servidores Electrum BTC (uno por línea)<textarea class="field" rows="3" name="electrum" placeholder="tcp://mi-nodo:50001"></textarea></label>
-  <small>Vacío utiliza la lista Electrum incluida. Admite tcp:// o ssl:// con puerto.</small>
-  <details><summary>Confirmaciones, comisiones y red P2P</summary>
+  <h2 data-i18n="setup.asb.titulo">Configuración de atomic_xmr</h2>
+  <label class="f"><span data-i18n="setup.asb.daemon">Nodo Monero (URL del daemon)</span><input class="field" name="daemon" placeholder="http://mi-nodo:18089" data-i18n-placeholder="setup.asb.daemon_ph"></label>
+  <small style="margin:-8px 0 12px" data-i18n-html="setup.asb.daemon_ayuda_html">Déjalo vacío para usar la selección automática de nodos de atomic_xmr. Si el nodo pide usuario y contraseña (<code>--rpc-login</code>): <code>http://usuario:contraseña@mi-nodo:18089</code>.</small>
+  <label class="check"><input type="checkbox" name="trusted"> <span data-i18n="setup.asb.trusted">Confío en este daemon Monero</span></label>
+  <label class="f"><span data-i18n="setup.asb.electrum">Servidores Electrum BTC (uno por línea)</span><textarea class="field" rows="3" name="electrum" placeholder="tcp://mi-nodo:50001" data-i18n-placeholder="setup.asb.electrum_ph"></textarea></label>
+  <small data-i18n="setup.asb.electrum_ayuda">Vacío utiliza la lista Electrum incluida. Admite tcp:// o ssl:// con puerto.</small>
+  <details><summary data-i18n="setup.asb.avanzado">Confirmaciones, comisiones y red P2P</summary>
     <div class="grid">
-      <label class="f">Objetivo de comisión BTC (bloques)<input class="field" type="number" min="1" max="1008" name="target" value="1"></label>
-      <label class="f">Confirmaciones BTC<input class="field" type="number" min="1" max="100" name="btc_conf" placeholder="Predeterminado de atomic_xmr"></label>
-      <label class="f">Confirmaciones XMR<input class="field" type="number" min="1" max="1000" name="xmr_conf" placeholder="Predeterminado de atomic_xmr"></label>
-      <label class="f">Publicar servicio onion<select class="field" name="register_hidden_service"><option value="true">Sí</option><option value="false">No</option></select></label>
-      <label class="f">Wormholes<select class="field" name="wormhole_enabled"><option value="true">Activados</option><option value="false">Desactivados</option></select></label>
+      <label class="f"><span data-i18n="setup.asb.target">Objetivo de comisión BTC (bloques)</span><input class="field" type="number" min="1" max="1008" name="target" value="1"></label>
+      <label class="f"><span data-i18n="setup.asb.btc_conf">Confirmaciones BTC</span><input class="field" type="number" min="1" max="100" name="btc_conf" placeholder="Predeterminado de atomic_xmr" data-i18n-placeholder="setup.asb.predeterminado"></label>
+      <label class="f"><span data-i18n="setup.asb.xmr_conf">Confirmaciones XMR</span><input class="field" type="number" min="1" max="1000" name="xmr_conf" placeholder="Predeterminado de atomic_xmr" data-i18n-placeholder="setup.asb.predeterminado"></label>
+      <label class="f"><span data-i18n="setup.asb.onion">Publicar servicio onion</span><select class="field" name="register_hidden_service"><option value="true" data-i18n="setup.asb.si">Sí</option><option value="false" data-i18n="setup.asb.no">No</option></select></label>
+      <label class="f"><span data-i18n="setup.asb.wormholes">Wormholes</span><select class="field" name="wormhole_enabled"><option value="true" data-i18n="setup.asb.activados">Activados</option><option value="false" data-i18n="setup.asb.desactivados">Desactivados</option></select></label>
     </div>
-    <label class="f">Direcciones de escucha P2P (una por línea)<textarea class="field" name="listen" rows="2">/ip4/0.0.0.0/tcp/9939</textarea></label>
-    <label class="f">Servidores rendezvous (una multiaddr por línea)<textarea class="field" name="rendezvous_point" rows="3" placeholder="Vacío utiliza los servidores incluidos"></textarea></label>
+    <label class="f"><span data-i18n="setup.asb.listen">Direcciones de escucha P2P (una por línea)</span><textarea class="field" name="listen" rows="2">/ip4/0.0.0.0/tcp/9939</textarea></label>
+    <label class="f"><span data-i18n="setup.asb.rendezvous">Servidores rendezvous (una multiaddr por línea)</span><textarea class="field" name="rendezvous_point" rows="3" placeholder="Vacío utiliza los servidores incluidos" data-i18n-placeholder="setup.asb.rendezvous_ph"></textarea></label>
     <div class="grid">
-      <label class="f">Puntos de introducción onion<input class="field" name="intro" type="number" min="1" max="20" value="5"></label>
-      <label class="f">Solicitudes rendezvous simultáneas<input class="field" name="rend" type="number" min="1" max="10000" placeholder="Predeterminado de atomic_xmr"></label>
-      <label class="f">Puntos de introducción por wormhole<input class="field" name="worm_intro" type="number" min="1" max="20"></label>
-      <label class="f">Solicitudes simultáneas por wormhole<input class="field" name="worm_rend" type="number" min="1" max="10000"></label>
-      <label class="f">Antigüedad máxima del swap para wormhole (horas)<input class="field" name="freshness" type="number" min="1" max="87600"></label>
-      <label class="f">Propina a desarrolladores (%)<input class="field" name="tip" type="number" min="0" max="100" step="any" value="0"></label>
+      <label class="f"><span data-i18n="setup.asb.intro">Puntos de introducción onion</span><input class="field" name="intro" type="number" min="1" max="20" value="5"></label>
+      <label class="f"><span data-i18n="setup.asb.rend">Solicitudes rendezvous simultáneas</span><input class="field" name="rend" type="number" min="1" max="10000" placeholder="Predeterminado de atomic_xmr" data-i18n-placeholder="setup.asb.predeterminado"></label>
+      <label class="f"><span data-i18n="setup.asb.worm_intro">Puntos de introducción por wormhole</span><input class="field" name="worm_intro" type="number" min="1" max="20"></label>
+      <label class="f"><span data-i18n="setup.asb.worm_rend">Solicitudes simultáneas por wormhole</span><input class="field" name="worm_rend" type="number" min="1" max="10000"></label>
+      <label class="f"><span data-i18n="setup.asb.freshness">Antigüedad máxima del swap para wormhole (horas)</span><input class="field" name="freshness" type="number" min="1" max="87600"></label>
+      <label class="f"><span data-i18n="setup.asb.tip">Propina a desarrolladores (%)</span><input class="field" name="tip" type="number" min="0" max="100" step="any" value="0"></label>
     </div>
-    <label class="f">Dirección BTC externa para cobros (opcional)<input class="field" name="redeem" autocomplete="off" spellcheck="false"></label>
-    <label class="f">URL de precio alternativa (opcional)<input class="field" type="url" name="get_price_url" placeholder="Vacío: CoinGecko (el precio lo consulta el panel)"></label>
+    <label class="f"><span data-i18n="setup.asb.redeem">Dirección BTC externa para cobros (opcional)</span><input class="field" name="redeem" autocomplete="off" spellcheck="false"></label>
+    <label class="f"><span data-i18n="setup.asb.price_url">URL de precio alternativa (opcional)</span><input class="field" type="url" name="get_price_url" placeholder="Vacío: CoinGecko (el precio lo consulta el panel)" data-i18n-placeholder="setup.asb.price_url_ph"></label>
   </details>
 </section>
 
 <section class="card">
-  <h2>Oferta inicial</h2>
+  <h2 data-i18n="setup.oferta.titulo">Oferta inicial</h2>
   <div class="grid">
-    <label class="f">Mínimo en BTC<input class="field" name="minimum" type="number" step="any" value="0.001" required></label>
-    <label class="f">Máximo en BTC<input class="field" name="maximum" type="number" step="any" value="0.01" required></label>
-    <label class="f">Margen (%)<input class="field" name="spread" type="number" step="any" value="1" required></label>
+    <label class="f"><span data-i18n="setup.oferta.minimo">Mínimo en BTC</span><input class="field" name="minimum" type="number" step="any" value="0.001" required></label>
+    <label class="f"><span data-i18n="setup.oferta.maximo">Máximo en BTC</span><input class="field" name="maximum" type="number" step="any" value="0.01" required></label>
+    <label class="f"><span data-i18n="setup.oferta.margen">Margen (%)</span><input class="field" name="spread" type="number" step="any" value="1" required></label>
   </div>
-  <small>Se puede cambiar después desde el panel.</small>
+  <small data-i18n="setup.oferta.ayuda">Se puede cambiar después desde el panel.</small>
 </section>
 </fieldset>
 
 <div class="actions">
-  <button type="submit" class="btn primary">Guardar y abrir el panel</button>
+  <button type="submit" class="btn primary" data-i18n="setup.guardar">Guardar y abrir el panel</button>
   <p id="msg" role="status"></p>
 </div>
 </form>
 </main>
+<!-- Textos (panel/i18n/<idioma>.json → setup.*) e idioma inicial: los pone firstboot.py al servir la página. -->
+<script type="application/json" id="i18n">{"lang":"es","langs":[],"dicts":{}}</script>
 <script>
+// ---- idiomas: el selector cambia los textos sin recargar (el token del enlace ya no está en la dirección).
+const I18N=JSON.parse(document.getElementById('i18n').textContent);
+const langSel=document.getElementById('lang');
+let lang=I18N.dicts[I18N.lang]?I18N.lang:'es', lastMsg=null;
+// Texto de una clave en el idioma elegido ({x}: marcadores); si falta, en español; nunca la clave tal cual.
+function T(key,params){const d=I18N.dicts[lang]||{},b=I18N.dicts.es||{};const v=key in d?d[key]:(key in b?b[key]:'');
+  return String(v).replace(/\{(\w+)\}/g,(m,k)=>params&&k in params?String(params[k]):m);}
+const has=key=>key in (I18N.dicts[lang]||{})||key in (I18N.dicts.es||{});
+function applyTexts(){
+  document.documentElement.lang=lang;
+  document.querySelectorAll('[data-i18n],[data-i18n-html],[data-i18n-title],[data-i18n-placeholder],[data-i18n-aria-label]').forEach(n=>{
+    const k=n.getAttribute('data-i18n'),h=n.getAttribute('data-i18n-html');
+    if(k&&has(k))n.textContent=T(k);
+    if(h&&has(h))n.innerHTML=T(h);
+    for(const [a,to] of [['data-i18n-title','title'],['data-i18n-placeholder','placeholder'],['data-i18n-aria-label','aria-label']]){
+      const key=n.getAttribute(a); if(key&&has(key))n.setAttribute(to,T(key));}
+  });
+  if(lastMsg)say(lastMsg);
+}
+if(I18N.langs.length>1){
+  for(const l of I18N.langs)langSel.add(new Option(l.name,l.code,false,l.code===lang));
+  langSel.closest('.lang').hidden=false;
+  langSel.onchange=()=>{lang=langSel.value;applyTexts();};
+}
+
 const token=location.hash.slice(1); history.replaceState(null,'','/');
 const form=document.querySelector('form'), file=document.querySelector('#file'), msg=document.querySelector('#msg');
-const say=(text,cls='')=>{msg.textContent=text;msg.className=cls;};
+// Mensaje: {key} se vuelve a traducir si se cambia de idioma; {text} (lo que responde el servidor) sale tal cual.
+const say=(m,cls='')=>{lastMsg={...m,cls:m.cls??cls};msg.textContent=m.key?T(m.key):m.text;msg.className=lastMsg.cls;};
+class KeyError extends Error{constructor(key){super(key);this.key=key;}}
+applyTexts();
 // 64 símbolos: cada índice usa seis bits aleatorios sin sesgo.
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!-';
 function generatePassword() {
@@ -185,7 +223,7 @@ for (const button of form.querySelectorAll('.generate, .eye')) {
     if (button.classList.contains('generate')) {
       const other = form.elements[input.name === 'rpc' ? 'password' : 'rpc'];
       do { input.value = generatePassword(); } while (input.value === other.value);
-      say(input.name === 'rpc' ? 'Contraseña del atomic_xmr generada.' : 'Contraseña del panel generada.', 'msg-ok');
+      say({key: input.name === 'rpc' ? 'setup.pw.rpc_generada' : 'setup.pw.panel_generada'}, 'msg-ok');
     } else {
       const show = input.type === 'password';
       input.type = show ? 'text' : 'password';
@@ -194,16 +232,18 @@ for (const button of form.querySelectorAll('.generate, .eye')) {
   });
 }
 file.onchange=()=>document.querySelector('#limits').disabled=!!file.files.length;
+// El idioma elegido va con el alta: el servidor responde los errores en él y lo guarda como idioma del panel.
 form.onsubmit=async e=>{e.preventDefault(); const button=form.querySelector('[type=submit]');button.disabled=true;
-try{if(!token)throw Error('Abre el enlace completo que muestra el instalador.');
-const data=Object.fromEntries(new FormData(form));
-if(file.files.length){if(file.files[0].size>100000)throw Error('El TOML supera los 100 KB.');data.config=await file.files[0].text();}
-const r=await fetch('/setup',{method:'POST',headers:{'X-Setup':token,'Content-Type':'application/json'},body:JSON.stringify(data)});
-if(!r.ok)throw Error(await r.text());say('Guardado. Abriendo el panel…','msg-ok');form.querySelectorAll('input').forEach(input=>input.value='');
+try{if(!token)throw new KeyError('setup.msg.enlace');
+const data=Object.fromEntries(new FormData(form)); data.lang=lang;
+if(file.files.length){if(file.files[0].size>100000)throw new KeyError('setup.msg.toml_grande');data.config=await file.files[0].text();}
+const r=await fetch('/setup',{method:'POST',headers:{'X-Setup':token,'X-Setup-Lang':lang,'Content-Type':'application/json'},body:JSON.stringify(data)});
+if(!r.ok)throw Error((await r.text())||T('setup.msg.error'));say({key:'setup.msg.guardado'},'msg-ok');form.querySelectorAll('input').forEach(input=>input.value='');
+langSel.disabled=true;
 for(let i=0;i<60;i++){await new Promise(resolve=>setTimeout(resolve,1000));
 try{if((await fetch('/login',{cache:'no-store'})).ok){location.replace('/');return;}}catch{}}
-say('Configuración guardada. Recarga la página para entrar.','msg-ok');
-}catch(err){say(err.message,'msg-bad');button.disabled=false;}};
+say({key:'setup.msg.recarga'},'msg-ok');
+}catch(err){say(err.key?{key:err.key}:{text:err.message},'msg-bad');button.disabled=false;}};
 </script>
 </body>
 </html>

@@ -88,8 +88,20 @@ Estado de la migración: traducidas Estado (`/`), Swaps XMR → BTC (`/swaps`, d
 Estadísticas (`/swaps/estadisticas`), Swaps BTC → XMR (`/swaps/comprar`: todas sus secciones), Configuración
 (`/config`: editar, config.toml y backup), Configuración → Panel (`/panel`: todas sus pestañas), Avisos SimpleX
 (`/avisos`, también la pestaña de textos) y Avisos del panel (`/avisos/panel`), Updates (`/updates`) y Logs (`/logs`),
-además del menú, la campana y la paginación comunes. El resto de páginas (Nodo, Precios, Identidad, Mercado, Wallets,
-Red y la de entrar) sigue en español (con el menú ya traducido).
+la página de entrar (`/login`) y el asistente de instalación, además del menú, la campana y la paginación comunes. El
+resto de páginas (Nodo, Precios, Identidad, Mercado, Wallets y Red) sigue en español (con el menú ya traducido).
+
+Página de entrar (`/login`, sin sesión): sale en el idioma de este navegador (cookie `am_lang`, que ponen su selector y
+el del menú), si no en el guardado en el panel (`ajustes.json` → `lang`), si no en el del navegador (`Accept-Language`:
+`en*` → inglés; si no, español). Carga `/i18n.js?lang=<código>` y sus errores salen en ese idioma. Si se elige el
+idioma en esa página, al entrar se guarda también como idioma del panel.
+
+Asistente de instalación (`deploy/firstboot.py` sirve `deploy/setup.html`, que no puede cargar nada más): sus textos y los
+errores del servidor son las claves `setup.*` de estos mismos archivos (firstboot.py los lee con `panel/i18n.py`) y van
+dentro de la página, todos los idiomas, para que el selector cambie de idioma sin recargar (el token del enlace ya no
+está en la dirección). Idioma inicial: el del navegador. Al terminar, el elegido se guarda como idioma del panel
+(`ajustes.json` → `lang`), así que el panel y la página de entrar arrancan ya en él. Los mensajes de terminal de
+`deploy/install.sh` siguen en español. Pruebas: `tests/test_setup_i18n.py` y `tests/test_setup_page.cjs`.
 
 Avisos: lo que se envía a SimpleX (textos de fábrica o propios) no cambia de idioma. La pestaña de textos traduce la
 interfaz, los nombres, grupos y marcadores (`avisos.tx.*`), y la campana y las notificaciones del escritorio enseñan cada

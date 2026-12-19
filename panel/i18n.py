@@ -97,6 +97,25 @@ class Catalog:
         code = code if code is not None else self.current()
         return code if self.valid(code) else BASE
 
+    def browser(self, header):
+        """Idioma del navegador (cabecera Accept-Language): el preferido (mayor q) si hay archivo de ese idioma
+        («en-GB» → «en»); si no, el español."""
+        best, best_q = None, -1.0
+        for part in str(header or "").split(",")[:20]:
+            tag, _, params = part.strip().partition(";")
+            q = 1.0
+            for prm in params.split(";"):
+                k, _, v = prm.strip().partition("=")
+                if k == "q":
+                    try:
+                        q = float(v)
+                    except ValueError:
+                        q = 0.0
+            code = tag.strip().lower().split("-")[0]
+            if code and code != "*" and q > best_q:
+                best, best_q = code, q
+        return best if best and self.valid(best) else BASE
+
     def merged(self, code=None):
         """Diccionario plano del idioma con los huecos rellenos con el español (lo que recibe el navegador)."""
         code = self.lang(code)

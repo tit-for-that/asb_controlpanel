@@ -1,5 +1,11 @@
-"""Asistente local de alta. Solo publica la configuración tras validarla con ASB."""
+"""Asistente local de alta. Solo publica la configuración tras validarla con ASB.
+
+Idiomas: los textos del asistente y de sus errores son los de panel/i18n/<idioma>.json (claves «setup.*», los mismos
+archivos que el panel, leídos con panel/i18n.py). Van dentro de la página (setup.html no carga nada más). El idioma
+inicial es el del navegador (Accept-Language) y el elegido se guarda como idioma del panel (ajustes.json → lang).
+"""
 import hmac
+import importlib.util
 import ipaddress
 import json
 import os
@@ -20,6 +26,9 @@ APP = HOME / "panel"
 ASB = HOME / "asb"
 READY = HOME / "configured"
 ATOMIC_XMR = "/opt/atomic-market/bin/atomic_xmr"  # el maker (antes «asb»); ruta directa, sin el enlace de /usr/local/bin
+# Textos: los del paquete (/opt/atomic-market/panel), o la copia del panel (~/panel) si faltaran.
+I18N_DIRS = (Path(__file__).resolve().parent.parent / "panel", APP)
+_catalog = []
 
 
 def store(path, value):
@@ -28,8 +37,65 @@ def store(path, value):
     os.replace(f.name, path)
 
 
+def catalog():
+    """El catálogo de idiomas del panel (panel/i18n.py), o None si no está (entonces todo sale en español)."""
+    if not _catalog:
+        cat = None
+        for folder in I18N_DIRS:
+            if (folder / "i18n.py").is_file() and (folder / "i18n" / "es.json").is_file():
+                spec = importlib.util.spec_from_file_location("panel_i18n", folder / "i18n.py")
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                cat = mod.Catalog(folder / "i18n")
+                break
+        _catalog.append(cat)
+    return _catalog[0]
+
+
+def tr(lang, key, **params):
+    """Texto «setup.<key>» en el idioma (lo que falte, en español)."""
+    cat = catalog()
+    return cat.t("setup." + key, params, lang=lang) if cat else key
+
+
+def page(accept_language=None):
+    """setup.html con los textos de todos los idiomas (solo «setup.*») y el idioma inicial, el del navegador."""
+    html = Path(__file__).with_name("setup.html").read_text(encoding="utf-8")
+    cat = catalog()
+    if cat is None:
+        return html.encode()
+    langs = cat.languages()
+    lang = cat.browser(accept_language)
+    data = {"lang": lang, "langs": [{"code": m["code"], "name": m["name"]} for m in langs],
+            "dicts": {m["code"]: {k: v for k, v in cat.merged(m["code"]).items() if k.startswith("setup.")} for m in langs}}
+    blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+    html = html.replace('<script type="application/json" id="i18n">{"lang":"es","langs":[],"dicts":{}}</script>',
+                        f'<script type="application/json" id="i18n">{blob}</script>', 1)
+    return html.replace('<html lang="es">', f'<html lang="{lang}">', 1).encode()
+
+
+def save_lang(code):
+    """El idioma elegido en el asistente pasa a ser el del panel (panel/ajustes.json → lang, como en Configuración)."""
+    cat = catalog()
+    if not cat or not isinstance(code, str) or not cat.valid(code):
+        return
+    path = APP / "ajustes.json"
+    try:
+        current = json.loads(path.read_text())
+    except (OSError, ValueError):
+        current = {}
+    current = current if isinstance(current, dict) else {}
+    current["lang"] = code
+    store(path, json.dumps(current, indent=1))
+
+
 class SetupError(ValueError):
-    pass
+    """Error del formulario: «key» es la clave del texto (setup.err.*) y params sus marcadores."""
+
+    def __init__(self, key, **params):
+        super().__init__(key)
+        self.key = key
+        self.params = params
 
 
 def endpoint(value, schemes, label):
@@ -40,18 +106,18 @@ def endpoint(value, schemes, label):
             return value
     except ValueError:
         pass
-    raise SetupError(f"Revisa la dirección de {label}.")
+    raise SetupError(label)
 
 
 def configure_network(doc, fields):
     electrum = fields.get("electrum", "").split()
     if electrum:
-        doc["bitcoin"]["electrum_rpc_urls"] = [endpoint(v, ("tcp", "ssl"), "Electrum") for v in electrum]
+        doc["bitcoin"]["electrum_rpc_urls"] = [endpoint(v, ("tcp", "ssl"), "err.dir_electrum") for v in electrum]
     daemon = fields.get("daemon", "").strip()
     if daemon:
-        doc["monero"]["daemon_url"] = endpoint(daemon, ("http", "https"), "Monero")
+        doc["monero"]["daemon_url"] = endpoint(daemon, ("http", "https"), "err.dir_monero")
     if fields.get("trusted") and not daemon:
-        raise SetupError("Introduce la URL de tu nodo Monero para marcarlo como de confianza.")
+        raise SetupError("err.trusted")
     doc["monero"]["trusted_daemon"] = fields.get("trusted") == "on"
     for section, key, field, maximum in (
         ("bitcoin", "target_block", "target", 1008),
@@ -66,7 +132,7 @@ def configure_network(doc, fields):
         if fields.get(field):
             n = int(fields[field])
             if not 1 <= n <= maximum:
-                raise SetupError(f"{section}.{key} debe estar entre 1 y {maximum}.")
+                raise SetupError("err.rango", campo=f"{section}.{key}", max=maximum)
             doc[section][key] = n
     for key in ("listen", "rendezvous_point"):
         if fields.get(key, "").strip():
@@ -74,16 +140,16 @@ def configure_network(doc, fields):
     for section, key in (("tor", "register_hidden_service"), ("tor", "wormhole_enabled")):
         if key in fields:
             if fields[key] not in ("true", "false"):
-                raise SetupError(f"Valor inválido para {key}.")
+                raise SetupError("err.valor", campo=key)
             doc[section][key] = fields[key] == "true"
     if fields.get("get_price_url", "").strip():
-        doc["maker"]["get_price_url"] = endpoint(fields["get_price_url"].strip(), ("http", "https"), "precios")
+        doc["maker"]["get_price_url"] = endpoint(fields["get_price_url"].strip(), ("http", "https"), "err.dir_precios")
     address = fields.get("redeem", "").strip()
     if address:
         doc["maker"]["external_bitcoin_redeem_address"] = address
     tip = float(fields.get("tip", 0))
     if not 0 <= tip <= 100:
-        raise SetupError("La propina debe estar entre 0 y 100 por ciento.")
+        raise SetupError("err.propina")
     doc["maker"]["developer_tip"] = tip / 100
 
 
@@ -91,14 +157,14 @@ def configure(fields):
     pw = fields["password"]
     rpc = fields["rpc"]
     if not isinstance(pw, str) or not 12 <= len(pw) <= 256 or not pw.isprintable() or pw != pw.strip():
-        raise SetupError("La contraseña del panel debe tener entre 12 y 256 caracteres imprimibles, sin espacios al principio ni al final.")
+        raise SetupError("err.pw_panel")
     if pw == rpc:
-        raise SetupError("La contraseña del atomic_xmr debe ser distinta de la del panel.")
+        raise SetupError("err.pw_iguales")
     if (not isinstance(rpc, str) or not 16 <= len(rpc) <= 256
             or any(c not in string.ascii_letters + string.digits + string.punctuation for c in rpc)
             or not all(any(c in group for c in rpc) for group in
                        (string.ascii_lowercase, string.ascii_uppercase, string.digits, string.punctuation))):
-        raise SetupError("La contraseña del atomic_xmr necesita entre 16 y 256 caracteres ASCII, con mayúsculas, minúsculas, números y signos, sin espacios.")
+        raise SetupError("err.pw_rpc")
     uploaded = fields.get("config")
     doc = tomlkit.parse(uploaded or Path(__file__).with_name("default.toml").read_text())
     if uploaded:
@@ -112,12 +178,12 @@ def configure(fields):
         import math
         minimum, maximum, spread = (float(fields[k]) for k in ("minimum", "maximum", "spread"))
         if not (0 < minimum <= maximum <= 100 and 0 <= spread <= 100 and math.isfinite(maximum)):
-            raise SetupError("Revisa el mínimo, máximo y margen.")
+            raise SetupError("err.limites")
         doc["maker"]["min_buy_btc"] = minimum
         doc["maker"]["max_buy_btc"] = maximum
         doc["maker"]["ask_spread"] = spread / 100
     if doc["bitcoin"]["network"] != "Mainnet" or doc["monero"]["network"] != "Mainnet":
-        raise SetupError("Esta instalación requiere una configuración Mainnet.")
+        raise SetupError("err.mainnet")
     doc["data"]["dir"] = str(ASB / "data")
     with tempfile.TemporaryDirectory(dir=ASB) as tmp:
         candidate = Path(tmp) / "config.toml"
@@ -125,7 +191,7 @@ def configure(fields):
         r = subprocess.run([ATOMIC_XMR, "--config", candidate, "config"], stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=30)
         if r.returncode:
-            raise SetupError("atomic_xmr ha rechazado el TOML. Revisa sus secciones y valores.")
+            raise SetupError("err.toml")
         import hashlib
         salt = secrets.token_hex(16)
         verifier = hmac.new(salt.encode(), rpc.encode(), hashlib.sha256).hexdigest()
@@ -133,6 +199,7 @@ def configure(fields):
         store(APP / "rpc-password", rpc + "\n")
         store(APP / "panel-password", pw + "\n")
         os.replace(candidate, ASB / "config.toml")
+        save_lang(fields.get("lang"))
         store(READY, "1\n")
 
 
@@ -151,25 +218,28 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != "/":
             return self.reply(404, b"")
-        self.reply(200, Path(__file__).with_name("setup.html").read_bytes(), "text/html; charset=utf-8")
+        self.reply(200, page(self.headers.get("Accept-Language")), "text/html; charset=utf-8")
 
     def do_POST(self):
+        # Los mensajes salen en el idioma elegido en la página (cabecera X-Setup-Lang; sin ella, español).
+        lang = self.headers.get("X-Setup-Lang", "")[:20]
+        say = lambda status, key, **params: self.reply(status, tr(lang, key, **params).encode())  # noqa: E731
         if self.path != "/setup" or not hmac.compare_digest(self.headers.get("X-Setup", "").encode(), self.server.token.encode()):
-            return self.reply(403, b"Abre el enlace completo de la instalacion.")
+            return say(403, "err.token")
         try:
             n = int(self.headers.get("Content-Length", "0"))
             if not 0 < n <= 131072:
-                return self.reply(413, b"Archivo demasiado grande.")
+                return say(413, "err.grande")
             configure(json.loads(self.rfile.read(n)))
         except SetupError as exc:
-            return self.reply(400, str(exc).encode())
+            return say(400, exc.key, **exc.params)
         except (tomlkit.exceptions.TOMLKitError, KeyError, TypeError):
-            return self.reply(400, "Comprueba los campos del formulario y que el TOML contiene las secciones de Mainnet.".encode())
+            return say(400, "err.campos")
         except ValueError:
-            return self.reply(400, "Comprueba el formato de los importes y del formulario.".encode())
+            return say(400, "err.formato")
         except subprocess.TimeoutExpired:
-            return self.reply(503, "atomic_xmr ha tardado demasiado en validar la configuración. Vuelve a intentarlo.".encode())
-        self.reply(200, b"Configuracion guardada.")
+            return say(503, "err.tiempo")
+        say(200, "msg.ok")
 
 
 def main():

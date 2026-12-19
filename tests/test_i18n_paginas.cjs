@@ -29,7 +29,10 @@ const PAGINAS_TRADUCIDAS = {
   "/avisos": "avisos.html",
   "/avisos/panel": "avisos-panel.html",
   "/swaps/comprar": "compra.html",
+  "/login": "login.html",
 };
+// Páginas con poco texto (por defecto se exigen más de 20 textos para dar la página por pintada).
+const MIN_TEXTOS = { "/login": 6 };
 // Lo que se abre de cada página (el #hash: un swap abierto, cada pestaña…); si no está, solo la página tal cual.
 const VISTAS = { "/swaps": ["#swap=" + SWAP_OPEN], "/config": ["", "#editar", "#toml", "#backup"],
   "/panel": ["#general", "#explorador", "#web", "#https", "#backups"], "/avisos": ["#avisos", "#configuracion"],
@@ -79,46 +82,7 @@ function serve(lang) {
   return new Promise(ok => srv.listen(0, "127.0.0.1", () => ok(srv)));
 }
 
-// ---------------------------------------------------------------- detector de español
-const ES_CHARS = /[áéíóúñ¿¡]/i;
-const ES_WORDS = new Set(("de del la las los el en y con sin por para que una uno hace más está están son es se al lo su sus ahora cada " +
-  "desde hasta todo toda nada también pero como mientras cuando donde aquí ningún ninguno ninguna días hoy ayer semana mes año " +
-  "precio saldo oferta cartera nodo cobro dirección conexión conexiones actualizado datos detalle estado completados " +
-  "reembolsados castigados abortados periodo últimos última último mercado tu tus").split(/\s+/).filter(Boolean));
-// Textos que no son del panel o son nombres propios: se quitan antes de mirar.
-const WHITELIST = [/\bEspañol\b/g, /\batomic_xmr\b/g, /\batomic_btc\b/g, /Atomic Market/g];
-function spanishIn(text) {
-  let t = String(text || "");
-  WHITELIST.forEach(rx => { t = t.replace(rx, " "); });
-  if (ES_CHARS.test(t)) return t.match(/\S*[áéíóúñ¿¡]\S*/i)[0];
-  const w = t.toLowerCase().split(/[^a-záéíóúñü]+/).find(x => ES_WORDS.has(x));
-  return w || null;
-}
-
-// En la página: los textos visibles (nodos de texto con caja) y los atributos que se leen, sin lo que no es del panel.
-async function collect(page) {
-  return page.eval(`(() => {
-    const skip = (el) => el.closest(".mono, code, pre, .langsel, .logl .detail, .grid-detail, [data-no-i18n], script, style, svg");
-    const out = [];
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const el = n.parentElement, txt = n.nodeValue.trim();
-      if (!txt || !el || skip(el)) continue;
-      const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
-      if (!r.width || !r.height || cs.visibility === "hidden" || cs.display === "none") continue;
-      out.push({ where: el.tagName.toLowerCase() + (el.className && typeof el.className === "string" ? "." + el.className.split(" ")[0] : ""), text: txt });
-    }
-    document.querySelectorAll("[title],[aria-label],[placeholder]").forEach(el => {
-      if (skip(el)) return;
-      for (const a of ["title", "aria-label", "placeholder"]) {
-        const v = el.getAttribute(a);
-        if (v && v.trim()) out.push({ where: el.tagName.toLowerCase() + "[" + a + "]", text: v.trim() });
-      }
-    });
-    out.push({ where: "title", text: document.title });
-    return out;
-  })()`);
-}
+const { spanishIn, collect } = require("./i18n_detect.cjs");
 
 const run = findFirefox() ? test : test.skip;
 
@@ -145,7 +109,7 @@ run("páginas traducidas: en inglés no queda texto en español, en español sal
             const errors = page.logs.filter(l => l.level === "error" || /i18n: falta/.test(l.text || "")).map(l => l.text);
             if (errors.length) problems.push(`${lang} ${file}: errores: ${errors.join(" | ")}`);
             const items = await collect(page);
-            assert.ok(items.length > 20, `${file}: la página no se ha pintado`);
+            assert.ok(items.length > (MIN_TEXTOS[route] || 20), `${file}: la página no se ha pintado (${items.length} textos)`);
             if (lang === "en") {
               for (const it of items) {
                 const hit = spanishIn(it.text);

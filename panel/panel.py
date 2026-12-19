@@ -6529,21 +6529,42 @@ PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html
 _I18N_TAG = '<script src="/i18n.js"></script>'
 
 
-def page_html(file):
+def page_html(file, lang=None):
+    """lang: idioma propio de la página (la de entrar, que no tiene sesión): /i18n.js?lang=… en vez del del panel."""
     html = file.read_text(encoding="utf-8")
-    if _I18N_TAG not in html:
-        html = html.replace("<head>", "<head>\n" + _I18N_TAG, 1)
+    tag = _I18N_TAG if lang is None else f'<script src="/i18n.js?lang={lang}"></script>'
+    if _I18N_TAG in html:
+        html = html.replace(_I18N_TAG, tag, 1)
+    else:
+        html = html.replace("<head>", "<head>\n" + tag, 1)
     if 'data-i18n-ready' in html:
-        html = html.replace('<html lang="es" data-i18n-ready>', f'<html lang="{I18N.current()}" data-i18n-ready>', 1)
+        html = html.replace('<html lang="es" data-i18n-ready>', f'<html lang="{lang or I18N.current()}" data-i18n-ready>', 1)
     return html.encode()
 
 
-def i18n_js():
+def i18n_js(lang=None):
     cat = I18N.catalog()
-    meta = cat.meta()
-    setup = {"lang": meta["code"], "locale": meta["locale"], "langs": cat.languages(), "dict": cat.merged()}
+    meta = cat.meta(lang)
+    setup = {"lang": meta["code"], "locale": meta["locale"], "langs": cat.languages(), "dict": cat.merged(lang)}
     return ((HERE / "i18n.js").read_text(encoding="utf-8") + "\nI18N.setup(" + json.dumps(setup, ensure_ascii=False)
             .replace("</", "<\\/") + ");\nI18N.boot();\n").encode()
+
+
+LANG_COOKIE = "am_lang"   # idioma elegido en este navegador (selector de la página de entrar o del menú; no es secreto)
+
+
+def login_lang(headers):
+    """Idioma de la página de entrar (y de sus errores): el elegido en este navegador (cookie am_lang), si no el
+    guardado en el panel (asistente de instalación o Configuración), si no el del navegador (Accept-Language)."""
+    cat = I18N.catalog()
+    for part in headers.get("Cookie", "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == LANG_COOKIE and cat.valid(v):
+            return v
+    saved = PS.saved_lang()
+    if saved and cat.valid(saved):
+        return saved
+    return cat.browser(headers.get("Accept-Language"))
 
 
 # Direcciones antiguas: Estado → Conexiones es ahora Red (/red).
@@ -7099,10 +7120,14 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                               "Set-Cookie": "asb_session=; Path=/; Max-Age=0; " + COOKIE_FLAGS})
         if path in MOVED:
             return self._send(302, b"", "text/plain", {"Location": MOVED[path]})
+        if path == "/login":
+            return self._send(200, page_html(HERE / PAGES[path], login_lang(self.headers)), "text/html; charset=utf-8")
         if path in PAGES:
             return self._send(200, page_html(HERE / PAGES[path]), "text/html; charset=utf-8")
         if path == "/i18n.js":
-            return self._send(200, i18n_js(), "text/javascript; charset=utf-8")
+            # ?lang=…: el de la página de entrar (los textos son públicos); sin él, el idioma del panel.
+            q = parse_qs(u.query).get("lang", [None])[0]
+            return self._send(200, i18n_js(q if q and I18N.catalog().valid(q) else None), "text/javascript; charset=utf-8")
         if path in ("/style.css", "/nav.js", "/charts.js", "/timeline.js"):
             ct = "text/css" if path.endswith(".css") else "text/javascript"
             return self._send(200, (HERE / path[1:]).read_bytes(), ct + "; charset=utf-8")
@@ -7230,12 +7255,13 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         ip = self.client_address[0]
 
         if path == "/login":
+            lang = login_lang(self.headers)
             if blocked(ip):
-                return self._json(429, {"error": I18N.tr("comun.err.intentos")})
+                return self._json(429, {"error": I18N.catalog().t("comun.err.intentos", lang=lang)})
             if not login_ok(str(data.get("password", ""))):
                 _fails.setdefault(ip, []).append(time.time())
                 time.sleep(1.5)
-                return self._json(401, {"error": I18N.tr("comun.err.contrasena")})
+                return self._json(401, {"error": I18N.catalog().t("comun.err.contrasena", lang=lang)})
             _fails.pop(ip, None)
             tok = secrets.token_urlsafe(32)
             now = time.time()

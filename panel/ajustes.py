@@ -52,6 +52,11 @@ class Settings:
             out[k] = False if env is False else (v if isinstance(v, bool) else env is True)
         return out
 
+    def saved_lang(self):
+        """El idioma guardado a propósito (en el asistente de instalación o en el panel), o None si no se ha elegido."""
+        v = self._raw().get("lang")
+        return v if isinstance(v, str) and LANG_RE.match(v) else None
+
     def set(self, changes):
         with self.lock:
             d = self._raw()

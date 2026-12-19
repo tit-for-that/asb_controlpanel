@@ -114,12 +114,21 @@
     });
   };
 
+  // Idioma de este navegador (cookie am_lang, no es secreta): la página de entrar sale en él (panel.py → login_lang).
+  I18N.remember = function (code) {
+    try {
+      const secure = root.location && root.location.protocol === "https:" ? "; Secure" : "";
+      root.document.cookie = "am_lang=" + encodeURIComponent(code) + "; Path=/; Max-Age=31536000; SameSite=Strict" + secure;
+    } catch (_) {}
+  };
+
   // ---- cambiar de idioma (selector del menú): se guarda en el servidor y se recarga la página
   I18N.choose = async function (code) {
     try { root.localStorage && root.localStorage.setItem("am-lang", code); } catch (_) {}
     const r = await fetch("/api/ajustes", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
       body: JSON.stringify({ action: "lang", lang: code }) });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status);
+    I18N.remember(code);
     root.location.reload();
   };
 

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-i18n-ready>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Entrar · Panel atomic_xmr</title>
+<title data-i18n="login.titulo">Entrar · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -18,19 +18,39 @@
   label.keep { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); margin: 0 0 14px; cursor: pointer; }
   label.keep input { width: auto; margin: 0; }
   #msg { color: var(--bad); font-size: 13px; min-height: 18px; margin-top: 10px; }
+  .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .langsel select { font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid var(--line);
+                    border-radius: 6px; padding: 4px 6px; cursor: pointer; }
+  .langsel select:hover, .langsel select:focus-visible { color: var(--text); background: var(--card); }
+  .langsel option { color: var(--text); background: var(--card); }
 </style>
 </head>
 <body>
 <form class="box" id="f" method="post" action="/login">
-  <h1>Panel <span>atomic_xmr</span></h1>
-  <div class="sub">Escribe la contraseña del panel.</div>
+  <div class="top">
+    <h1 data-i18n-html="login.h1_html">Panel <span>atomic_xmr</span></h1>
+    <label class="langsel" hidden><span class="sr-only" data-i18n="login.idioma">Idioma</span><select id="lang" data-i18n-aria-label="login.idioma" aria-label="Idioma"></select></label>
+  </div>
+  <div class="sub" data-i18n="login.sub">Escribe la contraseña del panel.</div>
   <input type="text" name="username" id="user" class="user" value="panel-asb" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
-  <input type="password" name="password" id="pw" autocomplete="current-password" autofocus placeholder="Contraseña">
-  <label class="keep"><input type="checkbox" id="keep"> Guardar la contraseña en este navegador</label>
-  <button id="b">Entrar</button>
+  <input type="password" name="password" id="pw" autocomplete="current-password" autofocus placeholder="Contraseña" data-i18n-placeholder="login.pw_ph">
+  <label class="keep"><input type="checkbox" id="keep"> <span data-i18n="login.guardar">Guardar la contraseña en este navegador</span></label>
+  <button id="b" data-i18n="login.entrar">Entrar</button>
   <div id="msg"></div>
 </form>
 <script>
+// Idioma: el servidor da el de este navegador (cookie am_lang), si no el guardado en el panel, si no el del navegador.
+// Elegirlo aquí lo recuerda en este navegador y, al entrar, lo guarda también como idioma del panel.
+const lang = document.getElementById("lang");
+if (typeof I18N !== "undefined" && I18N.langs.length > 1) {
+  for (const l of I18N.langs) lang.add(new Option(l.name, l.code, false, l.code === I18N.lang));
+  lang.closest(".langsel").hidden = false;
+  lang.addEventListener("change", () => {
+    I18N.remember(lang.value);
+    try { sessionStorage.setItem("am-lang-picked", lang.value); } catch (_) {}
+    location.reload();
+  });
+}
 const keep = document.getElementById("keep");
 keep.checked = localStorage.getItem("asb_keep_pw") === "1";
 keep.addEventListener("change", () => localStorage.setItem("asb_keep_pw", keep.checked ? "1" : "0"));
@@ -42,10 +62,16 @@ document.getElementById("f").addEventListener("submit", async (e) => {
     const r = await fetch("/login", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
       body: JSON.stringify({ password: document.getElementById("pw").value }) });
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error || "Error");
+    if (!r.ok) throw new Error(j.error || T("login.error"));
     if (keep.checked && window.PasswordCredential && navigator.credentials) {
       // Chrome, Edge…: le pide al gestor de contraseñas del navegador que la guarde (el navegador pregunta antes).
       try { await navigator.credentials.store(new PasswordCredential(e.target)); } catch (_) {}
+    }
+    let picked = null;
+    try { picked = sessionStorage.getItem("am-lang-picked"); sessionStorage.removeItem("am-lang-picked"); } catch (_) {}
+    if (picked) {   // elegido en esta página: también para el panel
+      await fetch("/api/ajustes", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
+        body: JSON.stringify({ action: "lang", lang: picked }) }).catch(() => {});
     }
     // ?next=/updates (p. ej. la página Updates tras reiniciarse el panel): solo rutas propias del panel.
     const next = new URLSearchParams(location.search).get("next") || "";
