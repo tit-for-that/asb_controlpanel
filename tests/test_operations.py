@@ -23,7 +23,7 @@ class Withdrawals(unittest.TestCase):
             "PASSWORD_FILE": password, "WD": self.rules, "_btcbal": {},
         }.items():
             self.enterContext(patch.object(app, key, value))
-        self.enterContext(patch.object(app.PS, "get", return_value={"withdraw_btc": True, "withdraw_xmr": True}))
+        self.enterContext(patch.object(app.PS, "get", return_value={"withdraw_btc": True, "withdraw_xmr": True, "lang": "es"}))
         self.enterContext(patch.object(app, "_log_change"))
         self.enterContext(patch.object(app, "_notify"))
         self.enterContext(patch.object(app.STATUS, "invalidate"))

@@ -23,6 +23,7 @@ import struct
 from cryptography.hazmat.primitives import padding as _pad
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
+import i18n
 import vanity_core as VC
 
 N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
@@ -57,13 +58,13 @@ def b58decode_check(s):
     for ch in s:
         i = B58.find(ch)
         if i < 0:
-            raise ExportError("Carácter no válido en base58")
+            raise ExportError(i18n.tr("wallets.srv.we.base58"))
         n = n * 58 + i
     raw = n.to_bytes((n.bit_length() + 7) // 8, "big")
     raw = b"\0" * (len(s) - len(s.lstrip("1"))) + raw
     body, chk = raw[:-4], raw[-4:]
     if hashlib.sha256(hashlib.sha256(body).digest()).digest()[:4] != chk:
-        raise ExportError("Checksum base58 incorrecto")
+        raise ExportError(i18n.tr("wallets.srv.we.checksum"))
     return body
 
 
@@ -76,10 +77,10 @@ def wif_decode(wif):
     b = b58decode_check(wif)
     net = {0x80: "main", 0xEF: "test"}.get(b[0])
     if net is None or len(b) not in (33, 34) or (len(b) == 34 and b[33] != 1):
-        raise ExportError("Clave WIF no válida")
+        raise ExportError(i18n.tr("wallets.srv.we.wif"))
     k = int.from_bytes(b[1:33], "big")
     if not 0 < k < N:
-        raise ExportError("Clave WIF fuera de rango")
+        raise ExportError(i18n.tr("wallets.srv.we.wif_rango"))
     return k, len(b) == 34, net
 
 
@@ -109,7 +110,7 @@ class XPriv:
         i = hmac.new(b"Bitcoin seed", seed, hashlib.sha512).digest()
         k = int.from_bytes(i[:32], "big")
         if not 0 < k < N:
-            raise ExportError("Semilla BIP32 no válida")
+            raise ExportError(i18n.tr("wallets.srv.we.bip32"))
         return cls(k, i[32:])
 
     def ckd(self, idx):
@@ -121,7 +122,7 @@ class XPriv:
         il = int.from_bytes(i[:32], "big")
         k = (il + self.k) % N
         if il >= N or k == 0:
-            raise ExportError("Derivación BIP32 no válida (probabilidad despreciable)")
+            raise ExportError(i18n.tr("wallets.srv.we.derivacion"))
         return XPriv(k, i[32:], self.depth + 1, h160(pub(self.k))[:4], idx, self.fp_master, self.path + (idx,))
 
     def derive(self, path):
@@ -159,7 +160,7 @@ def pub_ckd(pk, c, idx):
         y2 = P - y2
     x1, y1 = a.x, a.y
     if x1 == x2:
-        raise ExportError("Derivación pública degenerada")
+        raise ExportError(i18n.tr("wallets.srv.we.publica"))
     lam = (y2 - y1) * pow(x2 - x1, P - 2, P) % P
     x3 = (lam * lam - x1 - x2) % P
     y3 = (lam * (x1 - x3) - y1) % P
@@ -203,7 +204,7 @@ def desc_checksum(desc):
     for ch in desc:
         pos = _INPUT.find(ch)
         if pos < 0:
-            raise ExportError("Carácter no válido en el descriptor")
+            raise ExportError(i18n.tr("wallets.srv.we.descriptor"))
         c = polymod(c, pos & 31)
         cls = cls * 3 + (pos >> 5)
         ncls += 1
@@ -337,7 +338,7 @@ def bytes_to_key_sha512(passphrase, salt, rounds):
 def records(descs, passphrase=None, net="main", iterations=DERIVE_ITERATIONS):
     """{clave: valor} del wallet.dat, ya serializados como los guarda Bitcoin Core."""
     if not descs:
-        raise ExportError("No hay claves Bitcoin que exportar")
+        raise ExportError(i18n.tr("wallets.srv.exp.sin_btc"))
     recs = {}
     put = recs.__setitem__
     put(ser_str("version"), struct.pack("<i", CLIENT_VERSION))
@@ -446,9 +447,9 @@ def check_written(path, descs, passphrase=None):
         if master is None:
             v = recs.get(ser_str("walletdescriptorkey") + k)
             if not v or v[1:1 + v[0]] != privkey_der(d.secret()):
-                raise ExportError(f"Falta o no coincide una clave de «{d.name}» en el wallet.dat")
+                raise ExportError(i18n.tr("wallets.srv.we.falta_clave", nombre=d.name))
         else:
             v = recs.get(ser_str("walletdescriptorckey") + k)
             if not v or int.from_bytes(_aes_cbc(master, sha256d(pk)[:16], v[1:1 + v[0]], encrypt=False), "big") != d.secret():
-                raise ExportError(f"Falta o no coincide una clave cifrada de «{d.name}» en el wallet.dat")
+                raise ExportError(i18n.tr("wallets.srv.we.falta_cifrada", nombre=d.name))
     return True

@@ -35,6 +35,7 @@ const PAGINAS_TRADUCIDAS = {
   "/nodo": "node.html",
   "/identidad": "identity.html",
   "/red": "conexiones.html",
+  "/wallets": "wallets.html",
 };
 // Páginas con poco texto (por defecto se exigen más de 20 textos para dar la página por pintada).
 const MIN_TEXTOS = { "/login": 6 };
@@ -44,7 +45,8 @@ const VISTAS = { "/swaps": ["#swap=" + SWAP_OPEN], "/config": ["", "#editar", "#
   "/swaps/comprar": ["#swaps", "#xmr", "#btc", "#tx", "#ajustes"], "/mercado": ["#makers", "#precios"],
   "/precios": ["#precios", "#config"],
   "/identidad": ["#generar", "#mineria", "#guardadas", "#carteras", "#rotacion", "#copias"],
-  "/red": ["", "#logs", "#onion", "#info", "#nym"] };
+  "/red": ["", "#logs", "#onion", "#info", "#nym"],
+  "/wallets": ["#general", "#carteras", "#libreta", "#exportar"] };
 // Lo que se pulsa en una vista antes de mirarla (ramas que solo salen tras un botón), por «ruta#hash».
 const PULSAR = { "/red#info": '[data-iact="ext"]', "/red#nym": '[data-nact="ip"]' };
 const SHARED = ["/style.css", "/nav.js", "/charts.js", "/timeline.js", "/favicon.svg"];

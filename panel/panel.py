@@ -1446,7 +1446,7 @@ def wallets_data():
     out["unreserved_xmr"] = None if stale_q else q.get("unreserved_xmr_balance")
     out["quote_time"] = q.get("timestamp")
     out["withdraw"] = withdraw_info()
-    out["all"] = all_wallets(rpc)
+    out["all"] = wallets_web(all_wallets(rpc))
     out["xmr_detail"] = asb_xmr_detail(rpc)
     return out
 
@@ -1525,7 +1525,7 @@ def _btc_balances_refresh(addrs):
     for a in addrs:
         try:
             if not url:
-                raise BS.SpendError("El atomic_xmr no tiene servidor Electrum configurado")
+                raise BS.SpendError(I18N.tr("wallets.srv.sin_electrum"))
             b = BS.balance(url, a, btc_network())
             v = {**b, "at": int(time.time()), "ok_at": int(time.time()), "error": None}
         except Exception as e:  # noqa: BLE001
@@ -1661,6 +1661,34 @@ def all_wallets(rpc):
                      "syncing": st.get("syncing"), "source": "asb" if wid == "asb" else "sync",
                      "tags": ["en uso"] if wid == "asb" else [], "can_send": True})
     return rows
+
+
+_ASB_XMR_LABEL = "Wallet del atomic_xmr"
+
+
+def wallet_label_web(label):
+    """Nombre de una cartera del panel (all_wallets, xmr_sources) en el idioma del panel; los que pone el usuario, tal cual."""
+    if label == "Wallet interna del atomic_xmr":
+        return I18N.tr("wallets.srv.wallet_interna")
+    if label == _ASB_XMR_LABEL:
+        return I18N.tr("wallets.srv.wallet_asb")
+    if isinstance(label, str) and label.startswith(_ASB_XMR_LABEL + " · "):
+        return I18N.tr("wallets.srv.wallet_asb_de", nombre=label[len(_ASB_XMR_LABEL) + 3:])
+    return label
+
+
+def wallets_web(rows):
+    """Filas de all_wallets para la web (Wallets → Carteras, Swaps BTC → XMR): nombres, etiquetas y motivos traducidos."""
+    tags = {"cobro": "wallets.srv.tag_cobro", "en uso": "wallets.srv.tag_en_uso"}
+    out = []
+    for r in rows or []:
+        r = dict(r, label=wallet_label_web(r.get("label")))
+        if r.get("tags"):
+            r["tags"] = [I18N.tr(tags[t]) if t in tags else t for t in r["tags"]]
+        if r.get("why_not") == "sin clave guardada":
+            r["why_not"] = I18N.tr("wallets.srv.sin_clave")
+        out.append(r)
+    return out
 
 
 XMR_BLOCK_SECS = 120   # un bloque de Monero cada ~2 min
@@ -3640,7 +3668,7 @@ def btc_wallets():
 def collect_btc():
     url = electrum_url()
     if not url:
-        _datos.update(btc_error="El atomic_xmr no tiene servidor Electrum configurado")
+        _datos.update(btc_error=I18N.tr("wallets.srv.sin_electrum"))
         return
     errors = []
     try:
@@ -3731,7 +3759,7 @@ def _compra_sources():
         if rows is not None:
             _csrc.update(t=time.time(), v=[{k: r.get(k) for k in ("key", "label", "address", "balance", "available", "can_send", "why_not")}
                                          for r in rows])
-    return _csrc["v"]
+    return wallets_web(_csrc["v"])
 
 
 _cbook = {"done": None}
@@ -3948,7 +3976,7 @@ def xmr_state_for(addr):
 def movimientos_data(qs):
     key = wallet_db_key(qs.get("wallet", [""])[0])
     if not key:
-        return {"txs": [], "balances": [], "note": "Esta cartera aún no tiene dirección conocida."}
+        return {"txs": [], "balances": [], "note": I18N.tr("wallets.srv.sin_direccion")}
     txs = DATOS.txs(key)
     if key.startswith("xmr:"):
         xmr_tx_confs(txs, xmr_state_for(key[4:]))
@@ -5181,8 +5209,11 @@ EXPORT_PASS_MIN = 8
 
 
 def export_list():
+    # en el idioma del panel: el nombre y la nota de la altura (el README del zip va en español)
     xmr = [{k: i.get(k) for k in ("id", "label", "address", "active", "restore_height", "source", "height_source", "height_note",
-                                  "wallet_height", "height_zero")} for i in EXPORT.xmr_items()]
+                                  "wallet_height", "height_zero")} | {"label": wallet_label_web(i.get("label")),
+                                                                      "height_note": i.get("height_note_tr") or i.get("height_note")}
+           for i in EXPORT.xmr_items()]
     return {"xmr": xmr, "btc": EXPORT.btc_items(), "btc_network": btc_network(), "wallet_name": XE.WALLET_NAME,
             "pass_min": EXPORT_PASS_MIN}
 
@@ -5192,22 +5223,22 @@ def export_build(data):
     import tempfile
     kind = data.get("kind")
     if kind not in ("xmr", "btc"):
-        raise EditError("Exportación no válida")
+        raise EditError(I18N.tr("wallets.srv.exp.no_valida"))
     passphrase = None
     if kind == "xmr":
         wid = str(data.get("id") or "")
         if wid != "all" and not re.match(r"^[\w-]{1,80}$", wid):
-            raise EditError("Cartera no válida")
+            raise EditError(I18N.tr("wallets.srv.cartera_no_valida"))
     else:
         passphrase = data.get("passphrase") or ""
         if not isinstance(passphrase, str):
-            raise EditError("Contraseña no válida")
+            raise EditError(I18N.tr("wallets.srv.exp.pw_no_valida"))
         if passphrase and len(passphrase) < EXPORT_PASS_MIN:
-            raise EditError(f"La contraseña del wallet.dat tiene que tener al menos {EXPORT_PASS_MIN} caracteres")
+            raise EditError(I18N.tr("wallets.srv.exp.pw_corta", n=EXPORT_PASS_MIN))
         if not passphrase and data.get("unencrypted") is not True:
-            raise EditError("Pon una contraseña para cifrar el wallet.dat (o marca expresamente «sin cifrar»)")
+            raise EditError(I18N.tr("wallets.srv.exp.pw_falta"))
     if not _export_lock.acquire(blocking=False):
-        raise EditError("Ya se está preparando otra exportación")
+        raise EditError(I18N.tr("wallets.srv.exp.ocupado"))
     try:
         base = HERE / "backups" / ".tmp"
         base.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -7444,7 +7475,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 _fails.setdefault(ip, []).append(time.time())
                 time.sleep(1.5)
                 return self._json(401, {"error": I18N.tr("panelcfg.srv.pw_actual_mal") if own_form
-                                        else "Contraseña del panel incorrecta", **ask, "wrong": True})
+                                        else I18N.tr("panelcfg.srv.pw_incorrecta"), **ask, "wrong": True})
             _fails.pop(ip, None)
         try:
             if path == "/api/config":

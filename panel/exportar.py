@@ -34,6 +34,7 @@ import time
 import zipfile
 from pathlib import Path
 
+import i18n
 import vanity_core as VC
 import wallet_export as WE
 
@@ -79,6 +80,19 @@ def _copy600(src, dst):
 
 def _fmt(h):
     return f"{int(h):,}".replace(",", ".")
+
+
+def _fmt_web(h):
+    """Altura para la web, con los miles como los escribe el idioma del panel (es: 3.456.789; en: 3,456,789)."""
+    return _fmt(h) if i18n.current() == "es" else f"{int(h):,}"
+
+
+# Nombre en Wallets → Exportar de las carteras con seed (en el README del wallet.dat van en español).
+_SEED_LABELS = {"atomic_xmr": "wallets.srv.exp.label_atomic_xmr", "atomic_btc": "wallets.srv.exp.label_atomic_btc"}
+
+
+def _label_web(wid, label):
+    return i18n.tr(_SEED_LABELS[wid], default=label) if wid in _SEED_LABELS else label
 
 
 def keys_refresh_height(cli, keys_path, timeout=CLI_TIMEOUT):
@@ -188,17 +202,22 @@ class Exporter:
         if stored and rec and rec < stored:
             # la wallet empieza después de lo anotado al crear la clave: manda lo anotado (no se pierde nada)
             return out | {"restore_height": rec, "height_source": "panel",
-                          "height_note": f"exacta: la anotada por el panel al crearla (la wallet guarda {_fmt(stored)}, posterior)"}
+                          "height_note": f"exacta: la anotada por el panel al crearla (la wallet guarda {_fmt(stored)}, posterior)",
+                          "height_note_tr": i18n.tr("wallets.srv.exp.nota_panel_posterior", altura=_fmt_web(stored))}
         if stored:
             note = "exacta: la que tiene guardada la propia wallet" if how == "wallet" else "exacta: la que da el atomic_xmr de su wallet"
-            return out | {"restore_height": stored, "height_source": how, "height_note": note}
+            return out | {"restore_height": stored, "height_source": how, "height_note": note,
+                          "height_note_tr": i18n.tr("wallets.srv.exp.nota_wallet" if how == "wallet" else "wallets.srv.exp.nota_asb")}
         if rec:
-            return out | {"restore_height": rec, "height_source": "panel", "height_note": "exacta: la anotada por el panel al crear la cartera"}
+            return out | {"restore_height": rec, "height_source": "panel", "height_note": "exacta: la anotada por el panel al crear la cartera",
+                          "height_note_tr": i18n.tr("wallets.srv.exp.nota_panel")}
         est = self._estimate(it, info, own)
         if est:
             return out | {"restore_height": est, "height_source": "aprox",
-                          "height_note": "aproximada: por la fecha de sus archivos, con un mes de margen hacia atrás"}
-        return out | {"restore_height": None, "height_source": None, "height_note": "desconocida"}
+                          "height_note": "aproximada: por la fecha de sus archivos, con un mes de margen hacia atrás",
+                          "height_note_tr": i18n.tr("wallets.srv.exp.nota_aprox")}
+        return out | {"restore_height": None, "height_source": None, "height_note": "desconocida",
+                      "height_note_tr": i18n.tr("wallets.srv.exp.nota_desconocida")}
 
     def _estimate(self, it, info, own):
         if self.height_estimate is None:
@@ -250,7 +269,7 @@ class Exporter:
             return "solo_keys"
         k = _json(it["dir"] / "keys.json")
         if not k or VC.xmr_address(bytes.fromhex(k["spend_key"])) != k.get("address"):
-            raise ExportError(f"La cartera Monero «{it['label']}» no tiene archivos ni claves válidas")
+            raise ExportError(i18n.tr("wallets.srv.exp.sin_archivos", cartera=it["label"]))
         tmp = out / ".gen"
         tmp.mkdir(mode=0o700)
         try:
@@ -321,9 +340,9 @@ class Exporter:
         if wid != "all":
             items = [i for i in items if i["id"] == wid]
             if not items:
-                raise ExportError("Esa cartera Monero no existe")
+                raise ExportError(i18n.tr("wallets.srv.exp.no_existe"))
         if not items:
-            raise ExportError("No hay carteras Monero que exportar")
+            raise ExportError(i18n.tr("wallets.srv.exp.sin_xmr"))
         stamp = time.strftime("%Y%m%d-%H%M%S")
         zname = f"monero-{'todas' if wid == 'all' else _safe(items[0]['label'], 24)}-{stamp}.zip"
         zpath = Path(work) / zname
@@ -399,20 +418,22 @@ class Exporter:
         items = []
         for wid, label, seed, db in self._seed_wallets():
             if seed.exists():
-                items.append({"id": wid, "label": label, "kind": "BIP84 · recepción y cambio", "birth": self._seed_birth(seed, db),
+                items.append({"id": wid, "label": _label_web(wid, label),
+                              "kind": i18n.tr("wallets.srv.exp.kind_bip84"), "birth": self._seed_birth(seed, db),
                               "included": True, "active": wid == "atomic_xmr"})
             elif wid == "atomic_xmr":
-                items.append({"id": wid, "label": label, "included": False, "note": "No se encuentra su seed.pem"})
+                items.append({"id": wid, "label": _label_web(wid, label), "included": False,
+                              "note": i18n.tr("wallets.srv.exp.sin_seed")})
         addrs = set()
         for wid, info, _key in self._mined():
             addrs.add(info.get("address"))
-            items.append({"id": wid, "label": f"Dirección minada «{info.get('label') or wid}»", "address": info.get("address"),
-                          "kind": "una clave (wpkh)", "birth": max(SEGWIT_TIME, int(info.get("created") or time.time()) - MINED_MARGIN),
+            items.append({"id": wid, "label": i18n.tr("wallets.srv.exp.label_minada", nombre=info.get("label") or wid), "address": info.get("address"),
+                          "kind": i18n.tr("wallets.srv.exp.kind_wpkh"), "birth": max(SEGWIT_TIME, int(info.get("created") or time.time()) - MINED_MARGIN),
                           "included": True})
         ext = self.external_address()
         if ext and ext not in addrs:
-            items.append({"id": "externa", "label": "Dirección de cobro externa", "address": ext, "included": False,
-                          "note": "El panel no tiene su clave privada: no va en el wallet.dat"})
+            items.append({"id": "externa", "label": i18n.tr("wallets.srv.exp.label_externa"), "address": ext, "included": False,
+                          "note": i18n.tr("wallets.srv.exp.externa_nota")})
         return items
 
     def btc_descriptors(self):
@@ -425,21 +446,21 @@ class Exporter:
             try:
                 s32 = VC.seed_from_pem(seed.read_text())
             except (OSError, ValueError) as e:
-                raise ExportError(f"No se puede leer el seed.pem de {wid}") from e
+                raise ExportError(i18n.tr("wallets.srv.exp.seed_ilegible", id=wid)) from e
             ds = WE.asb_descriptors(s32, wid, self._seed_birth(seed, db), net)
             bd, bc, _ = self._bdk(db)
             if bd and not WE.bdk_public_matches(ds, bd, bc):
-                raise ExportError(f"La seed de {wid} no corresponde a su wallet BDK: no se exporta nada")
+                raise ExportError(i18n.tr("wallets.srv.exp.seed_bdk", id=wid))
             out += [(x, label) for x in ds]
         for wid, info, key in self._mined():
             k, _comp, knet = WE.wif_decode(key["wif"])
             d = WE.Desc(wid, max(SEGWIT_TIME, int(info.get("created") or time.time()) - MINED_MARGIN), key=k,
                         label=f"vanity {info.get('label') or wid}", net=net)
             if knet != net or d.address() != info.get("address"):
-                raise ExportError(f"La clave de la dirección minada {wid} no corresponde a su dirección")
+                raise ExportError(i18n.tr("wallets.srv.exp.clave_minada", id=wid))
             out.append((d, f"Dirección minada «{info.get('label') or wid}»"))
         if not out:
-            raise ExportError("No hay claves Bitcoin que exportar")
+            raise ExportError(i18n.tr("wallets.srv.exp.sin_btc"))
         return out
 
     def _btc_readme(self, pairs, encrypted):

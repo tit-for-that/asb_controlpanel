@@ -4,6 +4,7 @@ import threading
 
 import avisos_textos as AT
 import btc_spend as BS
+import i18n
 import retiradas as RT
 import xmr_retiro as XR
 
@@ -18,11 +19,11 @@ def _units(kind, data):
     if kind == "btc":
         v = RT.btc_to_sats(amt)
         if v < RT.MIN_SATS:
-            raise RT.WithdrawError(f"El mínimo es {RT.fmt_btc(RT.MIN_SATS)} BTC")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.minimo", min=RT.fmt_btc(RT.MIN_SATS), moneda="BTC"))
         return v
     v = RT.xmr_to_atomic(amt)
     if v < 10 ** 8:
-        raise RT.WithdrawError("El mínimo es 0.0001 XMR")
+        raise RT.WithdrawError(i18n.tr("wallets.srv.wd.minimo", min="0.0001", moneda="XMR"))
     return v
 
 
@@ -30,14 +31,13 @@ def xmr_error(what, e, wid=None):
     """El error de monero-wallet-rpc, con una explicación cuando es de los habituales."""
     msg, low = str(e), str(e).lower()
     if "no unlocked balance" in low:
-        why = "esta cartera no tiene XMR desbloqueados"
+        why = i18n.tr("wallets.srv.wd.xmr_sin_desbloqueado")
     elif "not enough unlocked money" in low:
-        why = "no hay bastantes XMR desbloqueados para esa cantidad más la comisión"
+        why = i18n.tr("wallets.srv.wd.xmr_no_bastante")
     else:
         return f"{what}: {msg}"
-    tail = (" Si acabas de cambiar la cartera del atomic_xmr, los XMR siguen en la anterior: retíralos desde ella en la pestaña Carteras."
-            if wid == "asb" else "")
-    return f"{what}: {why} ({msg}). Lo recibido tarda 10 bloques (unos 20 min) en poder gastarse.{tail}"
+    tail = " " + i18n.tr("wallets.srv.wd.xmr_cambiada") if wid == "asb" else ""
+    return i18n.tr("wallets.srv.wd.xmr_error", que=what, por_que=why, msg=msg) + tail
 
 
 class Withdrawals:
@@ -75,7 +75,7 @@ class Withdrawals:
     def act(self, data):
         with self.lock:
             if self.xmr_pool.paused:
-                raise RT.WithdrawError("Retiradas en pausa por restauración")
+                raise RT.WithdrawError(i18n.tr("wallets.srv.wd.pausa"))
             action = data.get("action")
             settings = self.settings()
             if action in ("preview_btc", "send_btc"):
@@ -95,25 +95,25 @@ class Withdrawals:
             return self._mined_btc(preview, data, settings, key, wid)
         if kind == "xmr":
             return self._xmr(preview, data, settings, key, wid)
-        raise RT.WithdrawError("Cartera no válida")
+        raise RT.WithdrawError(i18n.tr("wallets.srv.cartera_no_valida"))
 
     def _mined_btc(self, preview, data, settings, key, wid):
         if not settings["withdraw_btc"]:
-            raise RT.WithdrawError("Las retiradas de BTC están desactivadas. Se activan en Configuración → Panel.")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.btc_off"))
         d = self.wallet_dir("btc", wid)
         info = json.loads((d / "info.json").read_text())
         if not (d / "key.json").exists():
-            raise RT.WithdrawError("Esta dirección no tiene su clave guardada en el panel")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.sin_clave"))
         addr = RT.validate_btc(str(data.get("address") or ""), self.btc_network())
         sats = _units("btc", data)
         speed = data.get("speed") if data.get("speed") in ("rapida", "normal", "economica") else "normal"
         params = {"kind": "btc", "wallet": key, "address": addr, "sats": sats, "speed": speed}
         url = self.electrum_url()
         if not url:
-            raise RT.WithdrawError("El atomic_xmr no tiene servidor Electrum configurado")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.sin_electrum"))
         if preview:
             if addr == info["address"]:
-                raise RT.WithdrawError("El destino es la misma dirección")
+                raise RT.WithdrawError(i18n.tr("wallets.srv.wd.misma"))
             k = json.loads((d / "key.json").read_text())
             try:
                 tx = BS.prepare(url, k["private_key_hex"], info["address"], addr, sats, self.btc_network(), speed)
@@ -133,13 +133,13 @@ class Withdrawals:
         self.rules.redeem(data.get("token"), params)
         tx = self.btc_prepared.pop(str(data.get("token")), None)
         if not tx:
-            raise RT.WithdrawError("La transacción preparada ya no está: vuelve a revisar")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.ya_no_esta"))
         self.rules.check("btc", addr, tx["amount"])
         try:
             got = BS.broadcast(url, tx["hex"])
         except (BS.SpendError, OSError) as e:
             self.rules.record({"kind": "btc", "ok": False, "from": key, "address": addr, "sats": tx["amount"], "error": str(e)[:300]})
-            raise RT.WithdrawError("No se pudo emitir: " + str(e)) from None
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.no_emitir", error=str(e))) from None
         txid = got if isinstance(got, str) and len(got) == 64 else tx["txid"]
         book = next((x["label"] for x in self.rules.settings()["addresses"] if x["address"] == addr), None)
         self.rules.record({"kind": "btc", "ok": True, "from": key, "address": addr, "sats": tx["amount"], "fee": tx["fee"], "txid": txid, "label": book})
@@ -151,16 +151,16 @@ class Withdrawals:
 
     def _xmr(self, preview, data, settings, key, wid):
         if not settings["withdraw_xmr"]:
-            raise RT.WithdrawError("Las retiradas de XMR están desactivadas. Se activan en Configuración → Panel.")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.xmr_off"))
         srcs = self.xmr_sources()
         if wid not in srcs:
-            raise RT.WithdrawError("Cartera Monero desconocida")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.xmr_desconocida"))
         if wid == "asb":
             sw = self.active_swaps()
             if sw:
-                raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para retirar de la wallet del atomic_xmr")
+                raise RT.WithdrawError(i18n.tr("wallets.srv.wd.swaps_retirar_asb", n=len(sw)))
         if not self.xmr_daemon()[0]:
-            raise RT.WithdrawError("Retirar XMR necesita un nodo Monero (daemon_url o el nodo de reserva de la página Nodo)")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.sin_nodo_retirar"))
         addr = RT.validate_xmr(str(data.get("address") or ""), self.xmr_network())
         atomic = _units("xmr", data)
         params = {"kind": "xmr", "wallet": key, "address": addr, "atomic": atomic}
@@ -168,7 +168,7 @@ class Withdrawals:
             try:
                 prep = self.xmr_pool.prepare_tx(wid, addr, atomic)
             except XR.XmrError as e:
-                raise RT.WithdrawError(xmr_error("monero-wallet-rpc no pudo preparar la transacción", e, wid)) from None
+                raise RT.WithdrawError(xmr_error(i18n.tr("wallets.srv.wd.no_preparar_tx"), e, wid)) from None
             try:
                 s = self.rules.check("xmr", addr, prep["amount"])
             except RT.WithdrawError:
@@ -186,7 +186,7 @@ class Withdrawals:
         self.rules.redeem(data.get("token"), params)
         prep = self.xmr_prepared.pop(str(data.get("token")), None)
         if not prep:
-            raise RT.WithdrawError("La transacción preparada ya no está: vuelve a revisar")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.ya_no_esta"))
         try:
             self.rules.check("xmr", addr, prep["amount"])
         except RT.WithdrawError:
@@ -196,7 +196,7 @@ class Withdrawals:
             txids = self.xmr_pool.relay(wid, prep["revision"])
         except XR.XmrError as e:
             self.rules.record({"kind": "xmr", "ok": False, "from": key, "address": addr, "atomic": prep["amount"], "error": str(e)[:300]})
-            raise RT.WithdrawError("No se pudo enviar: " + str(e)) from None
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.no_enviar", error=str(e))) from None
         book = next((x["label"] for x in self.rules.settings()["addresses"] if x["address"] == addr), None)
         self.rules.record({"kind": "xmr", "ok": True, "from": key, "address": addr, "atomic": prep["amount"], "fee": prep["fee"],
                    "txid": txids[0] if txids else None, "txids": txids, "label": book})
@@ -215,30 +215,30 @@ class Withdrawals:
         key = str(data.get("wallet") or "")
         kind, _, wid = key.partition(":")
         if kind != "xmr":
-            raise RT.WithdrawError("Solo se puede repartir el saldo de una cartera Monero")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.solo_xmr"))
         if not settings["withdraw_xmr"]:
-            raise RT.WithdrawError("Las retiradas de XMR están desactivadas. Se activan en Configuración → Panel.")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.xmr_off"))
         srcs = self.xmr_sources()
         if wid not in srcs:
-            raise RT.WithdrawError("Cartera Monero desconocida")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.xmr_desconocida"))
         if preview and wid == "asb":   # al enviar se mira más abajo, después de gastar la revisión
             sw = self.active_swaps()
             if sw:
-                raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para repartir la wallet del atomic_xmr")
+                raise RT.WithdrawError(i18n.tr("wallets.srv.wd.swaps_repartir", n=len(sw)))
         if not self.xmr_daemon()[0]:
-            raise RT.WithdrawError("Repartir XMR necesita un nodo Monero (daemon_url o el nodo de reserva de la página Nodo)")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.sin_nodo_repartir"))
         try:
             parts = int(str(data.get("parts")).strip())
         except (TypeError, ValueError):
-            raise RT.WithdrawError("Número de partes no válido") from None
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.partes")) from None
         if not 2 <= parts <= SPLIT_MAX:
-            raise RT.WithdrawError(f"Elige entre 2 y {SPLIT_MAX} partes")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.elige_partes", max=SPLIT_MAX))
         params = {"kind": "xmr_split", "wallet": key, "parts": parts}
         if preview:
             try:
                 prep = self.xmr_pool.prepare_split(wid, parts)
             except XR.XmrError as e:
-                raise RT.WithdrawError(xmr_error("monero-wallet-rpc no pudo preparar el reparto", e, wid)) from None
+                raise RT.WithdrawError(xmr_error(i18n.tr("wallets.srv.wd.no_preparar_reparto"), e, wid)) from None
             outs = parts * prep["count"]
             # sweep_all reparte cada transacción por separado: si salen varias, las partes de cada una son
             # distintas. Se comprueba la más pequeña, no la media.
@@ -246,8 +246,8 @@ class Withdrawals:
             per_max = max(prep["amounts"]) // parts if prep.get("amounts") else 0
             if per < SPLIT_MIN_PART:
                 self.xmr_pool.drop_prepared(prep["revision"])
-                raise RT.WithdrawError(f"Con {parts} partes {'cada una' if prep['count'] == 1 else 'las más pequeñas'} "
-                                       f"serían de {RT.fmt_xmr(per)} XMR: elige menos partes")
+                raise RT.WithdrawError(i18n.tr("wallets.srv.wd.partes_pequenas" if prep["count"] == 1 else "wallets.srv.wd.partes_pequenas_varias",
+                                               n=parts, xmr=RT.fmt_xmr(per)))
             tok = self.rules.issue(params)
             self._keep_xmr_review(tok, prep)
             return {"ok": True, "token": tok, "kind": "xmr_split", "wallet": key, "from": srcs[wid]["label"],
@@ -259,12 +259,12 @@ class Withdrawals:
         self.rules.redeem(data.get("token"), params)
         prep = self.xmr_prepared.pop(str(data.get("token")), None)
         if not prep or "address" not in prep:
-            raise RT.WithdrawError("La transacción preparada ya no está: vuelve a revisar")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.ya_no_esta"))
         if wid == "asb":
             sw = self.active_swaps()
             if sw:
                 self.xmr_pool.drop_prepared(prep["revision"])
-                raise RT.WithdrawError(f"Ha empezado un swap ({len(sw)} en curso): espera a que termine y vuelve a revisar")
+                raise RT.WithdrawError(i18n.tr("wallets.srv.wd.swap_empezado", n=len(sw)))
         outs = parts * prep["count"]
         per = min(prep["amounts"]) // parts
         try:
@@ -272,7 +272,7 @@ class Withdrawals:
         except XR.XmrError as e:
             self.rules.record({"kind": "xmr_split", "ok": False, "from": key, "address": prep["address"], "atomic": prep["amount"],
                                "parts": parts, "error": str(e)[:300]})
-            raise RT.WithdrawError("No se pudo enviar: " + str(e)) from None
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.no_enviar", error=str(e))) from None
         self.rules.record({"kind": "xmr_split", "ok": True, "from": key, "address": prep["address"], "atomic": prep["amount"],
                            "fee": prep["fee"], "parts": parts, "outputs": outs, "txid": txids[0] if txids else None, "txids": txids})
         self.log_change({"reparto_xmr": key, "partes": outs, "xmr": RT.fmt_xmr(prep["amount"]), "txids": txids})
@@ -294,19 +294,19 @@ class Withdrawals:
 
     def _asb_btc(self, preview, data, settings):
         if not settings["withdraw_btc"]:
-            raise RT.WithdrawError("Las retiradas de BTC están desactivadas. Se activan en Configuración → Panel.")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.btc_off"))
         addr = RT.validate_btc(str(data.get("address") or ""), self.btc_network())
         sats = _units("btc", data)
         sw = self.active_swaps()
         if sw:
-            raise RT.WithdrawError(f"Hay {len(sw)} swap(s) en curso: espera a que terminen para retirar")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.swaps_retirar", n=len(sw)))
         bal = self.rpc_number("bitcoin_balance")
         if bal is None:
-            raise RT.WithdrawError("No se pudo leer el saldo BTC del atomic_xmr")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.saldo_btc"))
         if sats is not None and sats > bal:
-            raise RT.WithdrawError(f"No hay tanto: el saldo es {RT.fmt_btc(bal)} BTC")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.no_hay_tanto", btc=RT.fmt_btc(bal)))
         if sats is None and bal < RT.MIN_SATS:
-            raise RT.WithdrawError("No hay saldo suficiente para retirar")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.sin_saldo"))
         s = self.rules.check("btc", addr, sats if sats is not None else bal)
         params = {"kind": "btc", "address": addr, "sats": sats}
         book = next((x["label"] for x in s["addresses"] if x["address"] == addr), None)
@@ -315,13 +315,12 @@ class Withdrawals:
                     "sats": sats, "amount": RT.fmt_btc(sats) if sats is not None else None, "all": sats is None,
                     "balance": RT.fmt_btc(bal), "after": RT.fmt_btc(bal - sats) if sats is not None else "0.00000000",
                     "expires_in": RT.TOKEN_TTL,
-                    "fee_note": ("La comisión la calcula el atomic_xmr según la red y se descuenta de lo enviado." if sats is None
-                                 else "La comisión la calcula el atomic_xmr según la red y se paga aparte, del saldo que queda.")}
+                    "fee_note": i18n.tr("wallets.srv.wd.fee_todo" if sats is None else "wallets.srv.wd.fee_aparte")}
         self.rules.redeem(data.get("token"), params)
         r = self.rpc_call("withdraw_btc", self.password_file.read_text().strip(), [addr, sats])
         if "error" in r:
             self.rules.record({"kind": "btc", "ok": False, "address": addr, "sats": sats, "error": r["error"][:300]})
-            raise RT.WithdrawError("El atomic_xmr no hizo la retirada: " + r["error"])
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.asb_no", error=r["error"]))
         res = r.get("result") or {}
         sent, txid = int(res.get("amount") or sats or 0), res.get("txid")
         self.rules.record({"kind": "btc", "ok": True, "address": addr, "sats": sent, "txid": txid, "label": book})
@@ -333,7 +332,7 @@ class Withdrawals:
 
     def _change_rules(self, a, data, settings):
         if a in ("add_address", "remove_address", "set_rules") and not (settings["withdraw_btc"] or settings["withdraw_xmr"]):
-            raise RT.WithdrawError("Las retiradas están desactivadas. Se activan en Configuración → Panel.")
+            raise RT.WithdrawError(i18n.tr("wallets.srv.wd.off"))
         if a == "add_address":
             kind = "xmr" if data.get("kind") == "xmr" else "btc"
             addr = (RT.validate_xmr(str(data.get("address") or ""), self.xmr_network()) if kind == "xmr"
@@ -357,4 +356,4 @@ class Withdrawals:
                 self.notify(AT.render("reglas_relajadas", solo_libreta="sí" if s["allowlist_only"] else "no",
                                       limite_btc=s["daily_limit_btc"] or "sin límite", limite_xmr=s["daily_limit_xmr"] or "sin límite"))
             return {"ok": True, "rules": {k: s[k] for k in ("allowlist_only", "daily_limit_btc", "daily_limit_xmr")}}
-        raise RT.WithdrawError("Acción desconocida")
+        raise RT.WithdrawError(i18n.tr("wallets.srv.wd.accion"))

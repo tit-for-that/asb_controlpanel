@@ -26,6 +26,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import i18n
+
 INTERVAL = 600      # cada cuánto se sincronizan las carteras de la colección
 INTERVAL_ASB = 120  # y la que usa el ASB (la que cambia con cada swap)
 PREP_TTL = 300      # una transacción preparada se guarda 5 minutos
@@ -92,12 +94,12 @@ def _digest_post(url, body, user, password, timeout):
         data = r.read()
         if r.status != 401:
             if r.status != 200:
-                raise XmrError(f"monero-wallet-rpc respondió HTTP {r.status}")
+                raise XmrError(i18n.tr("wallets.srv.xr.http", status=r.status))
             return data
         chals = r.headers.get_all("WWW-Authenticate") or []
         ch = next((c for c in chals if re.search(r'algorithm="?MD5"?(,|$)', c)), None)
         if not ch:
-            raise XmrError("monero-wallet-rpc pide una autenticación que el panel no conoce")
+            raise XmrError(i18n.tr("wallets.srv.xr.auth_desconocida"))
         f = dict(re.findall(r'(\w+)="?([^",]*)"?', ch[len("Digest "):]))
         md5 = lambda x: hashlib.md5(x.encode()).hexdigest()  # noqa: E731
         cnonce, nc = secrets.token_hex(8), "00000001"
@@ -109,7 +111,7 @@ def _digest_post(url, body, user, password, timeout):
         r = conn.getresponse()
         data = r.read()
         if r.status != 200:
-            raise XmrError(f"monero-wallet-rpc rechazó la autenticación (HTTP {r.status})")
+            raise XmrError(i18n.tr("wallets.srv.xr.auth_rechazada", status=r.status))
         return data
     finally:
         conn.close()
@@ -170,7 +172,7 @@ class Pool:
     # ------------------------------------------------------------------- RPC ---
     def call(self, method, params=None, timeout=60):
         if not self.port:
-            raise XmrError("monero-wallet-rpc no está en marcha")
+            raise XmrError(i18n.tr("wallets.srv.xr.no_marcha"))
         body = json.dumps({"jsonrpc": "2.0", "id": "0", "method": method, "params": params or {}}).encode()
         resp = json.loads(_digest_post(f"http://127.0.0.1:{self.port}/json_rpc", body, "panel", self.auth, timeout).decode())
         if resp.get("error"):
@@ -180,9 +182,9 @@ class Pool:
     def _ensure_rpc(self):
         url, login, rpc_bin, _on = self.config()
         if not url:
-            raise XmrError("Hace falta un nodo Monero (daemon_url o el nodo de reserva de la página Nodo)")
+            raise XmrError(i18n.tr("wallets.srv.xr.sin_nodo"))
         if not Path(rpc_bin).exists():
-            raise XmrError("Falta monero-wallet-rpc: viene con monero-wallet-cli (Wallets → «Instalar monero-wallet-cli» en el paquete LXC, o scripts/instalar-monero-cli.sh)")
+            raise XmrError(i18n.tr("wallets.srv.xr.sin_rpc"))
         if self.proc and self.proc.poll() is None and self.daemon == (url, login):
             return
         self._kill()
@@ -215,7 +217,7 @@ class Pool:
             t = time.time()
             while time.time() - t < 90:
                 if self.proc.poll() is not None:
-                    raise XmrError("monero-wallet-rpc no arrancó: " + self._log_tail())
+                    raise XmrError(i18n.tr("wallets.srv.xr.no_arranco", log=self._log_tail()))
                 try:
                     self.call("get_version", timeout=5)
                     break
@@ -224,16 +226,16 @@ class Pool:
                 except Exception:  # noqa: BLE001
                     time.sleep(1)
             else:
-                raise XmrError("monero-wallet-rpc no responde")
+                raise XmrError(i18n.tr("wallets.srv.xr.no_responde"))
         finally:
             cf.unlink(missing_ok=True)  # ya leído: no dejar contraseñas en disco
         self.daemon, self.open_id = (url, login), None
 
     def _log_tail(self):
         try:
-            return " ".join((self.dir / "rpc.log").read_text(errors="replace").splitlines()[-3:])[-300:] or "sin detalles"
+            return " ".join((self.dir / "rpc.log").read_text(errors="replace").splitlines()[-3:])[-300:] or i18n.tr("wallets.srv.xr.sin_detalles")
         except OSError:
-            return "sin detalles"
+            return i18n.tr("wallets.srv.xr.sin_detalles")
 
     def _kill(self):
         if self.proc and self.proc.poll() is None:
@@ -283,7 +285,7 @@ class Pool:
         w.mkdir(mode=0o700, parents=True, exist_ok=True)
         keys, cache = w / f"{wid}.keys", w / wid
         if not (Path(src) / "asb-wallet.keys").exists():
-            raise XmrError("No tiene archivos de wallet (asb-wallet.keys)")
+            raise XmrError(i18n.tr("wallets.srv.xr.sin_archivos"))
         if _sha(Path(src) / "asb-wallet.keys") != _sha(keys):
             # Otra cartera (p. ej. el ASB cambió de wallet): fuera la caché y los saldos de la anterior.
             # (_open ya la ha cerrado antes de llamar aquí.)
@@ -323,7 +325,7 @@ class Pool:
         if expected and addr and addr != expected:
             self.call("close_wallet", {}, timeout=60)
             self.open_id = None
-            raise XmrError("La copia no corresponde a la dirección esperada")
+            raise XmrError(i18n.tr("wallets.srv.xr.otra_direccion"))
 
     def _refresh(self, wid, timeout=3600):
         st = self.state.setdefault(wid, {})
@@ -380,7 +382,7 @@ class Pool:
             self.state.pop(k, None)
         if not on or not srcs:
             self.stop()
-            self.status.update(msg="" if on else "desactivada")
+            self.status.update(msg="" if on else i18n.tr("wallets.srv.xr.desactivada"))
             return
         with self.lock:
             if self.paused or (self.prepared and self.prepared["until"] > time.time()):
@@ -417,9 +419,9 @@ class Pool:
         """Construye la transacción sin enviarla. atomic=None: todo el saldo desbloqueado (sweep_all)."""
         srcs = self.sources()
         if wid not in srcs:
-            raise XmrError("Cartera Monero desconocida")
+            raise XmrError(i18n.tr("wallets.srv.xmr_desconocida"))
         if not self.lock.acquire(timeout=LOCK_WAIT):
-            raise XmrError("se está sincronizando otra cartera Monero; vuelve a pulsar Revisar en un minuto")
+            raise XmrError(i18n.tr("wallets.srv.xr.ocupada"))
         try:
             return self._prepare_locked(wid, srcs, address, atomic)
         finally:
@@ -430,9 +432,9 @@ class Pool:
         propia cartera (sweep_all con outputs). La dirección la da la cartera, nunca quien lo pide."""
         srcs = self.sources()
         if wid not in srcs:
-            raise XmrError("Cartera Monero desconocida")
+            raise XmrError(i18n.tr("wallets.srv.xmr_desconocida"))
         if not self.lock.acquire(timeout=LOCK_WAIT):
-            raise XmrError("se está sincronizando otra cartera Monero; vuelve a pulsar Revisar en un minuto")
+            raise XmrError(i18n.tr("wallets.srv.xr.ocupada"))
         try:
             return self._prepare_locked(wid, srcs, None, None, parts)
         finally:
@@ -449,7 +451,7 @@ class Pool:
 
     def _prepare_locked(self, wid, srcs, address, atomic, parts=None):
         if self.paused:
-            raise XmrError("Sincronización Monero en pausa por restauración")
+            raise XmrError(i18n.tr("wallets.srv.xr.pausa"))
         self._ensure_rpc()
         self._open(wid, srcs[wid]["dir"], srcs[wid].get("address"))
         self._refresh(wid, timeout=900)
@@ -457,7 +459,7 @@ class Pool:
         if parts:
             address = self.call("get_address", {"account_index": 0}).get("address")
             if not address:
-                raise XmrError("no se pudo leer la dirección de la cartera")
+                raise XmrError(i18n.tr("wallets.srv.xr.sin_direccion"))
             free, locked = self._outputs()
             extra = {"address": address, "outputs_free": free, "outputs_locked": locked}
         if atomic is None:
@@ -471,7 +473,7 @@ class Pool:
                                        "do_not_relay": True, "get_tx_metadata": True}, timeout=300)
             amounts, fees, metas = [r.get("amount", 0)], [r.get("fee", 0)], [r.get("tx_metadata")]
         if not metas or not all(metas):
-            raise XmrError("monero-wallet-rpc no devolvió la transacción preparada")
+            raise XmrError(i18n.tr("wallets.srv.xr.sin_tx"))
         revision = secrets.token_urlsafe(16)
         self.prepared = {"id": wid, "revision": revision, "metas": metas, "until": time.time() + PREP_TTL,
                          "address": self.state.get(wid, {}).get("address")}
@@ -484,12 +486,12 @@ class Pool:
         with self.lock:
             p = self.prepared
             if not p or p["id"] != wid or p["revision"] != revision or p["until"] < time.time():
-                raise XmrError("La transacción preparada ha caducado: vuelve a revisar")
+                raise XmrError(i18n.tr("wallets.srv.xr.caducada"))
             self.prepared = None
             self._ensure_rpc()
             self._open(wid, srcs[wid]["dir"], srcs[wid].get("address"))
             if p.get("address") and self.state.get(wid, {}).get("address") != p["address"]:
-                raise XmrError("La cartera ha cambiado desde que se revisó la transacción: vuelve a revisar")
+                raise XmrError(i18n.tr("wallets.srv.xr.cambiada"))
             out = [self.call("relay_tx", {"hex": m}, timeout=120).get("tx_hash") for m in p["metas"]]
             try:
                 self._refresh(wid, timeout=300)

@@ -307,6 +307,83 @@ function identity(py) {
     ],
   };
 }
+// Wallets (/wallets): saldos de las dos carteras con XMR bloqueado y entrando, BTC con dirección de cobro externa y dato
+// antiguo, la tabla de todas las carteras (sincronizando, con error, sin clave), retiradas activadas con libreta,
+// límites e historial (también una fallida), movimientos y exportar. Los nombres y notas que pone el servidor salen del
+// diccionario de ese idioma (como wallets_web / export_list del panel).
+const WSYN = { btc: "bc1qwalletsyntheticaddressfortests000000000", ext: "bc1qsyntheticaddressfortestsonly0000000000",
+               xmr: "4" + "D".repeat(94), xmr2: "8" + "E".repeat(94), book: "bc1qbooksyntheticaddress000000000000000000000" };
+function srvText(lang, key, params) {
+  const pick = (l) => key.split(".").reduce((o, k) => (o || {})[k], JSON.parse(require("node:fs").readFileSync(
+    require("node:path").join(__dirname, "../../panel/i18n", l + ".json"), "utf8")));
+  return String(pick(lang) ?? pick("es")).replace(/\{(\w+)\}/g, (m, k) => (params && k in params ? params[k] : m));
+}
+function wallets(lang) {
+  const s = (k, p) => srvText(lang, "wallets.srv." + k, p);
+  return {
+    rpc_configured: true,
+    rpc: { monero_address: { result: { address: WSYN.xmr } }, monero_balance: { result: { balance: 5.25e12 } },
+           bitcoin_balance: { result: { balance: 125000 } }, get_external_bitcoin_redeem_address: { result: { address: WSYN.ext } } },
+    btc_redeem: { address: WSYN.ext, confirmed: 2450000, unconfirmed: -15000, ok_at: NOW - 400, error: "timeout" },
+    xmr_log: { refresh: { timestamp: iso(NOW - 600), total: "5.25", unlocked: "4.0" }, sync: { wallet_height: 3456780, node_height: 3456790 } },
+    btc_db: { txs: [{ time: iso(NOW - 86400), received_sats: 150000, block_height: 870001, txid: "cd".repeat(32) },
+                    { time: iso(NOW - 600), received_sats: 2000, block_height: null, txid: "ef".repeat(32) }],
+              addresses_used: 4, synced_height: 870100 },
+    paths: { btc_dir: "/var/lib/atomic-market/asb/data/wallet", btc_db: { path: "/var/lib/atomic-market/asb/data/wallet/db.sqlite", exists: true, size: 204800, modified: "2026-12-18 10:00" },
+             xmr_dir: "/var/lib/atomic-market/asb/monero/wallets", xmr_wallet: { path: "/var/lib/atomic-market/asb/monero/wallets/asb-wallet", exists: true, size: 900 },
+             xmr_keys: { path: "/var/lib/atomic-market/asb/monero/wallets/asb-wallet.keys", exists: false },
+             seed: { path: "/var/lib/atomic-market/asb/data/seed.pem", exists: true, size: 300, modified: "2026-01-02 03:04" } },
+    unreserved_xmr: "4.0 XMR",
+    withdraw: { enabled: true, enabled_xmr: true, network: "mainnet", network_xmr: "mainnet", allowlist_only: false,
+                daily_limit_btc: 0.5, used_24h_btc: "0.01000000", daily_limit_xmr: 10, used_24h_xmr: "1",
+                addresses: [{ kind: "btc", address: WSYN.book, label: "Cold BTC", added: NOW - 9 * 86400 },
+                            { kind: "xmr", address: WSYN.xmr2, label: "Cake", added: NOW - 3 * 86400 }],
+                history: [{ t: NOW - 3600, kind: "btc", ok: true, sats: 50000, address: WSYN.book, label: "Cold BTC", txid: "aa".repeat(32) },
+                          { t: NOW - 7200, kind: "xmr_split", ok: true, atomic: 2e12, outputs: 4, address: WSYN.xmr, txid: "bb".repeat(32) },
+                          { t: NOW - 9000, kind: "xmr", ok: true, atomic: null, address: WSYN.xmr2, txid: "cc".repeat(32) },
+                          { t: NOW - 86400, kind: "btc", ok: false, sats: null, address: WSYN.book, error: "Insufficient funds" }],
+                min_btc: "0.00001000", xmr_sync: { running: true, msg: "", round: NOW - 300 }, xmr_sync_on: true, xmr_rpc: true, xmr_node: true,
+                electrum: "ssl://electrum.example.org:50002", monero_cli_setup: { found: true } },
+    all: [
+      { key: "btc:asb", kind: "btc", label: s("wallet_interna"), address: null, balance: 125000, available: 125000, source: "asb", tags: [], can_send: true },
+      { key: "btc:m1", kind: "btc", label: "vanity1", address: WSYN.btc, balance: 52000, available: 50000, pending: 2000, at: NOW - 120,
+        source: "electrum", tags: [s("tag_cobro")], can_send: true },
+      { key: "btc:m2", kind: "btc", label: "vanity2", address: WSYN.ext, balance: null, available: null, at: NOW - 60, error: "Connection refused",
+        source: "electrum", tags: [], can_send: false, why_not: s("sin_clave") },
+      { key: "xmr:asb", kind: "xmr", label: s("wallet_asb_de", { nombre: "principal" }), address: WSYN.xmr, balance: 5.25e12, available: 4.0e12,
+        locked: 1.0e12, incoming: 2, pending: 0.25e12, at: NOW - 90, source: "asb", tags: [s("tag_en_uso")], can_send: true },
+      { key: "xmr:x2", kind: "xmr", label: "Monero 2", address: WSYN.xmr2, syncing: true, source: "sync", tags: [], can_send: true },
+      { key: "xmr:x3", kind: "xmr", label: "Monero 3", address: "4" + "F".repeat(94), at: null, source: "sync", tags: [], can_send: true },
+    ],
+    xmr_detail: { unlocked: 4.0e12, incoming: [{ amount: 0.5e12, conf: 4, unlock_at: NOW + 720 }, { amount: 0.5e12, conf: null }], locked: 1.0e12,
+                  last_unlock_at: NOW + 720, last_unlock_blocks: 6, pool: 0.25e12, asb_missing: 0.1e12, asb_stuck: null },
+  };
+}
+function movimientos(qs, lang) {
+  const w = qs.get("wallet") || "";
+  if (w === "xmr:x3") return { txs: [], balances: [], note: srvText(lang, "wallets.srv.sin_direccion") };
+  const xmr = w.startsWith("xmr:");
+  const many = Array.from({ length: 26 }, (_, i) => ({ txid: (i % 10 + "a").repeat(32), direction: i % 2 ? "out" : "in", amount: xmr ? 1e11 : 10000,
+    fee: i % 2 ? (xmr ? 3e7 : 300) : null, time: NOW - (i + 3) * 86400, status: i === 5 ? "failed" : "ok", unlocked: true, conf: 20 }));
+  return { wallet: w, kind: xmr ? "xmr" : "btc",
+    txs: [{ txid: "11".repeat(32), direction: "in", amount: xmr ? 0.25e12 : 2000, first_seen: NOW - 60, mempool: xmr, status: xmr ? "ok" : "pool" },
+          { txid: "22".repeat(32), direction: "in", amount: xmr ? 0.5e12 : 9000, time: NOW - 480, conf: 4, blocks_left: 6, unlock_at: NOW + 720, status: "pending" },
+          ...many],
+    balances: [{ at: NOW - 40 * 86400, balance: xmr ? 3e12 : 40000 }, { at: NOW - 86400, balance: xmr ? 5e12 : 50000 }],
+    btc_at: xmr ? null : NOW - 300, btc_error: xmr ? null : "timeout",
+    explorers: { btc: { root: "https://mempool.space", tx: "tx" }, xmr: { root: "https://xmrchain.net", tx: "tx" } } };
+}
+function walletsExport(lang) {
+  const s = (k, p) => srvText(lang, "wallets.srv." + k, p);
+  return { xmr: [{ id: "asb", label: s("wallet_asb"), address: WSYN.xmr, active: true, restore_height: 3200000, source: "archivos",
+                   height_source: "wallet", height_note: s("exp.nota_wallet"), wallet_height: 3200000, height_zero: false },
+                 { id: "x2", label: "Monero 2", address: WSYN.xmr2, active: false, restore_height: 3100000, source: "claves",
+                   height_source: "aprox", height_note: s("exp.nota_aprox"), wallet_height: 0, height_zero: true }],
+           btc: [{ id: "atomic_xmr", label: s("exp.label_atomic_xmr"), kind: s("exp.kind_bip84"), birth: NOW - 200 * 86400, included: true, active: true },
+                 { id: "m1", label: s("exp.label_minada", { nombre: "vanity1" }), address: WSYN.btc, kind: s("exp.kind_wpkh"), birth: NOW - 30 * 86400, included: true },
+                 { id: "externa", label: s("exp.label_externa"), address: WSYN.ext, included: false, note: s("exp.externa_nota") }],
+           btc_network: "mainnet", wallet_name: "atomic-market", pass_min: 8 };
+}
 
 // Swaps y estadísticas: los genera Python (pasos, swap_stats) en el idioma de la prueba; ver i18n_api_py.py.
 const PY = {};
@@ -341,6 +418,9 @@ function api(pathname, qs, method, lang) {
     case "/api/logs": return py.logs;
     case "/api/compra": return compra(py);
     case "/api/swaps": return py.swaps;
+    case "/api/wallets": return wallets(lang);
+    case "/api/movimientos": return movimientos(qs, lang);
+    case "/api/wallets/export": return walletsExport(lang);
     case "/api/swaps/estadisticas": return py.stats && (py.stats[qs.get("p")] || py.stats.default);
     // Red (/red): todo hecho por el panel (Python) en el idioma de la prueba; ver red() en i18n_api_py.py.
     case "/api/conexiones": return red.conexiones;
@@ -356,4 +436,4 @@ function api(pathname, qs, method, lang) {
 }
 
 const SWAP_OPEN = "a1b2c3d4-0000-4000-8000-000000000001";
-module.exports = { api, setPython, SWAP_OPEN, NOW };
+module.exports = { api, setPython, SWAP_OPEN, NOW, WSYN };

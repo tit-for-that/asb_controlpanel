@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import Prehashed, decode_dss_signature, encode_dss_signature
 from cryptography.hazmat.primitives import serialization as S
 
+import i18n
 import retiradas as RT
 
 N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
@@ -83,9 +84,9 @@ class Electrum:
     def __init__(self, url, timeout=20):
         u = urlsplit(url if "://" in url else "tcp://" + url)
         if u.scheme not in ("tcp", "ssl"):
-            raise SpendError(f"Servidor Electrum no compatible: {url}")
+            raise SpendError(i18n.tr("wallets.srv.bs.no_compatible", url=url))
         if (u.hostname or "").endswith(".onion"):
-            raise SpendError("El servidor Electrum es .onion y el panel no sale por Tor: usa uno de tu red o de internet")
+            raise SpendError(i18n.tr("wallets.srv.bs.onion"))
         self.host, self.port, self.tls, self.timeout = u.hostname, u.port or (50002 if u.scheme == "ssl" else 50001), u.scheme == "ssl", timeout
         self.sock = self.f = None
         self.n = 0
@@ -121,7 +122,7 @@ class Electrum:
             while left:
                 line = self.f.readline()
                 if not line:
-                    raise SpendError("El servidor Electrum cerró la conexión")
+                    raise SpendError(i18n.tr("wallets.srv.bs.cerro"))
                 r = json.loads(line)
                 k = ids.get(r.get("id")) if isinstance(r, dict) else None
                 if k is None or res[k] is not None:
@@ -140,7 +141,7 @@ class Electrum:
         while True:
             line = self.f.readline()
             if not line:
-                raise SpendError("El servidor Electrum cerró la conexión")
+                raise SpendError(i18n.tr("wallets.srv.bs.cerro"))
             r = json.loads(line)
             if r.get("id") == self.n:
                 break
@@ -209,7 +210,7 @@ def _sign(priv_int, digest):
     try:
         k.public_key().verify(der, digest, ec.ECDSA(Prehashed(hashes.SHA256())))
     except InvalidSignature:
-        raise SpendError("La firma no se pudo comprobar; no se envía nada") from None
+        raise SpendError(i18n.tr("wallets.srv.bs.firma")) from None
     return der + b"\x01"
 
 
@@ -227,17 +228,17 @@ def build(priv_int, utxos, dest_script, amount, fee_rate, change_script):
     utxos = sorted(utxos, key=lambda u: -u["value"])
     total = sum(u["value"] for u in utxos)
     if not utxos:
-        raise SpendError("No hay monedas confirmadas en esta dirección")
+        raise SpendError(i18n.tr("wallets.srv.bs.sin_monedas"))
     if amount is None:
         ins = utxos
         fee = int(_vsize(len(ins), [(0, dest_script)]) * fee_rate + 0.999)
         send = total - fee
         if send < DUST:
-            raise SpendError("El saldo no llega para pagar la comisión")
+            raise SpendError(i18n.tr("wallets.srv.bs.no_llega"))
         outs = [(send, dest_script)]
     else:
         if amount < DUST:
-            raise SpendError(f"El mínimo es {DUST} sats")
+            raise SpendError(i18n.tr("wallets.srv.wd.minimo", min=DUST, moneda="sats"))
         ins, acc = [], 0
         for u in utxos:
             ins.append(u)
@@ -246,7 +247,7 @@ def build(priv_int, utxos, dest_script, amount, fee_rate, change_script):
             if acc >= amount + fee:
                 break
         else:
-            raise SpendError(f"No hay tanto: el saldo confirmado es {RT.fmt_btc(total)} BTC y hace falta también la comisión")
+            raise SpendError(i18n.tr("wallets.srv.bs.no_hay_tanto", btc=RT.fmt_btc(total)))
         change = acc - amount - fee
         outs = [(amount, dest_script)]
         if change >= DUST:
@@ -259,7 +260,7 @@ def build(priv_int, utxos, dest_script, amount, fee_rate, change_script):
     raw = _serialize(2, tins, outs, 0, wits)
     fee_real = sum(t[2] for t in tins) - sum(v for v, _ in outs)
     if fee_real != fee or fee_real > max(100_000, send // 10):
-        raise SpendError("La comisión calculada no cuadra o es demasiado alta; no se envía nada")
+        raise SpendError(i18n.tr("wallets.srv.bs.comision"))
     return {"hex": raw.hex(), "txid": _txid(2, tins, outs, 0), "fee": fee_real, "amount": send,
             "vsize": _vsize(len(tins), outs), "inputs": len(tins), "change": sum(v for v, sp in outs[1:])}
 
@@ -267,11 +268,11 @@ def build(priv_int, utxos, dest_script, amount, fee_rate, change_script):
 def prepare(url, priv_hex, address, dest, amount, network="mainnet", speed="normal"):
     priv = int(priv_hex, 16)
     if not 0 < priv < N:
-        raise SpendError("Clave no válida")
+        raise SpendError(i18n.tr("wallets.srv.bs.clave"))
     pub = pubkey(priv)
     own = p2wpkh_script(pub)
     if own != script_for(address, network):
-        raise SpendError("La clave guardada no corresponde a la dirección; no se envía nada")
+        raise SpendError(i18n.tr("wallets.srv.bs.clave_otra"))
     with Electrum(url) as el:
         utxos = [u for u in el.call("blockchain.scripthash.listunspent", [scripthash(own)]) if int(u.get("height") or 0) > 0]
         rates = fee_rates(el)

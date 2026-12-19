@@ -661,8 +661,8 @@ test("Wallets: the Monero card and the Carteras row show every pending entry", (
   assert.match(html, /\+1\.6 XMR · 3\/10 conf\./);
   assert.match(html, /\+0\.5 XMR · pendiente en mempool/);
   assert.equal(vm.runInContext("xmrPending(null)", ctx), "");
-  assert.match(src, /\$\{amt\(x, x\.locked\)\} bloqueado\$\{x\.incoming > 1 \? ` \(\$\{x\.incoming\} entradas\)` : ""\}/);
-  assert.match(src, /x\.kind === "xmr" \? "en mempool" : "sin confirmar"/);
+  assert.ok(src.includes('E("all.bloqueado", { cantidad: amt(x, x.locked) })}${x.incoming > 1 ? ` (${E("all.entradas", { n: x.incoming })})` : ""}'));
+  assert.ok(src.includes('x.kind === "xmr" ? E("all.en_mempool") : E("sin_confirmar")'));
 });
 
 test("Wallets → Movimientos: XMR entries show N/10 conf., 0/10 · mempool or ✓", () => {
