@@ -3837,7 +3837,7 @@
       "sin_peticiones": "Ninguna petición en el periodo.",
       "paginas": "Páginas del registro",
       "n_peticiones": {
-        "one": "{num} peticiones",
+        "one": "{num} petición",
         "other": "{num} peticiones"
       },
       "filas": "Filas por página",
