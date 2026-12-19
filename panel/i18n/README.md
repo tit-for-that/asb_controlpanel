@@ -85,5 +85,6 @@ Solo para textos que van a la web (respuestas de la API). Nunca en lo que acaba 
    español sin traducir.
 
 Estado de la migración: traducidas Estado (`/`), Swaps XMR → BTC (`/swaps`, detalle incluido) y sus
-Estadísticas (`/swaps/estadisticas`), además del menú, la campana y la paginación comunes. El resto de páginas
+Estadísticas (`/swaps/estadisticas`), Configuración (`/config`: editar, config.toml y backup) y Configuración →
+Panel (`/panel`: todas sus pestañas), además del menú, la campana y la paginación comunes. El resto de páginas
 sigue en español (con el menú ya traducido).

@@ -36,9 +36,9 @@ else
   setup_hashes='fb73680699053025c43c38f10260b62456e7c0f6513c45458aadc9cd5f23c285  deploy/setup.html
 89bd069932909ebf9d10a4f64a3646cd23461db513e2207acfacc962e7ffb0ab  deploy/firstboot.py
 3f7aced0f2bf349cb1b1f894251b41424af844ccf50441f5e9b4b96b92457fd2  panel/service.py
-bd81052f8e62c0fb1e66fa75e2c3c90b566c4a2e339756a67458e90702c6e3c0  panel/config.html
+bb0c3152543488414e923635f545fac39cfd64ed814c7e3f96029eda9f03e191  panel/config.html
 f630e4175e727b46c3c2210ccae8c9e75fee8553bb1370d28ccb31dd9b9413fb  panel/conexiones.py
-451f18a8ebf1ae50ace37f221793ba4d33bce5e3965b65afa926b5c0eb047d5c  panel/panel.py
+49a5fe195d03c208f08d5b92e244177b879cab87e1ab785481f08b1994b962dc  panel/panel.py
 550832720ddb1a5110bc979715a6684df0ed87e2dac336bb8bef0ac8167b80b1  panel/precios.py
 9ce1c747d5dabf0cefefa593894b6100f92587958fc949a98ca779eff4abb70d  panel/mercado.html
 03958f83657c1e8f07875f43890f7abc1dbc84a7a21ca236c5e65bc35b50adc1  scripts/instalar-asb.sh
@@ -47,18 +47,18 @@ f9e7b644bd61b4294975a0a3000a820f41bc0231526dbe427879b4b7f33fb15c  panel/nav.js
 9c239cf24151018c8755a10e1bc41436c45d79bcc2da91cc290327c9b25153f5  panel/conexiones.html
 1aa43b184d029f1e72b840a16a34bb996675f9c807e62d7803b841e12ff19865  panel/logs.html
 56e905e669223df6b26de17a185c11c92395b6d112d29553d7cce97c071223ad  panel/index.html
-18d148b54bcaed9b720600a535240b8f7fb7a1389b256b41c15182f790351cb8  deploy/VERSION
-3b463048269c80f00ee34e3e9eecc72c64c964d17d1c1ca3fdea715d86056b56  deploy/update.py
+0ec1875359919f338f500a077a3f762f204bc322142ee61617ec734f8cf81e76  deploy/VERSION
+e693cb9a19046316c6e85d332f859d40cc91cb13025fc90d36ac5110e03c22b1  deploy/update.py
 1b184f475e3b9fef812bee899571cc9197bf693c30105d8000462abddc7c5b34  deploy/atomic-market-update.path
 5fbc06fde9ea85020508b76a1a384924bee7bb97401da6001f76448cd3254cf0  deploy/atomic-market-update.service
 002686c14d5acb7cd09381f09c17cc64f87ef49a1fcc7ae934e39335df049a56  panel/datos.py
-2f955788da12f0bc4e6b0cbf6589e29a99cfd7e4f238c190e0dce95109540b0d  panel/web_publica.py
+ada58466c9e0866e691d62632935a0c5f51b0ac32bd86a1087c0b53ace4bd300  panel/web_publica.py
 b1be3834ad1648b54db03402607620e87bcc7de05375a0f0d7070a813d7ce3a3  panel/red_info.py
 cc2751c7c08fb964290b673b9813f0010f2d2125dcdca824ca6921ca0ace6769  deploy/default.toml
 168ba5fec640dfb7bdabaef266b5509a7938436e727ae8191d9bed349f030d36  deploy/atomic_xmr-start
 917a5c208484ab1907721c0ecd1e32c616df05a249b531e143fc32a75220da5f  deploy/simplex-start
 cb0ae7c0b287a69fd95b6f7873b5f47f25112b8fbc7c54cf25761c5995035c20  deploy/asb-start
-049cb9424ce73841f4d7f7b996643004d7ba9f31fdfe4276a5dbda932b1a9bbe  panel/panel.html
+a651d1389c76f0812704609ce1997ea591146ad4294eeca4843cc2496efa9d84  panel/panel.html
 c216e08d86d6b9e17470f62147b68e0383dd87b818b768bf39f642eb9de23525  panel/compra_xmr.py
 a44f89ba60c76e852048b7735689c830cb848a0bbee582faa631681b9ddf7cb2  panel/compra.html
 200f66da68ed83d6fcb3f995e59b1dc5332eaad953819975e7ff3452e114aa58  bin/atomic_btc-5.1.0.xz
@@ -72,8 +72,8 @@ a3efef4cb69d3655975abd65adde5bbe8184eb80e41de386fd920c999eb3df28  panel/avisos.p
 edaf98c7c2fff2c889f8fe3f363a64e3de5fb5f19f6a57e9eca21bcd0326e042  panel/avisos_textos.py
 7d34df7d138f08b5c0bcad18ca6350e1a5b5e34c61299ae4aae1f8e0887ce773  panel/avisos_panel.py
 ce9ad9024f30aa086889477707fc87b766748440bd9a5d34893202f2d8d8c071  panel/avisos-panel.html
-ccce899ca1d29939a16edc5a6c4cc727677951351d9f937351795e9608cf8a6f  panel/backup.py
-b4f85f9d489c64e647e11ada67893000640c963c4b9d61bdf84befa7e6721cc5  panel/restoration.py
+0b6bcd941886a5e105de9ae3ad57669accaad7392e4d5dbeb3f6406c6f7e730e  panel/backup.py
+fcb70cb5a4f7fdaa9873fab812eb228d3a760bff256de330e762b6219f4f0dde  panel/restoration.py
 37b92ee5b17bee070fd2b8bddef0cb92a89f355570c9cfaf10d9f2fd6fdf105b  panel/retiradas.py
 a14188f93f363ceb950619e58aa3794f1d758a2af2767752ef0dc6b28a89be91  panel/status_cache.py
 6a2bf2612a06e1b780e28bf4282cd5af5a83c7088f05c98590efa92438b96036  panel/withdrawals.py
@@ -103,8 +103,16 @@ fded2dbc2c8442ab7a1402a52e992ed077dc1eabfb92407a4f5088cccc4f7cff  deploy/tor-sta
 80756f4565c05f73d09326ae0ddeae828a1382ec8741382a831632cc96792f7d  deploy/torrc
 d1ff66508fa1814c906788dc65e98246aeb84d7b84f5645cd7729c2e8b2f3f69  panel/i18n.js
 7d116822c2b5be6d9683484562d9969ce0d3cbe7fa9e05e16e4fa74453d50dc3  panel/i18n.py
-e56b7401be2f39795ee40f42d227016f62cd1e02247090993503f14f35bd2bfb  panel/i18n/es.json
-15807d7ab7508e061dd415f7d7ae9945d186f84954e388ed1d829672c6241e3d  panel/i18n/en.json'
+5cc79d083d2b163d00be6998d9df0375114e80aece0ab7515521aaf95699d494  panel/i18n/es.json
+a5b6b5a61202bac3858921fda034925abe29a43a798a49c98d19b89dd897e290  panel/i18n/en.json
+911760c4cf1cb5cadd8d7f55cc6387b0182eb8944e78256ef5276e3dcc9c6072  panel/btc_spend.py
+8b3886fd2fdada09d9d8271f17803a9e567ec7625e7702cc448b00ac31c9d707  panel/captcha.py
+65a809e50dbd0d551e4c758c8d0002dbb8d70427877d39d2ec9731e60078745e  panel/exploradores.py
+fd344db8189b7941e2c0fc569e2a793e78dfe280d97f182cde664d4dda1848c7  panel/gpu_remote.py
+66febd30fd039baca88077d6cb909c396f2fe788fef58d138ae689cd8c8ff8ec  panel/simplex_client.py
+ecb236e4e0faddb9362f25d0f7e0e9419b6c06ae5fd8e5ed8f19bd64a380ac8a  panel/tls_cert.py
+e7015a656918b85115370fedf80d09b16244d0e7131747b121c9c284dfd9613e  panel/vanity_core.py
+5f88662dc7eae4ded4ad1d446ea6303ca651639510e4f267eee0b62a6fb4d748  panel/vanity_worker.py'
   files="deploy/setup.html deploy/firstboot.py panel/service.py panel/config.html panel/conexiones.py panel/panel.py panel/precios.py panel/mercado.html scripts/instalar-asb.sh panel/updates.html panel/nav.js panel/conexiones.html panel/logs.html panel/index.html deploy/VERSION deploy/update.py deploy/atomic-market-update.path deploy/atomic-market-update.service panel/datos.py panel/web_publica.py panel/red_info.py deploy/default.toml deploy/atomic_xmr-start deploy/simplex-start deploy/asb-start panel/panel.html panel/compra_xmr.py panel/compra.html bin/atomic_btc-5.1.0.xz bin/atomic_btc-5.1.0.sha256 panel/style.css panel/nym.py scripts/nym-helper.py scripts/instalar-nym.sh deploy/start panel/avisos.py panel/avisos_textos.py panel/avisos_panel.py panel/avisos-panel.html panel/backup.py panel/restoration.py panel/retiradas.py panel/status_cache.py panel/withdrawals.py panel/avisos.html panel/identity.html panel/login.html panel/node.html panel/swaps.html panel/wallets.html panel/precios.html panel/exportar.py panel/wallet_export.py panel/rendezvous.py panel/ajustes.py panel/xmr_retiro.py panel/pasos.py panel/recogida.py panel/swap_detalle.py panel/timeline.js panel/charts.js panel/swap_stats.py panel/swaps-estadisticas.html panel/rotacion.py panel/autoprueba.py panel/tor_panel.py deploy/tor-start deploy/torrc panel/i18n.js panel/i18n.py panel/i18n/es.json panel/i18n/en.json panel/btc_spend.py panel/captcha.py panel/exploradores.py panel/gpu_remote.py panel/simplex_client.py panel/tls_cert.py panel/vanity_core.py panel/vanity_worker.py"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
