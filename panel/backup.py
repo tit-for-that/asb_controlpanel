@@ -38,6 +38,12 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
+try:
+    from i18n import tr   # textos para la web en el idioma del panel (panel/i18n)
+except ImportError:  # scripts/restaurar-backup.sh lo ejecuta suelto con python -I (sin panel/ en sys.path)
+    def tr(key, default="", **params):
+        return default.format(**params)
+
 VERSION = 1
 ROOT = "asb-backup"
 PANEL_FILES = ("rpc-password", "panel-password", "ajustes.json", "retiradas.json", "avisos.json", "avisos-state.json",
@@ -264,11 +270,11 @@ class _RestoreTarInfo(tarfile.TarInfo):
     def _proc_member(self, tar):
         # tarfile consumes extension records internally before yielding a member.
         if self.type == tarfile.GNUTYPE_SPARSE:
-            raise BackupError("El backup contiene un archivo disperso")
+            raise BackupError(tr("panelcfg.srv.bk_disperso", "El backup contiene un archivo disperso"))
         if self.type in (tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
                          tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK):
             if not 0 <= self.size <= MAX_TAR_HEADER_BYTES:
-                raise BackupError("Una cabecera del backup supera el límite")
+                raise BackupError(tr("panelcfg.srv.bk_cabecera", "Una cabecera del backup supera el límite"))
         return super()._proc_member(tar)
 
 
@@ -281,42 +287,42 @@ def _restore_members(tar):
         name = member.name
         path = Path(name)
         if len(name) > 4096 or path.parts[:1] != (ROOT,) or ".." in path.parts or path.as_posix() != name:
-            raise BackupError(f"El archivo tiene una ruta no permitida: {name}")
+            raise BackupError(tr("panelcfg.srv.bk_ruta", "El archivo tiene una ruta no permitida: {nombre}", nombre=name))
         if (not (member.isfile() or member.isdir()) or member.issparse()
                 or member.size < 0 or (member.isdir() and member.size != 0)):
-            raise BackupError(f"El archivo tiene un elemento no permitido: {name}")
+            raise BackupError(tr("panelcfg.srv.bk_elemento", "El archivo tiene un elemento no permitido: {nombre}", nombre=name))
         if name in members:
-            raise BackupError(f"El archivo tiene una entrada duplicada: {name}")
+            raise BackupError(tr("panelcfg.srv.bk_duplicada", "El archivo tiene una entrada duplicada: {nombre}", nombre=name))
         if len(members) >= MAX_RESTORE_MEMBERS:
-            raise BackupError("El backup contiene demasiadas entradas")
+            raise BackupError(tr("panelcfg.srv.bk_demasiadas", "El backup contiene demasiadas entradas"))
         total += member.size
         if total > MAX_RESTORE_BYTES:
-            raise BackupError("El tamaño descomprimido del backup supera el límite")
+            raise BackupError(tr("panelcfg.srv.bk_tamano", "El tamaño descomprimido del backup supera el límite"))
         if name == manifest_name:
             if not member.isfile() or member.size > MAX_MANIFEST_BYTES:
-                raise BackupError("El manifiesto del backup no es válido o es demasiado grande")
+                raise BackupError(tr("panelcfg.srv.bk_manifiesto_grande", "El manifiesto del backup no es válido o es demasiado grande"))
             with tar.extractfile(member) as f:
                 manifest = json.load(f)
         member.pax_headers = {}  # Los atributos necesarios ya están en el miembro.
         members[name] = member
 
     if not isinstance(manifest, dict) or manifest.get("version") != VERSION:
-        raise BackupError("Falta el manifiesto o la versión del backup es desconocida")
+        raise BackupError(tr("panelcfg.srv.bk_manifiesto_falta", "Falta el manifiesto o la versión del backup es desconocida"))
     declared = manifest.get("files")
     files = {name[len(ROOT) + 1:]: member for name, member in members.items()
              if member.isfile() and name != manifest_name}
     if not isinstance(declared, dict) or declared.keys() != files.keys():
-        raise BackupError("Los archivos del backup no coinciden con el manifiesto")
+        raise BackupError(tr("panelcfg.srv.bk_no_coinciden", "Los archivos del backup no coinciden con el manifiesto"))
     for arc, member in files.items():
         info = declared[arc]
         if (not isinstance(info, dict) or type(info.get("size")) is not int
                 or info["size"] != member.size or not isinstance(info.get("sha256"), str)
                 or not re.fullmatch(r"[a-f0-9]{64}", info["sha256"])):
-            raise BackupError(f"Metadatos no válidos en el manifiesto: {arc}")
+            raise BackupError(tr("panelcfg.srv.bk_metadatos", "Metadatos no válidos en el manifiesto: {archivo}", archivo=arc))
     for name in members:
         for parent in Path(name).parents:
             if parent.as_posix() in members and not members[parent.as_posix()].isdir():
-                raise BackupError(f"Un archivo del backup ocupa el lugar de una carpeta: {parent}")
+                raise BackupError(tr("panelcfg.srv.bk_carpeta", "Un archivo del backup ocupa el lugar de una carpeta: {ruta}", ruta=parent))
     return manifest, members
 
 
@@ -335,7 +341,7 @@ def extract(archive, dest):
         logs = {n for n, m in members.items() if n != f"{ROOT}/manifest.json" and is_log(n[len(ROOT) + 1:])}
         restore_bytes = sum(member.size for n, member in members.items() if n not in logs)
         if restore_bytes >= shutil.disk_usage(dest).free:
-            raise BackupError("No hay espacio suficiente para extraer el backup")
+            raise BackupError(tr("panelcfg.srv.bk_espacio", "No hay espacio suficiente para extraer el backup"))
         for name, member in members.items():
             if name in logs:
                 continue
@@ -352,7 +358,7 @@ def extract(archive, dest):
                     target.write(chunk)
                     digest.update(chunk)
             if arc != "manifest.json" and digest.hexdigest() != manifest["files"][arc]["sha256"]:
-                raise BackupError(f"El archivo está dañado o incompleto: {arc}")
+                raise BackupError(tr("panelcfg.srv.bk_danado", "El archivo está dañado o incompleto: {archivo}", archivo=arc))
             os.utime(path, (member.mtime, member.mtime))
     root = dest / ROOT
     for directory, _, _ in os.walk(root):
@@ -437,7 +443,7 @@ def apply(man, root, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, p
                 keep = _previous_path(previous_dir, dst)
                 keep.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 if keep.exists() or keep.is_symlink():
-                    raise BackupError(f"Ya existe la copia anterior: {keep}")
+                    raise BackupError(tr("panelcfg.srv.bk_copia_existe", "Ya existe la copia anterior: {ruta}", ruta=keep))
                 try:
                     os.replace(dst, keep)
                 except OSError as exc:
@@ -458,8 +464,9 @@ def apply(man, root, asb_home, auth_file, panel_dir, wallets_dir, simplex_dir, p
 
         def check_rollback():
             if errors:
-                raise RollbackError(f"No se pudo revertir la restauración. Copias en {previous_dir} "
-                                    f"y en los temporales junto a los archivos: {'; '.join(errors)}")
+                raise RollbackError(tr("panelcfg.srv.bk_revertir", "No se pudo revertir la restauración. Copias en {dir} "
+                                       "y en los temporales junto a los archivos: {errores}",
+                                       dir=previous_dir, errores="; ".join(errors)))
 
         rollback.callback(check_rollback)
 

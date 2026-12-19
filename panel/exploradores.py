@@ -13,6 +13,8 @@ import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from i18n import tr
+
 DEFAULTS = {
     "btc": {"root": "https://mempool.space", "tx": "tx", "address": "address"},
     "xmr": {"root": "https://xmrchain.net", "tx": "tx"},
@@ -35,19 +37,19 @@ _PATH = re.compile(r"^[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*$")
 def clean_root(v):
     v = str(v or "").strip().rstrip("/")
     if not v:
-        raise ValueError("Falta la URL raíz")
+        raise ValueError(tr("panelcfg.srv.ex_falta_raiz"))
     if len(v) > 200 or any(c.isspace() or c in "\"'<>\\`" for c in v):
-        raise ValueError("URL raíz no válida")
+        raise ValueError(tr("panelcfg.srv.ex_raiz_no_valida"))
     u = urlsplit(v)
     if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or u.query or u.fragment:
-        raise ValueError("La URL raíz tiene que ser http:// o https:// con un nombre o IP, sin usuario ni «?»")
+        raise ValueError(tr("panelcfg.srv.ex_raiz_esquema"))
     return v
 
 
 def clean_path(v):
     v = str(v or "").strip().strip("/")
     if not v or len(v) > 60 or not _PATH.match(v) or any(p in (".", "..") for p in v.split("/")):
-        raise ValueError("Ruta no válida: solo letras, números, «-», «_», «.» y «/», como «tx»")
+        raise ValueError(tr("panelcfg.srv.ex_ruta"))
     return v
 
 
@@ -85,7 +87,7 @@ class Explorers:
         """changes: {"btc": {"root", "tx", "address"}, "xmr": {...}}; {"btc": None} vuelve al predeterminado
         (y deja de guardarse, así sigue a la red del asb si cambia)."""
         if not isinstance(changes, dict):
-            raise ValueError("Cambios no válidos")
+            raise ValueError(tr("panelcfg.srv.cambios_no_validos"))
         with self._lock:
             got = self.get()
             stored = {c: v for c, v in self._raw().items() if c in DEFAULTS and isinstance(v, dict)}
@@ -96,7 +98,7 @@ class Explorers:
                     stored.pop(coin, None)
                     continue
                 if not isinstance(item, dict):
-                    raise ValueError("Cambios no válidos")
+                    raise ValueError(tr("panelcfg.srv.cambios_no_validos"))
                 new = {k: v for k, v in got[coin].items() if k != "custom"}
                 for k in DEFAULTS[coin]:
                     if k in item:

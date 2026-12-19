@@ -22,6 +22,12 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+try:
+    from i18n import tr   # textos para la web en el idioma del panel (panel/i18n)
+except ImportError:  # suelto, sin panel/i18n.py al lado
+    def tr(key, default="", **params):
+        return default.format(**params)
+
 HERE = Path(__file__).resolve().parent
 CONF = Path(os.environ.get("GPU_REMOTE_FILE", HERE / "gpu-remote.json"))
 
@@ -35,7 +41,7 @@ def parse_code(code):
     parts = u.path.strip("/").split("/")
     if u.scheme != "asbgpu" or not u.hostname or not u.port or len(parts) != 2 \
             or not re.fullmatch(r"[0-9a-f]{64}", parts[0]) or not re.fullmatch(r"[A-Za-z0-9_-]{20,}", parts[1]):
-        raise RemoteError("Código de enlace no válido. Tiene la forma asbgpu://IP:PUERTO/HUELLA/CLAVE")
+        raise RemoteError(tr("panelcfg.srv.gpu_codigo", "Código de enlace no válido. Tiene la forma asbgpu://IP:PUERTO/HUELLA/CLAVE"))
     return {"host": u.hostname, "port": u.port, "fp": parts[0], "token": parts[1]}
 
 
@@ -65,10 +71,11 @@ def request(conf, method, path, body=None, timeout=10):
         try:
             conn.connect()
         except (OSError, ssl.SSLError) as e:
-            raise RemoteError(f"No se pudo conectar con {conf['host']}:{conf['port']}: {e}") from None
+            raise RemoteError(tr("panelcfg.srv.gpu_conectar", "No se pudo conectar con {host}:{port}: {error}",
+                                    host=conf["host"], port=conf["port"], error=e)) from None
         der = conn.sock.getpeercert(binary_form=True) or b""
         if not hmac.compare_digest(hashlib.sha256(der).hexdigest(), conf["fp"]):
-            raise RemoteError("La huella del certificado del servidor GPU no coincide: no se envía nada")
+            raise RemoteError(tr("panelcfg.srv.gpu_huella", "La huella del certificado del servidor GPU no coincide: no se envía nada"))
         data = json.dumps(body).encode() if body is not None else None
         headers = {"Authorization": "Bearer " + conf["token"]}
         if data is not None:
@@ -78,13 +85,13 @@ def request(conf, method, path, body=None, timeout=10):
             r = conn.getresponse()
             raw = r.read(65536)
         except (OSError, http.client.HTTPException) as e:
-            raise RemoteError(f"El servidor GPU no respondió: {e}") from None
+            raise RemoteError(tr("panelcfg.srv.gpu_no_respondio", "El servidor GPU no respondió: {error}", error=e)) from None
         try:
             obj = json.loads(raw) if raw else {}
         except ValueError:
             obj = {}
         if r.status >= 400:
-            raise RemoteError(obj.get("error") or f"Error {r.status} del servidor GPU")
+            raise RemoteError(obj.get("error") or tr("panelcfg.srv.gpu_http", "Error {status} del servidor GPU", status=r.status))
         return obj
     finally:
         conn.close()
@@ -93,7 +100,7 @@ def request(conf, method, path, body=None, timeout=10):
 def info(conf=None, timeout=5):
     conf = conf or load()
     if not conf:
-        raise RemoteError("No hay ninguna GPU remota enlazada")
+        raise RemoteError(tr("panelcfg.srv.gpu_no_enlazada", "No hay ninguna GPU remota enlazada"))
     return request(conf, "GET", "/v1/info", timeout=timeout)
 
 

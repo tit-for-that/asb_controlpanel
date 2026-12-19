@@ -88,6 +88,41 @@ function rendezvous() {
   };
 }
 
+// Configuración → Panel (/api/ajustes y /api/gpu): pasa por las ramas con avisos (retiradas bloqueadas, certificado que
+// no vale para una IP, autoridad que no puede firmar para ella, equipo fuera de PANEL_ALLOW, panel sin HTTPS, minado con
+// CPU teniendo GPU…). /api/ajustes lleva además login y lang, que usan las demás páginas.
+function ajustes(lang) {
+  return {
+    login: true, lang, xmr_sync: true, withdraw_btc: true, withdraw_xmr: false, withdraw_locked: true,
+    has_panel_password: true, has_rpc_password: true, auth_file: "/home/asb/rpc-auth", sessions: 2,
+    rotation: { state: "idle" },
+    backup: { parts: { asb: 48 * 1048576, panel: 3 * 1048576, wallets: 420 * 1024, simplex: 12 * 1048576 }, total: 64 * 1048576, simplex: true },
+    tls: {
+      port: 8443, active: false, can_sign: true, days_left: 21,
+      cert: { ips: ["127.0.0.1", "192.168.1.40"], dns: ["localhost", "asb.lan"], not_after: NOW + 21 * 86400 },
+      ca: { nets: ["127.0.0.0/8", "192.168.0.0/16"], dns: ["localhost", "asb.lan"], fingerprint: "AB:CD:EF:01:23:45:67:89" },
+      machine_ips: ["192.168.1.40", "10.8.0.2"], uncovered: ["10.8.0.2"], outside_allow: ["10.8.0.2"],
+    },
+    web: {
+      settings: { enabled: true, name: "Night owl maker", about: "Fast swaps, Tor only.", show_price: true, show_limits: true,
+                  show_version: false, show_swaps: true, contact: true },
+      uptime: { total_s: 41 * 86400 + 5 * 3600, since: NOW - 60 * 86400, pct_30d: 97.4 },
+      messages: [{ t: NOW - 7200, message: "Hello, are you online tonight?", contact: "simplex:/contact#abc" }],
+      port: 8099, forward_env: "ASB_ONION_HTTP_FORWARD=127.0.0.1:8099", forward: "off", managed: false, onion: ONION,
+    },
+    explorers: {
+      btc: { root: "https://mempool.space", tx: "tx", address: "address", custom: false },
+      xmr: { root: "http://192.168.1.20:8081", tx: "tx", custom: true },
+    },
+  };
+}
+
+function gpu() {
+  return { linked: true, local: false, engine_env: "auto", host: "192.168.1.50", port: 9555, fingerprint: "ab12cd34ef56ab78",
+           ok: true, gpu: "NVIDIA GeForce RTX 3060", ready: true, jobs: 1, version: "1.2.0", worker_error: null,
+           job: { kind: "onion", text: "atomic", engine: "cpu", gpu: null, started: NOW - 600, gpu_error: "connection timed out" } };
+}
+
 // Swaps y estadísticas: los genera Python (pasos, swap_stats) en el idioma de la prueba; ver i18n_api_py.py.
 const PY = {};
 function setPython(lang, data) { PY[lang] = data; }
@@ -102,7 +137,8 @@ function api(pathname, qs, method, lang) {
     case "/api/node": return node();
     case "/api/rendezvous": return rendezvous();
     case "/api/onion-autoprueba": return status().rpc.methods.onion_service_status.result.selftest;
-    case "/api/ajustes": return { login: true, lang };
+    case "/api/ajustes": return ajustes(lang);
+    case "/api/gpu": return gpu();
     case "/api/updates": return { update_available: false };
     case "/api/swaps/activos": return { maker: 1, compra: 0, total: 1 };
     case "/api/avisos/feed": return { now: NOW, last_id: 3, unread: 1, items: [], sound: { on: false } };

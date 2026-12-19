@@ -1,6 +1,7 @@
 """Mantiene los servicios parados mientras se aplica o se revierte un backup."""
 import backup
 import service
+from i18n import tr
 
 
 class RestoreError(Exception):
@@ -19,8 +20,7 @@ def restore(staged, *, services, previous_dir, sources, before_apply, required=(
                 service.set_running(name, False)
                 stopped.append(name)
             elif name in required:
-                raise RestoreError(f"El servicio «{name}» no está en systemd/launchd: no se puede parar el atomic_xmr "
-                                   "de forma segura, así que no se restaura")
+                raise RestoreError(tr("panelcfg.srv.rs_servicio", nombre=name))
         before_apply()
         backup.apply(staged["man"], staged["root"], sources["asb_home"], sources["auth_file"],
                      sources["panel_dir"], sources["wallets_dir"], sources["simplex_dir"],
@@ -38,9 +38,9 @@ def restore(staged, *, services, previous_dir, sources, before_apply, required=(
             service.set_running(name, True)
         except Exception as exc:
             restart_errors.append(f"{name}: {exc}")
-    warning = "Servicios que no arrancaron: " + ", ".join(restart_errors) if restart_errors else ""
+    warning = tr("panelcfg.srv.rs_no_arrancaron", lista=", ".join(restart_errors)) if restart_errors else ""
     if error is not None:
-        message = f"No se completó la restauración: {error}"
+        message = tr("panelcfg.srv.rs_incompleta", error=error)
         if warning:
             message += ". " + warning
         raise RestoreError(message) from error
