@@ -4,14 +4,17 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { loadI18n } = require("./i18n_env.cjs");
 
 const html = fs.readFileSync(path.join(__dirname, "../panel/identity.html"), "utf8");
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
-function boot(hash, stored) {
+function boot(hash, stored, lang = "es") {
   const ls = new Map(stored ? [["id_tab", stored]] : []);
   const location = { hash };
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({});
+  loadI18n(ctx, lang);   // T() e I18N, antes de que exista window
+  Object.assign(ctx, {
     location, localStorage: { getItem: k => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, String(v)) },
     history: { replaceState: (_s, _t, h) => { location.hash = h; } },
     document: { querySelector: () => null, querySelectorAll: () => [], addEventListener() {} },
@@ -176,4 +179,28 @@ test("Rotación: saving sends the checked Peer IDs in list order, through the pa
   assert.match(html, /post\(\{ action: "rotation_save", enabled: ROT\.enabled, minutes: ROT\.minutes, pool \}\)/);
   assert.match(html, /items\.map\(i => i\.peer\)\.filter\(p => ROT\.pool\.has\(p\)\)/);
   for (const h of ["#rotacion", "#rotación", "#rotar"]) assert.equal(boot(h).run("TAB"), "rotacion", h);
+});
+
+// ------------------------------------------------------------ en inglés
+test("English: Generar with the group table and estimates, and the other tabs, show no Spanish", () => {
+  const { spanishIn } = require("./i18n_detect.cjs");
+  const { run } = boot("#generar", null, "en");
+  run(`D = ${JSON.stringify({ procs: 8, gpu: null, peer_id: P2, onion: null, peer_blockers: [], results: [], backups: [], groups: [],
+    wallets: { dir: "/w", xmr: [], btc: [], monero_cli: true }, rotation: { ...ROTD, enabled: true, items: [] } })}`);
+  run(`G = { word: "monero", rows: { peer: { on: true, text: "monero", pos: "start", icase: true, seconds: 5000 },
+    onion: { on: true, text: "monero", pos: "middle", seconds: 120 }, btc: { on: false, text: "m0ner0", pos: "start", err: "x" },
+    xmr: { on: true, text: "Monero", pos: "middle", icase: false, seconds: 2e5 } } };
+    EST = { peer: { tries: 1e12, rate: 1e5 }, onion: null, btc: { error: "bad" }, xmr: { tries: 50, rate: 1e5 } };
+    moneroCliAction = () => ""; globalThis.APP = { innerHTML: "" }; globalThis.EL = {};
+    document.querySelector = (s) => s === "#app" ? APP : s === "#meta" ? { textContent: "" } : (EL[s] = EL[s] || { innerHTML: "" });`);
+  run("render()");
+  const text = (h) => h.replace(/<span class="tip"[^>]*>/g, " ").replace(/<[^>]+>/g, " ").replace(/&\w+;/g, " ");
+  const all = text(run("APP.innerHTML")) + " " + Object.values(run("EL")).map(e => text(e.innerHTML || "")).join(" ");
+  assert.match(all, /Group · all four at once/);
+  assert.match(all, /Total average time/);
+  assert.match(all, /Estimated average time/);
+  assert.equal(spanishIn(all.replace(/monero|m0ner0|Monero/g, " ")), null);
+  assert.match(run("rotStatus(D.rotation)"), /Rotation off|Checked every minute/);
+  assert.equal(run(`rotMinutesError("5", D.rotation)`), "Between 10 and 1440 minutes");
+  assert.equal(run("fmtDur(3 * 86400)"), "3.0 days");
 });

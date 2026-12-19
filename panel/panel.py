@@ -2738,7 +2738,7 @@ def set_redeem_address(address):
     else:
         r = rpc_call("clear_external_bitcoin_redeem_address", pw)
     if "error" in r:
-        raise EditError("El atomic_xmr rechazó el cambio: " + r["error"])
+        raise EditError(I18N.tr("identidad.srv.rechazo", error=r["error"]))
     now = rpc_call("get_external_bitcoin_redeem_address", pw)
     cur = (now.get("result") or {}).get("address")
     backups = HERE / "backups"
@@ -3957,7 +3957,7 @@ def gpu_name():
         try:
             i = GR.info(timeout=3)
             if i.get("ready"):
-                name = f"{i.get('gpu') or 'GPU'} (remota)"
+                name = I18N.tr("identidad.srv.gpu_remota", gpu=i.get("gpu") or "GPU")
         except GR.RemoteError:
             name = None
     _gpu_cache.update(t=time.time(), name=name)
@@ -4009,49 +4009,46 @@ def xmr_first_chars():
 
 def check_pattern(kind, text, pos, icase):
     if not text or len(text) > 12:
-        raise EditError("Escribe entre 1 y 12 caracteres")
+        raise EditError(I18N.tr("identidad.srv.pat.largo"))
     if pos not in ("start", "middle", "end"):
-        raise EditError("Posición no válida")
+        raise EditError(I18N.tr("identidad.srv.pat.posicion"))
     if kind == "peer":
         bad = [ch for ch in text if ch not in VC.B58]
         if bad:
-            raise EditError(f"Carácter no permitido en un Peer ID: {''.join(sorted(set(bad)))} "
-                            "(base58: sin 0, O, I ni l)")
+            raise EditError(I18N.tr("identidad.srv.pat.peer_char", chars="".join(sorted(set(bad)))))
         if pos == "start":
             first = peer_first_chars()
             ok = [ch for ch in first if (ch.lower() == text[0].lower() if icase else ch == text[0])]
             if not ok:
-                raise EditError("Ningún Peer ID puede empezar por «%s» tras 12D3KooW. Posibles: %s"
-                                % (text[0], " ".join(sorted(first))))
+                raise EditError(I18N.tr("identidad.srv.pat.peer_first", c=text[0], lista=" ".join(sorted(first))))
     elif kind == "onion":
         t = text.lower()
         bad = [ch for ch in t if ch not in VC.B32]
         if bad:
-            raise EditError(f"Carácter no permitido en una .onion: {''.join(sorted(set(bad)))} (solo a-z y 2-7)")
+            raise EditError(I18N.tr("identidad.srv.pat.onion_char", chars="".join(sorted(set(bad)))))
     elif kind == "btc":
         t = text.lower()
         bad = [ch for ch in t if ch not in VC._BECH]
         if bad:
-            raise EditError(f"Carácter no permitido en una dirección bc1q: {''.join(sorted(set(bad)))} "
-                            "(bech32: a-z y 0-9 sin 1, b, i ni o)")
+            raise EditError(I18N.tr("identidad.srv.pat.btc_char", chars="".join(sorted(set(bad)))))
     elif kind == "xmr":
         bad = [ch for ch in text if ch not in VC.B58]
         if bad:
-            raise EditError(f"Carácter no permitido en una dirección Monero: {''.join(sorted(set(bad)))} (base58: sin 0, O, I ni l)")
+            raise EditError(I18N.tr("identidad.srv.pat.xmr_char", chars="".join(sorted(set(bad)))))
         if pos not in ("start", "middle"):
-            raise EditError("En Monero solo se puede elegir el principio de la dirección (el resto depende de la clave de vista y la suma de control)")
+            raise EditError(I18N.tr("identidad.srv.pat.xmr_pos"))
         if pos == "middle":  # dentro del primer bloque: 4 + un carácter libre + texto (como mucho 8)
             if len(text) > 8:
-                raise EditError("En Monero «en medio», como mucho 8 caracteres")
+                raise EditError(I18N.tr("identidad.srv.pat.xmr_middle"))
             return
         if len(text) > 9:
-            raise EditError("En Monero, como mucho 9 caracteres tras el «4»")
+            raise EditError(I18N.tr("identidad.srv.pat.xmr_largo"))
         first = xmr_first_chars()
         ok = [ch for ch in first if (ch.lower() == text[0].lower() if icase else ch == text[0])]
         if not ok:
-            raise EditError("Ninguna dirección Monero puede llevar «%s» justo tras el 4. Posibles: %s" % (text[0], " ".join(sorted(first))))
+            raise EditError(I18N.tr("identidad.srv.pat.xmr_first", c=text[0], lista=" ".join(sorted(first))))
     else:
-        raise EditError("Tipo no válido")
+        raise EditError(I18N.tr("identidad.srv.pat.tipo"))
 
 
 def estimate(kind, text, pos, icase):
@@ -4131,14 +4128,15 @@ def start_job(kind, text, pos, icase):
     check_pattern(kind, text, pos, icase)
     j = job_state()
     if j and j.get("status") == "running":
-        raise EditError("Ya hay un minado en marcha. Cancélalo primero.")
+        raise EditError(I18N.tr("identidad.srv.ya_minando"))
     VANITY_DIR.mkdir(mode=0o700, exist_ok=True)
     job_id = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
     if kind == "onion":
         text = text.lower()
     proc = subprocess.Popen([sys.executable, "-I", str(HERE / "vanity_worker.py"), kind, text, pos, "1" if icase else "0",
                              str(VANITY_PROCS), str(VANITY_DIR), job_id],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                            env=dict(os.environ, PANEL_LANG=I18N.current()))
     _vanity_proc["p"] = proc
     (VANITY_DIR / "job.json").write_text(json.dumps({"id": job_id, "kind": kind, "text": text, "pos": pos,
                                                      "icase": icase, "started": int(time.time()), "tries": 0,
@@ -4201,20 +4199,20 @@ def peer_preconditions():
     """El Peer ID sale de la seed, igual que la wallet BTC: solo se cambia si esa wallet está vacía."""
     problems = []
     if not PASSWORD_FILE.exists():
-        return ["Falta la contraseña RPC en el panel"]
+        return [I18N.tr("identidad.srv.pre.sin_pw")]
     pw = PASSWORD_FILE.read_text().strip()
     bal = rpc_call("bitcoin_balance", pw)
     b = (bal.get("result") or {}).get("balance") if "result" in bal else None
     if b is None:
-        problems.append("No se pudo leer el saldo BTC")
+        problems.append(I18N.tr("identidad.srv.pre.saldo_err"))
     elif b > 0:
-        problems.append(f"La wallet BTC interna tiene saldo ({b} sats). Sácalo antes de cambiar el Peer ID.")
+        problems.append(I18N.tr("identidad.srv.pre.saldo", sats=b))
     db = btc_from_db()
     if db.get("txs"):
-        problems.append("La wallet BTC interna tiene transacciones")
+        problems.append(I18N.tr("identidad.srv.pre.txs"))
     try:
         if active_swaps():
-            problems.append("Hay swaps en curso")
+            problems.append(I18N.tr("identidad.srv.pre.swaps"))
     except EditError as e:
         problems.append(str(e))
     return problems
@@ -4257,18 +4255,18 @@ def apply_identity(rid, stopped=False, cur=None):
     """stopped=True: lo llama apply_group con el ASB ya parado y las comprobaciones hechas; no reinicia."""
     r = next((x for x in vanity_results() if x["id"] == rid), None)
     if not r:
-        raise EditError("Resultado no encontrado")
+        raise EditError(I18N.tr("identidad.srv.resultado_no"))
     if r["kind"] not in ("peer", "onion"):
-        raise EditError("Las direcciones BTC/XMR se usan desde «Carteras»")
+        raise EditError(I18N.tr("identidad.srv.btc_xmr_carteras"))
     secret = bytes.fromhex((VANITY_DIR / "keys" / f"{rid}.secret").read_text().strip())
     P = id_paths()
     cur = cur if cur is not None else current_identity()
     if r["kind"] == "peer":
         if VC.peer_id_from_seed(secret) != r["value"]:
-            raise EditError("La clave guardada no corresponde al Peer ID (archivo dañado)")
+            raise EditError(I18N.tr("identidad.srv.peer_danado"))
         blockers = [] if stopped else peer_preconditions()
         if blockers:
-            raise EditError("No se cambia: " + " · ".join(blockers))
+            raise EditError(I18N.tr("identidad.srv.no_cambia", lista=" · ".join(blockers)))
         bk = _backup_dir("peer", {"anterior": cur.get("peer_id"), "nuevo": r["value"]})
         shutil.copy2(P["seed"], bk / "seed.pem")
         os.chmod(bk / "seed.pem", 0o600)
@@ -4278,7 +4276,7 @@ def apply_identity(rid, stopped=False, cur=None):
             f.write(VC.seed_to_pem(secret).encode())
         if VC.peer_id_from_seed(VC.seed_from_pem(tmp.read_text())) != r["value"]:
             tmp.unlink()
-            raise EditError("Verificación fallida al escribir la seed; no se ha cambiado nada")
+            raise EditError(I18N.tr("identidad.srv.seed_verif"))
         os.replace(tmp, P["seed"])
         if P["btc_wallet"].exists():  # la wallet BTC vacía de la seed anterior: el ASB creará la nueva
             shutil.move(str(P["btc_wallet"]), str(bk / "wallet-post-bdk-1.0"))
@@ -4286,18 +4284,18 @@ def apply_identity(rid, stopped=False, cur=None):
         # 32 bytes = clave ed25519 normal (minado en CPU) · 64 bytes = clave ya expandida (minado en GPU)
         if len(secret) == 64:
             if secret[0] & 7 or secret[31] & 0xC0 != 0x40:
-                raise EditError("La clave expandida guardada no tiene el formato de Tor (archivo dañado)")
+                raise EditError(I18N.tr("identidad.srv.onion_formato"))
             if VC.onion_from_pub(VC.expanded_pub(secret)) != r["value"]:
-                raise EditError("La clave guardada no corresponde a la .onion (archivo dañado)")
+                raise EditError(I18N.tr("identidad.srv.onion_danado"))
         elif VC.onion_from_seed(secret) != r["value"]:
-            raise EditError("La clave guardada no corresponde a la .onion (archivo dañado)")
+            raise EditError(I18N.tr("identidad.srv.onion_danado"))
         if not stopped and active_swaps():
-            raise EditError("Hay swaps en curso. No se cambia.")
+            raise EditError(I18N.tr("identidad.srv.swaps_no_cambia"))
         bk = _backup_dir("onion", {"anterior": cur.get("onion"), "nuevo": r["value"]})
         exp = secret if len(secret) == 64 else VC.expand(secret)
         pub = VC.expanded_pub(exp)
         if VC.onion_from_pub(pub) != r["value"]:
-            raise EditError("Verificación de la clave expandida fallida; no se ha cambiado nada")
+            raise EditError(I18N.tr("identidad.srv.onion_verif"))
         if P["keystore"].exists():
             shutil.move(str(P["keystore"]), str(bk / "keystore-asb"))
         if P["hss_state"].exists():
@@ -4310,28 +4308,28 @@ def apply_identity(rid, stopped=False, cur=None):
             fh.write(key)
         kt, pub2, _sec, _c, _n = VC.parse_openssh(f.read_text())
         if VC.onion_from_pub(pub2) != r["value"]:
-            raise EditError("Verificación del archivo de clave fallida")
+            raise EditError(I18N.tr("identidad.srv.onion_archivo"))
     with open(HERE / "backups" / "cambios.log", "a") as fh:
         fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "identidad": r["kind"], "nuevo": r["value"], "copia": bk.name}) + "\n")
     if stopped:
         return {"ok": True, "backup": bk.name}
     res = restart_asb()
-    return {"ok": True, "message": f"Aplicado. Copia de lo anterior en backups/{bk.name}. " + res["message"]}
+    return {"ok": True, "message": I18N.tr("identidad.srv.aplicado", copia=bk.name, reinicio=res["message"])}
 
 
 def restore_identity(name):
     bk = HERE / "backups" / name
     if not re.match(r"^identidad-[\w-]+$", name) or not bk.is_dir():
-        raise EditError("Copia no encontrada")
+        raise EditError(I18N.tr("identidad.srv.copia_no"))
     info = json.loads((bk / "info.json").read_text())
     P = id_paths()
     if active_swaps():
-        raise EditError("Hay swaps en curso. No se restaura.")
+        raise EditError(I18N.tr("identidad.srv.swaps_no_restaura"))
     now = _backup_dir(info["kind"], {"anterior": "(antes de restaurar " + name + ")", "nuevo": info.get("anterior")})
     if info["kind"] == "peer":
         blockers = peer_preconditions()
         if blockers:
-            raise EditError("No se restaura: " + " · ".join(blockers))
+            raise EditError(I18N.tr("identidad.srv.no_restaura", lista=" · ".join(blockers)))
         shutil.copy2(P["seed"], now / "seed.pem")
         if P["btc_wallet"].exists():
             shutil.move(str(P["btc_wallet"]), str(now / "wallet-post-bdk-1.0"))
@@ -4345,7 +4343,7 @@ def restore_identity(name):
             if (bk / src).exists():
                 shutil.copytree(bk / src, P[dst])
     res = restart_asb()
-    return {"ok": True, "message": "Restaurado. " + res["message"]}
+    return {"ok": True, "message": I18N.tr("identidad.srv.restaurado", reinicio=res["message"])}
 
 
 # ----------------------------------------------------- rotación del Peer ID ---
@@ -4366,7 +4364,7 @@ class identity_change:
     """with identity_change(): … — espera a que termine otro cambio de identidad (hasta 2 min) o da error."""
     def __enter__(self):
         if not _identity_busy.acquire(timeout=120):
-            raise EditError("Hay otro cambio de identidad en marcha (¿la rotación automática?). Prueba en un momento.")
+            raise EditError(I18N.tr("identidad.srv.otro_cambio"))
 
     def __exit__(self, *_exc):
         _identity_busy.release()
@@ -4404,7 +4402,7 @@ def rotation_swaps():
     try:
         ids |= {str(s.get("swap_id")) for s in active_swaps()}
     except EditError as e:
-        out["error"] = str(e).replace("No se pudo comprobar si hay swaps en curso: ", "")
+        out["error"] = str(e).replace(I18N.tr("estado.srv.swaps_check", error=""), "")
     try:
         db_swaps, _x = RC.asb_db_swaps(swap_db())
         ids |= {str(s["swap_id"]) for s in db_swaps if not s.get("completed")}
@@ -4421,7 +4419,7 @@ def rotation_swaps():
         ends = [t for t in (PASOS.epoch(at) for sid, at in last.items() if sid not in ids) if t]
         out["last_end"] = int(max(ends)) if ends else None
     except Exception as e:  # noqa: BLE001
-        out["error"] = out["error"] or f"no se pudo leer la base de datos del atomic_xmr ({scrub(str(e))[:120]})"
+        out["error"] = out["error"] or I18N.tr("identidad.srv.rot.db", error=scrub(str(e))[:120])
     out["unfinished"] = len(ids)
     return out
 
@@ -4447,9 +4445,10 @@ def rotation_tick(now=None):
     swaps = rotation_swaps() if not held else {}
     st = RO.decide(cfg, now, order, current, since, swaps, held=held, busy=busy)
     if st["rotate"]:
-        blockers = [b for b in peer_preconditions() if b != "Hay swaps en curso"]
+        swaps_busy = I18N.tr("identidad.srv.pre.swaps")
+        blockers = [b for b in peer_preconditions() if b != swaps_busy]
         if blockers:
-            st = dict(st, rotate=False, to=None, reasons=[{"code": "blocked", "text": "cambio bloqueado: " + " · ".join(blockers)}])
+            st = dict(st, rotate=False, to=None, reasons=[{"code": "blocked", "text": I18N.tr("identidad.srv.rot.bloqueado", lista=" · ".join(blockers))}])
         else:
             st = dict(st, done=rotate_peer(current, st["to"], cfg, now))
     _peerrot.update(status=st, checked=now)
@@ -4463,7 +4462,7 @@ def rotate_peer(old, new, cfg, now):
         return False
     try:
         if not rid:
-            raise EditError("el Peer ID elegido ya no está guardado")
+            raise EditError(I18N.tr("identidad.srv.rot.no_guardado"))
         apply_identity(rid)
     except Exception as e:  # noqa: BLE001
         ROTATION.update(fail={"t": now, "error": scrub(str(e))[:300]})
@@ -4496,7 +4495,8 @@ def rotation_loop():
 def rotation_data(current=None):
     """Lo de la pestaña Rotación: ajustes, lista de Peer ID y el último estado del bucle."""
     cfg = ROTATION.load()
-    items = [{"peer": v, "tag": r.get("text") or "", "label": r.get("label") or "", "found": r.get("found"),
+    lbl = lambda x: I18N.tr("identidad.srv.rot.anterior") if x == "anterior" else x  # noqa: E731  (import_current_peer)
+    items = [{"peer": v, "tag": r.get("text") or "", "label": lbl(r.get("label") or ""), "found": r.get("found"),
               "current": v == current, "checked": v in cfg["pool"], "key": True} for v, r in peer_order()]
     if current and not any(i["current"] for i in items):
         items.insert(0, {"peer": current, "tag": "", "label": "", "found": None, "current": True,
@@ -4512,7 +4512,7 @@ def import_current_peer(expected):
     secret = VC.seed_from_pem(id_paths()["seed"].read_text())
     value = VC.peer_id_from_seed(secret)
     if value != expected:
-        raise EditError("La seed del atomic_xmr no corresponde al Peer ID actual: no se puede guardar para la rotación")
+        raise EditError(I18N.tr("identidad.srv.rot.seed_no"))
     rid = time.strftime("%Y%m%d-%H%M%S") + "-actual-" + secrets.token_hex(2)
     (VANITY_DIR / "keys").mkdir(mode=0o700, parents=True, exist_ok=True)
     fd = os.open(VANITY_DIR / "keys" / f"{rid}.secret", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -4542,8 +4542,8 @@ def rotation_save(data):
         fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "rotacion_ajustes": {
             "activa": cfg["enabled"], "minutos": cfg["minutes"], "peer_ids": len(cfg["pool"])}}) + "\n")
     _peerrot_wake.set()
-    msg = (f"Rotación activada: cada {cfg['minutes']} min sin swaps, entre {len(cfg['pool'])} Peer ID." if cfg["enabled"]
-           else "Rotación desactivada.") + (" El Peer ID actual se ha guardado con los demás para poder volver a él." if imported else "")
+    msg = (I18N.tr("identidad.srv.rot.activada", min=cfg["minutes"], n=len(cfg["pool"])) if cfg["enabled"]
+           else I18N.tr("identidad.srv.rot.desactivada")) + (I18N.tr("identidad.srv.rot.importado") if imported else "")
     return {"ok": True, "message": msg}
 
 
@@ -4554,7 +4554,37 @@ WALLETS_DIR = Path(os.environ.get("WALLETS_DIR", str(Path.home() / "wallets")))
 
 # Donde lo instala el actualizador (root) en el paquete LXC y la imagen Docker (deploy/update.py, MONERO_DIR).
 MONERO_PACKAGE_DIR = Path("/opt/atomic-market-monero-cli")
-MONERO_SCRIPT_HINT = "Instálalo con scripts/instalar-monero-cli.sh"
+def monero_script_hint():
+    return I18N.tr("identidad.srv.mcli.script")
+
+
+# Los mensajes de la instalación (deploy/update.py → monero-cli.json) se escriben en español: en la web salen en el
+# idioma del panel. Lo que no esté aquí (p. ej. el error de una descarga) sale tal cual.
+_MCLI_MSGS = [
+    (re.compile(r"^Arquitectura no soportada por el paquete de Monero: (?P<arch>.+)$"), "arch"),
+    (re.compile(r"^Comprobando la firma de la versión actual de Monero…$"), "firma"),
+    (re.compile(r"^monero-wallet-cli (?P<ver>\S+) ya está instalado\.$"), "ya"),
+    (re.compile(r"^Descargando (?P<name>\S+) \(unos 85 MB\)…$"), "descargando"),
+    (re.compile(r"^Descargando (?P<name>\S+): (?P<size>[\d.,/]+ MB)(?: \((?P<pct>\d+) %\))? · (?P<speed>.+)$"), "progreso"),
+    (re.compile(r"^Instalando monero-wallet-cli (?P<ver>\S+)…$"), "instalando"),
+    (re.compile(r"^hashes\.txt no trae el paquete (?P<name>\S+)\.$"), "hashes"),
+    (re.compile(r"^El SHA-256 de (?P<name>\S+) no coincide con hashes\.txt\. No se instala nada\.$"), "sha"),
+    (re.compile(r"^El paquete no contiene monero-wallet-cli\.$"), "sin_cli"),
+    (re.compile(r"^La descarga de (?P<name>\S+) superó el límite de (?P<min>\d+) min \((?P<size>[\d.,/]+) MB\): la conexión es "
+                r"demasiado lenta\. Vuelve a intentarlo más tarde\.$"), "lenta"),
+    (re.compile(r"^monero-wallet-cli (?P<ver>\S+) instalado\.$"), "instalado"),
+]
+
+
+def mcli_message(msg):
+    for rx, key in _MCLI_MSGS:
+        m = rx.match(msg)
+        if m:
+            p = {k: v for k, v in m.groupdict().items() if v is not None}
+            if key == "progreso":
+                key = "progreso_pct" if "pct" in p else "progreso"
+            return I18N.tr("identidad.srv.mcli.upd." + key, **p)
+    return msg
 
 
 def find_monero_cli():
@@ -4607,25 +4637,27 @@ def monero_cli_setup():
         if not isinstance(job, dict):
             job = {}
         elif job.get("phase") == "running" and time.time() - report.stat().st_mtime > 1200:
-            job = dict(job, phase="error", message="La instalación se interrumpió. Vuelve a intentarlo.")
+            job = dict(job, phase="error", message=I18N.tr("identidad.srv.mcli.interrumpida"))
     except (OSError, ValueError):
         pass
     if auto and not found and time.time() - _mcli["asked"] < 90 and job.get("t", 0) < int(_mcli["asked"]) \
             and job.get("phase") != "running":
-        job = {"phase": "queued", "message": "Instalación solicitada…"}
+        job = {"phase": "queued", "message": I18N.tr("identidad.srv.mcli.en_cola")}
     job = {k: job[k] for k in ("phase", "message", "version", "t") if k in job}
+    if isinstance(job.get("message"), str):
+        job["message"] = mcli_message(job["message"])
     if found and not _mcli.get("seen"):  # recién instalado: crear ya los archivos de las carteras minadas
         _xmr_fill_wake.set()
     _mcli["seen"] = found
     return {"found": found, "auto": auto, "docker": Path("/.dockerenv").exists(), "job": job,
-            "hint": MONERO_SCRIPT_HINT}
+            "hint": monero_script_hint()}
 
 
 def monero_cli_missing_hint():
     """Qué hacer si falta monero-wallet-cli, según el tipo de instalación."""
     if monero_cli_setup()["auto"]:
-        return "Instálalo con el botón «Instalar monero-wallet-cli» de Identidad o Wallets"
-    return MONERO_SCRIPT_HINT
+        return I18N.tr("identidad.srv.mcli.boton")
+    return monero_script_hint()
 
 
 def request_monero_cli():
@@ -4633,19 +4665,19 @@ def request_monero_cli():
     sesión del panel: solo instala el paquete oficial con su firma comprobada."""
     s = monero_cli_setup()
     if s["found"]:
-        return {"ok": True, "message": "monero-wallet-cli ya está instalado.", "setup": s}
+        return {"ok": True, "message": I18N.tr("identidad.srv.mcli.ya"), "setup": s}
     if not s["auto"]:
-        raise EditError("Aquí no lo puede instalar el panel. " + MONERO_SCRIPT_HINT + ".")
+        raise EditError(I18N.tr("identidad.srv.mcli.no_aqui", hint=monero_script_hint()))
     if s["job"].get("phase") in ("queued", "running"):
-        return {"ok": True, "message": "La instalación ya está en marcha.", "setup": s}
+        return {"ok": True, "message": I18N.tr("identidad.srv.mcli.en_marcha"), "setup": s}
     if NYM.update_busy(time.time(), UPDATE_STATE):
-        raise EditError("Hay una actualización en curso: vuelve a intentarlo cuando termine.")
+        raise EditError(I18N.tr("identidad.srv.mcli.update"))
     try:
         (UPDATE_STATE / "request").write_text("monero-cli\n")
     except OSError as e:
-        raise EditError(f"No se pudo pedir la instalación: {e}") from None
+        raise EditError(I18N.tr("identidad.srv.mcli.no_pedir", error=e)) from None
     _mcli["asked"] = time.time()
-    return {"ok": True, "message": "Instalación solicitada.", "setup": monero_cli_setup()}
+    return {"ok": True, "message": I18N.tr("identidad.srv.mcli.solicitada"), "setup": monero_cli_setup()}
 
 
 def monero_cli_loop(waits=(45, 120, 600, 1800), sleep=None):
@@ -4673,7 +4705,7 @@ DEFAULT_RATE = {"peer": 27000, "onion": 27000, "btc": 10000, "xmr": 12000}
 
 def _wdir(kind, wid):
     if kind not in ("btc", "xmr") or not re.match(r"^[\w-]{1,80}$", wid or ""):
-        raise EditError("Cartera no válida")
+        raise EditError(I18N.tr("identidad.srv.cartera_no_valida"))
     for d in (WALLETS_DIR, WALLETS_DIR / kind):  # solo tu usuario puede entrar en la colección
         d.mkdir(mode=0o700, exist_ok=True)
         os.chmod(d, 0o700)
@@ -4707,7 +4739,7 @@ def xmr_wallet_files(dest_dir, spend_hex, restore_height):
     height?». Si no recibe respuesta, la pone a 0 y la wallet revisa la cadena entera desde 2014: horas de
     CPU que frenan el Tor del ASB. Por eso la altura va como argumento y se contesta «y» a esa pregunta."""
     if not Path(monero_cli()).exists():
-        raise EditError("No encuentro monero-wallet-cli para crear los archivos de la wallet. " + monero_cli_missing_hint())
+        raise EditError(I18N.tr("identidad.srv.sin_cli", hint=monero_cli_missing_hint()))
     tmp = dest_dir / ".gen"
     tmp.mkdir(mode=0o700, exist_ok=True)
     try:
@@ -4717,7 +4749,7 @@ def xmr_wallet_files(dest_dir, spend_hex, restore_height):
                            input=f"{spend_hex}\ny\n", capture_output=True, text=True, timeout=120)
         out = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
         if not (tmp / "asb-wallet.keys").exists():
-            raise EditError("monero-wallet-cli no creó la wallet: " + out.strip().splitlines()[-1][:160] if out.strip() else "sin salida")
+            raise EditError(I18N.tr("identidad.srv.no_creo", salida=out.strip().splitlines()[-1][:160]) if out.strip() else I18N.tr("identidad.srv.sin_salida"))
         for f in ("asb-wallet", "asb-wallet.keys"):
             os.replace(tmp / f, dest_dir / f)
             os.chmod(dest_dir / f, 0o600)
@@ -4742,10 +4774,10 @@ def xmr_height_estimate(ts=None):
 def _xmr_keys_checked(d):
     kf = d / "keys.json"
     if not kf.exists():
-        raise EditError("Esta cartera Monero no la creó el panel: no tiene sus claves para rehacer los archivos")
+        raise EditError(I18N.tr("identidad.srv.xmr_no_panel"))
     k = json.loads(kf.read_text())
     if VC.xmr_address(bytes.fromhex(k["spend_key"])) != k["address"]:
-        raise EditError("La clave guardada no corresponde a la dirección de la cartera Monero (archivo dañado)")
+        raise EditError(I18N.tr("identidad.srv.xmr_danado"))
     return k
 
 
@@ -4776,7 +4808,7 @@ def ensure_xmr_files(wid):
         if (d / "asb-wallet.keys").exists():
             return False
         if not (d / "keys.json").exists():
-            raise EditError("Esta cartera Monero no tiene archivos de wallet ni claves para crearlos")
+            raise EditError(I18N.tr("identidad.srv.xmr_sin_claves"))
         k = _xmr_keys_checked(d)
         h = _xmr_fixed_height(d, k)
         xmr_wallet_files(d, k["spend_key"], h)
@@ -4875,11 +4907,11 @@ def fix_xmr_height(wid):
     d = _wdir("xmr", wid)
     k = _xmr_keys_checked(d)
     if json.loads((d / "info.json").read_text()).get("height_ok"):
-        raise EditError(f"Esta cartera ya tiene bien la altura de inicio ({k.get('restore_height')}); no hace falta corregirla")
+        raise EditError(I18N.tr("identidad.srv.altura_ya", h=k.get("restore_height")))
     h = _xmr_fixed_height(d, k)
     active = wallets_state().get("xmr_active") == wid
     if active and active_swaps():
-        raise EditError("Hay swaps en curso. No se cambia la wallet del atomic_xmr.")
+        raise EditError(I18N.tr("identidad.srv.swaps_wallet_asb"))
     tmp = d / ".altura"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(mode=0o700)
@@ -4909,11 +4941,10 @@ def fix_xmr_height(wid):
         fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "wallet_xmr_altura": wid, "altura": h,
                              "activa": active, "copia": bk.name if active else None}) + "\n")
     STATUS.invalidate()
-    hs = f"{h:,}".replace(",", ".")
+    hs = f"{h:,}".replace(",", ".") if I18N.current() == "es" else f"{h:,}"
     if active:
-        return {"ok": True, "message": f"Altura de inicio corregida a {hs}. El atomic_xmr vuelve a arrancar en unos 10 s y sincroniza "
-                                       f"desde ahí (minutos, no horas). Los archivos anteriores están en backups/{bk.name}."}
-    return {"ok": True, "message": f"Altura de inicio corregida a {hs}."}
+        return {"ok": True, "message": I18N.tr("identidad.srv.altura_ok_activa", h=hs, copia=bk.name)}
+    return {"ok": True, "message": I18N.tr("identidad.srv.altura_ok", h=hs)}
 
 
 def save_mined_wallet(r):
@@ -4927,13 +4958,13 @@ def save_mined_wallet(r):
     if kind == "btc":
         k = int(secret, 16)
         if VC.btc_address(k) != r["value"]:
-            raise EditError("La clave no corresponde a la dirección (no se guarda)")
+            raise EditError(I18N.tr("identidad.srv.clave_no_dir"))
         wif = VC.btc_wif(k)
         _write_secret(d / "key.json", {"address": r["value"], "wif": wif, "descriptor": f"wpkh({wif})", "private_key_hex": secret})
     else:
         sk = bytes.fromhex(secret)
         if VC.xmr_address(sk) != r["value"]:
-            raise EditError("La clave no corresponde a la dirección (no se guarda)")
+            raise EditError(I18N.tr("identidad.srv.clave_no_dir"))
         _sk, vk, _ps, _pv = VC.xmr_keys(sk)
         h = None
         act = active_daemon_url()
@@ -4995,6 +5026,8 @@ def list_wallets():
                 info["active"] = bool(ext) and ext == info["address"]
             else:
                 info["active"] = st.get("xmr_active") == info["id"]
+                if info.get("original") and info.get("label") == XMR_ORIGINAL_LABEL:
+                    info["label"] = I18N.tr("identidad.srv.wallet_original")
                 info["files"] = info["active"] or (d / "asb-wallet.keys").exists()
                 if not info["files"] and (d / "keys.json").exists() and Path(monero_cli()).exists() \
                         and (_xmr_fill["busy"] == info["id"] or info["id"] not in _xmr_fill["failed"]):
@@ -5006,6 +5039,9 @@ def list_wallets():
     out["monero_cli_setup"] = monero_cli_setup()
     out["dir"] = str(WALLETS_DIR)
     return out
+
+
+XMR_ORIGINAL_LABEL = "Wallet original del atomic_xmr"   # se guarda así en info.json; en la web, traducida
 
 
 def use_btc_wallet(wid):
@@ -5025,7 +5061,7 @@ def _stop_asb_and_wait():
             os.kill(pid, 0)
         except OSError:
             return
-    raise EditError("El atomic_xmr no se detuvo a tiempo; no se ha cambiado nada")
+    raise EditError(I18N.tr("identidad.srv.no_detuvo"))
 
 
 def use_xmr_wallet(wid, stopped=False, orig_addr=None):
@@ -5035,7 +5071,7 @@ def use_xmr_wallet(wid, stopped=False, orig_addr=None):
     tinfo = json.loads((target / "info.json").read_text())
     ensure_xmr_files(wid)
     if not stopped and active_swaps():
-        raise EditError("Hay swaps en curso. No se cambia la wallet.")
+        raise EditError(I18N.tr("identidad.srv.swaps_wallet"))
     st = wallets_state()
     live = asb_data_dir() / "monero" / "wallets"
     cur_id = st.get("xmr_active")
@@ -5046,7 +5082,7 @@ def use_xmr_wallet(wid, stopped=False, orig_addr=None):
         cur_id = f"{time.strftime('%Y%m%d-%H%M%S')}-original"
         cd = _wdir("xmr", cur_id)
         cd.mkdir(mode=0o700, parents=True)
-        (cd / "info.json").write_text(json.dumps({"id": cur_id, "kind": "xmr", "address": addr, "label": "Wallet original del atomic_xmr",
+        (cd / "info.json").write_text(json.dumps({"id": cur_id, "kind": "xmr", "address": addr, "label": XMR_ORIGINAL_LABEL,
                                                   "created": int(time.time()), "mined": False, "original": True}))
     cur_dir = _wdir("xmr", cur_id)
     if not stopped:
@@ -5067,7 +5103,7 @@ def use_xmr_wallet(wid, stopped=False, orig_addr=None):
     with open(HERE / "backups" / "cambios.log", "a") as fh:
         fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "wallet_xmr": wid, "anterior": cur_id, "direccion": tinfo.get("address")}) + "\n")
     STATUS.invalidate()
-    return {"ok": True, "message": f"Wallet cambiada. El atomic_xmr arranca en unos 10 s con {tinfo.get('address', '')[:12]}…; la anterior queda en {cur_dir}."}
+    return {"ok": True, "message": I18N.tr("identidad.srv.wallet_cambiada", addr=(tinfo.get("address") or "")[:12], dir=cur_dir)}
 
 
 def reveal_wallet(kind, wid):
@@ -5076,8 +5112,7 @@ def reveal_wallet(kind, wid):
     f = d / ("key.json" if kind == "btc" else "keys.json")
     if not f.exists():
         return {"info": info, "keys": None,
-                "note": "Esta wallet no la creó el panel y sus claves no están guardadas aquí. "
-                        "Para ver su semilla: con el atomic_xmr parado, `asb --config " + str(CONFIG_FILE) + " export-monero-wallet`."}
+                "note": I18N.tr("identidad.srv.reveal_no", config=CONFIG_FILE)}
     return {"info": info, "keys": json.loads(f.read_text())}
 
 
@@ -5086,11 +5121,11 @@ def trash_wallet(kind, wid):
     info = json.loads((d / "info.json").read_text())
     lw = list_wallets()
     if any(w["id"] == wid and w.get("active") for w in lw[kind]):
-        raise EditError("Esta cartera está en uso; cambia a otra antes de quitarla")
+        raise EditError(I18N.tr("identidad.srv.en_uso"))
     trash = WALLETS_DIR / ".papelera"
     trash.mkdir(mode=0o700, exist_ok=True)
     shutil.move(str(d), str(trash / f"{kind}-{wid}"))
-    return {"ok": True, "message": f"Movida a {trash}/{kind}-{wid} (no se ha borrado)."}
+    return {"ok": True, "message": I18N.tr("identidad.srv.movida", dest=f"{trash}/{kind}-{wid}")}
 
 
 # --------------------------------------------------- Wallets → Exportar ---
@@ -5207,7 +5242,7 @@ def group_plan(word):
     """Propone para cada tipo la forma de la palabra que cabe y lo que tardaría."""
     word = (word or "").strip()
     if not word or len(word) > 12:
-        raise EditError("Escribe una palabra de 1 a 12 caracteres")
+        raise EditError(I18N.tr("identidad.srv.palabra"))
     out = {}
     for kind in GROUP_KINDS:
         t = word
@@ -5235,22 +5270,22 @@ def group_plan(word):
 def start_group(word, items):
     with _group_lock:
         if any(g["status"] == "running" for g in groups_load()):
-            raise EditError("Ya hay un grupo minándose.")
+            raise EditError(I18N.tr("identidad.srv.ya_grupo"))
         j = job_state()
         if j and j.get("status") == "running":
-            raise EditError("Ya hay un minado en marcha. Cancélalo primero.")
+            raise EditError(I18N.tr("identidad.srv.ya_minando"))
         clean = []
         for it in items or []:
             kind, text, pos, icase = str(it.get("kind")), str(it.get("text") or "").strip(), str(it.get("pos")), bool(it.get("icase"))
             if kind not in GROUP_KINDS or any(c["kind"] == kind for c in clean):
-                raise EditError("Tipo no válido o repetido")
+                raise EditError(I18N.tr("identidad.srv.tipo_repetido"))
             if kind == "onion":
                 text = text.lower()
             check_pattern(kind, text, pos, icase)
             clean.append({"kind": kind, "text": text, "pos": pos, "icase": icase, "status": "pending",
                           "seconds": _secs(kind, text, pos, icase)})
         if not clean:
-            raise EditError("Elige al menos un tipo")
+            raise EditError(I18N.tr("identidad.srv.elige_tipo"))
         clean.sort(key=lambda c: c["seconds"])
         g = {"id": time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2), "word": str(word or "").strip()[:12],
              "created": int(time.time()), "status": "running", "items": clean, "applied": None}
@@ -5339,19 +5374,19 @@ def retry_group_item(gid, kind):
         gs = groups_load()
         g = next((x for x in gs if x["id"] == gid), None)
         if not g:
-            raise EditError("Grupo no encontrado")
+            raise EditError(I18N.tr("identidad.srv.grupo_no"))
         if g["status"] == "running":
-            raise EditError("Este grupo ya se está minando")
+            raise EditError(I18N.tr("identidad.srv.grupo_ya"))
         if any(x["status"] == "running" for x in gs):
-            raise EditError("Ya hay otro grupo minándose. Espera a que termine o cancélalo.")
+            raise EditError(I18N.tr("identidad.srv.otro_grupo"))
         j = job_state()
         if j and j.get("status") == "running":
-            raise EditError("Ya hay un minado en marcha. Espera a que termine o cancélalo.")
+            raise EditError(I18N.tr("identidad.srv.ya_minando_espera"))
         it = next((i for i in g["items"] if i["kind"] == kind), None)
         if not it:
-            raise EditError("Ese tipo no está en el grupo")
+            raise EditError(I18N.tr("identidad.srv.tipo_no_grupo"))
         if it["status"] == "found":
-            raise EditError("Ese ya está encontrado")
+            raise EditError(I18N.tr("identidad.srv.ya_encontrado"))
         check_pattern(it["kind"], it["text"], it["pos"], it["icase"])
         for k in ("error", "job_id"):
             it.pop(k, None)
@@ -5368,9 +5403,9 @@ def delete_group(gid):
         gs = groups_load()
         g = next((x for x in gs if x["id"] == gid), None)
         if g and g["status"] == "running":
-            raise EditError("Cancela el grupo antes de borrarlo")
+            raise EditError(I18N.tr("identidad.srv.cancela_antes"))
         groups_save([x for x in gs if x["id"] != gid])
-    return {"ok": True, "message": "Grupo borrado (los resultados y las carteras se conservan)."}
+    return {"ok": True, "message": I18N.tr("identidad.srv.grupo_borrado")}
 
 
 def apply_group(gid):
@@ -5379,34 +5414,34 @@ def apply_group(gid):
     autosave_found()
     g = next((x for x in groups_load() if x["id"] == gid), None)
     if not g:
-        raise EditError("Grupo no encontrado")
+        raise EditError(I18N.tr("identidad.srv.grupo_no"))
     found = {i["kind"]: i for i in g["items"] if i["status"] == "found"}
     if not found:
-        raise EditError("Este grupo no tiene nada encontrado")
+        raise EditError(I18N.tr("identidad.srv.grupo_nada"))
     results = {r["id"]: r for r in vanity_results()}
     plan = {}
     for kind, it in found.items():
         r = results.get(it.get("result_id"))
         if kind in ("peer", "onion"):
             if not r or not (VANITY_DIR / "keys" / f"{r['id']}.secret").exists():
-                raise EditError(f"Falta la clave de {KIND_NAMES[kind]} (¿se borró el resultado?)")
+                raise EditError(I18N.tr("identidad.srv.falta_clave", kind=KIND_NAMES[kind]))
             plan[kind] = r["id"]
         else:
             wid = (r or {}).get("wallet") or it.get("wallet")
             if not wid or not (_wdir(kind, wid) / "info.json").exists():
-                raise EditError(f"La cartera {KIND_NAMES[kind]} del grupo no está en Carteras")
+                raise EditError(I18N.tr("identidad.srv.cartera_no_grupo", kind=KIND_NAMES[kind]))
             if kind == "xmr":
                 ensure_xmr_files(wid)  # si se minó sin monero-wallet-cli, los crea ahora
             plan[kind] = wid
     # Comprobaciones (con el ASB en marcha): swaps, condiciones del Peer ID, claves correctas.
     if not PASSWORD_FILE.exists():
-        raise EditError("Falta la contraseña RPC en el panel")
+        raise EditError(I18N.tr("identidad.srv.pre.sin_pw"))
     if active_swaps():
-        raise EditError("Hay swaps en curso. No se cambia nada.")
+        raise EditError(I18N.tr("identidad.srv.swaps_nada"))
     if "peer" in plan:
         blockers = peer_preconditions()
         if blockers:
-            raise EditError("No se puede cambiar el Peer ID: " + " · ".join(b.rstrip(".") for b in blockers) + ". No se ha cambiado nada.")
+            raise EditError(I18N.tr("identidad.srv.no_peer", lista=" · ".join(b.rstrip(".") for b in blockers)))
     for kind in ("peer", "onion"):
         if kind in plan:
             sec = bytes.fromhex((VANITY_DIR / "keys" / f"{plan[kind]}.secret").read_text().strip())
@@ -5414,12 +5449,13 @@ def apply_group(gid):
             okk = (VC.peer_id_from_seed(sec) == val) if kind == "peer" else \
                 (VC.onion_from_pub(VC.expanded_pub(sec)) == val if len(sec) == 64 else VC.onion_from_seed(sec) == val)
             if not okk:
-                raise EditError(f"La clave guardada de {KIND_NAMES[kind]} no corresponde (archivo dañado). No se ha cambiado nada.")
-    done = []
+                raise EditError(I18N.tr("identidad.srv.clave_danada", kind=KIND_NAMES[kind]))
+    done, hecho = [], []   # done: para cambios.log (en español); hecho: para el mensaje, en el idioma del panel
     # 1) Destino de cobro BTC: por RPC, con el ASB en marcha.
     if "btc" in plan:
         use_btc_wallet(plan["btc"])
         done.append("destino de cobro BTC")
+        hecho.append(I18N.tr("identidad.srv.hecho.btc"))
     # 2) Lo demás con el ASB parado una sola vez; systemd/launchd lo vuelve a arrancar a los 10 s.
     if any(k in plan for k in ("peer", "onion", "xmr")):
         cur = current_identity()
@@ -5431,15 +5467,18 @@ def apply_group(gid):
             if "peer" in plan:
                 apply_identity(plan["peer"], stopped=True, cur=cur)
                 done.append("Peer ID")
+                hecho.append("Peer ID")
             if "onion" in plan:
                 apply_identity(plan["onion"], stopped=True, cur=cur)
                 done.append(".onion")
+                hecho.append(".onion")
             if "xmr" in plan:
                 use_xmr_wallet(plan["xmr"], stopped=True, orig_addr=orig_addr)
                 done.append("wallet Monero")
+                hecho.append(I18N.tr("identidad.srv.hecho.xmr"))
         except Exception as e:
-            raise EditError(f"Se aplicó {', '.join(done) or 'nada'} y falló el resto: {scrub(str(e))}. "
-                            "Hay copia de todo lo anterior en backups/.") from e
+            raise EditError(I18N.tr("identidad.srv.parcial", hecho=", ".join(hecho) or I18N.tr("identidad.srv.hecho.nada"),
+                                    error=scrub(str(e)))) from e
     with _group_lock:
         gs = groups_load()
         for x in gs:
@@ -5449,7 +5488,7 @@ def apply_group(gid):
     with open(HERE / "backups" / "cambios.log", "a") as fh:
         fh.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "grupo": g["word"], "aplicado": done}) + "\n")
     STATUS.invalidate()
-    return {"ok": True, "message": "Aplicado: " + ", ".join(done) + ". El atomic_xmr arranca en unos 10 s (Tor puede tardar unos minutos en publicar la .onion nueva)."}
+    return {"ok": True, "message": I18N.tr("identidad.srv.grupo_aplicado", lista=", ".join(hecho))}
 
 
 

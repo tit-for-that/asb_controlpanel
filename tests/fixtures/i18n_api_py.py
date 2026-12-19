@@ -139,6 +139,34 @@ def precio_fuentes(d):
     return out
 
 
+ID_P = ["12D3KooWAaaaSyntheticRotationPeer" + "1" * 19, "12D3KooWBbbbSyntheticRotationPeer" + "2" * 19,
+        "12D3KooWCcccSyntheticRotationPeer" + "3" * 19]
+
+
+def identidad():
+    """Identidad (/identidad): los textos del servidor que enseña la página (motivos de la rotación, condiciones del
+    Peer ID, errores de los patrones, la instalación de monero-wallet-cli, la GPU…), hechos por el panel en el idioma
+    pedido. tests/fixtures/i18n_api.cjs los pone en su /api/identity."""
+    tr = app.I18N.tr
+    cfg = {"enabled": True, "minutes": 30, "pool": ID_P, "fail": {"t": NOW - 60, "error": tr("identidad.srv.rot.no_guardado")}}
+    status = app.RO.decide(cfg, NOW, ID_P, ID_P[1], NOW - 600,
+                           {"unfinished": 1, "last_start": NOW - 300, "last_end": NOW - 1200, "error": None})
+    return {
+        "rotation_status": status,
+        "blockers": [tr("identidad.srv.pre.saldo", sats=12000), tr("identidad.srv.pre.swaps")],
+        "pattern_error": app._estimate_or_error("peer", "Xm0", "start", False).get("error"),
+        "mcli_message": app.mcli_message("Descargando monero-linux-x64-v0.18.4.4.tar.bz2: 68/85 MB (80 %) · 240 KB/s"),
+        "gpu": tr("identidad.srv.gpu_remota", gpu="NVIDIA GeForce RTX 3060"),
+        "gpu_error": tr("identidad.srv.gpu.remota_fallo", host="192.168.1.50:9555",
+                        msg=tr("identidad.srv.gpu.no_responde", error="timed out")),
+        "files_error": tr("identidad.srv.sin_cli", hint=tr("identidad.srv.mcli.boton")),
+        "wallet_error": tr("identidad.srv.clave_no_dir"),
+        "item_error": tr("identidad.srv.ya_minando"),
+        "original": tr("identidad.srv.wallet_original"),
+        "anterior": tr("identidad.srv.rot.anterior"),
+    }
+
+
 def main():
     with tempfile.TemporaryDirectory() as d:
         store = app.DB.Store(Path(d) / "datos.sqlite")
@@ -155,6 +183,7 @@ def main():
             avisos, avisos_panel, feed = avisos_y_campana(d)
             out = {"swaps": app.swaps_data(), "avisos": avisos, "avisos_panel": avisos_panel, "feed": feed,
                    "compra_swaps": compra_swaps(), "logs": logs(), "precio_fuentes": precio_fuentes(d),
+                   "identidad": identidad(),
                    "stats": {"default": app.swaps_estadisticas({}, now=NOW),
                              "30d": app.swaps_estadisticas({"period": ["30d"]}, now=NOW),
                              "7d": app.swaps_estadisticas({"period": ["7d"]}, now=NOW)}}

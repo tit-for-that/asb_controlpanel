@@ -249,6 +249,65 @@ function compra(py) {
   };
 }
 
+// Identidad (/identidad, todas sus pestañas): un minado en marcha que sigue con la CPU porque la GPU remota falló, un
+// grupo en marcha y otro incompleto ya aplicado (con un tipo fallido, otro cancelado y un resultado borrado), resultados
+// de los cuatro tipos (uno importado y uno con error al guardar), carteras Monero con y sin archivos (creándose, con
+// error, revisar altura, la original) sin monero-wallet-cli mientras se instala, BTC externa, la rotación activada
+// esperando y copias (una de «antes de restaurar»). Los textos del servidor salen de Python en el idioma de la prueba.
+function identity(py) {
+  const t = py.identidad || {};
+  const [P1, P2, P3] = ["12D3KooWAaaaSyntheticRotationPeer" + "1".repeat(19), "12D3KooWBbbbSyntheticRotationPeer" + "2".repeat(19),
+    "12D3KooWCcccSyntheticRotationPeer" + "3".repeat(19)];
+  const XA = "4AXMR" + "9".repeat(90), XB = "48" + "7".repeat(93), XC = "4B" + "6".repeat(93), XD = "4A" + "5".repeat(93);
+  const BA = "bc1qm0ner0syntheticaddress00000000000000", BB = "bc1qxmrsyntheticaddress000000000000000000";
+  const ONION2 = "xmr" + "q".repeat(52) + "d";
+  const job = { id: "j1", kind: "onion", text: "atomic", pos: "start", icase: false, started: NOW - 600, tries: 1.2e9, rate: 2.1e6,
+    elapsed: 600, status: "running", engine: "cpu", gpu_error: t.gpu_error, expected: 1.1e9 };
+  return {
+    job, procs: 8, gpu: t.gpu, peer_id: P2, onion: ONION, peer_blockers: t.blockers || [],
+    results: [
+      { id: "r1", kind: "peer", value: P1, text: "Aaaa", pos: "start", icase: true, found: NOW - 86400, tries: 4.1e7, seconds: 1500, engine: "cpu" },
+      { id: "r2", kind: "onion", value: ONION2.slice(0, -6), text: "xmr", pos: "start", found: NOW - 7200, tries: 32768, seconds: 3, engine: "gpu" },
+      { id: "r3", kind: "xmr", value: XA, text: "AXMR", pos: "start", icase: true, found: NOW - 5000, tries: 9e6, seconds: 700, engine: "cpu", wallet: "w-xmr-a" },
+      { id: "r4", kind: "btc", value: BA, text: "m0ner0", pos: "start", found: NOW - 4000, tries: 1e9, seconds: 360, engine: "gpu", wallet_error: t.wallet_error },
+      { id: "r5", kind: "peer", value: P3, text: "", label: "anterior", pos: "", found: NOW - 3000, tries: 0, seconds: 0, engine: "importado" },
+    ],
+    groups: [
+      { id: "g1", word: "atomic", created: NOW - 900, status: "running", applied: null, items: [
+        { kind: "btc", text: "at0mlc", pos: "start", status: "found", value: BB, result_id: "r9", seconds: 30 },
+        { kind: "onion", text: "atomic", pos: "start", status: "running", job_id: "j1", seconds: 520 },
+        { kind: "peer", text: "atomic", pos: "start", status: "pending", seconds: 4000 }] },
+      { id: "g2", word: "monero", created: NOW - 3 * 86400, status: "partial", applied: NOW - 2 * 86400, items: [
+        { kind: "onion", text: "monero", pos: "start", status: "found", value: ONION2.slice(0, -6), result_id: "gone", seconds: 400 },
+        { kind: "xmr", text: "Monero", pos: "middle", status: "failed", error: t.item_error, seconds: 90000 },
+        { kind: "peer", text: "monero", pos: "start", status: "cancelled", seconds: 3000 }] },
+    ],
+    wallets: {
+      dir: "/home/asb/wallets", btc_external: BA, xmr_active: "w-xmr-a", monero_cli: false,
+      monero_cli_setup: { found: false, auto: true, docker: false, job: { phase: "running", message: t.mcli_message } },
+      xmr: [
+        { id: "w-xmr-a", kind: "xmr", label: "AXMR", address: XA, mined: true, active: true, files: true, height_ok: false, restore_height: 3818000 },
+        { id: "w-xmr-orig", kind: "xmr", label: t.original, address: XB, mined: false, original: true, active: false, files: true },
+        { id: "w-xmr-c", kind: "xmr", label: "B66", address: XC, mined: true, active: false, files: false, files_pending: true, height_ok: true },
+        { id: "w-xmr-d", kind: "xmr", label: "A55", address: XD, mined: true, active: false, files: false, files_error: t.files_error, height_ok: true },
+      ],
+      btc: [
+        { id: "w-btc-a", kind: "btc", label: "m0ner0", address: BA, mined: true, active: true },
+        { id: "w-btc-b", kind: "btc", label: "xmr", address: BB, mined: true, active: false },
+      ],
+    },
+    rotation: { enabled: true, minutes: 30, min: 10, max: 1440, last: { t: NOW - 7200, from: P1, to: P2 }, fail: null, since: NOW - 600,
+      status: t.rotation_status || null, checked: NOW - 20,
+      items: [{ peer: P1, tag: "Aaaa", label: "", checked: true, current: false, key: true },
+              { peer: P2, tag: "", label: "", checked: true, current: true, key: false },
+              { peer: P3, tag: "", label: t.anterior, checked: false, current: false, key: true }] },
+    backups: [
+      { name: "identidad-20261218-101500-peer-ab12", kind: "peer", fecha: NOW - 86400, anterior: P1, nuevo: P2 },
+      { name: "identidad-20261217-091000-onion-cd34", kind: "onion", fecha: NOW - 2 * 86400, anterior: "(antes de restaurar identidad-20261216-080000-onion-ef56)", nuevo: ONION },
+    ],
+  };
+}
+
 // Swaps y estadísticas: los genera Python (pasos, swap_stats) en el idioma de la prueba; ver i18n_api_py.py.
 const PY = {};
 function setPython(lang, data) { PY[lang] = data; }
@@ -271,6 +330,9 @@ function api(pathname, qs, method, lang) {
     case "/api/gpu": return gpu();
     case "/api/updates": return updates();
     case "/api/swaps/activos": return { maker: 1, compra: 0, total: 1 };
+    case "/api/identity": return identity(py);
+    case "/api/identity/estimate": return { error: (py.identidad || {}).pattern_error, rate: 2.1e6 };
+    case "/api/monero-cli": return identity(py).wallets.monero_cli_setup;
     case "/api/avisos/feed": return qs.get("full") === "1" && py.feed ? py.feed : { now: NOW, last_id: 3, unread: 1, items: [], sound: { on: false } };
     case "/api/avisos": return py.avisos;
     case "/api/avisos/panel": return py.avisos_panel;

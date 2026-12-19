@@ -12,6 +12,12 @@ import re
 import threading
 import time
 
+try:
+    from i18n import tr   # textos para la web en el idioma del panel (panel/i18n)
+except ImportError:  # suelto, sin panel/i18n.py al lado
+    def tr(key, default="", **params):
+        return default.format(**params)
+
 MIN_MINUTES, MAX_MINUTES, DEFAULT_MINUTES = 10, 1440, 30
 FAIL_RETRY = 600   # tras un fallo al aplicar, se vuelve a intentar a los 10 min (no cada minuto)
 PEER_RE = re.compile(r"^12D3KooW[1-9A-HJ-NP-Za-km-z]{40,60}$")
@@ -68,18 +74,19 @@ class Store:
         try:
             m = int(str(minutes).strip())
         except (TypeError, ValueError):
-            raise ValueError("El tiempo de rotación tiene que ser un número de minutos") from None
+            raise ValueError(tr("identidad.srv.rot.minutos_num", "El tiempo de rotación tiene que ser un número de minutos")) from None
         if not MIN_MINUTES <= m <= MAX_MINUTES:
-            raise ValueError(f"El tiempo de rotación va de {MIN_MINUTES} a {MAX_MINUTES} minutos (24 h)")
+            raise ValueError(tr("identidad.srv.rot.minutos_rango", "El tiempo de rotación va de {min} a {max} minutos (24 h)",
+                                min=MIN_MINUTES, max=MAX_MINUTES))
         if not isinstance(pool, list) or any(not isinstance(p, str) or not PEER_RE.match(p) for p in pool):
-            raise ValueError("Lista de Peer ID no válida")
+            raise ValueError(tr("identidad.srv.rot.pool_no", "Lista de Peer ID no válida"))
         seen, clean = set(), []
         for p in pool:
             if p not in seen:
                 seen.add(p)
                 clean.append(p)
         if enabled is True and len(clean) < 2:
-            raise ValueError("Marca al menos dos Peer ID para poder rotar entre ellos")
+            raise ValueError(tr("identidad.srv.rot.marca_dos", "Marca al menos dos Peer ID para poder rotar entre ellos"))
         return self.update(enabled=enabled is True, minutes=m, pool=clean)
 
     def since(self, current, applied_at=None, now=None):
@@ -129,39 +136,40 @@ def decide(cfg, now, order, current, since, swaps, held=False, busy=False):
         reasons.append({"code": code, "text": text})
 
     if not cfg.get("enabled"):
-        return {"rotate": False, "to": None, "reasons": [{"code": "off", "text": "Rotación desactivada"}], "next_at": None}
+        return {"rotate": False, "to": None, "reasons": [{"code": "off", "text": tr("identidad.srv.rot.r.off", "Rotación desactivada")}], "next_at": None}
     pool = [p for p in cfg.get("pool") or [] if p in order or p == current]
     target = next_in_pool(order, [p for p in pool if p in order], current) if current else None
     if len(pool) < 2:
-        r("pool", "menos de 2 Peer ID seleccionados")
+        r("pool", tr("identidad.srv.rot.r.pool", "menos de 2 Peer ID seleccionados"))
     if held:
-        r("held", "atomic_xmr detenido a mano")
+        r("held", tr("identidad.srv.rot.r.held", "atomic_xmr detenido a mano"))
     if busy:
-        r("busy", "hay un cambio de identidad en marcha")
+        r("busy", tr("identidad.srv.rot.r.busy", "hay un cambio de identidad en marcha"))
     if not current and not held:
-        r("rpc", "sin respuesta del atomic_xmr (no se sabe el Peer ID actual)")
+        r("rpc", tr("identidad.srv.rot.r.rpc", "sin respuesta del atomic_xmr (no se sabe el Peer ID actual)"))
     if swaps.get("error"):
-        r("swap_err", "no se pudo comprobar si hay swaps en curso: " + str(swaps["error"]))
+        r("swap_err", tr("identidad.srv.rot.r.swap_err", "no se pudo comprobar si hay swaps en curso: {error}", error=swaps["error"]))
     if swaps.get("unfinished"):
         k = swaps["unfinished"]
-        r("swap", f"{k} swap en curso" if k == 1 else f"{k} swaps en curso")
+        r("swap", tr("identidad.srv.rot.r.swap", f"{k} swap en curso" if k == 1 else f"{k} swaps en curso", n=k))
     ls, le = swaps.get("last_start"), swaps.get("last_end")
     if le and now - le < n and le >= (ls or 0):
-        r("recent", f"swap reciente (terminó hace {int(max(0, now - le) // 60)} min)")
+        r("recent", tr("identidad.srv.rot.r.terminado", "swap reciente (terminó hace {n} min)", n=int(max(0, now - le) // 60)))
         waits.append(le + n)
     elif ls and now - ls < n:
-        r("recent", f"swap reciente (empezó hace {int((now - ls) // 60)} min)")
+        r("recent", tr("identidad.srv.rot.r.empezado", "swap reciente (empezó hace {n} min)", n=int((now - ls) // 60)))
         waits.append(ls + n)
     if current and since and now - since < n:
-        r("timer", f"el Peer ID actual lleva {int((now - since) // 60)} min (rota a los {cfg['minutes']})")
+        r("timer", tr("identidad.srv.rot.r.timer", "el Peer ID actual lleva {n} min (rota a los {min})", n=int((now - since) // 60),
+                     min=cfg["minutes"]))
         waits.append(since + n)
     elif current and not since:
-        r("timer", "aún no se sabe desde cuándo está el Peer ID actual")
+        r("timer", tr("identidad.srv.rot.r.timer_nose", "aún no se sabe desde cuándo está el Peer ID actual"))
     fail = cfg.get("fail") or {}
     if fail.get("t") and now - fail["t"] < FAIL_RETRY:
-        r("fail", "falló el último intento: " + str(fail.get("error") or "")[:200])
+        r("fail", tr("identidad.srv.rot.r.fail", "falló el último intento: {error}", error=str(fail.get("error") or "")[:200]))
         waits.append(fail["t"] + FAIL_RETRY)
     if current and len(pool) >= 2 and not target:
-        r("pool", "ningún otro Peer ID seleccionado tiene su clave guardada")
+        r("pool", tr("identidad.srv.rot.r.sin_clave", "ningún otro Peer ID seleccionado tiene su clave guardada"))
     return {"rotate": not reasons, "to": target if not reasons else None, "target": target,
             "reasons": reasons, "next_at": max(waits) if waits else None}

@@ -72,6 +72,7 @@ const idHtml = fs.readFileSync(path.join(__dirname, "../panel/identity.html"), "
 const cardSrc = idHtml.slice(idHtml.indexOf("function walletsCard(w)"));
 const card = cardSrc.slice(0, cardSrc.indexOf("\n}\n") + 3);
 const idCtx = vm.createContext({});
+require("./i18n_env.cjs").loadI18n(idCtx, "es");   // T() con el diccionario español
 // tipH: los globos de ayuda (la explicación de dónde se guardan las carteras va en el de «Monero»).
 vm.runInContext(idHtml.match(/const esc = .*\n/)[0] + "const mark = a => a;\n" + idHtml.slice(idHtml.indexOf("let TIPN = 0;"), idHtml.indexOf("// ---", idHtml.indexOf("const tipH = ")))
   + src.match(/^const navT = .*$/m)[0] + "\n" + part + card + "this.walletsCard = walletsCard;", idCtx);

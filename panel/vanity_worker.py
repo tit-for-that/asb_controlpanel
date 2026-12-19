@@ -23,6 +23,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import vanity_core as v  # noqa: E402
 
+# Lo que enseña el panel (por qué no se usa la GPU, «remota, en cola…») en su idioma: el panel lo pasa en PANEL_LANG.
+try:
+    import i18n as I18N  # noqa: E402
+    I18N.setup(os.path.join(HERE, "i18n"), lambda: os.environ.get("PANEL_LANG") or I18N.BASE)
+    tr = I18N.tr
+except ImportError:  # suelto, sin panel/i18n.py al lado
+    def tr(key, default="", **params):
+        return default.format(**params)
+
 GPU_EXE = os.path.join(HERE, "gpu", "vanity_gpu")
 
 
@@ -184,7 +193,7 @@ def run_remote(kind, text, pos, icase, folder, job_id, base, job_file):
     host = f"{conf['host']}:{conf['port']}"
 
     def fail(msg):  # se guarda para que el panel diga por qué se sigue con la CPU
-        GPU_FAIL["error"] = f"GPU remota {host}: {msg}"
+        GPU_FAIL["error"] = tr("identidad.srv.gpu.remota_fallo", "GPU remota {host}: {msg}", host=host, msg=msg)
         print(GPU_FAIL["error"], file=sys.stderr)
         return False
     cur = {"id": None}
@@ -210,11 +219,11 @@ def run_remote(kind, text, pos, icase, folder, job_id, base, job_file):
                 errors += 1
                 if errors >= 20:  # ~20 s sin respuesta: se deja la GPU remota
                     cur["id"] = None
-                    return fail(f"dejó de responder ({e})")
+                    return fail(tr("identidad.srv.gpu.no_responde", "dejó de responder ({error})", error=e))
                 continue
-            gpu = f"{st.get('gpu') or 'GPU'} (remota, {host})"
+            gpu = tr("identidad.srv.gpu.remota_host", "{gpu} (remota, {host})", gpu=st.get("gpu") or "GPU", host=host)
             if st.get("status") == "queued":
-                gpu += f" · en cola, puesto {st.get('position', '?')}"
+                gpu += tr("identidad.srv.gpu.en_cola", " · en cola, puesto {pos}", pos=st.get("position", "?"))
             if st.get("status") in ("queued", "running"):
                 write_state(job_file, dict(base, tries=st.get("tries", 0), rate=st.get("rate", 0),
                                            elapsed=st.get("elapsed", 0), status="running", engine="gpu", gpu=gpu))
@@ -235,7 +244,7 @@ def run_remote(kind, text, pos, icase, folder, job_id, base, job_file):
             R.forget(conf, cur["id"])
             cur["id"] = None
             return fail(str(st.get("error") or st.get("status")))
-    return fail("tres resultados sin verificar")
+    return fail(tr("identidad.srv.gpu.sin_verificar", "tres resultados sin verificar"))
 
 
 # ------------------------------------------------------------------------------------------- CPU
@@ -319,7 +328,7 @@ def main():
     if engine in ("auto", "local") and gpu_available():
         if run_gpu(kind, text, pos, icase, folder, job_id, base, job_file):
             return
-        GPU_FAIL["error"] = "La GPU local no está disponible o falló"
+        GPU_FAIL["error"] = tr("identidad.srv.gpu.local", "La GPU local no está disponible o falló")
         print(GPU_FAIL["error"], file=sys.stderr)
     if engine in ("auto", "remote"):
         if run_remote(kind, text, pos, icase, folder, job_id, base, job_file):

@@ -33,6 +33,7 @@ const PAGINAS_TRADUCIDAS = {
   "/mercado": "mercado.html",
   "/precios": "precios.html",
   "/nodo": "node.html",
+  "/identidad": "identity.html",
 };
 // Páginas con poco texto (por defecto se exigen más de 20 textos para dar la página por pintada).
 const MIN_TEXTOS = { "/login": 6 };
@@ -40,7 +41,8 @@ const MIN_TEXTOS = { "/login": 6 };
 const VISTAS = { "/swaps": ["#swap=" + SWAP_OPEN], "/config": ["", "#editar", "#toml", "#backup"],
   "/panel": ["#general", "#explorador", "#web", "#https", "#backups"], "/avisos": ["#avisos", "#configuracion"],
   "/swaps/comprar": ["#swaps", "#xmr", "#btc", "#tx", "#ajustes"], "/mercado": ["#makers", "#precios"],
-  "/precios": ["#precios", "#config"] };
+  "/precios": ["#precios", "#config"],
+  "/identidad": ["#generar", "#mineria", "#guardadas", "#carteras", "#rotacion", "#copias"] };
 const SHARED = ["/style.css", "/nav.js", "/charts.js", "/timeline.js", "/favicon.svg"];
 
 const flat = (tree, prefix = "", out = {}) => {
