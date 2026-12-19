@@ -983,7 +983,7 @@ class Prices:
         if not smp:
             if self.url_conf()["url"] and "url" not in self.sources_conf()["off"]:
                 err = self.url_st.get("error")
-                raise FeedStale("todavía no hay precio de la URL configurada" + (f" (último error: {err})" if err else ""))
+                raise FeedStale(_tr("feed.sin_url") + (_tr("feed.ultimo_error", error=err) if err else ""))
             return self.coingecko_ask(now)
         return format((Decimal(smp["sats"]) * SAT).quantize(SAT), "f"), max(0, int(now - smp["at"]))
 
@@ -992,11 +992,11 @@ class Prices:
         f = self.feed
         if not f:
             err = self.st.get("error")
-            raise FeedStale("todavía no hay precio de CoinGecko" + (f" (último error: {err})" if err else " (el panel acaba de arrancar)"))
+            raise FeedStale(_tr("feed.sin_coingecko") + (_tr("feed.ultimo_error", error=err) if err else _tr("feed.arrancando")))
         age = max(0, int(now - f["src_at"]))
         ask = (Decimal(repr(f["xmr"])) / Decimal(repr(f["btc"]))).quantize(SAT, rounding=ROUND_HALF_EVEN)
         if not SAT <= ask < 1:
-            raise FeedStale(f"precio XMR/BTC fuera de rango ({ask})")
+            raise FeedStale(_tr("feed.fuera_rango", ask=ask))
         return format(ask, "f"), age
 
     def feed_status(self, now=None):

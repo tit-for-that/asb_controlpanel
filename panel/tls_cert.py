@@ -17,10 +17,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 try:
-    from i18n import tr   # textos para la web en el idioma del panel (panel/i18n)
+    from i18n import tr, current as _lang   # textos para la web en el idioma del panel (panel/i18n)
 except ImportError:  # suelto, sin panel/i18n.py al lado
     def tr(key, default="", **params):
         return default.format(**params)
+
+    def _lang():
+        return "es"
 
 NAME_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 PRIVATE_NETS = [ipaddress.ip_network(n) for n in ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12")]
@@ -212,6 +215,10 @@ def renew(tls_dir, entries, new_ca=False, port=8443):
                                "(luego hay que instalarla otra vez en tus equipos).", lista=", ".join(missing)))
     args = ["bash", str(script)] + (["--nueva-autoridad"] if new_ca else []) + ips + names
     env = {**os.environ, "PANEL_TLS_PORT": str(port), "OPENSSL": openssl_bin()}
+    try:   # el error que se ve en la web (la última línea del script), en el idioma del panel
+        env["ATOMIC_LANG"] = "en" if str(_lang()).startswith("en") else "es"
+    except Exception:  # noqa: BLE001
+        env["ATOMIC_LANG"] = "es"
     if not _lock.acquire(timeout=30):
         raise CertError(tr("panelcfg.srv.tls_ocupado", "Ya se está generando un certificado"))
     try:

@@ -3090,7 +3090,14 @@
       "rpc_inesperada": "respuesta del RPC inesperada",
       "url_guardada": "Guardado: el panel consultará la URL cada {s} s y el atomic_xmr usará ese precio.",
       "url_quitada": "Guardado: el precio del atomic_xmr vuelve a ser el de CoinGecko.",
-      "fuentes_guardadas": "Guardado: el atomic_xmr usará {fuente} y, si falla o se queda viejo, la siguiente fuente de la lista."
+      "fuentes_guardadas": "Guardado: el atomic_xmr usará {fuente} y, si falla o se queda viejo, la siguiente fuente de la lista.",
+      "feed": {
+        "sin_url": "todavía no hay precio de la URL configurada",
+        "sin_coingecko": "todavía no hay precio de CoinGecko",
+        "ultimo_error": " (último error: {error})",
+        "arrancando": " (el panel acaba de arrancar)",
+        "fuera_rango": "precio XMR/BTC fuera de rango ({ask})"
+      }
     }
   },
   "nodo": {

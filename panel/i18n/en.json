@@ -3090,7 +3090,14 @@
       "rpc_inesperada": "unexpected RPC response",
       "url_guardada": "Saved: the panel will query the URL every {s} s and the atomic_xmr will use that price.",
       "url_quitada": "Saved: the atomic_xmr price is CoinGecko's again.",
-      "fuentes_guardadas": "Saved: the atomic_xmr will use {fuente} and, if it fails or goes stale, the next source in the list."
+      "fuentes_guardadas": "Saved: the atomic_xmr will use {fuente} and, if it fails or goes stale, the next source in the list.",
+      "feed": {
+        "sin_url": "no price yet from the configured URL",
+        "sin_coingecko": "no price yet from CoinGecko",
+        "ultimo_error": " (last error: {error})",
+        "arrancando": " (the panel has just started)",
+        "fuera_rango": "XMR/BTC price out of range ({ask})"
+      }
     }
   },
   "nodo": {
