@@ -4,6 +4,25 @@
 # antes de usarlo. La API del bot escucha solo en 127.0.0.1:5225; el panel se conecta ahí.
 # Uso: scripts/instalar-simplex-bot.sh   (con tu usuario normal; pide sudo para crear el servicio)
 set -euo pipefail
+# --- idioma ---
+# Idioma de los mensajes (es/en): --lang en|es (o --lang=en), si no ATOMIC_LANG=en|es, si no el del entorno (LC_ALL,
+# LC_MESSAGES o LANG, el primero que tenga valor): «en…» → inglés; si no, español. Los demás argumentos no cambian.
+# Se exporta en ATOMIC_LANG para los scripts que se llamen desde aquí. _t 'español' 'English' escribe uno de los dos.
+L=; n=$#
+while [ "$n" -gt 0 ]; do
+  a=$1; shift; n=$((n - 1))
+  case "$a" in
+    --lang=*) L=${a#--lang=} ;;
+    --lang) if [ "$n" -gt 0 ]; then L=$1; shift; n=$((n - 1)); fi ;;
+    *) set -- ${1+"$@"} "$a" ;;
+  esac
+done
+case "$L" in en|es) ;; *) L=${ATOMIC_LANG:-} ;; esac
+case "$L" in en|es) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in en*) L=en ;; *) L=es ;; esac ;; esac
+export ATOMIC_LANG="$L"
+_t() { if [ "$L" = en ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+msg() { _t "$@"; printf '\n'; }
+# --- fin idioma ---
 
 VERSION=v7.1.5
 # SHA-256 de cada binario de la release (sin arrays asociativos: el bash de macOS es la 3.2).
@@ -18,8 +37,8 @@ sha_for() {
   esac
 }
 . "$(cd "$(dirname "$0")" && pwd)/lib-sistema.sh"
-[ "$(id -u)" -ne 0 ] || { echo "Ejecútalo con tu usuario normal, no como root."; exit 1; }
-command -v curl >/dev/null || { echo "Falta curl: $(pkg_hint curl)"; exit 1; }
+[ "$(id -u)" -ne 0 ] || { msg "Ejecútalo con tu usuario normal, no como root." "Run it with your normal user, not as root."; exit 1; }
+command -v curl >/dev/null || { msg "Falta curl: $(pkg_hint curl)" "curl is missing: $(pkg_hint curl)"; exit 1; }
 ME="$(id -un)"
 DIR="${SIMPLEX_DIR:-$HOME/simplex-bot}"
 BIN="$DIR/bin/simplex-chat"
@@ -40,20 +59,20 @@ else
   ASSET="$DIST-$ARCH"
 fi
 SHA="$(sha_for "$ASSET")"
-[ -n "$SHA" ] || { echo "No hay binario de simplex-chat para $ASSET"; exit 1; }
+[ -n "$SHA" ] || { msg "No hay binario de simplex-chat para $ASSET" "There is no simplex-chat binary for $ASSET"; exit 1; }
 
 mkdir -p "$DIR/bin" "$DATA"; chmod 700 "$DIR" "$DATA"
 if ! sha256_ok "$SHA" "$BIN"; then
-  echo "Descargando simplex-chat $VERSION ($ASSET)…"
+  msg "Descargando simplex-chat $VERSION ($ASSET)…" "Downloading simplex-chat $VERSION ($ASSET)…"
   curl -fL --proto '=https' -o "$BIN.new" "https://github.com/simplex-chat/simplex-chat/releases/download/$VERSION/simplex-chat-$ASSET"
-  sha256_ok "$SHA" "$BIN.new" || { rm -f "$BIN.new"; echo "La huella no coincide: no se instala."; exit 1; }
+  sha256_ok "$SHA" "$BIN.new" || { rm -f "$BIN.new"; msg "La huella no coincide: no se instala." "The checksum does not match: not installed."; exit 1; }
   chmod 755 "$BIN.new"; mv "$BIN.new" "$BIN"
   if es_mac; then codesign -v "$BIN" 2>/dev/null || codesign --force --sign - "$BIN"; fi
 fi
 "$BIN" -v | head -1
 
 if es_mac; then
-  [[ "$DIR" != *" "* ]] || { echo "La carpeta no puede llevar espacios en macOS: $DIR"; exit 1; }
+  [[ "$DIR" != *" "* ]] || { msg "La carpeta no puede llevar espacios en macOS: $DIR" "The folder cannot contain spaces on macOS: $DIR"; exit 1; }
   svc_write_plist simplex-bot "$DATA" 10 "" "$BIN" -d "$DATA/bot" -p 5225 --create-bot-display-name "ASB Panel" --smp-proxy always
 else
 sudo tee /etc/systemd/system/simplex-bot.service >/dev/null <<EOF
@@ -83,7 +102,7 @@ fi
 svc_start simplex-bot
 sleep 5
 if port_open 5225; then
-  echo "Bot en marcha en 127.0.0.1:5225. Vincula tu móvil en el panel: página «Avisos»."
+  msg "Bot en marcha en 127.0.0.1:5225. Vincula tu móvil en el panel: página «Avisos»." "Bot running on 127.0.0.1:5225. Link your phone in the panel: SimpleX alerts page."
 else
-  echo "El bot aún arranca; mira: $(svc_logs_cmd simplex-bot)"
+  msg "El bot aún arranca; mira: $(svc_logs_cmd simplex-bot)" "The bot is still starting; see: $(svc_logs_cmd simplex-bot)"
 fi

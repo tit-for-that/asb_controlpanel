@@ -11,10 +11,29 @@
 #   - Con --instalar, además descarga e instala ya nym-vpnd/nym-vpnc (si no, se hace desde el panel).
 # Se puede repetir: deja todo como debe estar.
 set -eu
-[ "$(id -u)" = 0 ] || { echo 'Ejecútalo como root (sudo).' >&2; exit 1; }
+# --- idioma ---
+# Idioma de los mensajes (es/en): --lang en|es (o --lang=en), si no ATOMIC_LANG=en|es, si no español (no mira LC_ALL ni
+# LANG: su salida la leen el panel o deploy/update.py y sin ATOMIC_LANG debe seguir igual). Los demás argumentos no cambian.
+# Se exporta en ATOMIC_LANG para los scripts que se llamen desde aquí. _t 'español' 'English' escribe uno de los dos.
+L=; n=$#
+while [ "$n" -gt 0 ]; do
+  a=$1; shift; n=$((n - 1))
+  case "$a" in
+    --lang=*) L=${a#--lang=} ;;
+    --lang) if [ "$n" -gt 0 ]; then L=$1; shift; n=$((n - 1)); fi ;;
+    *) set -- ${1+"$@"} "$a" ;;
+  esac
+done
+case "$L" in en|es) ;; *) L=${ATOMIC_LANG:-} ;; esac
+case "$L" in en|es) ;; *) L=es ;; esac   # sin el entorno: lo ejecuta el panel o su actualizador y lee la salida
+export ATOMIC_LANG="$L"
+_t() { if [ "$L" = en ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+msg() { _t "$@"; printf '\n'; }
+# --- fin idioma ---
+[ "$(id -u)" = 0 ] || { msg 'Ejecútalo como root (sudo).' 'Run it as root (sudo).' >&2; exit 1; }
 user=${1:-}
-[ -n "$user" ] && id "$user" >/dev/null 2>&1 || { echo 'Uso: instalar-nym.sh USUARIO_DEL_PANEL [--instalar]' >&2; exit 1; }
-[ -d /run/systemd/system ] || { echo 'Hace falta systemd.' >&2; exit 1; }
+[ -n "$user" ] && id "$user" >/dev/null 2>&1 || { msg 'Uso: instalar-nym.sh USUARIO_DEL_PANEL [--instalar]' 'Usage: instalar-nym.sh PANEL_USER [--instalar] [--lang en|es]' >&2; exit 1; }
+[ -d /run/systemd/system ] || { msg 'Hace falta systemd.' 'systemd is required.' >&2; exit 1; }
 group=$(id -gn "$user")
 src="$(cd "$(dirname "$0")" && pwd)/nym-helper.py"
 case "$src" in
@@ -130,4 +149,4 @@ systemctl enable atomic-market-nym-lockdown.service >/dev/null 2>&1
 if [ "${2:-}" = --instalar ]; then
   python3 -I "$helper" install
 fi
-echo "NymVPN preparado para el panel (usuario $user). Instálalo o actualízalo en Red → Nym."
+msg "NymVPN preparado para el panel (usuario $user). Instálalo o actualízalo en Red → Nym." "NymVPN prepared for the panel (user $user). Install or update it in Network → Nym."

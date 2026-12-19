@@ -1,4 +1,4 @@
-"""deploy/install.sh en español o en inglés: --lang en|es, si no ATOMIC_LANG, si no LC_ALL / LC_MESSAGES / LANG (orden
+"""deploy/install.sh (y los demás instaladores y scripts de la terminal, abajo) en español o en inglés: --lang en|es, si no ATOMIC_LANG, si no LC_ALL / LC_MESSAGES / LANG (orden
 POSIX, «en…» → inglés; si no, español). Cada mensaje lleva las dos versiones y los argumentos de siempre siguen igual.
 Los mensajes de deploy/update.py en la terminal (monero-cli, simplex, tor) salen en el idioma que le pasa (ATOMIC_LANG)."""
 import importlib.util
@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -197,6 +199,282 @@ def report_messages():
     found += ["hay que ejecutarlo como root.", "apt-get update: código 100"]
     assert len(found) >= 20, found
     return [re.sub(r"\{[^{}]*\}", lambda m: "v7.1.5" if "VERSION" in m[0] or m[0] == "{ver}" else "x-1", f) for f in found]
+
+
+# --- El resto de instaladores y scripts que se ejecutan a mano o desde la instalación -----------------------------------
+# Todos llevan el mismo bloque de idioma (entre «# --- idioma ---» y «# --- fin idioma ---»). Los que ejecutan el panel o
+# deploy/update.py y leen su salida (instalar-nym.sh, generar-certs.sh) usan la variante «estricta»: sin --lang ni
+# ATOMIC_LANG, español aunque LANG sea inglés.
+SCRIPTS = {  # ruta: (intérpretes para -n, variante estricta)
+    "deploy/install.sh": (("sh", "dash", "bash"), False),
+    "install.sh": (("bash",), False),
+    "uninstall.sh": (("bash",), False),
+    "scripts/instalar-asb.sh": (("bash",), False),
+    "scripts/instalar-monero-cli.sh": (("bash",), False),
+    "scripts/instalar-nvidia.sh": (("bash",), False),
+    "scripts/instalar-gpu-worker.sh": (("bash",), False),
+    "scripts/instalar-simplex-bot.sh": (("bash",), False),
+    "scripts/restaurar-backup.sh": (("bash",), False),
+    "scripts/importar-btc-macos.sh": (("bash",), False),
+    "scripts/instalar-nym.sh": (("sh", "dash", "bash"), True),
+    "panel/tls/generar-certs.sh": (("bash",), True),
+}
+# Funciones de mensajes: (mínimo, máximo) de argumentos. Con dos, el segundo es el inglés.
+MSG_FUNCS = {"msg": (1, 2), "_t": (1, 2), "say": (1, 2), "ok": (1, 2), "warn": (1, 2), "die": (1, 2), "fallo": (1, 2),
+             "rojo": (1, 2), "verde": (1, 2), "negrita": (1, 2), "ask": (3, 3), "yes": (2, 2), "si": (2, 2), "yesd": (2, 2)}
+ES_WORDS = re.compile(r"[áéíóúñ¿¡«»]|(?<![\w|/${(-])(el|la|las|los|que|en|con|para|por|sin|se|es|un|una|ya|hay|lo|al|tu|tus|"
+                      r"sus|del|de|mira|falta|hace|puede|ver|instálalo|listo)(?![\w|/-])", re.I)
+CMD_START = re.compile(r"(?:^|[;&|({!]|\$\(|\bthen|\belse|\bdo|\bif|\belif|\bwhile|\buntil)\s*$")
+
+
+def text(rel):
+    return (ROOT / rel).read_text()
+
+
+def block_of(rel):
+    parts = text(rel).split("# --- idioma ---\n")
+    assert len(parts) == 2, rel
+    return parts[1].split("# --- fin idioma ---", 1)[0]
+
+
+def _paren_end(s, i):
+    """s[i] == "(": índice tras su ")" (con comillas y $(…) dentro)."""
+    i += 1
+    while s[i] != ")":
+        if s[i] in "'\"\\$":
+            i = _unit_end(s, i)
+        elif s[i] == "(":
+            i = _paren_end(s, i)
+        else:
+            i += 1
+    return i + 1
+
+
+def _unit_end(s, i):
+    c = s[i]
+    if c == "'":
+        return s.index("'", i + 1) + 1
+    if c == '"':
+        i += 1
+        while s[i] != '"':
+            i = i + 2 if s[i] == "\\" else _unit_end(s, i) if s.startswith(("$(", "${"), i) else i + 1
+        return i + 1
+    if s.startswith("$(", i):
+        return _paren_end(s, i + 1)
+    if s.startswith("${", i):
+        return s.index("}", i) + 1
+    return i + 2 if c == "\\" else i + 1
+
+
+def words(s, i):
+    """Palabras de un comando simple de shell desde s[i] (comillas, $(…) y ${…}), hasta ; | & ) } < > # o el final."""
+    out, cur = [], None
+    while i < len(s):
+        c = s[i]
+        if c in " \t":
+            if cur is not None:
+                out.append(cur)
+                cur = None
+            i += 1
+        elif c in ";|&)}<>\n" or (c == "#" and cur is None):
+            break
+        else:
+            j = _unit_end(s, i)
+            cur = (cur or "") + s[i:j]
+            i = j
+    if cur is not None:
+        out.append(cur)
+    return out
+
+
+def literal(word):
+    """Texto fijo de una palabra: sin comillas ni lo que va dentro de $(…)."""
+    out, i = "", 0
+    while i < len(word):
+        j = _unit_end(word, i)
+        if word.startswith("$(", i):
+            pass
+        elif word[i] == '"':
+            out += literal(word[i + 1:j - 1].replace("\\\"", "\""))
+        elif word[i] == "'":
+            out += word[i + 1:j - 1]
+        else:
+            out += word[i:j]
+        i = j
+    return out
+
+
+def code_of(line):
+    """La línea sin su comentario final (un # fuera de comillas al empezar una palabra)."""
+    i = 0
+    while i < len(line):
+        if line[i] == "#" and (i == 0 or line[i - 1] in " \t;"):
+            return line[:i]
+        try:
+            i = _unit_end(line, i)
+        except (ValueError, IndexError):
+            return line
+    return line
+
+
+def calls(rel):
+    """[(línea, función, [palabras])] de las funciones de mensajes en posición de orden."""
+    found = []
+    src = text(rel).replace("\\\n", " ")
+    heredoc = None
+    for n, line in enumerate(src.splitlines(), 1):
+        if heredoc:
+            if line.strip() == heredoc:
+                heredoc = None
+            continue
+        m = re.search(r"<<-?'?(\w+)'?", line)
+        if m:
+            heredoc = m[1]
+        line = code_of(line)
+        for m in re.finditer(r"(?<![\w-])(" + "|".join(map(re.escape, MSG_FUNCS)) + r")(?=[ \t])", line):
+            if CMD_START.search(line[:m.start()]):
+                found.append((n, m[1], words(line, m.end())))
+    return found
+
+
+class AllScriptsTest(unittest.TestCase):
+    def test_syntax(self):
+        for rel, (shells, _) in SCRIPTS.items():
+            for sh in shells:
+                if shutil.which(sh):
+                    r = subprocess.run([sh, "-n", str(ROOT / rel)], capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 0, f"{sh} -n {rel}: {r.stderr}")
+
+    def test_same_language_block_everywhere(self):
+        full = {block_of(r) for r, (_, strict) in SCRIPTS.items() if not strict}
+        strict = {block_of(r) for r, (_, s) in SCRIPTS.items() if s}
+        self.assertEqual(len(full), 1, "el bloque de idioma no es igual en todos los scripts")
+        self.assertEqual(len(strict), 1, "el bloque estricto no es igual en todos los scripts")
+        full, strict = full.pop(), strict.pop()
+        self.assertIn("LC_ALL", full.split("export ATOMIC_LANG")[0].split("\n", 3)[-1])
+        self.assertNotIn("${LC_ALL", strict)
+        self.assertIn('export ATOMIC_LANG="$L"', strict)
+        for rel, (shells, _) in SCRIPTS.items():
+            src = text(rel)
+            self.assertLess(src.index("# --- fin idioma ---"), min(
+                (src.index(x) for x in ('"$1"', "${1:-", '"$#"', "$#", '"$@"') if x in src.split("# --- fin idioma ---")[1]),
+                default=len(src)) + len(src.split("# --- fin idioma ---")[0]) + 1, rel)
+
+    def run_block(self, rel, *args, **env):
+        code = block_of(rel) + 'printf "%s\\n" "$L" "$ATOMIC_LANG"; for a in ${1+"$@"}; do printf "%s\\n" "$a"; done\n'
+        out = subprocess.run(["bash", "-c", "set -u\n" + code, "x", *args], capture_output=True, text=True, check=True,
+                             env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **env}).stdout.splitlines()
+        return out[0], out[1], out[2:]
+
+    def test_detection_full_and_strict(self):
+        for rel in ("install.sh", "scripts/importar-btc-macos.sh"):
+            self.assertEqual(self.run_block(rel, LANG="en_GB.UTF-8"), ("en", "en", []))
+            self.assertEqual(self.run_block(rel, "x.json", "--lang", "en", "cartera"), ("en", "en", ["x.json", "cartera"]))
+            self.assertEqual(self.run_block(rel, LANG="es_ES.UTF-8", LC_ALL="en_US.UTF-8"), ("en", "en", []))
+            self.assertEqual(self.run_block(rel), ("es", "es", []))
+        for rel in ("scripts/instalar-nym.sh", "panel/tls/generar-certs.sh"):
+            self.assertEqual(self.run_block(rel, "panel", LANG="en_GB.UTF-8", LC_ALL="en_GB.UTF-8"), ("es", "es", ["panel"]))
+            self.assertEqual(self.run_block(rel, "panel", ATOMIC_LANG="en"), ("en", "en", ["panel"]))
+            self.assertEqual(self.run_block(rel, "--lang", "en", "panel", "--instalar"), ("en", "en", ["panel", "--instalar"]))
+
+    def test_every_message_in_both_languages(self):
+        total = 0
+        for rel in SCRIPTS:
+            for n, fn, args in calls(rel):
+                total += 1
+                lo, hi = MSG_FUNCS[fn]
+                where = f"{rel}:{n} {fn} {args}"
+                self.assertTrue(lo <= len(args) <= hi, where)
+                if fn == "ask":
+                    es, en = args[0], args[1]
+                elif len(args) == 1:
+                    self.assertNotRegex(literal(args[0]), ES_WORDS, f"sin inglés: {where}")
+                    continue
+                else:
+                    es, en = args
+                self.assertNotRegex(literal(en), ES_WORDS, f"inglés con español: {where}")
+                if ES_WORDS.search(literal(es)):
+                    self.assertNotEqual(literal(es), literal(en), where)
+        self.assertGreater(total, 250)
+
+    def test_no_untranslated_output_left(self):
+        for rel in SCRIPTS:
+            src = text(rel).replace("\\\n", " ")
+            heredoc, english = None, False
+            for n, line in enumerate(src.splitlines(), 1):
+                if heredoc:
+                    if line.strip() == heredoc:
+                        heredoc = None
+                    elif english:
+                        self.assertNotRegex(line, ES_WORDS, f"{rel}:{n}")
+                    continue
+                m = re.search(r"<<-?'?(\w+)'?", line)
+                if m:
+                    heredoc = m[1]
+                    # A la terminal (cat <<EOF): solo con las dos versiones (then en inglés, else en español).
+                    if re.search(r"(^|\s)cat <<", line) and ">" not in line.split("<<")[0]:
+                        self.assertRegex(line, r"^\s*(then|else) cat <<|^if \[ \"\$L\" = en \]; then cat <<", f"{rel}:{n}")
+                        english = "then cat" in line
+                    else:
+                        english = False
+                code = code_of(line)
+                for m2 in re.finditer(r"(?<![\w-])(echo|printf|read\s+-r(?:\s+-s)?\s+-p)(?=\s)", code):
+                    if not CMD_START.search(code[:m2.start()]) and not code[:m2.start()].endswith(" "):
+                        continue
+                    for w in words(code, m2.end()):
+                        self.assertNotRegex(literal(w), ES_WORDS, f"sin traducir: {rel}:{n}: {line.strip()}")
+
+    def test_children_get_the_language(self):
+        root = text("install.sh")
+        self.assertEqual(root.count('sudo "$REPO/scripts/instalar-nym.sh" --lang "$L" "$ME"'), 2)  # sudo no pasa ATOMIC_LANG
+        self.assertNotRegex(root, r'sudo "\$REPO/scripts/instalar-nym.sh" "\$ME"')
+
+    @unittest.skipIf(os.geteuid() == 0, "solo sin root")
+    def test_runs_in_both_languages(self):
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.environ.get("HOME", "/tmp")}
+
+        def run(rel, *args, **extra):
+            return subprocess.run(["bash", str(ROOT / rel), *args], capture_output=True, text=True, env={**env, **extra},
+                                  stdin=subprocess.DEVNULL, timeout=30)
+        r = run("scripts/instalar-nym.sh", "--lang", "en", "panel")
+        self.assertEqual((r.returncode, r.stderr), (1, "Run it as root (sudo).\n"))
+        r = run("scripts/instalar-nym.sh", "panel", LANG="en_GB.UTF-8")   # estricto: español sin ATOMIC_LANG
+        self.assertEqual((r.returncode, r.stderr), (1, "Ejecútalo como root (sudo).\n"))
+        r = run("scripts/restaurar-backup.sh", "--lang", "en")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Usage: ", r.stdout)
+        self.assertIn("(or asb-backup-… from earlier versions)", r.stdout)
+        r = run("scripts/restaurar-backup.sh", LANG="es_ES.UTF-8")
+        self.assertIn("Uso: ", r.stdout)
+        r = run("scripts/importar-btc-macos.sh", "x", "mal nombre", LANG="en_US.UTF-8")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Error: invalid wallet name: use letters, digits, _ . -", r.stderr)
+        r = run("scripts/importar-btc-macos.sh", "x", "mal nombre")
+        self.assertIn("Error: nombre de cartera no válido: usa letras, números, _ . -", r.stderr)
+        with tempfile.TemporaryDirectory() as d:  # copia: el script trabaja en su carpeta
+            shutil.copy(ROOT / "panel/tls/generar-certs.sh", d)
+            script = str(Path(d) / "generar-certs.sh")
+            for extra, want in (({}, "8.8.8.8 no es una IP privada"), ({"ATOMIC_LANG": "en"}, "8.8.8.8 is not a private IP"),
+                                ({"LANG": "en_GB.UTF-8"}, "8.8.8.8 no es una IP privada")):
+                r = subprocess.run(["bash", script, "8.8.8.8"], capture_output=True, text=True, env={**env, **extra}, timeout=30)
+                self.assertEqual(r.returncode, 2)
+                self.assertTrue(r.stdout.startswith(want), r.stdout)
+            r = subprocess.run(["bash", script, "--lang", "en", "-x"], capture_output=True, text=True, env=env, timeout=30)
+            self.assertEqual((r.returncode, r.stdout), (2, "Unknown option: -x\n"))
+            self.assertEqual(sorted(os.listdir(d)), ["generar-certs.sh"])
+
+    def test_asb_config_errors_follow_the_language(self):
+        src = text("scripts/instalar-asb.sh")
+        py = src.split("python3 - \"$CONFIG\" <<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+        env = dict(NET="mainnet", DATA="/x/", LISTEN_PORT="9939", ELECTRUM="", XMR_URL="", XMR_TRUSTED="false", ONION="true",
+                   MIN_BUY="1", MAX_BUY="0.5", SPREAD="0.02", RDV="true", TIP="0", PATH=os.environ.get("PATH", "/usr/bin:/bin"))
+        with tempfile.TemporaryDirectory() as d:
+            for lang, want in (("en", "The minimum purchase cannot be larger than the maximum"),
+                               ("es", "La compra mínima no puede ser mayor que la máxima")):
+                r = subprocess.run([sys.executable, "-I", "-", str(Path(d) / "config.toml")], input=py, capture_output=True,
+                                   text=True, env={**env, "ATOMIC_LANG": lang})
+                self.assertEqual((r.returncode, r.stderr.strip()), (1, want))
+            self.assertEqual(os.listdir(d), [])
 
 
 if __name__ == "__main__":

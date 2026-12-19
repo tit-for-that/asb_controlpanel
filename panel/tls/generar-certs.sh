@@ -14,6 +14,25 @@
 #   crea otra (la anterior queda en ca.*.old) y hay que volver a instalarla en tus equipos.
 # Códigos de salida: 0 bien · 1 error · 2 argumentos no válidos · 3 la autoridad actual no permite algún nombre o red.
 set -euo pipefail
+# --- idioma ---
+# Idioma de los mensajes (es/en): --lang en|es (o --lang=en), si no ATOMIC_LANG=en|es, si no español (no mira LC_ALL ni
+# LANG: su salida la leen el panel o deploy/update.py y sin ATOMIC_LANG debe seguir igual). Los demás argumentos no cambian.
+# Se exporta en ATOMIC_LANG para los scripts que se llamen desde aquí. _t 'español' 'English' escribe uno de los dos.
+L=; n=$#
+while [ "$n" -gt 0 ]; do
+  a=$1; shift; n=$((n - 1))
+  case "$a" in
+    --lang=*) L=${a#--lang=} ;;
+    --lang) if [ "$n" -gt 0 ]; then L=$1; shift; n=$((n - 1)); fi ;;
+    *) set -- ${1+"$@"} "$a" ;;
+  esac
+done
+case "$L" in en|es) ;; *) L=${ATOMIC_LANG:-} ;; esac
+case "$L" in en|es) ;; *) L=es ;; esac   # sin el entorno: lo ejecuta el panel o su actualizador y lee la salida
+export ATOMIC_LANG="$L"
+_t() { if [ "$L" = en ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+msg() { _t "$@"; printf '\n'; }
+# --- fin idioma ---
 cd "$(dirname "$0")"
 umask 077
 
@@ -31,13 +50,13 @@ ARGS=()
 for a in "$@"; do
   case "$a" in
     --nueva-autoridad) NEW_CA=1 ;;
-    -*) echo "Opción desconocida: $a"; exit 2 ;;
+    -*) msg "Opción desconocida: $a" "Unknown option: $a"; exit 2 ;;
     *) ARGS+=("$a") ;;
   esac
 done
 if [ ${#ARGS[@]} -eq 0 ]; then
   first="$(private_ips | head -1)"
-  [ -n "$first" ] || { echo "No encuentro una IP privada (192.168.x.x, 10.x.x.x o 172.16-31.x.x). Pásala como argumento."; exit 1; }
+  [ -n "$first" ] || { msg "No encuentro una IP privada (192.168.x.x, 10.x.x.x o 172.16-31.x.x). Pásala como argumento." "No private IP found (192.168.x.x, 10.x.x.x or 172.16-31.x.x). Pass it as an argument."; exit 1; }
   ARGS=("$first")
 fi
 
@@ -65,17 +84,17 @@ add_net() { local n; for n in "${NETS[@]+"${NETS[@]}"}"; do [ "$n" = "$1" ] && r
 for a in "${ARGS[@]}"; do
   if valid_ip "$a"; then
     net="$(net_of "$a")"
-    [ -n "$net" ] || { echo "$a no es una IP privada (192.168.x.x, 10.x.x.x, 172.16-31.x.x o 127.x.x.x)"; exit 2; }
+    [ -n "$net" ] || { msg "$a no es una IP privada (192.168.x.x, 10.x.x.x, 172.16-31.x.x o 127.x.x.x)" "$a is not a private IP (192.168.x.x, 10.x.x.x, 172.16-31.x.x or 127.x.x.x)"; exit 2; }
     case " ${IPS[*]+"${IPS[*]}"} " in *" $a "*) ;; *) IPS+=("$a") ;; esac
     [ "$net" = "127.0.0.0/255.0.0.0" ] || add_net "$net"
   else
     n="$(printf '%s' "$a" | tr 'A-Z' 'a-z')"; n="${n%.}"
     [ "$n" = localhost ] && continue
-    valid_name "$n" || { echo "Nombre no válido: $a (usa algo como asb.casa: letras, números, guiones y al menos un punto)"; exit 2; }
+    valid_name "$n" || { msg "Nombre no válido: $a (usa algo como asb.casa: letras, números, guiones y al menos un punto)" "Invalid name: $a (use something like asb.home: letters, digits, hyphens and at least one dot)"; exit 2; }
     case " ${NAMES[*]+"${NAMES[*]}"} " in *" $n "*) ;; *) NAMES+=("$n") ;; esac
   fi
 done
-[ ${#IPS[@]} -gt 0 ] || [ ${#NAMES[@]} -gt 0 ] || { echo "Indica al menos una IP o un nombre"; exit 2; }
+[ ${#IPS[@]} -gt 0 ] || [ ${#NAMES[@]} -gt 0 ] || { msg "Indica al menos una IP o un nombre" "Give at least one IP or name"; exit 2; }
 
 # ¿Permite la autoridad actual todo lo pedido? (redes por IP:red/máscara; nombres por DNS:nombre o un dominio padre)
 missing=()
@@ -83,7 +102,7 @@ if [ -f ca.key ] && [ -f ca.crt ]; then
   CA_TEXT="$(openssl x509 -in ca.crt -noout -text)"
   CA_DNS="$(printf '%s\n' "$CA_TEXT" | grep -oE 'DNS:[^ ,]+' | cut -d: -f2 || true)"
   for net in "${NETS[@]+"${NETS[@]}"}"; do
-    printf '%s\n' "$CA_TEXT" | grep -qF "IP:$net" || missing+=("red ${net%%/*}")
+    printf '%s\n' "$CA_TEXT" | grep -qF "IP:$net" || missing+=("$(_t red network) ${net%%/*}")
   done
   for n in "${NAMES[@]+"${NAMES[@]}"}"; do
     ok=0
@@ -92,7 +111,7 @@ if [ -f ca.key ] && [ -f ca.crt ]; then
   done
 fi
 if [ ${#missing[@]} -gt 0 ] && [ $NEW_CA = 0 ]; then
-  echo "La autoridad actual no permite: ${missing[*]}. Para eso hay que crear otra (--nueva-autoridad) y volver a instalarla en tus equipos."
+  msg "La autoridad actual no permite: ${missing[*]}. Para eso hay que crear otra (--nueva-autoridad) y volver a instalarla en tus equipos." "The current authority does not allow: ${missing[*]}. For that a new one has to be created (--nueva-autoridad) and installed again on your devices."
   exit 3
 fi
 
@@ -134,9 +153,9 @@ rm -f server.csr server.ext ca.crt.srl ca.crt.new.srl
 
 # Copia de lo anterior (*.old) y cambio de golpe
 if [ "$CA_CRT" = ca.crt.new ]; then
-  if [ -f ca.key ]; then mv -f ca.key ca.key.old; mv -f ca.crt ca.crt.old; echo "Autoridad anterior guardada en ca.crt.old / ca.key.old."; fi
+  if [ -f ca.key ]; then mv -f ca.key ca.key.old; mv -f ca.crt ca.crt.old; msg "Autoridad anterior guardada en ca.crt.old / ca.key.old." "Previous authority saved in ca.crt.old / ca.key.old."; fi
   mv ca.key.new ca.key && mv ca.crt.new ca.crt
-  echo "Autoridad nueva creada: instálala en tus equipos."
+  msg "Autoridad nueva creada: instálala en tus equipos." "New authority created: install it on your devices."
 fi
 [ -f server.crt ] && cp -p server.crt server.crt.old && cp -p server.key server.key.old
 mv server.key.new server.key && mv server.crt.new server.crt
@@ -144,7 +163,8 @@ chmod 600 ca.key server.key; chmod 644 ca.crt server.crt
 [ -f ca.key.old ] && chmod 600 ca.key.old; [ -f server.key.old ] && chmod 600 server.key.old
 true
 
-for h in "${IPS[@]+"${IPS[@]}"}" "${NAMES[@]+"${NAMES[@]}"}"; do echo "Certificado para https://$h:${PANEL_TLS_PORT:-8443}"; done
-echo "Válido hasta $(openssl x509 -in server.crt -noout -enddate | cut -d= -f2)"
-echo "Huella SHA-256 de la autoridad (compárala al instalarla):"
+for h in "${IPS[@]+"${IPS[@]}"}" "${NAMES[@]+"${NAMES[@]}"}"; do msg "Certificado para https://$h:${PANEL_TLS_PORT:-8443}" "Certificate for https://$h:${PANEL_TLS_PORT:-8443}"; done
+END="$(openssl x509 -in server.crt -noout -enddate | cut -d= -f2)" || true
+msg "Válido hasta $END" "Valid until $END"
+msg "Huella SHA-256 de la autoridad (compárala al instalarla):" "SHA-256 fingerprint of the authority (compare it when installing it):"
 openssl x509 -in ca.crt -noout -fingerprint -sha256 | cut -d= -f2

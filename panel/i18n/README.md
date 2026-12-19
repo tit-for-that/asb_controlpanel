@@ -110,6 +110,15 @@ Instalador del LXC (`deploy/install.sh`, terminal): sus mensajes van dentro del 
 `deploy/update.py monero-cli|simplex|tor`, que escriben su línea de resultado con las plantillas `updates.det.*` (de
 español a ese idioma). Pruebas: `tests/test_install_lang.py`.
 
+Lo mismo en la instalación a mano y sus scripts (`install.sh`, `uninstall.sh`, `scripts/instalar-*.sh`,
+`scripts/restaurar-backup.sh`, `scripts/importar-btc-macos.sh`, `panel/tls/generar-certs.sh`): todos llevan el mismo bloque
+de idioma entre `# --- idioma ---` y `# --- fin idioma ---` (copiado tal cual: `importar-btc-macos.sh` va suelto en los
+backups) y sus mensajes con `_t`/`msg`/`say`/`ok`/`warn`/`die`… `'español' 'English'` (`ask` lleva además el valor por
+defecto). `instalar-nym.sh` y `generar-certs.sh` los ejecutan también el panel o `deploy/update.py`, que leen su salida: su
+bloque es el «estricto» (solo `--lang` o `ATOMIC_LANG`; sin ellos, español aunque `LANG` sea inglés). `sudo` no pasa
+`ATOMIC_LANG`: a esos scripts se les pasa `--lang "$L"`.
+
+
 Avisos: lo que se envía a SimpleX sale en el «Idioma de los avisos» (Avisos SimpleX → Configuración: Español, English o
 igual que el panel, que es el valor por defecto; se guarda en `panel/avisos.json` → `lang`, que va en los backups). Los
 textos de fábrica en español son los de `avisos_textos.TEMPLATES`; los ingleses, `avisos.tpl.<clave>` y
