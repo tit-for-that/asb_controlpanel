@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-i18n-ready>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Configuración · Panel atomic_xmr</title>
+<title data-i18n="config.titulo">Configuración · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -117,7 +117,7 @@
 <header>
   <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
-  <div class="meta" id="meta">Cargando…</div>
+  <div class="meta" id="meta" data-i18n="comun.cargando">Cargando…</div>
 </header>
 <main id="app"></main>
 
@@ -146,86 +146,48 @@ function pctToFrac(raw) {
   const s = String(raw ?? "").trim().replace(",", ".").replace(/\s*%$/, "").replace(/^\+/, "").replace(/^[−–]/, "-");
   return /^-?(\d+(\.\d*)?|\.\d+)$/.test(s) ? shiftDec(s, -2) : null;
 }
-const pctShow = (f) => fracToPct(f).replace(".", ",");
+// Separador decimal del idioma («,» en español, «.» en inglés).
+const DEC = (1.5).toLocaleString(I18N.locale).replace(/\d/g, "") || ".";
+const pctShow = (f) => fracToPct(f).replace(".", DEC);
 // Claves que son una fracción y se editan como porcentaje.
 const PCT = new Set(["maker.ask_spread", "maker.developer_tip", "maker.refund_policy.anti_spam_deposit_ratio"]);
 const TIP_ADDR = "maker.developer_tip_address";
 function pctCheck(text, lo, hi) {
   const f = pctToFrac(text);
-  if (f === null) return [null, "Escribe un porcentaje: 2, 0,5, -1…"];
-  if (/\.\d{5,}$/.test(fracToPct(f))) return [null, "Como mucho 4 decimales en el porcentaje."];
+  if (f === null) return [null, T("config.val.pct_formato")];
+  if (/\.\d{5,}$/.test(fracToPct(f))) return [null, T("config.val.pct_decimales")];
   if ((lo !== null && lo !== undefined && Number(f) < lo) || (hi !== null && hi !== undefined && Number(f) > hi))
-    return [null, `Tiene que estar entre ${pctShow(lo)} % y ${pctShow(hi)} %.`];
+    return [null, T("config.val.pct_rango", { lo: pctShow(lo), hi: pctShow(hi) })];
   return [f, ""];
 }
 // Comprobación rápida de la dirección de la propina (la suma de verificación la mira el panel al guardar).
 function xmrAddrCheck(v, net) {
   if (!v) return "";
-  if (v.length === 106) return "Las direcciones integradas no valen: usa una dirección normal o una subdirección.";
-  if (v.length !== 95) return `Una dirección Monero tiene 95 caracteres (esta tiene ${v.length}).`;
-  if (!/^[1-9A-HJ-NP-Za-km-z]+$/.test(v)) return "Tiene caracteres que no son de una dirección Monero.";
+  if (v.length === 106) return T("config.val.xmr_integrada");
+  if (v.length !== 95) return T("config.val.xmr_largo", { n: v.length });
+  if (!/^[1-9A-HJ-NP-Za-km-z]+$/.test(v)) return T("config.val.xmr_caracteres");
   if (net === "stagenet" ? !"57".includes(v[0]) : !"48".includes(v[0]))
-    return net === "stagenet" ? "En stagenet la dirección empieza por 5 (normal) o 7 (subdirección)."
-      : "En mainnet la dirección empieza por 4 (normal) u 8 (subdirección).";
+    return net === "stagenet" ? T("config.val.xmr_stagenet") : T("config.val.xmr_mainnet");
   return "";
 }
 function tipDefault() {
   const d = (DATA && DATA.developer_tip_default) || {};
   if (!d.address) return "";
-  return `<div class="tipdef">Por defecto (${esc(d.network)}): <code>${esc(d.address)}</code><button type="button" class="mini" data-copy="${esc(d.address)}">Copiar</button></div>`;
+  return `<div class="tipdef">${esc(T("config.tip_def", { red: d.network }))} <code>${esc(d.address)}</code><button type="button" class="mini" data-copy="${esc(d.address)}">${esc(T("config.copiar"))}</button></div>`;
 }
 
-const SECTIONS = {
-  data: "Datos", network: "Red P2P", bitcoin: "Bitcoin", monero: "Monero",
-  tor: "Tor", maker: "Maker (precios y límites)", "maker.refund_policy": "Política de reembolso",
-};
+// Nombre de cada sección de config.toml (las claves, como maker.ask_spread, no se traducen).
+const SECTION_KEY = (prefix) => "config.secciones." + prefix.replace(/\./g, "_");
+const sectionName = (prefix) => I18N.has(SECTION_KEY(prefix)) ? T(SECTION_KEY(prefix)) : prefix;
 
-// Descripciones de las claves conocidas. Las que no aparecen se muestran sin descripción.
-const DESC = {
-  "data.dir": "Carpeta de datos: wallets, base de datos, logs y seed.",
-  "network.listen": "Direcciones y puertos donde el atomic_xmr acepta conexiones P2P.",
-  "network.rendezvous_point": "Nodos rendezvous donde se anuncia el atomic_xmr para que los clientes lo encuentren.",
-  "network.external_addresses": "Direcciones públicas anunciadas a mano (vacío = solo las detectadas y la .onion).",
-  "bitcoin.electrum_rpc_urls": "Servidores Electrum usados para la wallet BTC y estimar comisiones.",
-  "bitcoin.target_block": "En cuántos bloques se quiere confirmación al estimar comisión (1 = siguiente bloque, la más cara).",
-  "bitcoin.network": "Red de Bitcoin.",
-  "bitcoin.finality_confirmations": "Confirmaciones que se esperan para dar una transacción BTC por definitiva.",
-  "monero.daemon_url": "Nodo Monero. Si pide usuario y contraseña (--rpc-login): http://usuario:contraseña@máquina:puerto; el atomic_xmr y BTC → XMR los usan, y aquí se ocultan.",
-  "monero.network": "Red de Monero.",
-  "monero.trusted_daemon": "Si se confía en el nodo (permite operaciones que un nodo no fiable no debería hacer).",
-  "monero.finality_confirmations": "Confirmaciones que se esperan para dar una transacción XMR por definitiva.",
-  "tor.register_hidden_service": "Publicar el atomic_xmr como servicio .onion.",
-  "tor.hidden_service_num_intro_points": "Puntos de introducción del servicio .onion (más = más disponibilidad).",
-  "tor.max_concurrent_rend_requests": "Máximo de conexiones entrantes simultáneas por Tor que se atienden.",
-  "tor.wormhole_enabled": "Servicio .onion adicional y efímero para cada swap (wormhole).",
-  "tor.wormhole_max_concurrent_rend_requests": "Máximo de conexiones simultáneas por cada wormhole.",
-  "tor.wormhole_num_intro_points": "Puntos de introducción de cada wormhole.",
-  "tor.wormhole_swap_freshness_hours": "Horas que se mantiene el wormhole de un swap.",
-  "network.prometheus_port": "Puerto para métricas Prometheus (sin valor = desactivado).",
-  "monero.lock_rebuild_confirmations": "Confirmaciones antes de reconstruir la transacción de bloqueo XMR si hace falta.",
-  "monero.lock_construction_cooldown_secs": "Segundos de espera entre intentos de construir el bloqueo XMR.",
-  "maker.external_bitcoin_redeem_address": "Dirección BTC externa donde cobrar los swaps (sin valor = wallet interna).",
-  "maker.wallet_snapshot_cache_ttl_secs": "Segundos que se reutiliza el estado de las wallets.",
-  "maker.hermes_enabled": "Activar Hermes.",
-  "maker.hermes_funding_amount_piconero": "Cantidad para Hermes, en piconero (1 XMR = 10¹² piconero).",
-  "maker.hermes_min_swap_amount": "Swap mínimo para usar Hermes.",
-  "maker.min_buy_btc": "Cantidad mínima de BTC por swap.",
-  "maker.max_buy_btc": "Cantidad máxima de BTC por swap.",
-  "maker.ask_spread": "Margen sobre el precio de mercado, en %: 2 = pides un 2 % más que el mercado. Admite negativos hasta −50 % (vendes por debajo del precio de mercado). En config.toml se guarda como fracción (2 % = 0.02).",
-  "maker.price_ticker_validity_duration_secs": "Antigüedad máxima del precio, en segundos (por defecto 3600 = 1 h). Si la última muestra es más vieja, el atomic_xmr deja de cotizar hasta tener otra. El precio lo publica el panel con las fuentes de Estado → Precios, donde también se puede cambiar este valor.",
-  "maker.btc_swap_fee_rate_multiplier": "Multiplicador sobre la comisión estimada en las transacciones BTC del swap.",
-  "maker.btc_swap_fee_rate_floor_sat_per_vb": "Comisión mínima, en sat/vB, que se propone para las transacciones BTC del swap (se aplica después del multiplicador). Entre 1 y 3; por defecto 3. Si tu Electrum estima muy por debajo del mercado, los clientes rechazan comisiones por debajo de ¼ de lo que estiman ellos; hasta 3 sat/vB lo acepta cualquier cliente.",
-  "maker.btc_redeem_base_fee_multiplier": "Multiplicador de la comisión al cobrar (redeem) el BTC.",
-  "maker.developer_tip": "Propina a los desarrolladores, en % de cada swap (de 0 a 20 %; 1 = 1 %). Se paga en XMR dentro de la transacción de bloqueo. En config.toml se guarda como fracción (1 % = 0.01).",
-  "maker.developer_tip_address": "Dirección Monero que recibe la propina. Vacío = la de los desarrolladores de eigenwallet. Tiene que ser de la misma red que el atomic_xmr (normal o subdirección; las integradas no valen). Se aplica al reiniciar el atomic_xmr.",
-  "maker.refund_policy.anti_spam_deposit_ratio": "Parte del BTC, en %, que se retiene como depósito anti-spam si el cliente reembolsa (0 = nada; hasta 20 %). En config.toml se guarda como fracción (1 % = 0.01).",
-};
+// Descripciones de las claves conocidas (config.desc.<clave> en el diccionario). Las que no están se muestran sin descripción.
+const descOf = (full) => I18N.has("config.desc." + full) ? T("config.desc." + full) : "";
 
 function fmt(v) {
-  if (v === null || v === undefined) return '<span class="nullv">sin valor</span>';
-  if (v === true || v === false) return `<span class="bool-${v}">${v ? "sí" : "no"}</span>`;
-  if (Array.isArray(v)) return v.length ? `<ul class="vals">${v.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : '<span class="empty">vacío</span>';
-  if (v === "*** oculto ***") return `<span class="hidden">oculto</span>`;
+  if (v === null || v === undefined) return `<span class="nullv">${esc(T("config.sin_valor"))}</span>`;
+  if (v === true || v === false) return `<span class="bool-${v}">${esc(T(v ? "config.si" : "config.no"))}</span>`;
+  if (Array.isArray(v)) return v.length ? `<ul class="vals">${v.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : `<span class="empty">${esc(T("config.vacio"))}</span>`;
+  if (v === "*** oculto ***") return `<span class="hidden">${esc(T("config.oculto"))}</span>`;
   return esc(v);
 }
 
@@ -241,32 +203,32 @@ function editor(full, v) {
   const has = full in changes, cur = has ? changes[full] : v;
   const cls = has ? " changed" : "";
   const reset = inFile(full) && !(has && changes[full] === null)
-    ? `<button class="mini" data-reset="${esc(full)}" title="Quita la clave de config.toml: el atomic_xmr usará su valor por defecto">${full === "monero.daemon_url" ? "quitar (pool público)" : "↺ por defecto"}</button>` : "";
+    ? `<button class="mini" data-reset="${esc(full)}" title="${esc(T("config.ed.reset_t"))}">${esc(T(full === "monero.daemon_url" ? "config.ed.reset_pool" : "config.ed.reset"))}</button>` : "";
   if (has && cur === null)
-    return `<span class="nullv">se quitará del archivo (valor por defecto del atomic_xmr)</span><button class="mini" data-undo="${esc(full)}">deshacer</button>`;
+    return `<span class="nullv">${esc(T("config.ed.se_quitara"))}</span><button class="mini" data-undo="${esc(full)}">${esc(T("config.ed.deshacer"))}</button>`;
   if (kind === "bool")
-    return `<label class="${cls.trim()}" style="padding:2px 4px"><input type="checkbox" data-key="${esc(full)}" ${cur ? "checked" : ""}> ${cur ? "sí" : "no"}</label>${reset}`;
+    return `<label class="${cls.trim()}" style="padding:2px 4px"><input type="checkbox" data-key="${esc(full)}" ${cur ? "checked" : ""}> ${esc(T(cur ? "config.si" : "config.no"))}</label>${reset}`;
   if (LISTS.includes(kind)) return listEditor(full, reset);
   const err = fieldErr[full] || "", perr = `<div class="perr lerr" role="alert">${esc(err)}</div>`;
   if (PCT.has(full)) {
     const shown = full in fieldDraft ? fieldDraft[full] : pctShow(cur);
-    const hint = spec[1] !== null && spec[1] !== undefined ? `${pctShow(spec[1])} a ${pctShow(spec[2] ?? "")} %` : "";
+    const hint = spec[1] !== null && spec[1] !== undefined ? T("config.ed.pct_hint", { lo: pctShow(spec[1]), hi: pctShow(spec[2] ?? "") }) : "";
     return `<span class="pctin"><input class="edit${cls}${err ? " bad" : ""}" data-key="${esc(full)}" data-pct="1" value="${esc(shown)}" inputmode="decimal"
-      aria-label="${esc(full)} en %"${hint ? ` title="Rango: ${esc(hint)}"` : ""}><span class="pctsuf">%</span></span>
+      aria-label="${esc(T("config.ed.en_pct", { clave: full }))}"${hint ? ` title="${esc(T("config.ed.rango", { r: hint }))}"` : ""}><span class="pctsuf">%</span></span>
       ${hint ? `<span class="sub">${esc(hint)}</span>` : ""}${reset}${perr}`;
   }
   if (kind === "xmraddr") {
     const shown = full in fieldDraft ? fieldDraft[full] : (cur ?? "");
     return `<input class="edit wide${cls}${err ? " bad" : ""}" data-key="${esc(full)}" data-xmr="1" value="${esc(shown)}"
-      placeholder="vacío = la de los desarrolladores de eigenwallet" spellcheck="false" autocomplete="off" autocapitalize="off">${reset}${perr}${tipDefault()}`;
+      placeholder="${esc(T("config.ed.tip_ph"))}" spellcheck="false" autocomplete="off" autocapitalize="off">${reset}${perr}${tipDefault()}`;
   }
   if (HIDDEN.includes(kind)) {
-    const now = v === null || v === undefined ? "sin valor" : (v === "*** oculto ***" ? "oculto" : v);
-    return `<input class="edit wide${cls}" data-key="${esc(full)}" value="${has ? esc(cur) : ""}" placeholder="actual: ${esc(now)} · escribe uno nuevo para cambiarlo" autocomplete="off" spellcheck="false">${reset}`;
+    const now = v === null || v === undefined ? T("config.sin_valor") : (v === "*** oculto ***" ? T("config.oculto") : v);
+    return `<input class="edit wide${cls}" data-key="${esc(full)}" value="${has ? esc(cur) : ""}" placeholder="${esc(T("config.ed.secreto_ph", { actual: now }))}" autocomplete="off" spellcheck="false">${reset}`;
   }
   const wide = ["str", "url", "btcaddr"].includes(kind) ? " wide" : "";
   const hint = spec[1] !== null && spec[1] !== undefined ? `${spec[1]} – ${spec[2] ?? "∞"}` : "";
-  return `<input class="edit${wide}${cls}" data-key="${esc(full)}" value="${esc(cur ?? "")}" ${wide ? 'spellcheck="false"' : 'inputmode="decimal"'} ${hint ? `title="Rango: ${esc(hint)}"` : ""}>
+  return `<input class="edit${wide}${cls}" data-key="${esc(full)}" value="${esc(cur ?? "")}" ${wide ? 'spellcheck="false"' : 'inputmode="decimal"'} ${hint ? `title="${esc(T("config.ed.rango", { r: hint }))}"` : ""}>
     ${hint ? `<span class="sub">${esc(hint)}</span>` : ""}${reset}`;
 }
 
@@ -287,40 +249,40 @@ function maParts(v) {
   return out;
 }
 function maCheck(v, key) {
-  if (!v.startsWith("/")) return "Una multiaddr empieza por / (por ejemplo /ip4/0.0.0.0/tcp/9939).";
-  if (/[\s"'\\]/.test(v) || v.includes("***")) return "Sin espacios, comillas ni barras invertidas.";
-  if (v.includes("//") || v.endsWith("/")) return "Sobra una barra: no puede haber partes vacías.";
+  if (!v.startsWith("/")) return T("config.val.ma_barra");
+  if (/[\s"'\\]/.test(v) || v.includes("***")) return T("config.val.sin_espacios");
+  if (v.includes("//") || v.endsWith("/")) return T("config.val.ma_vacia");
   const parts = maParts(v);
   for (const [p, a] of parts) {
-    if (!/^[a-z0-9-]+$/.test(p)) return `«${p}» no es un protocolo de multiaddr.`;
-    if (MA_ARG[p] && (a === null || a === "")) return `Falta el valor después de /${p}/.`;
-    if ((p === "tcp" || p === "udp") && !(/^\d{1,5}$/.test(a) && +a <= 65535)) return `Puerto no válido: /${p}/${a}.`;
-    if (p === "ip4" && !/^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(a)) return `IPv4 no válida: ${a}.`;
-    if (p === "onion3" && !/^[a-z2-7]{56}:\d{1,5}$/.test(a)) return "Una /onion3/ es la dirección .onion (56 letras, sin «.onion») y el puerto: /onion3/abc…xyz:8888.";
-    if ((p === "p2p" || p === "ipfs") && !PEER.test(a)) return `Id de nodo no válido después de /${p}/ (empieza por 12D3KooW…).`;
+    if (!/^[a-z0-9-]+$/.test(p)) return T("config.val.ma_protocolo", { p });
+    if (MA_ARG[p] && (a === null || a === "")) return T("config.val.ma_falta", { p });
+    if ((p === "tcp" || p === "udp") && !(/^\d{1,5}$/.test(a) && +a <= 65535)) return T("config.val.ma_puerto", { p, a });
+    if (p === "ip4" && !/^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(a)) return T("config.val.ma_ip4", { a });
+    if (p === "onion3" && !/^[a-z2-7]{56}:\d{1,5}$/.test(a)) return T("config.val.ma_onion3");
+    if ((p === "p2p" || p === "ipfs") && !PEER.test(a)) return T("config.val.ma_peer", { p });
   }
-  if (!["ip4", "ip6", "dns", "dns4", "dns6", "dnsaddr", "onion3", "p2p"].includes(parts[0][0])) return `Tiene que empezar por /ip4/, /ip6/, /dns4/, /dns/, /onion3/…, no /${parts[0][0]}/.`;
-  if (key === "network.rendezvous_point" && !parts.some(([p]) => p === "p2p")) return "A un rendezvous hay que darle también su id: …/p2p/12D3KooW… al final.";
+  if (!["ip4", "ip6", "dns", "dns4", "dns6", "dnsaddr", "onion3", "p2p"].includes(parts[0][0])) return T("config.val.ma_inicio", { p: parts[0][0] });
+  if (key === "network.rendezvous_point" && !parts.some(([p]) => p === "p2p")) return T("config.val.ma_rendezvous");
   return "";
 }
 function urlCheck(v, key) {
-  if (/[\s"'\\]/.test(v) || v.includes("***")) return "Sin espacios, comillas ni barras invertidas.";
+  if (/[\s"'\\]/.test(v) || v.includes("***")) return T("config.val.sin_espacios");
   if (key === "bitcoin.electrum_rpc_urls") {
-    if (!/^(tcp|ssl):\/\//.test(v)) return "Un servidor Electrum es ssl://máquina:puerto (cifrado) o tcp://máquina:puerto.";
-    if (!/^(tcp|ssl):\/\/(\[[0-9A-Fa-f:.]+\]|[^\s"'\\/:\[\]]+):\d{1,5}\/?$/.test(v)) return "Falta el puerto o sobra algo: ssl://electrum.ejemplo.org:50002.";
-    if (+v.match(/:(\d+)\/?$/)[1] > 65535) return "Puerto no válido.";
+    if (!/^(tcp|ssl):\/\//.test(v)) return T("config.val.electrum_formato");
+    if (!/^(tcp|ssl):\/\/(\[[0-9A-Fa-f:.]+\]|[^\s"'\\/:\[\]]+):\d{1,5}\/?$/.test(v)) return T("config.val.electrum_puerto");
+    if (+v.match(/:(\d+)\/?$/)[1] > 65535) return T("config.val.puerto");
     return "";
   }
-  return /^(https?|wss?|tcp|ssl):\/\/[^\s"'\\]+$/.test(v) ? "" : "Tiene que ser una URL (https://, wss://, tcp:// o ssl://).";
+  return /^(https?|wss?|tcp|ssl):\/\/[^\s"'\\]+$/.test(v) ? "" : T("config.val.url");
 }
 function listCheck(key, v, items) {
-  if (!v) return "Escribe una entrada.";
-  if (v.length > 600) return "Demasiado larga.";
-  if (items.includes(v)) return "Ya está en la lista.";
+  if (!v) return T("config.val.vacia");
+  if (v.length > 600) return T("config.val.larga");
+  if (items.includes(v)) return T("config.val.repetida");
   const kind = DATA.editable[key][0];
   if (kind === "maddrs") return maCheck(v, key);
   if (kind === "urls") return urlCheck(v, key);
-  return /[\s"\\]/.test(v) || v.includes("***") ? "Sin espacios, comillas ni barras invertidas." : "";
+  return /[\s"\\]/.test(v) || v.includes("***") ? T("config.val.sin_espacios") : "";
 }
 // Etiqueta corta de cada entrada: {title, sub} (el valor completo va al lado, recortado, y entero en el tooltip).
 function entryLabel(kind, v) {
@@ -329,14 +291,15 @@ function entryLabel(kind, v) {
     let host = get("dns", "dns4", "dns6", "dnsaddr", "ip4", "ip6"), port = get("tcp", "udp");
     const onion = get("onion3"), peer = get("p2p", "ipfs");
     if (onion) { const [h, pt] = onion.split(":"); host = "onion " + short(h, 6, 3); port = pt; }
-    if (host === "0.0.0.0") host = "todas las IPv4 (0.0.0.0)";
-    else if (host === "::") host = "todas las IPv6 (::)";
+    if (host === "0.0.0.0") host = T("config.lista.todas_ip4");
+    else if (host === "::") host = T("config.lista.todas_ip6");
     const tr = parts.some(([p]) => p === "wss") ? "wss" : parts.some(([p]) => p === "ws") ? "ws" : parts.some(([p]) => p === "quic-v1" || p === "quic") ? "quic" : "";
-    const sub = [port ? "puerto " + port : "", tr, peer ? short(peer) : ""].filter(Boolean).join(" · ");
-    return { title: host || (peer ? "nodo " + short(peer) : v.split("/")[1] || v), sub: host ? sub : [port ? "puerto " + port : "", tr].filter(Boolean).join(" · ") };
+    const portTxt = port ? T("config.lista.puerto", { port }) : "";
+    const sub = [portTxt, tr, peer ? short(peer) : ""].filter(Boolean).join(" · ");
+    return { title: host || (peer ? T("config.lista.nodo", { peer: short(peer) }) : v.split("/")[1] || v), sub: host ? sub : [portTxt, tr].filter(Boolean).join(" · ") };
   }
   const m = kind === "urls" && v.match(/^([a-z]+):\/\/(\[[^\]]+\]|[^\/:]+)(?::(\d+))?/i);
-  if (m) return { title: m[2], sub: [m[1].toLowerCase() === "ssl" ? "ssl (cifrado)" : m[1].toLowerCase() === "tcp" ? "tcp (sin cifrar)" : m[1].toLowerCase(), m[3] ? "puerto " + m[3] : ""].filter(Boolean).join(" · ") };
+  if (m) return { title: m[2], sub: [m[1].toLowerCase() === "ssl" ? T("config.lista.ssl") : m[1].toLowerCase() === "tcp" ? T("config.lista.tcp") : m[1].toLowerCase(), m[3] ? T("config.lista.puerto", { port: m[3] }) : ""].filter(Boolean).join(" · ") };
   return { title: v, sub: "" };
 }
 function listItems(key) {
@@ -349,10 +312,10 @@ function setList(key, arr) {
   if (arr.join("\n") === (Array.isArray(o) ? o : []).join("\n")) delete changes[key]; else changes[key] = arr;
 }
 const LIST_HINT = {
-  "network.rendezvous_point": "/dns4/rendezvous.ejemplo.org/tcp/443/wss/p2p/12D3KooW…",
-  "network.listen": "/ip4/0.0.0.0/tcp/9939",
-  "network.external_addresses": "/ip4/203.0.113.5/tcp/9939",
-  "bitcoin.electrum_rpc_urls": "ssl://electrum.ejemplo.org:50002",
+  "network.rendezvous_point": () => T("config.lista.ej_rendezvous"),
+  "network.listen": () => "/ip4/0.0.0.0/tcp/9939",
+  "network.external_addresses": () => "/ip4/203.0.113.5/tcp/9939",
+  "bitcoin.electrum_rpc_urls": () => T("config.lista.ej_electrum"),
 };
 function listEditor(full, reset) {
   const kind = DATA.editable[full][0], items = listItems(full), o = original(full) || [];
@@ -360,15 +323,15 @@ function listEditor(full, reset) {
   const rows = items.map((v, i) => {
     const { title, sub } = entryLabel(kind, v), isNew = Array.isArray(o) && !o.includes(v);
     const tip = v + (sub ? "\n" + sub : "");
-    return `<li class="lrow${isNew ? " new" : ""}" title="${esc(tip)}"><span class="ltit">${esc(title)}</span><code class="lval">${esc(v)}</code>${isNew ? '<span class="tag newt">nueva</span>' : ""}<button type="button" class="ldel" data-ldel="${k}" data-i="${i}" aria-label="Quitar ${esc(title)}: ${esc(v)}" title="Quitar">${TRASH}</button></li>`;
+    return `<li class="lrow${isNew ? " new" : ""}" title="${esc(tip)}"><span class="ltit">${esc(title)}</span><code class="lval">${esc(v)}</code>${isNew ? `<span class="tag newt">${esc(T("config.lista.nueva"))}</span>` : ""}<button type="button" class="ldel" data-ldel="${k}" data-i="${i}" aria-label="${esc(T("config.lista.quitar_aria", { titulo: title, valor: v }))}" title="${esc(T("config.lista.quitar"))}">${TRASH}</button></li>`;
   }).join("");
   return `<div class="lst" data-list="${k}">
-    ${items.length ? `<ul class="lrows${full in changes ? " changed" : ""}" aria-label="${k}">${rows}</ul>` : `<div class="lrows lempty${full in changes ? " changed" : ""}">Lista vacía.</div>`}
-    <div class="laddrow"><input class="edit${err ? " bad" : ""}" data-ladd="${k}" value="${esc(listDraft[full] || "")}" placeholder="${esc(LIST_HINT[full] || "nueva entrada")}"
-      spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Añadir a ${k}"${err ? ` aria-invalid="true" aria-describedby="${eid}"` : ""}>
-      <button type="button" class="ladd" data-laddbtn="${k}">Añadir</button></div>
+    ${items.length ? `<ul class="lrows${full in changes ? " changed" : ""}" aria-label="${k}">${rows}</ul>` : `<div class="lrows lempty${full in changes ? " changed" : ""}">${esc(T("config.lista.vacia"))}</div>`}
+    <div class="laddrow"><input class="edit${err ? " bad" : ""}" data-ladd="${k}" value="${esc(listDraft[full] || "")}" placeholder="${esc(LIST_HINT[full] ? LIST_HINT[full]() : T("config.lista.nueva_ph"))}"
+      spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="${esc(T("config.lista.anadir_aria", { clave: full }))}"${err ? ` aria-invalid="true" aria-describedby="${eid}"` : ""}>
+      <button type="button" class="ladd" data-laddbtn="${k}">${esc(T("config.lista.anadir"))}</button></div>
     ${err ? `<div class="lerr" id="${eid}" role="alert">${esc(err)}</div>` : ""}
-    <div class="lfoot"><span class="sub">${items.length} entrada${items.length === 1 ? "" : "s"}</span>${reset}</div></div>`;
+    <div class="lfoot"><span class="sub">${esc(T("config.lista.n_entradas", { n: items.length }))}</span>${reset}</div></div>`;
 }
 function listAdd(key) {
   const v = String(listDraft[key] || "").trim(), items = listItems(key);
@@ -398,9 +361,9 @@ function kvTable(prefix, obj) {
   return `<div class="scroll kvwrap"><table class="kv"><tbody>${rows.map(([k, v]) => {
     const full = prefix + "." + k;
     const ed = editing && DATA.editable[full];
-    const def = DATA.effective && !inFile(full) ? ' <span class="tag def" title="No está en config.toml: es el valor por defecto del atomic_xmr">por defecto</span>' : "";
-    const ro = editing && (DATA.readonly || []).includes(full) ? " (no se cambia desde el panel: cambiarlo deja al atomic_xmr sin sus wallets)" : "";
-    const desc = (DESC[full] || "") + ro, tid = "tip-" + full.replace(/[^a-z0-9]/gi, "-");
+    const def = DATA.effective && !inFile(full) ? ` <span class="tag def" title="${esc(T("config.def_t"))}">${esc(T("config.def"))}</span>` : "";
+    const ro = editing && (DATA.readonly || []).includes(full) ? T("config.solo_lectura") : "";
+    const desc = descOf(full) + ro, tid = "tip-" + full.replace(/[^a-z0-9]/gi, "-");
     const name = desc
       ? `<div class="kname has-tip" tabindex="0" aria-describedby="${tid}"><span class="kn">${esc(k)}</span><span class="tipi" aria-hidden="true">ⓘ</span>${def}<span class="tip" role="tooltip" id="${tid}">${esc(desc)}</span></div>`
       : `<div class="kname"><span class="kn">${esc(k)}</span>${def}</div>`;
@@ -412,7 +375,7 @@ function kvTable(prefix, obj) {
 function show(full, v) {
   if (PCT.has(full) && v !== null && v !== undefined && fracToPct(v) !== "")
     return `${esc(pctShow(v))} % <span class="sub">(${esc(v)})</span>`;
-  if (full === TIP_ADDR && (v === null || v === undefined || v === "")) return '<span class="nullv">la de los desarrolladores</span>' + tipDefault();
+  if (full === TIP_ADDR && (v === null || v === undefined || v === "")) return `<span class="nullv">${esc(T("config.tip_devs"))}</span>` + tipDefault();
   return fmt(v);
 }
 
@@ -473,10 +436,10 @@ function onInput(e) {
 function warnings() {
   const w = [];
   const sp = parseFloat(String(changes["maker.ask_spread"] ?? "").replace(",", "."));
-  if (isFinite(sp) && sp >= 0.1) w.push(`Margen del ${pct(sp)}: muy por encima de lo habitual (1–5 %).`);
-  if (isFinite(sp) && sp < 0) w.push(`Margen negativo (${pct(sp)}): vendes por debajo del precio de mercado y pierdes con cada swap.`);
+  if (isFinite(sp) && sp >= 0.1) w.push(T("config.aviso.margen_alto", { pct: pct(sp) }));
+  if (isFinite(sp) && sp < 0) w.push(T("config.aviso.margen_negativo", { pct: pct(sp) }));
   const tip = parseFloat(String(changes["maker.developer_tip"] ?? "").replace(",", "."));
-  if (isFinite(tip) && tip > 0.05) w.push(`Propina del ${pct(tip)}: más alta de lo normal.`);
+  if (isFinite(tip) && tip > 0.05) w.push(T("config.aviso.propina_alta", { pct: pct(tip) }));
   return w;
 }
 
@@ -486,17 +449,16 @@ function renderBar() {
   const n = Object.keys(changes).length;
   let h = "";
   if (lastSaved) {
-    h += `<div class="msg-ok"><b>Guardado.</b> Copia del archivo anterior en <code>panel/${esc(lastSaved.backup)}</code>.
-      Los cambios no se aplican hasta reiniciar el atomic_xmr.</div>
+    h += `<div class="msg-ok">${T("config.guardado_html", { backup: esc(lastSaved.backup) })}</div>
       <div class="diff">${Object.entries(lastSaved.changed).map(([k, c]) => `${esc(k)}: ${esc(Array.isArray(c.antes) ? c.antes.join(", ") : c.antes)} → <b>${esc(Array.isArray(c.ahora) ? c.ahora.join(", ") : c.ahora)}</b>`).join("<br>")}</div>
-      <div class="toolbar" style="margin-top:10px"><button class="primary" id="restart">Reiniciar atomic_xmr ahora</button>
-      <span class="sub">Comprueba antes que no haya swaps en curso.</span><span id="rmsg"></span></div>`;
+      <div class="toolbar" style="margin-top:10px"><button class="primary" id="restart">${esc(T("config.reiniciar"))}</button>
+      <span class="sub">${esc(T("config.reiniciar_comprueba"))}</span><span id="rmsg"></span></div>`;
   } else {
     const w = warnings(), bad = Object.values(fieldErr).filter(Boolean).length;
-    h += `<div class="toolbar"><b>${n ? `${n} cambio${n > 1 ? "s" : ""} sin guardar` : "Modo edición"}</b>
-      <span class="sub">${bad ? "Corrige los campos marcados en rojo para poder guardar." : n ? "" : "Los campos con ✎ se pueden cambiar. «↺ por defecto» quita la clave del archivo. Pasa el ratón por un nombre (o tócalo) para ver qué es."}</span>
+    h += `<div class="toolbar"><b>${esc(n ? T("config.bar.n_cambios", { n }) : T("config.bar.modo"))}</b>
+      <span class="sub">${esc(bad ? T("config.bar.corrige") : n ? "" : T("config.bar.ayuda"))}</span>
       <span style="flex:1"></span>
-      <button class="primary" id="save" ${n && !bad ? "" : "disabled"}>Guardar</button><button id="cancel">Cancelar</button></div>
+      <button class="primary" id="save" ${n && !bad ? "" : "disabled"}>${esc(T("config.guardar"))}</button><button id="cancel">${esc(T("config.cancelar"))}</button></div>
       ${w.map(x => `<div class="alert">${esc(x)}</div>`).join("")}<div id="smsg" class="msg-bad" style="margin-top:6px"></div>`;
   }
   bar.innerHTML = h;
@@ -504,7 +466,7 @@ function renderBar() {
 
 async function post(url, body) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
+  const j = await r.json().catch(() => ({ error: T("config.respuesta_no_valida") }));
   if (!r.ok) { const e = new Error(j.error || ("HTTP " + r.status)); e.data = j; e.status = r.status; throw e; }
   return j;
 }
@@ -548,32 +510,30 @@ function syncScroll() {
 }
 function rawStatus() {
   const st = $("#rawstate");
-  if (st) st.innerHTML = rawDirty() ? '<b style="color:var(--warn)">Cambios sin guardar</b>' : '<span class="sub">Sin cambios</span>';
+  if (st) st.innerHTML = rawDirty() ? `<b style="color:var(--warn)">${esc(T("config.raw.sin_guardar"))}</b>` : `<span class="sub">${esc(T("config.raw.sin_cambios"))}</span>`;
   const sv = $("#rawsave");
   if (sv) sv.disabled = !rawDirty();
 }
 function changedList(ch) {
   const e = Object.entries(ch || {});
-  if (!e.length) return '<span class="sub">Ningún valor cambia (solo comentarios o formato).</span>';
+  if (!e.length) return `<span class="sub">${esc(T("config.raw.ningun_valor"))}</span>`;
   const v = (x) => esc(Array.isArray(x) ? x.join(", ") : typeof x === "object" && x !== null ? JSON.stringify(x) : x);
   return e.map(([k, c]) => `${esc(k)}: ${v(c.antes)} → <b>${v(c.ahora)}</b>`).join("<br>");
 }
 function rawView() {
   const ro = (RAW.readonly || []).map(k => `<code>${esc(k)}</code>`).join(", ");
-  return `<section class="card wide"><h2>config.toml <span class="tag">editor</span></h2>
-    <div class="sub mono" style="overflow-wrap:anywhere">${esc(RAW.file)} · leído del disco ${esc(RAW.modified)}</div>
-    <div class="note">Aquí se ve el archivo tal cual, <b>credenciales incluidas</b>: no lo dejes abierto en un equipo compartido.
-      Al guardar se comprueba que sea TOML válido y que el atomic_xmr lo acepte (<code>asb config</code>), y se guarda copia del anterior.
-      ${ro} no se pueden cambiar desde aquí. Los cambios se aplican al reiniciar el atomic_xmr.</div>
+  return `<section class="card wide"><h2>config.toml <span class="tag">${esc(T("config.raw.editor"))}</span></h2>
+    <div class="sub mono" style="overflow-wrap:anywhere">${esc(T("config.raw.leido", { file: RAW.file, fecha: RAW.modified }))}</div>
+    <div class="note">${T("config.raw.nota_html", { ro })}</div>
     <div class="code"><pre class="gutter" id="gutter" aria-hidden="true"></pre>
       <div class="codewrap"><pre class="hl" id="hl" aria-hidden="true"></pre>
-        <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Contenido de config.toml"></textarea></div></div>
+        <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="${esc(T("config.raw.contenido_aria"))}"></textarea></div></div>
     <div class="toolbar" style="margin-top:10px"><span id="rawstate"></span><span style="flex:1"></span>
-      <button id="rawcheck">Comprobar</button>
-      <button class="primary" id="rawsave" title="Ctrl+S / ⌘S">Guardar</button>
-      <button id="rawdiscard">Deshacer cambios</button>
-      <button id="rawreload" title="Vuelve a leer el archivo del disco">Recargar</button>
-      <button id="rawclose">Cerrar</button></div>
+      <button id="rawcheck">${esc(T("config.raw.comprobar"))}</button>
+      <button class="primary" id="rawsave" title="Ctrl+S / ⌘S">${esc(T("config.guardar"))}</button>
+      <button id="rawdiscard">${esc(T("config.raw.deshacer"))}</button>
+      <button id="rawreload" title="${esc(T("config.raw.recargar_t"))}">${esc(T("config.raw.recargar"))}</button>
+      <button id="rawclose">${esc(T("config.raw.cerrar"))}</button></div>
     <div id="rawmsg" style="margin-top:8px">${rawMsg}</div></section>`;
 }
 function setRawMsg(html) { rawMsg = html; const m = $("#rawmsg"); if (m) m.innerHTML = html; }
@@ -615,21 +575,20 @@ async function rawOpen() {
 }
 function rawClosedView(d) {
   return `<section class="card wide"><h2>config.toml</h2>
-    <div class="sub">El archivo entero en un editor de código, comentarios incluidos. Lleva credenciales (nodo, claves de API).
-      Si cambias la dirección de cobro, al guardar se pide confirmar la contraseña del panel.</div>
-    <div class="toolbar" style="margin-top:12px">${d.can_edit ? '<button class="primary" id="rawedit">Abrir config.toml</button>'
-      : '<span class="sub">Falta el archivo interno <code>panel/rpc-password</code> (con el que el panel habla con el atomic_xmr): vuelve a ejecutar <code>install.sh</code>.</span>'}</div></section>`;
+    <div class="sub">${esc(T("config.raw.cerrado"))}</div>
+    <div class="toolbar" style="margin-top:12px">${d.can_edit ? `<button class="primary" id="rawedit">${esc(T("config.raw.abrir"))}</button>`
+      : `<span class="sub">${T("config.sin_rpc_html")}</span>`}</div></section>`;
 }
 
 // ---- pestañas (como en Logs): #ver, #editar, #toml, #backup
-const TABS = [["ver", "Configuración"], ["editar", "Editar configuración"], ["toml", "Editar config.toml"], ["backup", "Backup"]];
+const TABS = [["ver", "config.tab.ver"], ["editar", "config.tab.editar"], ["toml", "config.tab.toml"], ["backup", "config.tab.backup"]];
 const tabOf = () => { const h = location.hash.slice(1); return TABS.some(t => t[0] === h) ? h : "ver"; };
 let tab = tabOf();
-const tabsNav = () => `<nav class="tabs">${TABS.map(([k, l]) => `<a href="#${k}"${k === tab ? ' class="on"' : ""}>${esc(l)}</a>`).join("")}</nav>`;
+const tabsNav = () => `<nav class="tabs">${TABS.map(([k, l]) => `<a href="#${k}"${k === tab ? ' class="on"' : ""}>${esc(T(l))}</a>`).join("")}</nav>`;
 function leaveOk(next) {
-  if (tab === "editar" && next !== "editar" && Object.keys(changes).length) return confirm("Tienes cambios sin guardar en «Editar configuración». ¿Salir y descartarlos?");
-  if (tab === "toml" && next !== "toml" && rawDirty()) return confirm("Hay cambios sin guardar en config.toml. ¿Salir y perderlos?");
-  if (tab === "backup" && next !== "backup" && BK.text) return confirm("Has subido un config.toml que aún no has aplicado. ¿Salir sin aplicarlo?");
+  if (tab === "editar" && next !== "editar" && Object.keys(changes).length) return confirm(T("config.salir.editar"));
+  if (tab === "toml" && next !== "toml" && rawDirty()) return confirm(T("config.salir.toml"));
+  if (tab === "backup" && next !== "backup" && BK.text) return confirm(T("config.salir.backup"));
   return true;
 }
 async function enterTab(next) {
@@ -656,13 +615,13 @@ window.addEventListener("hashchange", () => {
 window.addEventListener("beforeunload", (e) => { if ((tab === "editar" && Object.keys(changes).length) || BK.text) { e.preventDefault(); e.returnValue = ""; } });
 
 // Botón «Reiniciar atomic_xmr ahora» tras guardar (el mensaje va al elemento con id `target`).
-const restartBar = (target) => `<div class="toolbar" style="margin-top:10px"><button class="primary" data-restart="${target}">Reiniciar atomic_xmr ahora</button>
-  <span class="sub">No se reinicia si hay swaps en curso.</span><span id="${target}"></span></div>`;
+const restartBar = (target) => `<div class="toolbar" style="margin-top:10px"><button class="primary" data-restart="${target}">${esc(T("config.reiniciar"))}</button>
+  <span class="sub">${esc(T("config.reiniciar_swaps"))}</span><span id="${target}"></span></div>`;
 async function doRestart(btn) {
-  if (!confirm("¿Reiniciar el atomic_xmr ahora? Estará sin servicio unos segundos.")) return;
+  if (!confirm(T("config.reiniciar_confirm"))) return;
   const out = document.getElementById(btn.dataset.restart);
   btn.disabled = true;
-  if (out) out.textContent = " Reiniciando…";
+  if (out) out.textContent = " " + T("config.reiniciando");
   try {
     const r = await post("/api/restart", {});
     if (out) out.innerHTML = ` <span class="msg-ok">${esc(r.message)}</span>`;
@@ -684,37 +643,36 @@ function setBkMsg(html) { BK.msg = html; const m = $("#bkmsg"); if (m) { m.inner
 function backupView(d) {
   const list = (d.config_backups || []);
   const rows = list.map(b => `<tr><td class="mono">${esc(b.name)}</td><td>${esc(b.date)}</td><td class="sub">${(b.size / 1024).toFixed(1)} KB</td>
-    <td style="white-space:nowrap"><button class="mini" data-bkget="${esc(b.name)}">Descargar</button><button class="mini" data-bkuse="${esc(b.name)}">Restaurar…</button></td></tr>`).join("");
-  const no = d.can_edit ? "" : '<div class="alert">Falta el archivo interno <code>panel/rpc-password</code> (con el que el panel habla con el atomic_xmr): vuelve a ejecutar <code>install.sh</code>.</div>';
-  return `<section class="card"><h2>Descargar config.toml</h2>
-      <div class="sub">El archivo actual tal cual, comentarios y credenciales incluidos.</div>
-      <div class="toolbar" style="margin-top:12px"><button class="primary" id="bkdown" ${d.can_edit ? "" : "disabled"}>Descargar config.toml</button></div>${no}</section>
-    <section class="card"><h2>Subir un config.toml</h2>
-      <div class="sub">Reemplaza el actual. Antes de nada se comprueba que sea TOML válido, que no cambie la carpeta de datos ni las redes
-        y que el atomic_xmr lo acepte; verás qué valores cambian y tendrás que confirmarlo. Se guarda copia del actual.</div>
+    <td style="white-space:nowrap"><button class="mini" data-bkget="${esc(b.name)}">${esc(T("config.bk.descargar"))}</button><button class="mini" data-bkuse="${esc(b.name)}">${esc(T("config.bk.restaurar"))}</button></td></tr>`).join("");
+  const no = d.can_edit ? "" : `<div class="alert">${T("config.sin_rpc_html")}</div>`;
+  return `<section class="card"><h2>${esc(T("config.bk.descargar_titulo"))}</h2>
+      <div class="sub">${esc(T("config.bk.descargar_texto"))}</div>
+      <div class="toolbar" style="margin-top:12px"><button class="primary" id="bkdown" ${d.can_edit ? "" : "disabled"}>${esc(T("config.bk.descargar_titulo"))}</button></div>${no}</section>
+    <section class="card"><h2>${esc(T("config.bk.subir_titulo"))}</h2>
+      <div class="sub">${esc(T("config.bk.subir_texto"))}</div>
       <div class="toolbar" style="margin-top:12px"><input type="file" id="bkfile" accept=".toml,text/plain,application/toml" ${d.can_edit ? "" : "disabled"}></div></section>
     <section class="card wide" id="bkmsg"${BK.msg ? "" : " hidden"}>${BK.msg}</section>
-    <section class="card wide"><h2>Copias anteriores <span class="tag">panel/backups</span></h2>
-      <div class="sub">El panel guarda una copia de config.toml cada vez que lo cambia (desde aquí, desde «Editar configuración» o desde Nodo). Se muestran las 30 más recientes.</div>
-      ${rows ? `<div class="scroll"><table class="bk"><tbody>${rows}</tbody></table></div>` : '<p class="empty">Todavía no hay copias.</p>'}</section>`;
+    <section class="card wide"><h2>${esc(T("config.bk.copias_titulo"))} <span class="tag">panel/backups</span></h2>
+      <div class="sub">${esc(T("config.bk.copias_texto"))}</div>
+      ${rows ? `<div class="scroll"><table class="bk"><tbody>${rows}</tbody></table></div>` : `<p class="empty">${esc(T("config.bk.sin_copias"))}</p>`}</section>`;
 }
 async function bkPreview(text, name) {
   const gen = bkGen;
-  setBkMsg('<span class="sub">Comprobando con el atomic_xmr…</span>');
+  setBkMsg(`<span class="sub">${esc(T("config.comprobando"))}</span>`);
   try {
     const cur = await post("/api/config/raw", { action: "load" });
     const r = await post("/api/config/raw", { action: "check", text, base_sha: cur.sha });
     if (gen !== bkGen) return;
-    if (r.same) { BK = { text: null, name: "", msg: "", sha: null }; setBkMsg(`<span class="sub">${esc(name)} es igual que el config.toml actual: no hay nada que cambiar.</span>`); return; }
+    if (r.same) { BK = { text: null, name: "", msg: "", sha: null }; setBkMsg(`<span class="sub">${esc(T("config.bk.igual", { name }))}</span>`); return; }
     BK = { ...BK, text, name, sha: cur.sha };
-    setBkMsg(`<h2 style="margin-top:0">Reemplazar config.toml por ${esc(name)}</h2>
-      <div class="msg-ok"><b>Correcto:</b> es TOML válido y el atomic_xmr lo acepta. Cambiaría:</div><div class="diff">${changedList(r.changed)}</div>
-      <div class="toolbar" style="margin-top:10px"><button class="primary" id="bkapply">Reemplazar config.toml</button><button id="bkcancel">Cancelar</button>
-      <span class="sub">Se guarda copia del actual. Se aplica al reiniciar el atomic_xmr.</span></div>`);
+    setBkMsg(`<h2 style="margin-top:0">${esc(T("config.bk.reemplazar_por", { name }))}</h2>
+      <div class="msg-ok">${T("config.bk.correcto_html")}</div><div class="diff">${changedList(r.changed)}</div>
+      <div class="toolbar" style="margin-top:10px"><button class="primary" id="bkapply">${esc(T("config.bk.reemplazar"))}</button><button id="bkcancel">${esc(T("config.cancelar"))}</button>
+      <span class="sub">${esc(T("config.bk.se_guarda"))}</span></div>`);
   } catch (err) {
     if (gen !== bkGen) return;
     BK = { text: null, name: "", msg: "", sha: null };
-    setBkMsg(`<span class="msg-bad">No se puede usar ${esc(name)}: ${esc(err.message)}</span>`);
+    setBkMsg(`<span class="msg-bad">${esc(T("config.bk.no_se_puede", { name, error: err.message }))}</span>`);
   }
 }
 async function bkClick(e) {
@@ -743,7 +701,7 @@ async function bkClick(e) {
       const f = $("#bkfile"); if (f) f.value = "";
       try { DATA = await (await fetch("/api/config", { cache: "no-store" })).json(); } catch (e2) { /* nada */ }
       render(DATA);
-      setBkMsg(`<div class="msg-ok"><b>config.toml reemplazado por ${esc(name)}.</b> Copia del anterior en <code>panel/${esc(r.backup)}</code>. Los cambios no se aplican hasta reiniciar el atomic_xmr.</div>
+      setBkMsg(`<div class="msg-ok">${T("config.bk.reemplazado_html", { name: esc(name), backup: esc(r.backup) })}</div>
         <div class="diff">${changedList(r.changed)}</div>${restartBar("bkrmsg")}`);
     } catch (err) { t.disabled = false; setBkMsg(BK.msg + `<div class="msg-bad" style="margin-top:8px">${esc(err.message)}</div>`); }
     return true;
@@ -754,20 +712,20 @@ document.addEventListener("change", async (e) => {
   if (e.target.id !== "bkfile" || !e.target.files.length) return;
   const f = e.target.files[0];
   e.target.value = "";  // así se puede volver a elegir el mismo archivo después de corregirlo
-  if (f.size > 40 * 1024) { setBkMsg('<span class="msg-bad">Ese archivo es demasiado grande para ser un config.toml (máximo 40 KB).</span>'); return; }
+  if (f.size > 40 * 1024) { setBkMsg(`<span class="msg-bad">${esc(T("config.bk.grande"))}</span>`); return; }
   const text = await f.text();
   await bkPreview(text, f.name);
 });
 async function rawAction(id, btn) {
   if (id === "rawdiscard") {
-    if (!rawDirty() || confirm("¿Deshacer todos los cambios que no has guardado?")) { rawText = RAW.text; rawErrLine = null; $("#src").value = rawText; setRawMsg(""); paintCode(); }
+    if (!rawDirty() || confirm(T("config.raw.deshacer_confirm"))) { rawText = RAW.text; rawErrLine = null; $("#src").value = rawText; setRawMsg(""); paintCode(); }
     return;
   }
   if (id === "rawreload") {
-    if (rawDirty() && !confirm("Se perderán los cambios sin guardar. ¿Recargar config.toml del disco?")) return;
+    if (rawDirty() && !confirm(T("config.raw.recargar_confirm"))) return;
     try {
       const r = await post("/api/config/raw", { action: "load" });
-      RAW = r; rawText = r.text; rawErrLine = null; $("#src").value = rawText; setRawMsg('<span class="sub">Recargado del disco.</span>'); paintCode();
+      RAW = r; rawText = r.text; rawErrLine = null; $("#src").value = rawText; setRawMsg(`<span class="sub">${esc(T("config.raw.recargado"))}</span>`); paintCode();
     } catch (err) { setRawMsg(`<span class="msg-bad">${esc(err.message)}</span>`); }
     return;
   }
@@ -776,7 +734,7 @@ async function rawAction(id, btn) {
   const save = id === "rawsave";
   if (save && !rawDirty()) return;
   btn.disabled = true;
-  setRawMsg(`<span class="sub">${save ? "Comprobando con el atomic_xmr y guardando…" : "Comprobando con el atomic_xmr…"}</span>`);
+  setRawMsg(`<span class="sub">${esc(T(save ? "config.raw.comprobando_guardando" : "config.comprobando"))}</span>`);
   const sent = rawText;  // lo que se escriba mientras tanto sigue contando como cambio sin guardar
   try {
     const r = await post("/api/config/raw", { action: save ? "save" : "check", text: sent, base_sha: RAW.sha });
@@ -784,16 +742,16 @@ async function rawAction(id, btn) {
     if (save && RAW) {
       RAW = { ...RAW, text: sent.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n").replace(/([^\n])$/, "$1\n"), sha: r.sha };
       if (rawText === sent && RAW.text !== rawText) { rawText = RAW.text; $("#src").value = rawText; }
-      setRawMsg(`<div class="msg-ok"><b>Guardado.</b> Copia del archivo anterior en <code>panel/${esc(r.backup)}</code>. Los cambios no se aplican hasta reiniciar el atomic_xmr.</div>
+      setRawMsg(`<div class="msg-ok">${T("config.guardado_html", { backup: esc(r.backup) })}</div>
         <div class="diff">${changedList(r.changed)}</div>
         ${restartBar("rawrmsg")}`);
     } else {
-      setRawMsg(r.same ? '<span class="sub">Es igual que el archivo guardado.</span>'
-        : `<div class="msg-ok"><b>Correcto:</b> es TOML válido y el atomic_xmr lo acepta. Al guardar cambiaría:</div><div class="diff">${changedList(r.changed)}</div>`);
+      setRawMsg(r.same ? `<span class="sub">${esc(T("config.raw.igual"))}</span>`
+        : `<div class="msg-ok">${T("config.raw.correcto_html")}</div><div class="diff">${changedList(r.changed)}</div>`);
     }
   } catch (err) {
     rawErrLine = err.data && err.data.line || null;
-    setRawMsg(`<span class="msg-bad">${esc(err.message)}</span>${rawErrLine ? ` <button class="mini" id="rawgoto">ir a la línea ${rawErrLine}</button>` : ""}`);
+    setRawMsg(`<span class="msg-bad">${esc(err.message)}</span>${rawErrLine ? ` <button class="mini" id="rawgoto">${esc(T("config.raw.ir_linea", { n: rawErrLine }))}</button>` : ""}`);
     if (rawErrLine) gotoLine(rawErrLine);
   } finally {
     btn.disabled = false;
@@ -817,8 +775,8 @@ async function onClick(e) {
   const id = e.target.id;
   if (e.target.dataset.copy) {
     const b = e.target;
-    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copiada"; } catch { b.textContent = "No se pudo copiar"; }
-    setTimeout(() => { b.textContent = "Copiar"; }, 1500);
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = T("config.copiada"); } catch { b.textContent = T("config.no_copia"); }
+    setTimeout(() => { b.textContent = T("config.copiar"); }, 1500);
     return;
   }
   if (e.target.dataset.restart) return doRestart(e.target);
@@ -833,7 +791,7 @@ async function onClick(e) {
   if (e.target.dataset.undo) { delete changes[e.target.dataset.undo]; delete fieldDraft[e.target.dataset.undo]; delete fieldErr[e.target.dataset.undo]; render(DATA); return; }
   if (id === "cancel") { changes = {}; fieldDraft = {}; fieldErr = {}; location.hash = "#ver"; return; }
   if (id === "save") {
-    e.target.disabled = true; $("#smsg").textContent = "Guardando…";
+    e.target.disabled = true; $("#smsg").textContent = T("config.guardando");
     try {
       lastSaved = await post("/api/config", { changes });
       changes = {}; listDraft = {}; listErr = {}; fieldDraft = {}; fieldErr = {};
@@ -843,8 +801,8 @@ async function onClick(e) {
   }
   if (id === "restart2") return doRestart(e.target);
   if (id === "restart") {
-    if (!confirm("¿Reiniciar el atomic_xmr ahora? Estará sin servicio unos segundos.")) return;
-    e.target.disabled = true; $("#rmsg").textContent = "Reiniciando…";
+    if (!confirm(T("config.reiniciar_confirm"))) return;
+    e.target.disabled = true; $("#rmsg").textContent = T("config.reiniciando");
     try {
       const r = await post("/api/restart", {});
       $("#rmsg").innerHTML = `<span class="msg-ok">${esc(r.message)}</span>`;
@@ -877,16 +835,16 @@ function render(d) {
   if (tab === "toml") {
     $("#app").innerHTML = tabsNav() + (RAW ? rawView() : rawClosedView(d));
     if (RAW) mountRaw();
-    $("#meta").textContent = RAW ? `${RAW.file} · editando el archivo tal cual` : d.file || "";
+    $("#meta").textContent = RAW ? T("config.meta.editando", { file: RAW.file }) : d.file || "";
     return;
   }
   if (tab === "backup") {
     $("#app").innerHTML = tabsNav() + backupView(d);
-    $("#meta").textContent = `${d.file || ""} · modificado ${d.modified || "?"}`;
+    $("#meta").textContent = T("config.meta.modificado", { file: d.file || "", fecha: d.modified || "?" });
     return;
   }
   if (tab === "editar" && !d.can_edit) {
-    $("#app").innerHTML = tabsNav() + `<section class="card wide"><span class="sub">Para editar falta el archivo interno <code>panel/rpc-password</code> (con el que el panel habla con el atomic_xmr): vuelve a ejecutar <code>install.sh</code>.</span></section>`;
+    $("#app").innerHTML = tabsNav() + `<section class="card wide"><span class="sub">${T("config.sin_rpc_editar_html")}</span></section>`;
     return;
   }
   if (d.error) { $("#app").innerHTML = tabsNav() + `<section class="card wide"><span class="pill bad">error</span><div class="detail">${esc(d.error)}</div></section>`; return; }
@@ -896,25 +854,26 @@ function render(d) {
   let html = "";
 
   // Resumen de lo importante
-  html += stat("Límites por swap", `${esc(mk.min_buy_btc)} – ${esc(mk.max_buy_btc)} BTC`, "mínimo – máximo que aceptas");
-  html += stat("Margen (ask_spread)", pct(mk.ask_spread), `valor en config: ${esc(mk.ask_spread)}`,
-    `<dl style="margin-top:10px"><dt>Mercado</dt><dd>${esc(d.market.average_ask || "—")}</dd><dt>Tu precio</dt><dd>${esc(d.market.ask_price || "—")}</dd>
-     <dt>Margen real</dt><dd>${pct(real, 1)}</dd></dl>
-     ${mk.ask_spread < 0 ? `<div class="alert">Margen negativo: vendes un ${pct(-mk.ask_spread)} por debajo del precio de mercado.</div>` : ""}
-     ${mk.ask_spread >= 0.1 ? `<div class="alert">Margen muy alto: pides un ${pct(mk.ask_spread)} más que el mercado. Lo habitual está entre el 1 % y el 5 %; con este precio es difícil que alguien haga swaps contigo.</div>` : ""}`);
+  const S = (k, p) => esc(T("config.res." + k, p));
+  html += stat(T("config.res.limites"), `${esc(mk.min_buy_btc)} – ${esc(mk.max_buy_btc)} BTC`, S("limites_sub"));
+  html += stat(T("config.res.margen"), pct(mk.ask_spread), S("valor_config", { v: mk.ask_spread }),
+    `<dl style="margin-top:10px"><dt>${S("mercado")}</dt><dd>${esc(d.market.average_ask || "—")}</dd><dt>${S("tu_precio")}</dt><dd>${esc(d.market.ask_price || "—")}</dd>
+     <dt>${S("margen_real")}</dt><dd>${pct(real, 1)}</dd></dl>
+     ${mk.ask_spread < 0 ? `<div class="alert">${S("margen_negativo", { pct: pct(-mk.ask_spread) })}</div>` : ""}
+     ${mk.ask_spread >= 0.1 ? `<div class="alert">${S("margen_alto", { pct: pct(mk.ask_spread) })}</div>` : ""}`);
   const tipTo = mk.developer_tip_address || (d.developer_tip_default || {}).address;
-  html += stat("Propina desarrolladores", pct(mk.developer_tip), `developer_tip = ${esc(mk.developer_tip)}`
-    + (mk.developer_tip > 0 && tipTo ? `<br>a <span class="mono" title="${esc(tipTo)}">${esc(tipTo.slice(0, 8))}…${esc(tipTo.slice(-6))}</span>${mk.developer_tip_address ? " (propia)" : " (la de los desarrolladores)"}` : ""));
-  html += stat("Depósito anti-spam", pct(rp.anti_spam_deposit_ratio), "retenido si el cliente reembolsa");
-  html += stat("Comisiones BTC", `×${esc(mk.btc_swap_fee_rate_multiplier)} / ×${esc(mk.btc_redeem_base_fee_multiplier)}`,
-    `multiplicador swap / redeem · objetivo: ${esc(bt.target_block)} bloque(s)`
-    + (mk.btc_swap_fee_rate_floor_sat_per_vb != null ? ` · mínimo ${esc(mk.btc_swap_fee_rate_floor_sat_per_vb)} sat/vB` : ""));
+  html += stat(T("config.res.propina"), pct(mk.developer_tip), `developer_tip = ${esc(mk.developer_tip)}`
+    + (mk.developer_tip > 0 && tipTo ? `<br>${S("propina_a")} <span class="mono" title="${esc(tipTo)}">${esc(tipTo.slice(0, 8))}…${esc(tipTo.slice(-6))}</span>${S(mk.developer_tip_address ? "propia" : "de_los_devs")}` : ""));
+  html += stat(T("config.res.deposito"), pct(rp.anti_spam_deposit_ratio), S("deposito_sub"));
+  html += stat(T("config.res.comisiones"), `×${esc(mk.btc_swap_fee_rate_multiplier)} / ×${esc(mk.btc_redeem_base_fee_multiplier)}`,
+    S("comisiones_sub", { n: bt.target_block })
+    + (mk.btc_swap_fee_rate_floor_sat_per_vb != null ? S("comisiones_min", { v: mk.btc_swap_fee_rate_floor_sat_per_vb }) : ""));
   if (d.external_redeem) {
     const r = d.external_redeem;
     const v = r.error ? `<span class="pill bad">error</span>` : (r.result && (r.result.address || r.result.external_bitcoin_redeem_address)) || null;
-    html += r.error ? stat("Dirección de cobro BTC", `<span class="pill bad">error</span>`, "no se pudo consultar al atomic_xmr")
-      : stat("Dirección de cobro BTC", v ? `<span class="mono" style="font-size:13px;overflow-wrap:anywhere">${esc(v)}</span>` : "Wallet interna",
-      v ? "el BTC de los swaps va a esta dirección externa" : "el BTC de los swaps se queda en la wallet del atomic_xmr");
+    html += r.error ? stat(T("config.res.cobro"), `<span class="pill bad">${S("error")}</span>`, S("cobro_error"))
+      : stat(T("config.res.cobro"), v ? `<span class="mono" style="font-size:13px;overflow-wrap:anywhere">${esc(v)}</span>` : S("wallet_interna"),
+      S(v ? "cobro_externa" : "cobro_interna"));
   }
 
   // Configuración completa
@@ -922,18 +881,17 @@ function render(d) {
     if (!obj || typeof obj !== "object") continue;
     for (const [prefix, o] of sections(top, obj, [])) {
       const t = kvTable(prefix, o);
-      if (t) html += `<section class="card wide"><h2>${esc(SECTIONS[prefix] || prefix)} <span class="tag">[${esc(prefix)}]</span></h2>${t}</section>`;
+      if (t) html += `<section class="card wide"><h2>${esc(sectionName(prefix))} <span class="tag">[${esc(prefix)}]</span></h2>${t}</section>`;
     }
   }
 
-  if (d.exec_start) html += `<section class="card wide"><h2>Arranque del servicio</h2><div class="addr mono">${esc(d.exec_start)}</div></section>`;
+  if (d.exec_start) html += `<section class="card wide"><h2>${esc(T("config.arranque"))}</h2><div class="addr mono">${esc(d.exec_start)}</div></section>`;
 
   const notices = editing ? "" : (d.pending_restart && d.can_edit ? `<section class="card wide"><div class="alert" style="margin-top:0;border-left-color:var(--warn);background:color-mix(in srgb, var(--warn) 9%, transparent)">
-      <b>Hay cambios guardados en config.toml que el atomic_xmr todavía no usa:</b> se guardaron después de su último arranque y no se aplican hasta reiniciarlo.
-      <div class="toolbar" style="margin-top:8px"><button class="primary" id="restart2" data-restart="r2msg">Reiniciar atomic_xmr ahora</button><span class="sub">Unos segundos sin servicio. No se reinicia si hay swaps en curso.</span><span id="r2msg"></span></div></div></section>` : "");
-  const head = editing ? `<section class="card wide"><div class="sub">Se puede cambiar cualquier parámetro, esté o no en config.toml (salvo la carpeta de datos y las redes).
-      El atomic_xmr comprueba el cambio antes de guardarlo y se hace una copia del archivo. Para tocar el archivo entero, con sus comentarios, usa «Editar config.toml».</div></section>`
-    : notices + (d.can_edit ? "" : `<section class="card wide"><span class="sub">Para editar falta el archivo interno <code>panel/rpc-password</code> (con el que el panel habla con el atomic_xmr): vuelve a ejecutar <code>install.sh</code>.</span></section>`);
+      ${T("config.pendiente_html")}
+      <div class="toolbar" style="margin-top:8px"><button class="primary" id="restart2" data-restart="r2msg">${esc(T("config.reiniciar"))}</button><span class="sub">${esc(T("config.pendiente_sub"))}</span><span id="r2msg"></span></div></div></section>` : "");
+  const head = editing ? `<section class="card wide"><div class="sub">${esc(T("config.editar_intro"))}</div></section>`
+    : notices + (d.can_edit ? "" : `<section class="card wide"><span class="sub">${T("config.sin_rpc_editar_html")}</span></section>`);
   html = head + html + (editing ? `<section class="savebar" id="savebar"></section>` : "");
 
   const y = window.scrollY;
@@ -941,14 +899,14 @@ function render(d) {
   window.scrollTo(0, y);
   if (listFocus) { const f = document.querySelector(listFocus); listFocus = null; if (f) f.focus({ preventScroll: true }); }
   renderBar();
-  $("#meta").textContent = `${d.file} · modificado ${d.modified} · ${d.effective ? "con los valores por defecto del atomic_xmr" : "solo lo que hay en el archivo"} · las credenciales se ocultan`;
+  $("#meta").textContent = T(d.effective ? "config.meta.ver_efectiva" : "config.meta.ver_archivo", { file: d.file, fecha: d.modified });
 }
 
 fetch("/api/config", { cache: "no-store" }).then(r => r.json()).then(d => {
   DATA = d; editing = tab === "editar" && !!d.can_edit; render(d);
   if (tab === "toml" && d.can_edit) rawOpen();
 })
-  .catch(e => { $("#meta").textContent = "No se pudo cargar la configuración: " + e.message; });
+  .catch(e => { $("#meta").textContent = T("config.error_carga", { error: e.message }); });
 </script>
 </body>
 </html>
