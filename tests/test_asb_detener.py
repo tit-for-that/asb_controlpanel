@@ -151,6 +151,23 @@ class Updater(unittest.TestCase):
         self.assertTrue(worker.started("panel RUNNING pid 1\nasb STOPPED", held=True))
         self.assertFalse(worker.started("panel STARTING\nasb STOPPED", held=True))
 
+    def test_probe_ignores_supervisorctl_exit_code_3(self):
+        # supervisorctl status sale con 3 en cuanto un programa no está RUNNING: con el atomic_xmr detenido a mano el
+        # panel en marcha tiene que bastar (v1.0.74/v1.0.75 miraban el código de salida y deshacían la actualización).
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        held = tmp / "asb-detenido.json"
+        self.enterContext(patch.object(worker, "HELD", held))
+        out = "panel                            RUNNING   pid 625, uptime 0:00:01\nasb                              STOPPED   Dec 19 09:05 AM\n"
+        run = Mock(return_value=subprocess.CompletedProcess([], 3, out, ""))
+        self.assertFalse(worker.probe_started(run))  # sin la marca el atomic_xmr tiene que estar en marcha
+        held.write_text("{}")
+        self.assertTrue(worker.probe_started(run))
+        self.assertEqual(run.call_args[0][0][-3:], ["status", "panel", "asb"])
+        run.return_value = subprocess.CompletedProcess([], 3, "panel STARTING\nasb STOPPED\n", "")
+        self.assertFalse(worker.probe_started(run))
+        run.return_value = subprocess.CompletedProcess([], 2, "unix:///var/lib/atomic-market/supervisor.sock no such file\n", "")
+        self.assertFalse(worker.probe_started(run))
+
     def test_apply_with_a_held_asb_does_not_roll_back(self):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         held = tmp / "asb-detenido.json"

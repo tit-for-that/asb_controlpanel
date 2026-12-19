@@ -533,6 +533,15 @@ def started(out, held=False):
     return state.get("panel") == "RUNNING" and (held or state.get("asb") == "RUNNING")
 
 
+def probe_started(run=subprocess.run):
+    """¿Han arrancado el panel y el atomic_xmr tras actualizar? Solo cuenta lo que dice la salida, no el código de
+    salida: supervisorctl status sale con 3 si alguno no está RUNNING, y con el atomic_xmr detenido a mano (STOPPED)
+    eso pasaba siempre aunque el panel estuviera en marcha (hasta v1.0.75 la actualización acababa en rollback)."""
+    probe = run(["runuser", "-u", "atomic-market", "--", "supervisorctl", "-c", str(ROOT / "deploy/supervisord.conf"),
+                 "status", "panel", "asb"], capture_output=True, text=True, timeout=10)
+    return started(probe.stdout, HELD.exists())
+
+
 def _mb_es(n):
     return f"{n / 1e6:.1f}".replace(".", ",")
 
@@ -595,10 +604,7 @@ def apply(tag):
             step(tag, "probe", "Comprobando que el panel y atomic_xmr responden…")
             for i in range(60):
                 time.sleep(1)
-                probe = subprocess.run(["runuser", "-u", "atomic-market", "--", "supervisorctl",
-                                        "-c", str(ROOT / "deploy/supervisord.conf"), "status", "panel", "asb"],
-                                       capture_output=True, text=True, timeout=10)
-                if probe.returncode == 0 and started(probe.stdout, HELD.exists()):
+                if probe_started():
                     break
                 step(tag, "probe", f"Comprobando que el panel y atomic_xmr responden… ({i + 1} s)",
                      lo + (hi - lo) * (i + 1) / 60)
