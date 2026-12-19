@@ -85,13 +85,12 @@ los avisos», no en el del panel (ver «Avisos»).
 5. Añade la página a `PAGINAS_TRADUCIDAS` de `tests/test_i18n_paginas.cjs`, que falla si queda texto en
    español sin traducir.
 
-Estado de la migración: traducidas Estado (`/`), Swaps XMR → BTC (`/swaps`, detalle incluido) y sus
-Estadísticas (`/swaps/estadisticas`), Swaps BTC → XMR (`/swaps/comprar`: todas sus secciones), Configuración
-(`/config`: editar, config.toml y backup), Configuración → Panel (`/panel`: todas sus pestañas), Avisos SimpleX
-(`/avisos`, también la pestaña de textos) y Avisos del panel (`/avisos/panel`), Updates (`/updates`) y Logs (`/logs`),
-la página de entrar (`/login`), Red (`/red`: todas sus pestañas) y el asistente de instalación, además del menú, la campana
-y la paginación comunes. El resto de páginas (Nodo, Precios, Identidad, Mercado y Wallets) sigue en español (con el menú ya
-traducido).
+Estado de la migración: todas las páginas del panel están traducidas (las de `PAGES` en `panel/panel.py`, con todas sus
+pestañas), además del menú, la campana y la paginación comunes, la página de entrar, el asistente de instalación, los
+mensajes de terminal de los instaladores y los avisos de SimpleX. `tests/test_i18n_paginas.cjs` falla si una página de
+`PAGES` no está en `PAGINAS_TRADUCIDAS` o no lleva `data-i18n-ready`. Lo que sigue en español a propósito: lo que solo
+va a `cambios.log`, los README de los zip exportados, los datos ya guardados (historial de retiradas, etiquetas), los
+mensajes de programas externos y las herramientas que corren fuera del panel (`gpu_server.py` en el equipo con GPU).
 
 Página de entrar (`/login`, sin sesión): sale en el idioma de este navegador (cookie `am_lang`, que ponen su selector y
 el del menú), si no en el guardado en el panel (`ajustes.json` → `lang`), si no en el del navegador (`Accept-Language`:

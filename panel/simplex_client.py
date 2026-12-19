@@ -12,6 +12,17 @@ import struct
 import threading
 import time
 
+try:
+    import i18n   # errores que se ven en Avisos SimpleX, en el idioma del panel (panel/i18n)
+except ImportError:  # suelto, sin panel/i18n.py al lado
+    i18n = None
+
+
+def _t(key, default, **params):
+    if i18n is None:
+        return default.format(**params)
+    return i18n.tr("avisos.srv.ws." + key, default, **params)
+
 
 class WSError(Exception):
     pass
@@ -28,10 +39,10 @@ class WebSocket:
         while b"\r\n\r\n" not in head:
             chunk = self.sock.recv(1)
             if not chunk:
-                raise WSError("conexión cerrada en el handshake")
+                raise WSError(_t("handshake", "conexión cerrada en el handshake"))
             head += chunk
         if b" 101 " not in head.split(b"\r\n", 1)[0]:
-            raise WSError("handshake rechazado: " + head.split(b"\r\n", 1)[0].decode(errors="replace"))
+            raise WSError(_t("handshake_rechazado", "handshake rechazado: {error}", error=head.split(b"\r\n", 1)[0].decode(errors="replace")))
         self.sock.settimeout(None)
         self.wlock = threading.Lock()
 
@@ -40,7 +51,7 @@ class WebSocket:
         while len(buf) < n:
             chunk = self.sock.recv(n - len(buf))
             if not chunk:
-                raise WSError("conexión cerrada")
+                raise WSError(_t("cerrada", "conexión cerrada"))
             buf += chunk
         return buf
 
@@ -80,7 +91,7 @@ class WebSocket:
             if mask:
                 payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
             if opcode == 0x8:
-                raise WSError("el servidor cerró la conexión")
+                raise WSError(_t("servidor_cerro", "el servidor cerró la conexión"))
             if opcode == 0x9:
                 self._send_frame(0xA, payload)
                 continue
@@ -141,7 +152,7 @@ class SimplexClient:
 
     def cmd(self, command, timeout=30):
         if not self.alive:
-            raise WSError("sin conexión con simplex-chat")
+            raise WSError(_t("sin_conexion", "sin conexión con simplex-chat"))
         with self.lock:
             self.n += 1
             cid = f"p{self.n}-{int(time.time())}"
@@ -152,9 +163,9 @@ class SimplexClient:
         except queue.Empty:
             with self.lock:
                 self.pending.pop(cid, None)
-            raise WSError("simplex-chat no respondió a tiempo")
+            raise WSError(_t("no_respondio", "simplex-chat no respondió a tiempo"))
         if resp.get("type") == "connectionLost":
-            raise WSError("se perdió la conexión con simplex-chat")
+            raise WSError(_t("perdida", "se perdió la conexión con simplex-chat"))
         return resp
 
     def close(self):
@@ -165,14 +176,14 @@ class SimplexClient:
     def user_id(self):
         r = self.cmd("/user")
         if r.get("type") != "activeUser":
-            raise WSError("no hay perfil activo: " + r.get("type", "?"))
+            raise WSError(_t("sin_perfil", "no hay perfil activo: {error}", error=r.get("type", "?")))
         return r["user"]["userId"]
 
     def invitation(self, uid):
         """Crea un enlace de invitación de un solo uso. Devuelve (enlace, pccConnId)."""
         r = self.cmd(f"/_connect {uid}", timeout=60)
         if r.get("type") != "invitation":
-            raise WSError("no se pudo crear la invitación: " + json.dumps(r.get("chatError", r))[:200])
+            raise WSError(_t("invitacion", "no se pudo crear la invitación: {error}", error=json.dumps(r.get("chatError", r))[:200]))
         link = r["connLinkInvitation"]
         return link.get("connShortLink") or link["connFullLink"], r["connection"]["pccConnId"]
 
@@ -184,7 +195,7 @@ class SimplexClient:
         msg = [{"msgContent": {"type": "text", "text": text}, "mentions": {}}]
         r = self.cmd(f"/_send @{contact_id} json " + json.dumps(msg))
         if r.get("type") != "newChatItems":
-            raise WSError("no se pudo enviar: " + json.dumps(r.get("chatError", r))[:200])
+            raise WSError(_t("no_enviado", "no se pudo enviar: {error}", error=json.dumps(r.get("chatError", r))[:200]))
         return True
 
     def delete_contact(self, contact_id):

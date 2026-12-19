@@ -291,7 +291,7 @@ def _get(url, timeout=TIMEOUT, data=None, headers=None):
 def _get_json(url, timeout=TIMEOUT):
     v = json.loads(_get(url, timeout).decode("utf-8", "replace"))
     if not isinstance(v, dict):
-        raise ValueError("respuesta inesperada")
+        raise ValueError(i18n.tr("red.srv.info.respuesta_inesperada"))
     return v
 
 

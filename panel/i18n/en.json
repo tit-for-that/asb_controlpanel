@@ -588,7 +588,8 @@
         "reiniciada": "connection reset",
         "tiempo_agotado": "timed out",
         "otro": "other"
-      }
+      },
+      "rpc_401": "RPC password rejected (401)"
     },
     "off": {
       "t_stopped": "atomic_xmr is not running",
@@ -2493,7 +2494,19 @@
       "no_instalado": "The SimpleX bot is not installed on this machine (scripts/instalar-simplex-bot.sh).",
       "no_arranca": "Could not start the SimpleX bot: {error}",
       "arrancando": "SimpleX bot starting: it connects in a few seconds.",
-      "prueba_campana": "Test alert added to the bell"
+      "prueba_campana": "Test alert added to the bell",
+      "ws": {
+        "handshake": "connection closed during the handshake",
+        "cerrada": "connection closed",
+        "servidor_cerro": "the server closed the connection",
+        "sin_conexion": "no connection to simplex-chat",
+        "no_respondio": "simplex-chat did not answer in time",
+        "perdida": "lost the connection to simplex-chat",
+        "invitacion": "could not create the invitation: {error}",
+        "handshake_rechazado": "handshake rejected: {error}",
+        "sin_perfil": "no active profile: {error}",
+        "no_enviado": "could not send: {error}"
+      }
     },
     "pn": {
       "audio_no": "this browser has no WebAudio",
@@ -4184,7 +4197,8 @@
         "sin_respuesta": "no answer",
         "nada_bajado": "nothing was downloaded",
         "nada_subido": "nothing was uploaded",
-        "test_en_curso": "A test is already running"
+        "test_en_curso": "A test is already running",
+        "respuesta_inesperada": "unexpected response"
       },
       "st": {
         "sin_respuesta": "no answer",

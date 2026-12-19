@@ -96,6 +96,20 @@ function serve(lang) {
 
 const { spanishIn, collect } = require("./i18n_detect.cjs");
 
+// Todas las páginas del panel (PAGES de panel/panel.py) están traducidas: en la lista de arriba y con data-i18n-ready.
+test("todas las páginas del panel están traducidas", () => {
+  const src = fs.readFileSync(path.join(PANEL, "panel.py"), "utf8");
+  const block = src.match(/^PAGES = \{([\s\S]*?)\}/m)[1];
+  const pages = {};
+  for (const m of block.matchAll(/"([^"]+)":\s*"([^"]+\.html)"/g)) pages[m[1]] = m[2];
+  assert.ok(Object.keys(pages).length >= 15, "no se ha leído PAGES de panel.py");
+  const files = new Set(Object.values(PAGINAS_TRADUCIDAS));
+  const missing = Object.entries(pages).filter(([r, f]) => !PAGINAS_TRADUCIDAS[r] && !files.has(f)).map(([r]) => r);
+  assert.deepEqual(missing, [], "páginas sin traducir (añádelas a PAGINAS_TRADUCIDAS)");
+  const notReady = [...new Set(Object.values(pages))].filter(f => !fs.readFileSync(path.join(PANEL, f), "utf8").includes('<html lang="es" data-i18n-ready>'));
+  assert.deepEqual(notReady, [], "páginas sin data-i18n-ready");
+});
+
 const run = findFirefox() ? test : test.skip;
 
 run("páginas traducidas: en inglés no queda texto en español, en español sale el español", { timeout: 300000 }, async () => {

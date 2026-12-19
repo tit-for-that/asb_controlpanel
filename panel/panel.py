@@ -112,7 +112,7 @@ def rpc_call(method, password, params=None, timeout=15):
             resp = json.loads(r.read().decode())
     except urllib.error.HTTPError as e:
         if e.code == 401:
-            return {"error": "Contraseña RPC rechazada (401)"}
+            return {"error": I18N.tr("estado.srv.rpc_401")}
         return {"error": f"HTTP {e.code}"}
     except Exception as e:  # noqa: BLE001
         return {"error": scrub(str(e))}
@@ -6633,9 +6633,9 @@ PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html
          "/red": "conexiones.html", "/mercado": "mercado.html", "/swaps/comprar": "compra.html",
          "/swaps/estadisticas": "swaps-estadisticas.html",
          "/precios": "precios.html"}
-# Idiomas: cada página lleva /i18n.js lo primero (T(), formatos y el diccionario del idioma elegido). Las páginas ya
-# traducidas llevan <html lang="es" data-i18n-ready>: se les pone el lang del idioma elegido; las demás siguen en
-# español (y con lang="es"), aunque el menú sí cambie.
+# Idiomas: cada página lleva /i18n.js lo primero (T(), formatos y el diccionario del idioma elegido). Todas las páginas
+# llevan <html lang="es" data-i18n-ready>: se les pone el lang del idioma elegido (tests/test_i18n_paginas.cjs exige
+# que todas las de PAGES estén traducidas).
 _I18N_TAG = '<script src="/i18n.js"></script>'
 
 
