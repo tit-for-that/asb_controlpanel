@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 import avisos_textos as AT
+import i18n
 
 
 DEFAULTS = {
@@ -101,7 +102,7 @@ class Settings:
 
     def set(self, changes):
         if not isinstance(changes, dict):
-            raise ValueError("Cambios no válidos")
+            raise ValueError(i18n.tr("panelcfg.srv.cambios_no_validos"))
         with self._lock:
             cur = self.get()
             for k, v in changes.items():
@@ -109,7 +110,7 @@ class Settings:
                     continue
                 if isinstance(DEFAULTS[k], bool):
                     if not isinstance(v, bool):
-                        raise ValueError(f"{k}: tiene que ser sí o no")
+                        raise ValueError(i18n.tr("panelcfg.srv.web_si_no", campo=k))
                 else:
                     v = clean_text(v, TEXT_LIMITS[k])
                 cur[k] = v

@@ -22,6 +22,11 @@ const PAGINAS_TRADUCIDAS = {
   "/": "index.html",
   "/swaps": "swaps.html",
   "/swaps/estadisticas": "swaps-estadisticas.html",
+  "/panel": "panel.html",
+};
+// Páginas con pestañas (#hash): se mira cada una (lo de las otras está oculto).
+const PESTANAS = {
+  "/panel": ["general", "explorador", "web", "https", "backups"],
 };
 const SHARED = ["/style.css", "/nav.js", "/charts.js", "/timeline.js", "/favicon.svg"];
 
@@ -131,20 +136,27 @@ run("páginas traducidas: en inglés no queda texto en español, en español sal
           assert.equal(await page.eval("document.documentElement.classList.contains('i18n-wait')"), false);
           const errors = page.logs.filter(l => l.level === "error" || /i18n: falta/.test(l.text || "")).map(l => l.text);
           if (errors.length) problems.push(`${lang} ${file}: errores: ${errors.join(" | ")}`);
-          const items = await collect(page);
-          assert.ok(items.length > 20, `${file}: la página no se ha pintado`);
-          if (lang === "en") {
-            for (const it of items) {
-              const hit = spanishIn(it.text);
-              if (hit) problems.push(`en ${file} ${it.where}: «${hit}» en «${it.text.slice(0, 140)}»`);
+          for (const tab of PESTANAS[route] || [null]) {
+            const name = file + (tab ? "#" + tab : "");
+            if (tab) {
+              await page.eval(`location.hash = ${JSON.stringify("#" + tab)}`);
+              await new Promise(r => setTimeout(r, 300));
             }
-          } else {
-            const all = items.map(i => i.text).join("\n");
-            for (const en of ["Status", "Your offer", "Settings", "in progress", "Loading…"]) {
-              if (all.includes(en)) problems.push(`es ${file}: texto en inglés «${en}»`);
+            const items = await collect(page);
+            assert.ok(items.length > 20, `${name}: la página no se ha pintado`);
+            if (lang === "en") {
+              for (const it of items) {
+                const hit = spanishIn(it.text);
+                if (hit) problems.push(`en ${name} ${it.where}: «${hit}» en «${it.text.slice(0, 140)}»`);
+              }
+            } else {
+              const all = items.map(i => i.text).join("\n");
+              for (const en of ["Status", "Your offer", "Settings", "in progress", "Loading…"]) {
+                if (all.includes(en)) problems.push(`es ${name}: texto en inglés «${en}»`);
+              }
             }
+            if (shots) await page.screenshot(path.join(shots, `${file.replace(".html", "")}${tab ? "-" + tab : ""}-${lang}.png`));
           }
-          if (shots) await page.screenshot(path.join(shots, `${file.replace(".html", "")}-${lang}.png`));
           await page.close();
         }
       } finally {

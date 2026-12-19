@@ -16,6 +16,12 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    from i18n import tr   # textos para la web en el idioma del panel (panel/i18n)
+except ImportError:  # suelto, sin panel/i18n.py al lado
+    def tr(key, default="", **params):
+        return default.format(**params)
+
 NAME_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 PRIVATE_NETS = [ipaddress.ip_network(n) for n in ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12")]
 LOOPBACK = ipaddress.ip_network("127.0.0.0/8")
@@ -76,7 +82,7 @@ def normalize(entries):
     if isinstance(entries, str):
         entries = re.split(r"[\s,;]+", entries)
     if not isinstance(entries, list):
-        raise CertError("Lista de IPs y nombres no válida")
+        raise CertError(tr("panelcfg.srv.tls_lista", "Lista de IPs y nombres no válida"))
     ips, names = [], []
     for raw in entries:
         e = str(raw or "").strip().lower().rstrip(".")
@@ -86,20 +92,21 @@ def normalize(entries):
             try:
                 a = ipaddress.IPv4Address(e)
             except ValueError:
-                raise CertError(f"IP no válida: {raw}") from None
+                raise CertError(tr("panelcfg.srv.tls_ip", "IP no válida: {ip}", ip=raw)) from None
             if not (private_net(e) or a in LOOPBACK):
-                raise CertError(f"{e} no es una IP privada (192.168.x.x, 10.x.x.x, 172.16-31.x.x)")
+                raise CertError(tr("panelcfg.srv.tls_no_privada", "{ip} no es una IP privada (192.168.x.x, 10.x.x.x, 172.16-31.x.x)", ip=e))
             if e not in ips:
                 ips.append(e)
         elif NAME_RE.fullmatch(e):
             if e not in names:
                 names.append(e)
         else:
-            raise CertError(f"Nombre no válido: {raw}. Usa algo como asb.casa (letras, números, guiones y al menos un punto)")
+            raise CertError(tr("panelcfg.srv.tls_nombre", "Nombre no válido: {nombre}. Usa algo como asb.casa (letras, números, guiones y al menos un punto)",
+                                nombre=raw))
     if not ips and not names:
-        raise CertError("Elige al menos una IP o escribe un nombre")
+        raise CertError(tr("panelcfg.srv.tls_ninguno", "Elige al menos una IP o escribe un nombre"))
     if len(ips) + len(names) > MAX_NAMES:
-        raise CertError(f"Como mucho {MAX_NAMES} IPs y nombres")
+        raise CertError(tr("panelcfg.srv.tls_max", "Como mucho {n} IPs y nombres", n=MAX_NAMES))
     return ips, names
 
 
@@ -176,7 +183,7 @@ def info(tls_dir, port, active=True):
                     if r.returncode == 0:
                         base["ca"] = {**parse_ca_text(r.stdout), "fingerprint": _fingerprint(ca)}
             except (OSError, subprocess.SubprocessError) as e:
-                base["error"] = f"No se pudo leer el certificado: {e}"
+                base["error"] = tr("panelcfg.srv.tls_no_leer", "No se pudo leer el certificado: {error}", error=e)
             base["can_sign"] = (tls_dir / "ca.key").exists()
             _cache.update(key=key, info=dict(base))
     ips = machine_ips()
@@ -196,17 +203,17 @@ def renew(tls_dir, entries, new_ca=False, port=8443):
     ips, names = normalize(entries)
     script = tls_dir / "generar-certs.sh"
     if not script.exists():
-        raise CertError(f"Falta {script}")
+        raise CertError(tr("panelcfg.srv.tls_falta", "Falta {archivo}", archivo=script))
     if not new_ca and (tls_dir / "ca.key").exists():
         cur = info(tls_dir, port).get("ca") or {}
         missing = ca_allows(cur, ips, names)
         if missing:
-            raise CertError("La autoridad actual no permite " + ", ".join(missing) +
-                            ". Marca «Crear una autoridad nueva» (luego hay que instalarla otra vez en tus equipos).")
+            raise CertError(tr("panelcfg.srv.tls_autoridad", "La autoridad actual no permite {lista}. Marca «Crear una autoridad nueva» "
+                               "(luego hay que instalarla otra vez en tus equipos).", lista=", ".join(missing)))
     args = ["bash", str(script)] + (["--nueva-autoridad"] if new_ca else []) + ips + names
     env = {**os.environ, "PANEL_TLS_PORT": str(port), "OPENSSL": openssl_bin()}
     if not _lock.acquire(timeout=30):
-        raise CertError("Ya se está generando un certificado")
+        raise CertError(tr("panelcfg.srv.tls_ocupado", "Ya se está generando un certificado"))
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=120, env=env, cwd=str(tls_dir))
         _cache.update(key=None, info=None)
@@ -215,7 +222,7 @@ def renew(tls_dir, entries, new_ca=False, port=8443):
     out = (r.stdout + r.stderr).strip()
     if r.returncode != 0:
         last = [ln for ln in out.splitlines() if ln.strip() and not ln.startswith(("Certificate request", "subject="))]
-        raise CertError(last[-1] if last else f"generar-certs.sh terminó con error {r.returncode}")
+        raise CertError(last[-1] if last else tr("panelcfg.srv.tls_error", "generar-certs.sh terminó con error {code}", code=r.returncode))
     return ips, names, out
 
 

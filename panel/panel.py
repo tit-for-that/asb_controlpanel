@@ -6110,18 +6110,18 @@ def asb_auth_file():
 
 def change_panel_password(current, new, new2):
     if not login_ok(current):
-        raise EditError("La contraseña actual del panel no es correcta")
+        raise EditError(I18N.tr("panelcfg.srv.pw_actual_mal"))
     if new != new2:
-        raise EditError("Las contraseñas nuevas no coinciden")
+        raise EditError(I18N.tr("panelcfg.srv.pw_no_coinciden"))
     if len(new) < 10:
-        raise EditError("La contraseña nueva tiene que tener al menos 10 caracteres")
+        raise EditError(I18N.tr("panelcfg.srv.pw_corta"))
     if PASSWORD_FILE.exists() and hmac.compare_digest(new.encode(), PASSWORD_FILE.read_text().strip().encode()):
-        raise EditError("Usa otra contraseña")
+        raise EditError(I18N.tr("panelcfg.srv.pw_otra"))
     AJ.write_secret(PANEL_PASSWORD_FILE, new)
     drop_sessions()  # cierra todas las sesiones abiertas (también en otros navegadores)
     _log_change({"panel": "contraseña del panel cambiada"})
     _notify(AT.render("panel_password"))
-    return {"ok": True, "message": "Contraseña cambiada. Se han cerrado todas las sesiones: vuelve a entrar con la nueva."}
+    return {"ok": True, "message": I18N.tr("panelcfg.srv.pw_cambiada")}
 
 
 def rotate_asb_password(force=False):
@@ -6209,12 +6209,12 @@ def gpu_remote_action(a, data):
             conf = GR.parse_code(str(data.get("code") or ""))
             i = GR.info(conf, timeout=8)
         except GR.RemoteError as e:
-            raise EditError(f"No se pudo enlazar: {e}") from None
+            raise EditError(I18N.tr("panelcfg.srv.gpu_no_enlazar", error=e)) from None
         GR.save(conf)
         _gpu_cache.clear()
         _log_change({"gpu_remota": f"enlazada {conf['host']}:{conf['port']}", "gpu": i.get("gpu")})
-        return {"ok": True, "message": f"Enlazada con {conf['host']}:{conf['port']} · {i.get('gpu') or 'GPU'}"
-                + ("" if i.get("ready") else " (aviso: el servidor aún no tiene el minero compilado)"), **gpu_remote_data()}
+        return {"ok": True, "message": I18N.tr("panelcfg.srv.gpu_enlazada", host=conf["host"], port=conf["port"], gpu=i.get("gpu") or "GPU")
+                + ("" if i.get("ready") else I18N.tr("panelcfg.srv.gpu_sin_minero")), **gpu_remote_data()}
     if a == "gpu_unlink":
         conf = GR.load()
         if conf:
@@ -6224,8 +6224,8 @@ def gpu_remote_action(a, data):
             GR.CONF.unlink(missing_ok=True)
             _gpu_cache.clear()
             _log_change({"gpu_remota": f"desvinculada {conf['host']}:{conf['port']}"})
-        return {"ok": True, "message": "GPU remota desvinculada (copia del enlace en panel/backups/)", **gpu_remote_data()}
-    raise EditError("Acción no válida")
+        return {"ok": True, "message": I18N.tr("panelcfg.srv.gpu_desvinculada"), **gpu_remote_data()}
+    raise EditError(I18N.tr("panelcfg.srv.accion_no_valida"))
 
 
 def ajustes_action(data):
@@ -6234,7 +6234,7 @@ def ajustes_action(data):
         ch = {k: v for k, v in (data.get("changes") or {}).items() if k in ("login", "xmr_sync", "withdraw_btc", "withdraw_xmr") and isinstance(v, bool)}
         before = PS.get()
         if before["withdraw_locked"] and (ch.get("withdraw_btc") or ch.get("withdraw_xmr")):
-            raise EditError("Las retiradas están bloqueadas con PANEL_WITHDRAW=0 en el servicio del panel: quítalo para poder activarlas aquí")
+            raise EditError(I18N.tr("panelcfg.srv.wd_bloqueadas"))
         after = PS.set(ch)
         names = {"login": "pedir contraseña del panel", "xmr_sync": "sincronizar carteras Monero",
                  "withdraw_btc": "retiradas BTC", "withdraw_xmr": "retiradas XMR"}
@@ -6270,7 +6270,7 @@ def ajustes_action(data):
         return {"ok": True, **ajustes_data()}
     if a == "tls_renew":
         return tls_renew(data.get("names"), bool(data.get("new_ca")))
-    raise EditError("Acción desconocida")
+    raise EditError(I18N.tr("panelcfg.srv.accion_desconocida"))
 
 
 # ------------------------------------------------------------------ backups ---
@@ -6321,7 +6321,7 @@ def backup_filename(host=None, stamp=None):
 def make_backup():
     """Crea el .tar.bz2 en backups/.tmp y devuelve (ruta, nombre para descargar, manifiesto)."""
     if not _backup_lock.acquire(blocking=False):
-        raise EditError("Ya se está creando un backup")
+        raise EditError(I18N.tr("panelcfg.srv.bk_ya"))
     try:
         tmp = HERE / "backups" / ".tmp"
         tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -6354,15 +6354,15 @@ def _restore_cleanup(keep=None):
 def restore_upload(rfile, length):
     """Guarda el archivo subido, lo extrae y lo comprueba (sin tocar nada todavía). Devuelve el resumen y un código."""
     if not 0 < length <= MAX_UPLOAD:
-        raise EditError("El archivo está vacío o es demasiado grande")
+        raise EditError(I18N.tr("panelcfg.srv.up_tamano"))
     if not _backup_lock.acquire(blocking=False):
-        raise EditError("Ya se está creando o revisando un backup")
+        raise EditError(I18N.tr("panelcfg.srv.up_ocupado"))
     try:
         _restore_cleanup()
         tmp = HERE / "backups" / ".tmp"
         tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
         if length >= shutil.disk_usage(tmp).free:
-            raise EditError("No hay espacio suficiente para guardar el backup subido")
+            raise EditError(I18N.tr("panelcfg.srv.up_espacio"))
         up = tmp / f"subida-{secrets.token_hex(6)}.tar.bz2"
         fd = os.open(up, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
@@ -6375,10 +6375,10 @@ def restore_upload(rfile, length):
                     f.write(b)
                     left -= len(b)
             if left:
-                raise EditError("La subida se cortó: vuelve a intentarlo")
+                raise EditError(I18N.tr("panelcfg.srv.up_cortada"))
             work, man, root = BK.stage(up, ASB_HOME.parent)
         except (BK.BackupError, tarfile.TarError, EOFError, OSError, ValueError, KeyError) as e:
-            raise EditError(f"No es un backup válido del panel: {e}") from None
+            raise EditError(I18N.tr("panelcfg.srv.up_invalido", error=e)) from None
         finally:
             up.unlink(missing_ok=True)
         tok = secrets.token_urlsafe(18)
@@ -6407,13 +6407,13 @@ def restore_upload(rfile, length):
 def restore_apply(tok, force=False):
     """Restaura con los servicios detenidos hasta completar o revertir los cambios."""
     if not _backup_lock.acquire(blocking=False):
-        raise EditError("Hay otra operación de backup en curso")
+        raise EditError(I18N.tr("panelcfg.srv.rs_otra"))
     try:
         if not WITHDRAWALS.lock.acquire(timeout=RESTORE_LOCK_WAIT):
-            raise EditError("Hay una retirada en curso: espera a que termine y vuelve a pulsar Restaurar")
+            raise EditError(I18N.tr("panelcfg.srv.rs_retirada"))
         try:
             if not XP.lock.acquire(timeout=RESTORE_LOCK_WAIT):
-                raise EditError("Se está sincronizando una cartera Monero: vuelve a pulsar Restaurar en un minuto")
+                raise EditError(I18N.tr("panelcfg.srv.rs_sync"))
             try:
                 return _restore_apply(str(tok or ""), force)
             finally:
@@ -6430,7 +6430,7 @@ def _restore_apply(tok, force):
         if r:
             _restore.pop(tok)
             shutil.rmtree(r["work"], ignore_errors=True)
-        raise EditError("El backup subido ya no está (caducó o se canceló): vuelve a subirlo")
+        raise EditError(I18N.tr("panelcfg.srv.rs_caducado"))
     try:
         sw = active_swaps()
     except EditError:
@@ -6438,7 +6438,7 @@ def _restore_apply(tok, force):
             raise
         sw = None
     if sw and not force:
-        raise EditError(f"Hay {len(sw)} swap(s) que podrían estar en curso: restaurar cambia la base de datos de swaps. Espera a que terminen.")
+        raise EditError(I18N.tr("panelcfg.srv.rs_swaps", n=len(sw)))
 
     src = backup_sources()
     prev = Path.home() / f"restaurar-anterior-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
@@ -6468,7 +6468,7 @@ def _restore_apply(tok, force):
     drop_sessions()
     threading.Timer(2, lambda: os._exit(0)).start()
     _log_change({"backup_restaurado": r["man"].get("host"), "del": r["man"].get("created"), "anterior": str(prev)})
-    message = "Restaurado. El panel se está reiniciando."
+    message = I18N.tr("panelcfg.srv.rs_ok")
     if warning:
         message += " " + warning
     return {"ok": True, "previous_dir": str(prev), "log": logs, "message": message}
@@ -6924,7 +6924,7 @@ def tls_renew(names, new_ca):
     except TC.CertError as e:
         raise EditError(str(e)) from None
     except subprocess.TimeoutExpired:
-        raise EditError("generar-certs.sh tardó demasiado") from None
+        raise EditError(I18N.tr("panelcfg.srv.tls_tarda")) from None
     fp = (TC.info(TLS_DIR, TLS_PORT).get("ca") or {}).get("fingerprint")
     ca_changed = bool(fp and fp != old_fp)
     try:
@@ -6935,7 +6935,7 @@ def tls_renew(names, new_ca):
             _tls_reload()
         except (ssl.SSLError, OSError):
             pass
-        raise EditError(f"El certificado nuevo no se pudo cargar ({e}); se mantiene el anterior") from None
+        raise EditError(I18N.tr("panelcfg.srv.tls_no_carga", error=e)) from None
     entry = {"tls": "certificado HTTPS renovado", "para": ips + hosts}
     if ca_changed:
         entry["autoridad"] = f"nueva ({fp})"
@@ -7153,11 +7153,11 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             return self._json(429, {"error": "Demasiados intentos. Espera 10 minutos."})
         pw = self.headers.get("X-Password", "")
         if not pw or pw == NO_PW:
-            return self._json(401, {"error": "Confirma la contraseña del panel", "need_password": True})
+            return self._json(401, {"error": I18N.tr("panelcfg.srv.pw_confirma"), "need_password": True})
         if not login_ok(pw):
             _fails.setdefault(ip, []).append(time.time())
             time.sleep(1.5)
-            return self._json(401, {"error": "Contraseña del panel incorrecta", "need_password": True, "wrong": True})
+            return self._json(401, {"error": I18N.tr("panelcfg.srv.pw_incorrecta"), "need_password": True, "wrong": True})
         _fails.pop(ip, None)
         try:
             n = int(self.headers.get("Content-Length", "0"))
@@ -7299,7 +7299,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             if not login_ok(pw):
                 _fails.setdefault(ip, []).append(time.time())
                 time.sleep(1.5)
-                return self._json(401, {"error": "La contraseña actual del panel no es correcta" if own_form
+                return self._json(401, {"error": I18N.tr("panelcfg.srv.pw_actual_mal") if own_form
                                         else "Contraseña del panel incorrecta", **ask, "wrong": True})
             _fails.pop(ip, None)
         try:

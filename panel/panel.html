@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-i18n-ready>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Panel · Panel atomic_xmr</title>
+<title data-i18n="panelcfg.titulo">Panel · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -44,14 +44,14 @@
 <header>
   <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
-  <div class="meta" id="meta">Cargando…</div>
+  <div class="meta" id="meta" data-i18n="comun.cargando">Cargando…</div>
 </header>
 <main id="app"></main>
 
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fmtDate = (t) => t ? new Date(t * 1000).toLocaleString("es-ES") : "—";
+const fmtDate = (t) => t ? I18N.date(t * 1000) : "—";
 let D = null, poll = null;
 
 // Basta con la sesión. Lo que relaja la seguridad (activar retiradas, quitar el login) pide confirmar la
@@ -59,7 +59,7 @@ let D = null, poll = null;
 async function post(body) {
   const r = await fetch("/api/ajustes", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
     body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
+  const j = await r.json().catch(() => ({ error: T("comun.respuesta_no_valida") }));
   if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
   return j;
 }
@@ -68,7 +68,8 @@ const opt = (k, title, desc, extra = "") => `<div class="opt${extra}"><input typ
   <div><label for="o-${k}">${title}</label><div class="sub">${desc}</div></div></div>`;
 
 // Pestañas (alineadas a la izquierda). Se recuerda la elegida en la dirección (#explorador…).
-const TABS = [["general", "General"], ["explorador", "Explorador de bloques"], ["web", "Web pública"], ["https", "Certificado HTTPS"], ["backups", "Backups"]];
+const TABS = [["general", T("panelcfg.tabs.general")], ["explorador", T("panelcfg.tabs.explorador")], ["web", T("panelcfg.tabs.web")],
+  ["https", T("panelcfg.tabs.https")], ["backups", T("panelcfg.tabs.backups")]];
 const tabOf = () => { const h = location.hash.slice(1); return TABS.some(t => t[0] === h) ? h : "general"; };
 let TAB = tabOf();
 const pane = (k, inner) => `<div class="pane" data-pane="${k}"${k === TAB ? "" : " hidden"}>${inner}</div>`;
@@ -80,56 +81,52 @@ window.addEventListener("hashchange", () => {
 
 function render() {
   const lock = D.withdraw_locked ? " locked" : "";
-  const tabs = `<div class="tabs" role="navigation" aria-label="Secciones">${TABS.map(([k, l]) => `<a href="#${k}"${k === TAB ? ' class="on"' : ""}>${esc(l)}</a>`).join("")}</div>`;
-  let h = `<section class="card"><h2>Acceso</h2>
-    ${opt("login", "Pedir contraseña para entrar al panel", D.has_panel_password
-      ? "Si lo desactivas, cualquiera que llegue al panel desde tu red local lo verá sin contraseña."
-      : "No hay contraseña propia del panel: se entra con la de <code>panel/rpc-password</code>. Ponle una propia abajo.")}
-    <div class="sub" style="margin-top:6px">Solo hay una contraseña: la del panel. Con la sesión abierta se puede editar la configuración,
-      reiniciar el atomic_xmr, el nodo, los avisos… Se pide <b>volver a escribirla</b> para retirar fondos, cambiar a dónde va el cobro BTC
-      o de wallet, ver o exportar claves, los backups, comprar XMR y activar retiradas o quitar el login.</div>
+  const tabs = `<div class="tabs" role="navigation" aria-label="${esc(T("panelcfg.tabs.aria"))}">${TABS.map(([k, l]) => `<a href="#${k}"${k === TAB ? ' class="on"' : ""}>${esc(l)}</a>`).join("")}</div>`;
+  let h = `<section class="card"><h2>${esc(T("panelcfg.acc.titulo"))}</h2>
+    ${opt("login", esc(T("panelcfg.acc.login")), D.has_panel_password ? esc(T("panelcfg.acc.login_con")) : T("panelcfg.acc.login_sin_html"))}
+    <div class="sub" style="margin-top:6px">${T("panelcfg.acc.una_html")}</div>
     <div class="msg" id="m-acc"></div></section>`;
 
-  h += `<section class="card"><h2>Retiradas desde el panel</h2>
-    ${opt("withdraw_btc", "Retiradas de BTC", "Enviar BTC de la wallet del atomic_xmr desde Wallets, y el envío del asistente de compra en Mercado.", lock)}
-    ${opt("withdraw_xmr", "Retiradas de XMR", "Enviar XMR de la wallet del atomic_xmr desde Wallets (necesita monero-wallet-rpc y un nodo Monero tuyo).", lock)}
-    ${D.withdraw_locked ? `<div class="alert">Bloqueadas con <code>PANEL_WITHDRAW=0</code> en el servicio del panel: quítalo para poder activarlas aquí.</div>` : ""}
-    <div class="sub" style="margin-top:6px">Cada envío pide confirmar la contraseña del panel y sigue las reglas de la libreta. Activarlas avisa por SimpleX.</div>
+  h += `<section class="card"><h2>${esc(T("panelcfg.wd.titulo"))}</h2>
+    ${opt("withdraw_btc", esc(T("panelcfg.wd.btc")), esc(T("panelcfg.wd.btc_d")), lock)}
+    ${opt("withdraw_xmr", esc(T("panelcfg.wd.xmr")), esc(T("panelcfg.wd.xmr_d")), lock)}
+    ${D.withdraw_locked ? `<div class="alert">${T("panelcfg.wd.bloqueadas_html")}</div>` : ""}
+    <div class="sub" style="margin-top:6px">${esc(T("panelcfg.wd.nota"))}</div>
     <div class="msg" id="m-wd"></div></section>`;
 
-  h += `<section class="card"><h2>Carteras</h2>
-    ${opt("xmr_sync", "Sincronizar las carteras Monero en segundo plano", "Para ver el saldo de todas (la del atomic_xmr y las minadas) en Wallets y poder retirar de cualquiera. Usa el nodo Monero del atomic_xmr: no descarga la cadena, solo los bloques nuevos de cada wallet, cada 10 minutos.")}
+  h += `<section class="card"><h2>${esc(T("panelcfg.sync.titulo"))}</h2>
+    ${opt("xmr_sync", esc(T("panelcfg.sync.t")), esc(T("panelcfg.sync.d")))}
     <div class="msg" id="m-sync"></div></section>`;
 
-  h += `<section class="card" id="gpucard"><h2>GPU para el minado</h2>${gpuBox()}</section>`;
+  h += `<section class="card" id="gpucard"><h2>${esc(T("panelcfg.gpu.titulo"))}</h2>${gpuBox()}</section>`;
 
-  h += `<section class="card"><h2>Contraseña del panel</h2>
-    <div class="sub">La de entrar al panel. Al cambiarla se cierran todas las sesiones abiertas.</div>
+  h += `<section class="card"><h2>${esc(T("panelcfg.pp.titulo"))}</h2>
+    <div class="sub">${esc(T("panelcfg.pp.d"))}</div>
     <form class="frm" id="f-panel" autocomplete="on">
       <input type="text" name="username" value="panel-asb" autocomplete="username" hidden>
-      <input type="password" class="field" id="p-cur" autocomplete="current-password" placeholder="Contraseña actual del panel" required>
-      <input type="password" class="field" id="p-new" autocomplete="new-password" placeholder="Nueva (mín. 10 caracteres)" minlength="10" required>
-      <input type="password" class="field" id="p-new2" autocomplete="new-password" placeholder="Repite la nueva" minlength="10" required>
-      <div><button class="btn primary" type="submit">Cambiar contraseña</button></div>
+      <input type="password" class="field" id="p-cur" autocomplete="current-password" placeholder="${esc(T("panelcfg.pp.cur_ph"))}" required>
+      <input type="password" class="field" id="p-new" autocomplete="new-password" placeholder="${esc(T("panelcfg.pp.new_ph"))}" minlength="10" required>
+      <input type="password" class="field" id="p-new2" autocomplete="new-password" placeholder="${esc(T("panelcfg.pp.new2_ph"))}" minlength="10" required>
+      <div><button class="btn primary" type="submit">${esc(T("panelcfg.pp.btn"))}</button></div>
     </form><div class="msg" id="m-pp"></div></section>`;
 
   const general = h;
   const b = D.backup || {}, pr = b.parts || {};
   const mb = (n) => n == null ? "—" : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB";
-  h = `<section class="card wide"><h2>Backups</h2>
-    <div class="sub">Un archivo <code>.tar.bz2</code> con todo lo necesario para dejar el atomic_xmr y el panel tal como están ahora, en este equipo o en otro.</div>
+  h = `<section class="card wide"><h2>${esc(T("panelcfg.bk.titulo"))}</h2>
+    <div class="sub">${T("panelcfg.bk.intro_html")}</div>
     <table class="bk"><tbody>
-      <tr><td>atomic_xmr</td><td><code>config.toml</code>, <code>seed.pem</code> (de ahí salen sus claves), base de datos de swaps, wallet BTC, wallet Monero, claves del .onion y el verificador de la contraseña interna del RPC</td><td class="num">${mb(pr.asb)}</td></tr>
-      <tr><td>Panel</td><td>contraseñas, ajustes, libreta y reglas de retirada, avisos, nodo de reserva, minados, certificados HTTPS, historial de cambios y copias de las wallets Monero sincronizadas</td><td class="num">${mb(pr.panel)}</td></tr>
-      <tr><td>Carteras minadas</td><td>la colección completa, con sus claves</td><td class="num">${mb(pr.wallets)}</td></tr>
-      <tr><td>SimpleX</td><td>${b.simplex ? "el bot de avisos (no hay que volver a vincular el móvil)" : "no hay bot instalado"}</td><td class="num">${b.simplex ? mb(pr.simplex) : "—"}</td></tr>
+      <tr><td>atomic_xmr</td><td>${T("panelcfg.bk.asb_html")}</td><td class="num">${mb(pr.asb)}</td></tr>
+      <tr><td>${esc(T("panelcfg.bk.panel_t"))}</td><td>${esc(T("panelcfg.bk.panel_d"))}</td><td class="num">${mb(pr.panel)}</td></tr>
+      <tr><td>${esc(T("panelcfg.bk.minadas_t"))}</td><td>${esc(T("panelcfg.bk.minadas_d"))}</td><td class="num">${mb(pr.wallets)}</td></tr>
+      <tr><td>SimpleX</td><td>${esc(b.simplex ? T("panelcfg.bk.simplex_si") : T("panelcfg.bk.simplex_no"))}</td><td class="num">${b.simplex ? mb(pr.simplex) : "—"}</td></tr>
     </tbody></table>
-    <div class="sub">No van los logs ni la caché de Tor (se rehacen solos). Sin comprimir: ${mb(b.total)}; el archivo ocupa bastante menos.</div>
-    <div class="alert">⚠️ El archivo <b>no está cifrado</b>: quien lo tenga puede vaciar las wallets. Guárdalo en un sitio seguro (un USB cifrado, por ejemplo) y no lo subas a la nube ni lo envíes por correo.</div>
-    <div style="margin-top:10px"><button class="btn primary" id="bkdl" type="button">Descargar backup</button>
-      <span class="sub">Pide confirmar la contraseña del panel, queda registrado y avisa por SimpleX. Para restaurarlo: <code>scripts/restaurar-backup.sh</code>.</span></div>
+    <div class="sub">${esc(T("panelcfg.bk.nota", { total: mb(b.total) }))}</div>
+    <div class="alert">${T("panelcfg.bk.alerta_html")}</div>
+    <div style="margin-top:10px"><button class="btn primary" id="bkdl" type="button">${esc(T("panelcfg.bk.descargar"))}</button>
+      <span class="sub">${T("panelcfg.bk.nota2_html")}</span></div>
     <div class="msg" id="m-bk"></div></section>`;
-  h += `<section class="card wide" id="rs"><h2>Restaurar backup</h2>${restoreBox()}</section>`;
+  h += `<section class="card wide" id="rs"><h2>${esc(T("panelcfg.rs.titulo"))}</h2>${restoreBox()}</section>`;
   $("#app").innerHTML = tabs + pane("general", general)
     + pane("explorador", `<section class="card wide" id="excard">${exBox()}</section>`)
     + pane("web", `<section class="card wide" id="webcard">${webBox()}</section>`)
@@ -140,43 +137,44 @@ function render() {
 // ------------------------------------------------------------ GPU remota ---
 let GPU = null;
 function gpuBox() {
-  if (!GPU) return '<div class="sub">Consultando la GPU…</div>';
+  if (!GPU) return `<div class="sub">${esc(T("panelcfg.gpu.consultando"))}</div>`;
   const g = GPU, j = g.job;
   let st;
-  if (g.local) st = '<span class="pill ok">GPU local</span> <span class="sub">Este equipo tiene GPU NVIDIA y el minero compilado: se usa esa.</span>';
-  else if (!g.linked) st = '<span class="pill warn">sin GPU remota</span> <span class="sub">El minado irá por CPU.</span>';
-  else if (g.ok) st = `<span class="pill ${g.ready ? "ok" : "warn"}">${g.ready ? "activa" : "sin minero"}</span>
-      <b>${esc(g.gpu || "GPU")}</b><div class="sub">${esc(g.host)}:${esc(g.port)} · huella ${esc(g.fingerprint)}… · trabajos en curso: ${esc(g.jobs ?? 0)}${g.version ? " · versión " + esc(g.version) : ""}
-      ${g.ready ? "" : g.worker_error ? "" : " · el servidor aún no tiene el minero compilado"}</div>
+  if (g.local) st = `<span class="pill ok">${esc(T("panelcfg.gpu.local"))}</span> <span class="sub">${esc(T("panelcfg.gpu.local_d"))}</span>`;
+  else if (!g.linked) st = `<span class="pill warn">${esc(T("panelcfg.gpu.sin"))}</span> <span class="sub">${esc(T("panelcfg.gpu.sin_d"))}</span>`;
+  else if (g.ok) st = `<span class="pill ${g.ready ? "ok" : "warn"}">${esc(g.ready ? T("panelcfg.gpu.activa") : T("panelcfg.gpu.sin_minero"))}</span>
+      <b>${esc(g.gpu || "GPU")}</b><div class="sub">${esc(g.host)}:${esc(g.port)} · ${esc(T("panelcfg.gpu.huella"))} ${esc(g.fingerprint)}… · ${esc(T("panelcfg.gpu.trabajos", { n: g.jobs ?? 0 }))}${g.version ? " · " + esc(T("panelcfg.gpu.version", { v: g.version })) : ""}
+      ${g.ready ? "" : g.worker_error ? "" : " · " + esc(T("panelcfg.gpu.sin_compilar"))}</div>
       ${!g.ready && g.worker_error ? `<div class="sub bad">${esc(g.worker_error)}</div>` : ""}`;
-  else st = `<span class="pill bad">no responde</span> <span class="sub">${esc(g.host)}:${esc(g.port)}</span><div class="sub bad">${esc(g.error || "")}</div>`;
+  else st = `<span class="pill bad">${esc(T("panelcfg.gpu.no_responde"))}</span> <span class="sub">${esc(g.host)}:${esc(g.port)}</span><div class="sub bad">${esc(g.error || "")}</div>`;
   let job = "";
   if (j) {
     const cpuWhileGpu = j.engine === "cpu" && g.linked;
-    job = `<div class="${cpuWhileGpu ? "alert" : "sub"}" style="margin-top:8px">${cpuWhileGpu ? "⚠️ " : ""}Minado en curso (${esc(j.kind)} «${esc(j.text)}»): ${j.engine === "gpu" ? "con " + esc(j.gpu || "GPU") : "<b>con la CPU</b>"}.
-      ${cpuWhileGpu ? `Hay una GPU remota enlazada pero este minado va con la CPU${j.gpu_error ? ` porque al empezar falló: <b>${esc(j.gpu_error)}</b>` : " (la GPU no respondía al empezar)"}.
-        ${g.ok && g.ready ? "Ahora la GPU responde: cancélalo en <a href='/identidad'>Identidad</a> y vuelve a lanzarlo para que la use. La CPU al máximo frena el atomic_xmr." : ""}` : ""}</div>`;
+    const motor = j.engine === "gpu" ? esc(T("panelcfg.gpu.con_gpu", { gpu: j.gpu || "GPU" })) : T("panelcfg.gpu.con_cpu_html");
+    job = `<div class="${cpuWhileGpu ? "alert" : "sub"}" style="margin-top:8px">${cpuWhileGpu ? "⚠️ " : ""}${T("panelcfg.gpu.job_html", { kind: esc(j.kind), text: esc(j.text), motor })}
+      ${cpuWhileGpu ? `${j.gpu_error ? T("panelcfg.gpu.cpu_fallo_html", { error: esc(j.gpu_error) }) : esc(T("panelcfg.gpu.cpu_no_respondia"))}
+        ${g.ok && g.ready ? T("panelcfg.gpu.ahora_html") : ""}` : ""}</div>`;
   }
   return `${st}${job}
     <form class="frm" id="f-gpu" autocomplete="off" style="max-width:none">
-      <input type="password" class="field" id="gpucode" placeholder="${g.linked ? "Nuevo enlace asbgpu://… (sustituye al actual)" : "Enlace asbgpu://IP:PUERTO/HUELLA/CLAVE"}" autocomplete="off" spellcheck="false">
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="submit">${g.linked ? "Cambiar enlace" : "Enlazar"}</button>
-        <button class="btn" type="button" id="gputest">Probar</button>
-        ${g.linked ? '<button class="btn" type="button" id="gpuunlink">Desvincular</button>' : ""}</div>
+      <input type="password" class="field" id="gpucode" placeholder="${esc(g.linked ? T("panelcfg.gpu.ph_cambiar") : T("panelcfg.gpu.ph_enlazar"))}" autocomplete="off" spellcheck="false">
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="submit">${esc(g.linked ? T("panelcfg.gpu.btn_cambiar") : T("panelcfg.gpu.btn_enlazar"))}</button>
+        <button class="btn" type="button" id="gputest">${esc(T("panelcfg.gpu.btn_probar"))}</button>
+        ${g.linked ? `<button class="btn" type="button" id="gpuunlink">${esc(T("panelcfg.gpu.btn_desvincular"))}</button>` : ""}</div>
     </form>
-    <div class="sub">El enlace lo da el servidor <code>asb-gpu-worker</code> de la máquina con la GPU (ver docs/gpu.md). Se guarda en <code>panel/gpu-remote.json</code> (600) y la clave no se vuelve a mostrar.</div>
+    <div class="sub">${T("panelcfg.gpu.nota_html")}</div>
     <div class="msg" id="m-gpu"></div>`;
 }
 async function gpuLoad() {
   try { const r = await fetch("/api/gpu", { cache: "no-store" }); if (r.ok) GPU = await r.json(); } catch (_) {}
-  const el = $("#gpucard"); if (el) el.innerHTML = `<h2>GPU para el minado</h2>${gpuBox()}`;
+  const el = $("#gpucard"); if (el) el.innerHTML = `<h2>${esc(T("panelcfg.gpu.titulo"))}</h2>${gpuBox()}`;
 }
 document.addEventListener("submit", async (e) => {
   if (e.target.id !== "f-gpu") return;
   e.preventDefault();
   const code = ($("#gpucode").value || "").trim();
-  if (!code) { $("#m-gpu").innerHTML = '<span class="bad">Pega el enlace asbgpu://…</span>'; return; }
-  $("#m-gpu").innerHTML = '<span class="sub">Comprobando el enlace…</span>';
+  if (!code) { $("#m-gpu").innerHTML = `<span class="bad">${esc(T("panelcfg.gpu.pega"))}</span>`; return; }
+  $("#m-gpu").innerHTML = `<span class="sub">${esc(T("panelcfg.gpu.comprobando"))}</span>`;
   try {
     const j = await post({ action: "gpu_link", code });
     if (!j) { $("#m-gpu").textContent = ""; return; }
@@ -185,19 +183,19 @@ document.addEventListener("submit", async (e) => {
 });
 document.addEventListener("click", async (e) => {
   if (e.target.id === "gputest") {
-    $("#m-gpu").innerHTML = '<span class="sub">Probando…</span>';
+    $("#m-gpu").innerHTML = `<span class="sub">${esc(T("panelcfg.gpu.probando"))}</span>`;
     GPU = null; await gpuLoad();
     const g = GPU, m = $("#m-gpu");
     if (!m) return;
-    if (!g) m.innerHTML = '<span class="bad">No se pudo consultar el panel</span>';
-    else if (g.local) m.innerHTML = '<span class="msg-ok">Se usa la GPU local ✓</span>';
-    else if (!g.linked) m.innerHTML = '<span class="bad">No hay ninguna GPU remota enlazada: el minado irá por CPU</span>';
-    else if (g.ok && g.ready) m.innerHTML = `<span class="msg-ok">La GPU remota responde ✓ ${esc(g.gpu || "")}: el próximo minado la usará</span>`;
-    else if (g.ok) m.innerHTML = `<span class="bad">El servidor GPU responde pero el minero no funciona${g.worker_error ? ": " + esc(g.worker_error) : " (no está compilado)"}. El minado irá por CPU.</span>`;
-    else m.innerHTML = `<span class="bad">La GPU remota no responde: ${esc(g.error || "")}</span>`;
+    if (!g) m.innerHTML = `<span class="bad">${esc(T("panelcfg.gpu.no_consulta"))}</span>`;
+    else if (g.local) m.innerHTML = `<span class="msg-ok">${esc(T("panelcfg.gpu.usa_local"))}</span>`;
+    else if (!g.linked) m.innerHTML = `<span class="bad">${esc(T("panelcfg.gpu.no_enlazada"))}</span>`;
+    else if (g.ok && g.ready) m.innerHTML = `<span class="msg-ok">${esc(T("panelcfg.gpu.responde", { gpu: g.gpu || "" }))}</span>`;
+    else if (g.ok) m.innerHTML = `<span class="bad">${esc(g.worker_error ? T("panelcfg.gpu.minero_falla_err", { error: g.worker_error }) : T("panelcfg.gpu.minero_falla"))}</span>`;
+    else m.innerHTML = `<span class="bad">${esc(T("panelcfg.gpu.no_responde_err", { error: g.error || "" }))}</span>`;
   }
   if (e.target.id === "gpuunlink") {
-    if (!confirm("¿Desvincular la GPU remota? El minado irá por CPU hasta que enlaces otra.")) return;
+    if (!confirm(T("panelcfg.gpu.confirm_desvincular"))) return;
     try { const j = await post({ action: "gpu_unlink" }); if (j) { GPU = j; await gpuLoad(); $("#m-gpu").innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`; } }
     catch (err) { $("#m-gpu").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
   }
@@ -211,19 +209,18 @@ function exBox() {
   if (!EXF) EXF = JSON.parse(JSON.stringify(ex));
   const box = (c) => {
     const f = EXF[c] || {}, saved = ex[c] || {};
-    const row = (k, label) => `<label for="ex-${c}-${k}">${label}</label><div class="exrow"><span class="root" data-exroot="${c}">${esc(f.root || "")}</span>
+    const row = (k, label) => `<label for="ex-${c}-${k}">${esc(label)}</label><div class="exrow"><span class="root" data-exroot="${c}">${esc(f.root || "")}</span>
       <span class="slash">/</span><input class="field path mono" id="ex-${c}-${k}" data-ex="${c}.${k}" value="${esc(f[k] || "")}" maxlength="60" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></div>`;
-    return `<div class="exbox"><h3>${EXNAMES[c][0]}${saved.custom ? ' <span class="pill warn">personalizado</span>' : ""}</h3>
-      <label for="ex-${c}-root">URL raíz</label><div class="exrow"><input class="field mono" id="ex-${c}-root" data-ex="${c}.root" value="${esc(f.root || "")}" maxlength="200" spellcheck="false" placeholder="${EXNAMES[c][1]}"
+    return `<div class="exbox"><h3>${EXNAMES[c][0]}${saved.custom ? ` <span class="pill warn">${esc(T("panelcfg.ex.personalizado"))}</span>` : ""}</h3>
+      <label for="ex-${c}-root">${esc(T("panelcfg.ex.url_raiz"))}</label><div class="exrow"><input class="field mono" id="ex-${c}-root" data-ex="${c}.root" value="${esc(f.root || "")}" maxlength="200" spellcheck="false" placeholder="${EXNAMES[c][1]}"
           type="url" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off">
-        <button class="btn" type="button" data-exreset="${c}" aria-label="Volver al explorador predeterminado de ${EXNAMES[c][0]}">Predeterminado</button></div>
-      ${row("tx", "Transacción")}${"address" in f ? row("address", "Dirección") : ""}</div>`;
+        <button class="btn" type="button" data-exreset="${c}" aria-label="${esc(T("panelcfg.ex.predeterminado_aria", { moneda: EXNAMES[c][0] }))}">${esc(T("panelcfg.ex.predeterminado"))}</button></div>
+      ${row("tx", T("panelcfg.ex.transaccion"))}${"address" in f ? row("address", T("panelcfg.ex.direccion")) : ""}</div>`;
   };
-  return `<h2>Exploradores de bloques</h2>
-    <div class="sub">Para los enlaces de los txid y las direcciones en Swaps. Puedes poner los tuyos (por ejemplo tu mempool.space en casa, <code>http://192.168.1.x:8080</code>).
-      Al abrir un enlace, ese explorador ve qué transacción miras: con uno propio no se entera nadie más.</div>
+  return `<h2>${esc(T("panelcfg.ex.titulo"))}</h2>
+    <div class="sub">${T("panelcfg.ex.intro_html")}</div>
     <div class="exgrid">${box("btc")}${box("xmr")}</div>
-    <div style="margin-top:12px"><button class="btn primary" id="exsave" type="button">Guardar exploradores</button></div><div class="msg" id="m-ex" role="status" aria-live="polite"></div>`;
+    <div style="margin-top:12px"><button class="btn primary" id="exsave" type="button">${esc(T("panelcfg.ex.guardar"))}</button></div><div class="msg" id="m-ex" role="status" aria-live="polite"></div>`;
 }
 function exRepaint() { const el = $("#excard"); if (el) el.innerHTML = exBox(); }
 document.addEventListener("input", (e) => {
@@ -242,7 +239,7 @@ async function exSave(changes) {
     const keep = EXF; D = { ...D, ...j }; EXF = JSON.parse(JSON.stringify(D.explorers || {}));
     for (const c of Object.keys(EXF)) if (!(c in changes) && keep && keep[c]) EXF[c] = { ...keep[c], custom: EXF[c].custom };
     exRepaint();
-    $("#m-ex").innerHTML = '<span class="msg-ok">Guardado ✓</span>';
+    $("#m-ex").innerHTML = `<span class="msg-ok">${esc(T("panelcfg.guardado"))}</span>`;
   } catch (err) { m.innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
 }
 document.addEventListener("click", (e) => {
@@ -262,32 +259,33 @@ const fmtDur = (s) => { s = Math.floor(s || 0); const d = Math.floor(s / 86400),
 function webBox() {
   const w = D.web || {}, st = w.settings || {}, up = w.uptime || {};
   if (!WEBF) WEBF = { ...st };
-  const chk = (k, label) => `<label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-w="${k}" ${WEBF[k] ? "checked" : ""}>${label}</label>`;
+  const chk = (k, label) => `<label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-w="${k}" ${WEBF[k] ? "checked" : ""}>${esc(label)}</label>`;
   const url = w.onion ? `http://${w.onion}.onion/` : null;
-  const msgs = (w.messages || []).map(m => `<tr><td class="num">${fmtDate(m.t)}</td><td>${esc(m.message)}${m.contact ? `<div class="sub">Contacto: ${esc(m.contact)}</div>` : ""}</td></tr>`).join("");
-  return `<h2>Web pública en la .onion</h2>
-    <div class="sub">Quien abra la .onion del atomic_xmr en Tor Browser${url ? ` (<code>${esc(url)}</code>)` : ""} ve esta página: tiempo online, cómo reconocerte en eigenwallet, tu oferta y un formulario que te llega por SimpleX.
-      Solo datos públicos: nada de saldos, direcciones ni del panel.</div>
+  const msgs = (w.messages || []).map(m => `<tr><td class="num">${fmtDate(m.t)}</td><td>${esc(m.message)}${m.contact ? `<div class="sub">${esc(T("panelcfg.web.contacto", { contacto: m.contact }))}</div>` : ""}</td></tr>`).join("");
+  const since = up.since ? " · " + esc(T("panelcfg.web.desde", { fecha: I18N.dateOnly(up.since) })) : "";
+  const pct = up.pct_30d != null ? " · " + esc(T("panelcfg.web.pct_30d", { pct: up.pct_30d })) : "";
+  return `<h2>${esc(T("panelcfg.web.titulo"))}</h2>
+    <div class="sub">${T("panelcfg.web.intro_html", { url: url ? ` (<code>${esc(url)}</code>)` : "" })}</div>
     <div class="opt"><input type="checkbox" id="webon" ${st.enabled ? "checked" : ""}>
-      <div><label for="webon">Publicar la web</label><div class="sub">${st.enabled ? "Activada." : "Desactivada: la .onion responde «no encontrado» en el puerto 80."}</div></div></div>
-    <div class="tlsrow">Tiempo online acumulado: <b>${fmtDur(up.total_s)}</b>${up.since ? ` · desde ${new Date(up.since * 1000).toLocaleDateString("es-ES")}` : ""}${up.pct_30d != null ? ` · ${up.pct_30d} % en los últimos 30 días` : ""}
-      <span class="sub">(lo anterior a activar esto se estima con los logs del atomic_xmr)</span></div>
+      <div><label for="webon">${esc(T("panelcfg.web.publicar"))}</label><div class="sub">${esc(st.enabled ? T("panelcfg.web.activada") : T("panelcfg.web.desactivada"))}</div></div></div>
+    <div class="tlsrow">${T("panelcfg.web.online_html", { dur: esc(fmtDur(up.total_s)) })}${since}${pct}
+      <span class="sub">${esc(T("panelcfg.web.estimado"))}</span></div>
     <div class="frm" style="max-width:none">
-      <input class="field" id="webname" maxlength="60" placeholder="Nombre que se muestra (opcional)" value="${esc(WEBF.name || "")}">
-      <textarea class="field" id="webabout" maxlength="1200" rows="4" placeholder="Unas líneas sobre ti o tu maker (opcional). Se muestra tal cual, sin HTML.">${esc(WEBF.about || "")}</textarea>
-      <div class="tlsips">${chk("show_price", "Precio")}${chk("show_limits", "Mínimo y máximo")}${chk("show_version", "Versión del atomic_xmr")}${chk("show_swaps", "Swaps completados")}${chk("contact", "Formulario de contacto")}</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="websave" type="button">Guardar</button>
-        <a class="btn" href="/web-publica" target="_blank" rel="noopener">Ver cómo queda</a></div>
+      <input class="field" id="webname" maxlength="60" placeholder="${esc(T("panelcfg.web.name_ph"))}" value="${esc(WEBF.name || "")}">
+      <textarea class="field" id="webabout" maxlength="1200" rows="4" placeholder="${esc(T("panelcfg.web.about_ph"))}">${esc(WEBF.about || "")}</textarea>
+      <div class="tlsips">${chk("show_price", T("panelcfg.web.show_price"))}${chk("show_limits", T("panelcfg.web.show_limits"))}${chk("show_version", T("panelcfg.web.show_version"))}${chk("show_swaps", T("panelcfg.web.show_swaps"))}${chk("contact", T("panelcfg.web.contact"))}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="websave" type="button">${esc(T("panelcfg.web.guardar"))}</button>
+        <a class="btn" href="/web-publica" target="_blank" rel="noopener">${esc(T("panelcfg.web.ver"))}</a></div>
     </div>
     <div class="sub" style="margin-top:10px">${webForwardHint(w)}</div>
-    ${msgs ? `<div style="margin-top:12px"><b>Últimos mensajes</b></div><table class="bk"><tbody>${msgs}</tbody></table>` : ""}
+    ${msgs ? `<div style="margin-top:12px"><b>${esc(T("panelcfg.web.ultimos"))}</b></div><table class="bk"><tbody>${msgs}</tbody></table>` : ""}
     <div class="msg" id="m-web"></div>`;
 }
 function webForwardHint(w) {
-  if (w.forward === "on") return "✓ El atomic_xmr reenvía el puerto 80 de la .onion a esta web.";
-  if (w.forward === "off" && w.managed) return "El atomic_xmr en marcha todavía no reenvía el puerto 80 de la .onion a esta web. <b>Reinicia el atomic_xmr</b> para que la coja.";
-  const env = `Necesita el <b>atomic_xmr parcheado con web</b> y esta línea en su servicio: <code>Environment=${esc(w.forward_env || "")}</code> (ver docs/panel.md).`;
-  return w.forward === "off" ? `El atomic_xmr en marcha no reenvía el puerto 80 de la .onion a esta web. ${env}` : env;
+  if (w.forward === "on") return esc(T("panelcfg.web.fwd_on"));
+  if (w.forward === "off" && w.managed) return T("panelcfg.web.fwd_off_managed_html");
+  const env = T("panelcfg.web.fwd_env_html", { env: esc(w.forward_env || "") });
+  return w.forward === "off" ? T("panelcfg.web.fwd_off_html", { env }) : env;
 }
 function webRepaint() { const el = $("#webcard"); if (el) el.innerHTML = webBox(); }
 document.addEventListener("input", (e) => {
@@ -301,7 +299,7 @@ async function webSave(changes, okText) {
     const j = await post({ action: "web_set", changes });
     if (!j) return false;
     D = { ...D, ...j }; WEBF = null; webRepaint();
-    $("#m-web").innerHTML = `<span class="msg-ok">${okText}</span>`;
+    $("#m-web").innerHTML = `<span class="msg-ok">${esc(okText)}</span>`;
     return true;
   } catch (err) { m.innerHTML = `<span class="bad">${esc(err.message)}</span>`; return false; }
 }
@@ -309,15 +307,15 @@ document.addEventListener("change", async (e) => {
   if (e.target.dataset.w && WEBF) WEBF[e.target.dataset.w] = e.target.checked;
   if (e.target.id === "webon") {
     const v = e.target.checked;
-    if (v && !confirm("¿Publicar la web en la .onion del atomic_xmr? Cualquiera que tenga la dirección podrá verla.")) { e.target.checked = false; return; }
-    if (!await webSave({ enabled: v }, v ? "Web publicada ✓" : "Web desactivada ✓")) e.target.checked = !v;
+    if (v && !confirm(T("panelcfg.web.confirm_publicar"))) { e.target.checked = false; return; }
+    if (!await webSave({ enabled: v }, v ? T("panelcfg.web.publicada") : T("panelcfg.web.desactivada_ok"))) e.target.checked = !v;
   }
 });
 document.addEventListener("click", async (e) => {
   if (e.target.id !== "websave") return;
   WEBF.name = $("#webname").value; WEBF.about = $("#webabout").value;
   const { enabled, ...rest } = WEBF;
-  await webSave(rest, "Guardado ✓");
+  await webSave(rest, T("panelcfg.guardado"));
 });
 
 // ------------------------------------------------------- certificado HTTPS ---
@@ -341,49 +339,48 @@ function tlsBox() {
   const own = (cert.ips || []).filter(ip => ip !== "127.0.0.1"), names = (cert.dns || []).filter(n => n !== "localhost");
   const choices = [...new Set([...(t.machine_ips || []), ...own])];
   if (!TLSF) TLSF = { sel: new Set((t.machine_ips || []).length ? t.machine_ips : own), extra: names.join(", "), newca: false };
-  let h = `<h2>Certificado HTTPS</h2>`;
+  const codes = (l) => l.map(x => `<code>${esc(x)}</code>`).join(", ");
+  let h = `<h2>${esc(T("panelcfg.tls.titulo"))}</h2>`;
   if (t.error) h += `<div class="alert">${esc(t.error)}</div>`;
-  if (!t.cert) h += `<div class="alert">⚠️ No hay certificado: el panel no puede servir HTTPS. Genera uno abajo.</div>`;
+  if (!t.cert) h += `<div class="alert">${esc(T("panelcfg.tls.sin_cert"))}</div>`;
   else {
     const dl = t.days_left;
-    h += `<div class="tlsrow">Vale para: ${[...own, ...names].map(x => `<code>${esc(x)}</code>`).join(", ") || "—"} <span class="sub">(y localhost)</span></div>
-      <div class="tlsrow">Caduca el ${fmtDate(cert.not_after)} <span class="${dl != null && dl < 30 ? "bad" : "sub"}">(${dl == null ? "?" : dl < 0 ? "caducado" : "quedan " + dl + " días"})</span></div>`;
+    h += `<div class="tlsrow">${esc(T("panelcfg.tls.vale_para"))} ${codes([...own, ...names]) || "—"} <span class="sub">${esc(T("panelcfg.tls.y_localhost"))}</span></div>
+      <div class="tlsrow">${esc(T("panelcfg.tls.caduca", { fecha: fmtDate(cert.not_after) }))} <span class="${dl != null && dl < 30 ? "bad" : "sub"}">(${esc(dl == null ? "?" : dl < 0 ? T("panelcfg.tls.caducado") : T("panelcfg.tls.quedan", { n: dl }))})</span></div>`;
   }
-  h += `<div class="tlsrow">IP de este equipo: ${(t.machine_ips || []).map(x => `<code>${esc(x)}</code>`).join(", ") || '<span class="sub">no la encuentro</span>'}</div>`;
+  h += `<div class="tlsrow">${esc(T("panelcfg.tls.ip_equipo"))} ${codes(t.machine_ips || []) || `<span class="sub">${esc(T("panelcfg.tls.no_encuentro"))}</span>`}</div>`;
   if (t.cert && (t.uncovered || []).length)
-    h += `<div class="alert">⚠️ El certificado no vale para ${t.uncovered.map(esc).join(", ")}: si entras por ahí el navegador dice que la conexión no es segura. Genera uno nuevo abajo.</div>`;
+    h += `<div class="alert">${T("panelcfg.tls.no_vale_html", { lista: t.uncovered.map(esc).join(", ") })}</div>`;
   if ((t.outside_allow || []).length)
-    h += `<div class="alert">⚠️ El panel solo deja entrar desde las redes de <code>PANEL_ALLOW</code> (por defecto 192.168.x.x) y este equipo está en ${t.outside_allow.map(esc).join(", ")}: añade esa red a <code>PANEL_ALLOW</code> en el servicio del panel o los equipos de esa red no podrán entrar.</div>`;
-  if (!t.active) h += `<div class="alert">El panel funciona ahora sin HTTPS: después de generar el certificado, reinicia el panel para activarlo.</div>`;
-  if (t.ca) h += `<div class="tlsrow sub">Autoridad propia: puede firmar para ${[...(ca.nets || []).filter(n => n !== "127.0.0.0/8"), ...(ca.dns || []).filter(n => n !== "localhost")].map(esc).join(", ") || "—"}.
-      <a href="/ca.crt">Descargar autoridad</a>${ca.fingerprint ? ` · huella SHA-256 <code style="overflow-wrap:anywhere">${esc(ca.fingerprint)}</code>` : ""}</div>`;
+    h += `<div class="alert">${T("panelcfg.tls.fuera_allow_html", { lista: t.outside_allow.map(esc).join(", ") })}</div>`;
+  if (!t.active) h += `<div class="alert">${esc(T("panelcfg.tls.sin_https"))}</div>`;
+  if (t.ca) h += `<div class="tlsrow sub">${esc(T("panelcfg.tls.autoridad", { lista: [...(ca.nets || []).filter(n => n !== "127.0.0.0/8"), ...(ca.dns || []).filter(n => n !== "localhost")].join(", ") || "—" }))}
+      <a href="/ca.crt">${esc(T("panelcfg.tls.descargar_ca"))}</a>${ca.fingerprint ? ` · ${esc(T("panelcfg.tls.huella"))} <code style="overflow-wrap:anywhere">${esc(ca.fingerprint)}</code>` : ""}</div>`;
 
   const entries = tlsEntries(), missing = tlsMissing(t, entries), needCa = missing.length > 0;
-  h += `<div style="margin-top:12px"><b>Generar un certificado nuevo</b></div>
-    <div class="sub">Marca las IPs por las que entras al panel y añade nombres si tienes uno en tu DNS (por ejemplo <code>asb.casa</code>).
-      Con la misma autoridad no hay que instalar nada en tus equipos: basta con recargar la página.</div>
+  h += `<div style="margin-top:12px"><b>${esc(T("panelcfg.tls.generar_titulo"))}</b></div>
+    <div class="sub">${T("panelcfg.tls.generar_intro_html")}</div>
     <div class="tlsips">${choices.map(ip => `<label><input type="checkbox" data-tlsip="${esc(ip)}" ${TLSF.sel.has(ip) ? "checked" : ""}>
-      <code>${esc(ip)}</code><span class="sub">${(t.machine_ips || []).includes(ip) ? "este equipo" : "certificado actual"}</span></label>`).join("")}</div>
-    <input class="field" id="tlsextra" style="max-width:420px;width:100%" placeholder="Otras IPs o nombres, separados por comas" value="${esc(TLSF.extra)}" autocomplete="off" spellcheck="false">`;
+      <code>${esc(ip)}</code><span class="sub">${esc((t.machine_ips || []).includes(ip) ? T("panelcfg.tls.este_equipo") : T("panelcfg.tls.cert_actual"))}</span></label>`).join("")}</div>
+    <input class="field" id="tlsextra" style="max-width:420px;width:100%" placeholder="${esc(T("panelcfg.tls.extra_ph"))}" value="${esc(TLSF.extra)}" autocomplete="off" spellcheck="false">`;
   if (needCa || TLSF.newca)
     h += `<div class="opt"><input type="checkbox" id="tlsnewca" ${TLSF.newca ? "checked" : ""}>
-      <div><label for="tlsnewca">Crear una autoridad nueva</label>
-      <div class="sub">${needCa ? `La autoridad actual no puede firmar para ${missing.map(x => `<code>${esc(x)}</code>`).join(", ")}: solo vale para las redes y nombres que tenía al crearla. ` : ""}
-      La anterior deja de valer: hay que descargar la nueva e instalarla otra vez en el Mac, el móvil… (la de ahora queda guardada en <code>tls/ca.crt.old</code>).</div></div></div>`;
+      <div><label for="tlsnewca">${esc(T("panelcfg.tls.nueva_ca"))}</label>
+      <div class="sub">${needCa ? T("panelcfg.tls.nueva_ca_no_puede_html", { lista: codes(missing) }) + " " : ""}
+      ${T("panelcfg.tls.nueva_ca_nota_html")}</div></div></div>`;
   const off = !entries.length || (needCa && !TLSF.newca) || !t.can_sign && !!t.ca && !TLSF.newca;
-  h += `<div style="margin-top:10px"><button class="btn primary" id="tlsgo" type="button" ${off ? "disabled" : ""}>Generar certificado nuevo</button>
-    <span class="sub">Queda registrado y avisa por SimpleX.</span></div>`;
-  if (t.ca && !t.can_sign) h += `<div class="alert">Falta <code>tls/ca.key</code>: solo se puede generar con una autoridad nueva.</div>`;
+  h += `<div style="margin-top:10px"><button class="btn primary" id="tlsgo" type="button" ${off ? "disabled" : ""}>${esc(T("panelcfg.tls.btn_generar"))}</button>
+    <span class="sub">${esc(T("panelcfg.tls.registrado"))}</span></div>`;
+  if (t.ca && !t.can_sign) h += `<div class="alert">${T("panelcfg.tls.falta_key_html")}</div>`;
   h += `<div class="msg" id="m-tls">${tlsResult()}</div>`;
   return h;
 }
 function tlsResult() {
   const r = TLSR;
   if (!r) return "";
-  let h = `<div class="msg-ok">Certificado nuevo generado ✓ ${r.reloaded ? "Ya está en uso." : "Reinicia el panel para usarlo."}</div>
-    <div class="tlsrow">Entra por: ${r.urls.map(u => `<a href="${esc(u)}">${esc(u)}</a>`).join(" · ")}</div>`;
-  if (r.new_ca) h += `<div class="alert">⚠️ Autoridad nueva: <a href="/ca.crt">descárgala</a> e instálala otra vez en tus equipos (en el Mac: Acceso a Llaveros → Confiar siempre; en iPhone: Ajustes → General → Información → Ajustes de confianza de certificados).
-    Comprueba que la huella es <code style="overflow-wrap:anywhere">${esc(r.ca_fingerprint || "")}</code>.</div>`;
+  let h = `<div class="msg-ok">${esc(T("panelcfg.tls.ok"))} ${esc(r.reloaded ? T("panelcfg.tls.en_uso") : T("panelcfg.tls.reinicia"))}</div>
+    <div class="tlsrow">${esc(T("panelcfg.tls.entra_por"))} ${r.urls.map(u => `<a href="${esc(u)}">${esc(u)}</a>`).join(" · ")}</div>`;
+  if (r.new_ca) h += `<div class="alert">${T("panelcfg.tls.nueva_ca_aviso_html", { huella: esc(r.ca_fingerprint || "") })}</div>`;
   return h;
 }
 function tlsRepaint(keepFocus) {
@@ -408,12 +405,10 @@ document.addEventListener("click", async (e) => {
   clearTimeout(tlsTimer);
   TLSF.extra = $("#tlsextra").value;
   const names = tlsEntries();
-  const q = TLSF.newca
-    ? `¿Crear una AUTORIDAD NUEVA y un certificado para ${names.join(", ")}?\n\nTendrás que instalar la autoridad otra vez en todos tus equipos.`
-    : `¿Generar un certificado nuevo para ${names.join(", ")}?\n\nEl actual deja de usarse (queda copia en tls/server.crt.old).`;
+  const q = TLSF.newca ? T("panelcfg.tls.confirm_nueva_ca", { nombres: names.join(", ") }) : T("panelcfg.tls.confirm_nuevo", { nombres: names.join(", ") });
   if (!confirm(q)) return;
   const btn = e.target, m = $("#m-tls");
-  btn.disabled = true; m.innerHTML = '<span class="sub">Generando…</span>';
+  btn.disabled = true; m.innerHTML = `<span class="sub">${esc(T("panelcfg.tls.generando"))}</span>`;
   try {
     const j = await post({ action: "tls_renew", names, new_ca: TLSF.newca });
     if (!j) { btn.disabled = false; m.innerHTML = ""; return; }
@@ -425,50 +420,48 @@ document.addEventListener("click", async (e) => {
 
 // ------------------------------------------------------------ restaurar ---
 let RS = null, RS_DONE = null, RS_UP = null;   // resumen del backup subido, resultado, progreso de subida
-const fmtDate2 = (t) => t ? new Date(t * 1000).toLocaleString("es-ES") : "—";
+const RS_WORD = T("panelcfg.rs.palabra");   // lo que hay que escribir para confirmar («restaurar» también vale siempre)
 function restoreBox() {
   if (RS_DONE) return `<div class="msg-ok"><b>${esc(RS_DONE.message)}</b></div>
-    <div class="sub" style="margin-top:6px">Lo que había antes está en <code>${esc(RS_DONE.previous_dir)}</code> (no se ha borrado nada).
-      Entra otra vez con la <b>contraseña del panel del backup</b>. Si el backup venía de otro equipo, el navegador puede avisar del certificado HTTPS.</div>
-    <div class="sub" id="rs-wait" style="margin-top:6px">Esperando a que el panel vuelva…</div>`;
-  if (!RS) return `<div class="sub">Sube un archivo descargado en <b>Backups</b> para dejar el atomic_xmr y el panel como estaban entonces.
-      Primero se comprueba y se te enseña qué contiene: nada cambia hasta que confirmes.</div>
+    <div class="sub" style="margin-top:6px">${T("panelcfg.rs.hecho_html", { dir: esc(RS_DONE.previous_dir) })}</div>
+    <div class="sub" id="rs-wait" style="margin-top:6px">${esc(T("panelcfg.rs.esperando"))}</div>`;
+  if (!RS) return `<div class="sub">${T("panelcfg.rs.intro_html")}</div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">
       <input type="file" id="rsfile" accept=".bz2,.tar.bz2,application/x-bzip2" class="field" style="max-width:360px">
-      <button class="btn" id="rsup" type="button">Subir y revisar</button></div>
+      <button class="btn" id="rsup" type="button">${esc(T("panelcfg.rs.btn_subir"))}</button></div>
     ${RS_UP != null ? `<div class="bar" style="height:6px;border-radius:3px;background:var(--line);margin-top:10px;max-width:420px"><div style="height:100%;border-radius:3px;background:var(--accent);width:${RS_UP}%"></div></div>
-      <div class="sub">${RS_UP < 100 ? `Subiendo… ${RS_UP}%` : "Comprobando el backup (suma de cada archivo)…"}</div>` : ""}
+      <div class="sub">${esc(RS_UP < 100 ? T("panelcfg.rs.subiendo", { pct: RS_UP }) : T("panelcfg.rs.comprobando"))}</div>` : ""}
     <div class="msg" id="m-rs"></div>`;
-  const c = RS.current || {}, row = (l, a, b, warn) => `<tr><td>${l}</td><td>${a}</td><td>${b}</td><td>${warn ? '<span class="bad">⚠️</span>' : ""}</td></tr>`;
+  const c = RS.current || {}, row = (l, a, b, warn) => `<tr><td>${esc(l)}</td><td>${a}</td><td>${b}</td><td>${warn ? '<span class="bad">⚠️</span>' : ""}</td></tr>`;
   const short = (x) => x ? `<code>${esc(String(x).slice(0, 12))}…${esc(String(x).slice(-6))}</code>` : "—";
   const otherId = RS.peer_id && c.peer_id && RS.peer_id !== c.peer_id;
   const netDiff = (RS.btc_network && RS.btc_network !== c.btc_network) || (RS.xmr_network && RS.xmr_network !== c.xmr_network);
-  return `<div class="sub">Backup comprobado: <b>${esc(RS.files)}</b> archivos, todos con su suma correcta.</div>
-    <table class="bk"><thead><tr><th></th><th>En el backup</th><th>Ahora</th><th></th></tr></thead><tbody>
-      ${row("Equipo", esc(RS.host), esc(c.host), RS.host !== c.host)}
-      ${row("Fecha", fmtDate2(RS.created), "—")}
-      ${row("Red", `BTC ${esc(RS.btc_network || "?")} · XMR ${esc(RS.xmr_network || "?")}`, `BTC ${esc(c.btc_network)} · XMR ${esc(c.xmr_network)}`, netDiff)}
+  return `<div class="sub">${T("panelcfg.rs.comprobado_html", { n: esc(RS.files) })}</div>
+    <table class="bk"><thead><tr><th></th><th>${esc(T("panelcfg.rs.th_backup"))}</th><th>${esc(T("panelcfg.rs.th_ahora"))}</th><th></th></tr></thead><tbody>
+      ${row(T("panelcfg.rs.equipo"), esc(RS.host), esc(c.host), RS.host !== c.host)}
+      ${row(T("panelcfg.rs.fecha"), fmtDate(RS.created), "—")}
+      ${row(T("panelcfg.rs.red"), `BTC ${esc(RS.btc_network || "?")} · XMR ${esc(RS.xmr_network || "?")}`, `BTC ${esc(c.btc_network)} · XMR ${esc(c.xmr_network)}`, netDiff)}
       ${row("Peer ID", short(RS.peer_id), short(c.peer_id), otherId)}
-      ${row("Wallet Monero del atomic_xmr", short(RS.xmr_address), short(c.xmr_address), RS.xmr_address && c.xmr_address && RS.xmr_address !== c.xmr_address)}
-      ${row("Carteras minadas", `${RS.mined_btc} BTC · ${RS.mined_xmr} XMR`, "—")}
-      ${row("SimpleX", RS.has.simplex ? "sí" : "no", "—")}
+      ${row(T("panelcfg.rs.wallet"), short(RS.xmr_address), short(c.xmr_address), RS.xmr_address && c.xmr_address && RS.xmr_address !== c.xmr_address)}
+      ${row(T("panelcfg.rs.minadas"), `${RS.mined_btc} BTC · ${RS.mined_xmr} XMR`, "—")}
+      ${row("SimpleX", esc(RS.has.simplex ? T("panelcfg.rs.si") : T("panelcfg.rs.no")), "—")}
     </tbody></table>
-    ${otherId || RS.host !== c.host ? `<div class="alert">⚠️ El backup es de <b>otra identidad u otro equipo</b>: este atomic_xmr pasará a ser aquel (mismo Peer ID, .onion y wallets). Si el original sigue funcionando, páralo: dos atomic_xmr con las mismas claves se pisan.</div>` : ""}
-    ${netDiff ? `<div class="alert">⚠️ El backup es de otra red que la de ahora: el atomic_xmr arrancará con la red del backup.</div>` : ""}
-    ${c.swaps ? `<div class="alert">⚠️ Hay ${c.swaps} swap(s) que podrían estar en curso: restaurar cambia la base de datos de swaps y se perderían. Mejor espera a que terminen.</div>` : ""}
-    <div class="sub" style="margin-top:8px">Al restaurar:</div>
+    ${otherId || RS.host !== c.host ? `<div class="alert">${T("panelcfg.rs.otra_identidad_html")}</div>` : ""}
+    ${netDiff ? `<div class="alert">${esc(T("panelcfg.rs.otra_red"))}</div>` : ""}
+    ${c.swaps ? `<div class="alert">${esc(T("panelcfg.rs.swaps", { n: c.swaps }))}</div>` : ""}
+    <div class="sub" style="margin-top:8px">${esc(T("panelcfg.rs.al_restaurar"))}</div>
     <ol class="sub" style="margin:4px 0 0 18px;padding:0">
-      <li>se para el atomic_xmr y el bot de SimpleX (sin swaps en curso);</li>
-      <li>lo que hay ahora se mueve a <code>~/restaurar-anterior-FECHA/</code> (no se borra nada) y se pone el backup en su sitio;</li>
-      <li>el atomic_xmr y el bot vuelven a arrancar solos y el panel se reinicia: entrarás con la contraseña del panel <b>del backup</b>.</li></ol>
+      <li>${esc(T("panelcfg.rs.paso1"))}</li>
+      <li>${T("panelcfg.rs.paso2_html")}</li>
+      <li>${T("panelcfg.rs.paso3_html")}</li></ol>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">
-      <input class="field" id="rsconf" placeholder="Escribe «restaurar»" autocomplete="off" style="max-width:200px">
-      ${c.swaps || c.swaps == null ? `<label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="rsforce"> Restaurar aunque ${c.swaps == null ? "no se pueda comprobar si hay swaps" : "haya swaps"}</label>` : ""}
-      <button class="btn primary" id="rsgo" type="button">Restaurar</button>
-      <button class="btn" id="rscancel" type="button">Cancelar</button></div>
+      <input class="field" id="rsconf" placeholder="${esc(T("panelcfg.rs.conf_ph", { palabra: RS_WORD }))}" autocomplete="off" style="max-width:200px">
+      ${c.swaps || c.swaps == null ? `<label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="rsforce"> ${esc(c.swaps == null ? T("panelcfg.rs.forzar_sin_comprobar") : T("panelcfg.rs.forzar_swaps"))}</label>` : ""}
+      <button class="btn primary" id="rsgo" type="button">${esc(T("panelcfg.rs.btn_restaurar"))}</button>
+      <button class="btn" id="rscancel" type="button">${esc(T("panelcfg.rs.btn_cancelar"))}</button></div>
     <div class="msg" id="m-rs"></div>`;
 }
-function rsRender() { const el = $("#rs"); if (el) el.innerHTML = `<h2>Restaurar backup</h2>${restoreBox()}`; }
+function rsRender() { const el = $("#rs"); if (el) el.innerHTML = `<h2>${esc(T("panelcfg.rs.titulo"))}</h2>${restoreBox()}`; }
 
 function rsUpload(file, password) {
   return new Promise((resolve) => {
@@ -478,7 +471,7 @@ function rsUpload(file, password) {
     x.setRequestHeader("Content-Type", "application/octet-stream");
     x.upload.onprogress = (e) => { if (e.lengthComputable) { const v = Math.floor(e.loaded / e.total * 100); if (v !== RS_UP) { RS_UP = v; rsRender(); } } };
     x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (_) {} resolve({ ok: x.status === 200, status: x.status, j }); };
-    x.onerror = () => resolve({ ok: false, status: 0, j: { error: "Se cortó la conexión" } });
+    x.onerror = () => resolve({ ok: false, status: 0, j: { error: T("panelcfg.rs.cortada") } });
     x.send(file);
   });
 }
@@ -487,20 +480,20 @@ async function rsWaitBack() {
   await new Promise(r => setTimeout(r, 6000));
   for (let i = 0; i < 60; i++) {
     try { const r = await fetch("/login", { cache: "no-store" }); if (r.ok) { location.href = "/login"; return; } } catch (_) {}
-    const w = $("#rs-wait"); if (w) w.textContent = `Esperando a que el panel vuelva… (${i * 2 + 6} s)`;
+    const w = $("#rs-wait"); if (w) w.textContent = T("panelcfg.rs.esperando_s", { s: i * 2 + 6 });
     await new Promise(r => setTimeout(r, 2000));
   }
-  const w = $("#rs-wait"); if (w) w.innerHTML = 'El panel tarda en volver. Recarga la página en un momento; si no carga, mira su servicio (<code>systemctl status asb-panel</code>).';
+  const w = $("#rs-wait"); if (w) w.innerHTML = T("panelcfg.rs.tarda_html");
 }
 
 document.addEventListener("click", async (e) => {
   if (e.target.id === "rsup") {
     const f = $("#rsfile")?.files?.[0];
-    if (!f) return void ($("#m-rs").innerHTML = '<span class="bad">Elige el archivo del backup.</span>');
+    if (!f) return void ($("#m-rs").innerHTML = `<span class="bad">${esc(T("panelcfg.rs.elige"))}</span>`);
     // Va por XMLHttpRequest (no por fetch): la confirmación de la contraseña del panel se pide aquí.
     let r = null, wrong = false;
     for (;;) {
-      const password = await askPanelPassword("Para subir y revisar un backup (todavía no se cambia nada).", wrong);
+      const password = await askPanelPassword(T("panelcfg.rs.pw_subir"), wrong);
       if (!password) { RS_UP = null; rsRender(); return; }
       RS_UP = 0; rsRender();
       r = await rsUpload(f, password);
@@ -516,10 +509,11 @@ document.addEventListener("click", async (e) => {
     RS = null; rsRender();
   }
   if (e.target.id === "rsgo") {
-    if (($("#rsconf")?.value || "").trim().toLowerCase() !== "restaurar") return void ($("#m-rs").innerHTML = '<span class="bad">Escribe «restaurar» para confirmar.</span>');
-    const password = await askPanelPassword("Para RESTAURAR el backup (se para el atomic_xmr y se cambian sus archivos).");
+    const typed = ($("#rsconf")?.value || "").trim().toLowerCase();
+    if (typed !== RS_WORD.toLowerCase() && typed !== "restaurar") return void ($("#m-rs").innerHTML = `<span class="bad">${esc(T("panelcfg.rs.escribe", { palabra: RS_WORD }))}</span>`);
+    const password = await askPanelPassword(T("panelcfg.rs.pw_restaurar"));
     if (!password) return;
-    e.target.disabled = true; $("#m-rs").innerHTML = '<span class="sub">Restaurando…</span>';
+    e.target.disabled = true; $("#m-rs").innerHTML = `<span class="sub">${esc(T("panelcfg.rs.restaurando"))}</span>`;
     try {
       const r = await fetch("/api/backup/restore", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
         body: JSON.stringify({ token: RS.token, force: !!$("#rsforce")?.checked, password }) });
@@ -534,7 +528,7 @@ async function load() {
   const r = await fetch("/api/ajustes", { cache: "no-store" });
   if (!r.ok) return;
   D = await r.json();
-  $("#meta").textContent = `${D.sessions} sesión(es) abierta(s)`;
+  $("#meta").textContent = T("panelcfg.sesiones", { n: D.sessions });
   render();
   gpuLoad();
   clearTimeout(poll);
@@ -544,14 +538,14 @@ document.addEventListener("change", async (e) => {
   const k = e.target.dataset.k;
   if (!k) return;
   const v = e.target.checked, box = k.startsWith("withdraw") ? "#m-wd" : k === "xmr_sync" ? "#m-sync" : "#m-acc";
-  if (!v && k === "login" && !confirm("¿Dejar entrar al panel sin contraseña desde tu red local?")) { e.target.checked = true; return; }
-  if (v && k.startsWith("withdraw") && !confirm(`¿Activar las retiradas de ${k === "withdraw_btc" ? "BTC" : "XMR"} desde el panel?`)) { e.target.checked = false; return; }
+  if (!v && k === "login" && !confirm(T("panelcfg.acc.confirm_sin_login"))) { e.target.checked = true; return; }
+  if (v && k.startsWith("withdraw") && !confirm(T("panelcfg.wd.confirm", { moneda: k === "withdraw_btc" ? "BTC" : "XMR" }))) { e.target.checked = false; return; }
   try {
     const j = await post({ action: "set", changes: { [k]: v } });
     if (!j) { e.target.checked = !v; return; }
     D = { ...D, ...j };
     render();
-    $(box).innerHTML = '<span class="msg-ok">Guardado ✓</span>';
+    $(box).innerHTML = `<span class="msg-ok">${esc(T("panelcfg.guardado"))}</span>`;
   } catch (err) { e.target.checked = !v; $(box).innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
 });
 
@@ -559,7 +553,7 @@ document.addEventListener("submit", async (e) => {
   if (e.target.id !== "f-panel") return;
   e.preventDefault();
   const m = $("#m-pp");
-  if ($("#p-new").value !== $("#p-new2").value) { m.innerHTML = '<span class="bad">Las contraseñas nuevas no coinciden</span>'; return; }
+  if ($("#p-new").value !== $("#p-new2").value) { m.innerHTML = `<span class="bad">${esc(T("panelcfg.pp.no_coinciden"))}</span>`; return; }
   try {
     const r = await fetch("/api/ajustes", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" },
       body: JSON.stringify({ action: "panel_password", current: $("#p-cur").value, new: $("#p-new").value, new2: $("#p-new2").value }) });
@@ -573,9 +567,9 @@ document.addEventListener("submit", async (e) => {
 document.addEventListener("click", async (e) => {
   if (e.target.id === "bkdl") {
     const m = $("#m-bk"), btn = e.target;
-    const password = await askPanelPassword("Para descargar el backup completo (lleva las claves de las wallets).");
+    const password = await askPanelPassword(T("panelcfg.bk.pw"));
     if (!password) return;
-    btn.disabled = true; m.innerHTML = '<span class="sub">Creando el backup… (puede tardar un minuto)</span>';
+    btn.disabled = true; m.innerHTML = `<span class="sub">${esc(T("panelcfg.bk.creando"))}</span>`;
     try {
       const r = await fetch("/api/backup", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ password }) });
       if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || ("HTTP " + r.status)); }
@@ -583,7 +577,7 @@ document.addEventListener("click", async (e) => {
       const blob = await r.blob(), url = URL.createObjectURL(blob), a = document.createElement("a");
       a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      m.innerHTML = `<span class="msg-ok">Descargado ✓ ${esc(name)} · ${(blob.size / 1048576).toFixed(1)} MB · ${esc(r.headers.get("X-Backup-Files") || "?")} archivos</span>`;
+      m.innerHTML = `<span class="msg-ok">${esc(T("panelcfg.bk.descargado", { nombre: name, mb: (blob.size / 1048576).toFixed(1), n: r.headers.get("X-Backup-Files") || "?" }))}</span>`;
     } catch (err) { m.innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
     btn.disabled = false;
   }
