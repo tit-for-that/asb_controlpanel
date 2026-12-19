@@ -16,6 +16,8 @@ import sys
 import time
 from pathlib import Path
 
+import i18n
+
 MANAGER = os.environ.get("ASB_SERVICE_MANAGER") or ("launchd" if sys.platform == "darwin" else "systemd")
 LAUNCHD_PREFIX = os.environ.get("ASB_LAUNCHD_PREFIX", "org.asb-panel.")
 # Programas de deploy/supervisord.conf que el panel puede consultar, parar y arrancar (simplex-bot desde v1.0.47).
@@ -161,9 +163,9 @@ def _service_command(cmd):
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=_C)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise RuntimeError(f"No se pudo gestionar el servicio: {exc}") from exc
+        raise RuntimeError(i18n.tr("comun.srv.gestionar", error=exc)) from exc
     if r.returncode:
-        raise RuntimeError((r.stderr or r.stdout).strip() or f"Falló {' '.join(cmd)}")
+        raise RuntimeError((r.stderr or r.stdout).strip() or i18n.tr("comun.srv.fallo", cmd=' '.join(cmd)))
     return r.stdout.strip()
 
 
@@ -177,12 +179,12 @@ def managed(name):
         if state == "not-found":
             return False
         if result.returncode or state != "loaded":
-            raise RuntimeError(result.stderr.strip() or f"Estado de carga de {name}: {state or 'desconocido'}")
+            raise RuntimeError(result.stderr.strip() or i18n.tr("comun.srv.carga", nombre=name, estado=state or "?"))
         return True
     target = f"gui/{os.getuid()}/{LAUNCHD_PREFIX}{name}"
     result = _run(["launchctl", "print", target])
     if result.returncode and "Could not find service" not in result.stderr:
-        raise RuntimeError(result.stderr.strip() or f"No se pudo consultar {name}")
+        raise RuntimeError(result.stderr.strip() or i18n.tr("comun.srv.consultar", nombre=name))
     return result.returncode == 0
 
 
@@ -190,7 +192,7 @@ def set_running(name, running):
     """Para o arranca mediante el gestor, respetando Restart/KeepAlive."""
     if MANAGER == "supervisor":
         if not managed(name):
-            raise RuntimeError("Servicio desconocido")
+            raise RuntimeError(i18n.tr("comun.srv.desconocido"))
         if running != (is_active(name) == "active"):
             _service_command(["supervisorctl", "-c", "/opt/atomic-market/deploy/supervisord.conf",
                               "start" if running else "stop", name])
@@ -203,9 +205,8 @@ def set_running(name, running):
             _service_command(["sudo", "-n", systemctl, verb, "--", unit])
         except RuntimeError as exc:
             if str(exc).startswith("sudo:"):
-                raise RuntimeError(f"El panel no tiene permiso para {'arrancar' if running else 'parar'} {unit}. "
-                                   "Vuelve a ejecutar install.sh: crea la regla de sudo que lo permite "
-                                   "(solo parar y arrancar el atomic_xmr y SimpleX).") from exc
+                raise RuntimeError(i18n.tr("comun.srv.sin_permiso_arrancar" if running else "comun.srv.sin_permiso_parar",
+                                           unidad=unit)) from exc
             raise
         return
     label = LAUNCHD_PREFIX + name
@@ -229,7 +230,7 @@ def set_running(name, running):
             if not managed(name):
                 return
             time.sleep(0.5)
-        raise RuntimeError(f"{name} sigue cargado tras bootout")
+        raise RuntimeError(i18n.tr("comun.srv.bootout", nombre=name))
 
 
 def platform():

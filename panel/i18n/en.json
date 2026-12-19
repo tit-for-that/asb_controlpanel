@@ -120,7 +120,24 @@
     },
     "err": {
       "idioma": "Language not available: {code}",
-      "accion": "Invalid action"
+      "accion": "Invalid action",
+      "sesion": "Session expired",
+      "peticion": "Request not allowed",
+      "intentos": "Too many attempts. Wait 10 minutes.",
+      "json": "Invalid JSON",
+      "contrasena": "Wrong password",
+      "confirmar": "This action asks you to confirm the panel password",
+      "no_encontrado": "not found"
+    },
+    "srv": {
+      "gestionar": "Could not manage the service: {error}",
+      "fallo": "{cmd} failed",
+      "carga": "Load state of {nombre}: {estado}",
+      "consultar": "Could not query {nombre}",
+      "desconocido": "Unknown service",
+      "sin_permiso_arrancar": "The panel is not allowed to start {unidad}. Run install.sh again: it creates the sudo rule that allows it (only stopping and starting atomic_xmr and SimpleX).",
+      "sin_permiso_parar": "The panel is not allowed to stop {unidad}. Run install.sh again: it creates the sudo rule that allows it (only stopping and starting atomic_xmr and SimpleX).",
+      "bootout": "{nombre} is still loaded after bootout"
     }
   },
   "estado": {
@@ -560,7 +577,18 @@
       "asb_apagado": "atomic_xmr is off",
       "stop_compra": "atomic_btc has {n} unfinished buy swap(s) ({lista}). Stopping atomic_xmr also stops atomic_btc, and nobody follows those swaps until you start it again (then they resume on their own). If the BTC is already locked and atomic_btc is still stopped when the cancel timelock expires (30 blocks ≈ 5 h after locking, on mainnet), it won't claim the refund; and if the punish timelock also passes (144 blocks ≈ 24 h more), the maker can keep that BTC. While it is stopped you can request the refund manually in Swaps → BTC → XMR. The safe choice is to wait for them to finish.",
       "stop_compra_sin_comprobar": "Could not check whether atomic_btc has unfinished buy swaps. Stopping atomic_xmr also stops atomic_btc: a swap with locked BTC resumes when you start it again, but if too much time passes it can miss the refund.",
-      "stop_ok_btc": "atomic_btc was stopped with it (maker search and running buy); its pending swaps resume on their own when you start it."
+      "stop_ok_btc": "atomic_btc was stopped with it (maker search and running buy); its pending swaps resume on their own when you start it.",
+      "motivo": {
+        "rend_timeout": "timed out opening the Tor circuit",
+        "negociando": "negotiating protocol",
+        "saludo": "encrypted handshake",
+        "abriendo": "opening the circuit",
+        "circuito_cerrado": "Tor circuit closed",
+        "cliente_cerro": "the client closed",
+        "reiniciada": "connection reset",
+        "tiempo_agotado": "timed out",
+        "otro": "other"
+      }
     },
     "off": {
       "t_stopped": "atomic_xmr is not running",

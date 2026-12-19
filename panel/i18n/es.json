@@ -120,7 +120,24 @@
     },
     "err": {
       "idioma": "Idioma no disponible: {code}",
-      "accion": "Acción no válida"
+      "accion": "Acción no válida",
+      "sesion": "Sesión caducada",
+      "peticion": "Petición no permitida",
+      "intentos": "Demasiados intentos. Espera 10 minutos.",
+      "json": "JSON no válido",
+      "contrasena": "Contraseña incorrecta",
+      "confirmar": "Esta acción pide confirmar la contraseña del panel",
+      "no_encontrado": "no encontrado"
+    },
+    "srv": {
+      "gestionar": "No se pudo gestionar el servicio: {error}",
+      "fallo": "Falló {cmd}",
+      "carga": "Estado de carga de {nombre}: {estado}",
+      "consultar": "No se pudo consultar {nombre}",
+      "desconocido": "Servicio desconocido",
+      "sin_permiso_arrancar": "El panel no tiene permiso para arrancar {unidad}. Vuelve a ejecutar install.sh: crea la regla de sudo que lo permite (solo parar y arrancar el atomic_xmr y SimpleX).",
+      "sin_permiso_parar": "El panel no tiene permiso para parar {unidad}. Vuelve a ejecutar install.sh: crea la regla de sudo que lo permite (solo parar y arrancar el atomic_xmr y SimpleX).",
+      "bootout": "{nombre} sigue cargado tras bootout"
     }
   },
   "estado": {
@@ -560,7 +577,18 @@
       "asb_apagado": "El atomic_xmr está apagado",
       "stop_compra": "El atomic_btc tiene {n} swap(s) de compra sin terminar ({lista}). Al detener el atomic_xmr se para también el atomic_btc y nadie sigue esos swaps hasta que lo vuelvas a iniciar (entonces se reanudan solos). Si el BTC ya está bloqueado y el atomic_btc sigue parado cuando vence el plazo de cancelación (30 bloques ≈ 5 h desde que se bloqueó, en mainnet), no pide el reembolso; y si pasa también el plazo de castigo (144 bloques ≈ 24 h más), el maker puede quedarse con ese BTC. Mientras esté parado puedes pedir el reembolso a mano en Swaps → BTC → XMR. Lo seguro es esperar a que terminen.",
       "stop_compra_sin_comprobar": "No se pudo comprobar si el atomic_btc tiene swaps de compra sin terminar. Al detener el atomic_xmr se para también el atomic_btc: si había uno con el BTC bloqueado, se reanuda al volver a iniciarlo, pero si pasa demasiado tiempo puede perder el reembolso.",
-      "stop_ok_btc": "El atomic_btc se ha parado con él (búsqueda de makers y compra en marcha); sus swaps pendientes se reanudan solos al iniciarlo."
+      "stop_ok_btc": "El atomic_btc se ha parado con él (búsqueda de makers y compra en marcha); sus swaps pendientes se reanudan solos al iniciarlo.",
+      "motivo": {
+        "rend_timeout": "tiempo agotado al abrir el circuito Tor",
+        "negociando": "negociando protocolo",
+        "saludo": "saludo cifrado",
+        "abriendo": "abriendo el circuito",
+        "circuito_cerrado": "circuito de Tor cerrado",
+        "cliente_cerro": "el cliente cerró",
+        "reiniciada": "conexión reiniciada",
+        "tiempo_agotado": "tiempo agotado",
+        "otro": "otro"
+      }
     },
     "off": {
       "t_stopped": "El atomic_xmr no está en marcha",

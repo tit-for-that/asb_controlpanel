@@ -85,6 +85,18 @@ Solo para textos que van a la web (respuestas de la API). Nunca en lo que acaba 
    español sin traducir.
 
 Estado de la migración: traducidas Estado (`/`), Swaps XMR → BTC (`/swaps`, detalle incluido) y sus
-Estadísticas (`/swaps/estadisticas`), Configuración (`/config`: editar, config.toml y backup) y Configuración →
-Panel (`/panel`: todas sus pestañas), además del menú, la campana y la paginación comunes. El resto de páginas
-sigue en español (con el menú ya traducido).
+Estadísticas (`/swaps/estadisticas`), Swaps BTC → XMR (`/swaps/comprar`: todas sus secciones), Configuración
+(`/config`: editar, config.toml y backup), Configuración → Panel (`/panel`: todas sus pestañas), Avisos SimpleX
+(`/avisos`, también la pestaña de textos) y Avisos del panel (`/avisos/panel`), Updates (`/updates`) y Logs (`/logs`),
+además del menú, la campana y la paginación comunes. El resto de páginas (Nodo, Precios, Identidad, Mercado, Wallets,
+Red y la de entrar) sigue en español (con el menú ya traducido).
+
+Avisos: lo que se envía a SimpleX (textos de fábrica o propios) no cambia de idioma. La pestaña de textos traduce la
+interfaz, los nombres, grupos y marcadores (`avisos.tx.*`), y la campana y las notificaciones del escritorio enseñan cada
+aviso con su plantilla traducida (`avisos.tpl.<clave>`, con las palabras fijas de los valores en `avisos.val.*`): el
+aviso recuerda la plantilla y los valores (`avisos_textos.Msg`). Los textos propios salen tal cual.
+
+Updates: `deploy/update.py` escribe los mensajes de `status.json` en español (y al actualizar corre el actualizador ya
+instalado, el de la versión anterior): la página los traduce por el texto exacto (`UPDATE_MSGS` en updates.html) o, si
+no lo conoce, por el paso (`updates.paso.*`). Si cambia un texto de update.py, añádelo allí
+(`tests/test_updates_page.cjs` lo comprueba).

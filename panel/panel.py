@@ -278,6 +278,25 @@ def _fail_reason(msg):
     return f"{stage} · {why}" if stage else why
 
 
+# Motivos de _fail_reason (y el del rendezvous que no llega): se guardan en español al leer el log y se enseñan en el
+# idioma del panel (Estado → Tor, «último fallo»).
+_REASON_KEYS = (("tiempo agotado al abrir el circuito Tor", "rend_timeout"), ("negociando protocolo", "negociando"),
+                ("saludo cifrado", "saludo"), ("abriendo el circuito", "abriendo"), ("circuito de Tor cerrado", "circuito_cerrado"),
+                ("el cliente cerró", "cliente_cerro"), ("conexión reiniciada", "reiniciada"), ("tiempo agotado", "tiempo_agotado"))
+
+
+def reason_text(text):
+    """Un motivo de fallo de conexión por Tor (de _fail_reason) en el idioma del panel; lo desconocido, tal cual."""
+    if not text or I18N.current() == "es":
+        return text
+    parts = []
+    for part in str(text).split(" · "):
+        k = next((k for es, k in _REASON_KEYS if part == es), None)
+        parts.append(I18N.tr("estado.srv.motivo." + k, default=part) if k else
+                     I18N.tr("estado.srv.motivo.otro") if part == "otro" else part)
+    return " · ".join(parts)
+
+
 def _hs_dial_reason(msg):
     m = re.search(r"HsId\(\[[^\]]*\](\w+\.onion)\)", msg)
     who = "…" + m.group(1) if m else ""
@@ -463,7 +482,8 @@ def tor_incoming():
         fsince = time.time() - TOR_FAIL_WINDOW
         ok10 = sum(1 for t in _tin["ok"] if t >= fsince)
         fail10 = sum(1 for t in _tin["inc_fail"] if t >= fsince) + sum(1 for t in _tin["fail"] if t >= fsince)
-        return {"latest": dict(_tin["latest"]), "count": len(_tin["ok"]), "last": _tin["ok"][-1] if _tin["ok"] else None,
+        latest = {k: dict(v, reason=reason_text(v["reason"])) if "reason" in v else dict(v) for k, v in _tin["latest"].items()}
+        return {"latest": latest, "count": len(_tin["ok"]), "last": _tin["ok"][-1] if _tin["ok"] else None,
                 "rend_fail": len(_tin["fail"]), "inc_fail": len(_tin["inc_fail"]), "window": TOR_WINDOW,
                 "rtt_med": round(med, 2) if med is not None else None, "rtt_n": len(rtts),
                 "rtt_slow": med is not None and med >= RTT_SLOW, "rtt_window": RTT_WINDOW,
@@ -7063,7 +7083,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             return self._send(302, b"", "text/plain", {"Location": "/"})
         if path not in PUBLIC and not self._session():
             if path.startswith("/api/"):
-                return self._json(401, {"error": "Sesión caducada", "login": True})
+                return self._json(401, {"error": I18N.tr("comun.err.sesion"), "login": True})
             return self._send(302, b"", "text/plain", {"Location": "/login"})
         if path.startswith("/api/"):
             NYM.browser_seen()  # Red → Nym: el navegador sigue llegando al panel → confirma el último cambio de Nym
@@ -7151,12 +7171,12 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         """Subida del backup a restaurar: el cuerpo es el archivo; la contraseña del panel (confirmada) va en X-Password."""
         self.close_connection = True
         if self.headers.get("X-Panel") != "1" or self.headers.get("Content-Type") != "application/octet-stream":
-            return self._json(403, {"error": "Petición no permitida"})
+            return self._json(403, {"error": I18N.tr("comun.err.peticion")})
         if not self._session():
-            return self._json(401, {"error": "Sesión caducada", "login": True})
+            return self._json(401, {"error": I18N.tr("comun.err.sesion"), "login": True})
         ip = self.client_address[0]
         if blocked(ip):
-            return self._json(429, {"error": "Demasiados intentos. Espera 10 minutos."})
+            return self._json(429, {"error": I18N.tr("comun.err.intentos")})
         pw = self.headers.get("X-Password", "")
         if not pw or pw == NO_PW:
             return self._json(401, {"error": I18N.tr("panelcfg.srv.pw_confirma"), "need_password": True})
@@ -7201,21 +7221,21 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             return self._upload_backup()
         # La cabecera propia obliga a una petición del mismo origen (sin CSRF desde otras webs).
         if self.headers.get("X-Panel") != "1" or "application/json" not in self.headers.get("Content-Type", ""):
-            return self._json(403, {"error": "Petición no permitida"})
+            return self._json(403, {"error": I18N.tr("comun.err.peticion")})
         try:
             n = min(int(self.headers.get("Content-Length", "0")), 65536)
             data = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
-            return self._json(400, {"error": "JSON no válido"})
+            return self._json(400, {"error": I18N.tr("comun.err.json")})
         ip = self.client_address[0]
 
         if path == "/login":
             if blocked(ip):
-                return self._json(429, {"error": "Demasiados intentos. Espera 10 minutos."})
+                return self._json(429, {"error": I18N.tr("comun.err.intentos")})
             if not login_ok(str(data.get("password", ""))):
                 _fails.setdefault(ip, []).append(time.time())
                 time.sleep(1.5)
-                return self._json(401, {"error": "Contraseña incorrecta"})
+                return self._json(401, {"error": I18N.tr("comun.err.contrasena")})
             _fails.pop(ip, None)
             tok = secrets.token_urlsafe(32)
             now = time.time()
@@ -7226,7 +7246,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 "Set-Cookie": f"asb_session={tok}; Path=/; Max-Age={SESSION_SECS}; {COOKIE_FLAGS}"})
 
         if not self._session():
-            return self._json(401, {"error": "Sesión caducada", "login": True})
+            return self._json(401, {"error": I18N.tr("comun.err.sesion"), "login": True})
         if path == "/api/identity" and data.get("action") in ("start", "cancel", "start_group", "cancel_group", "retry_group_item"):
             try:
                 if data["action"] == "start_group":
@@ -7294,14 +7314,14 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             except RuntimeError as e:
                 return self._json(400, {"error": str(e)})
         if blocked(ip):
-            return self._json(429, {"error": "Demasiados intentos. Espera 10 minutos."})
+            return self._json(429, {"error": I18N.tr("comun.err.intentos")})
         if needs_panel_password(path, data):
             # Cambiar la contraseña del panel: la actual («current») hace de confirmación y la pide su formulario.
             own_form = path == "/api/ajustes" and data.get("action") == "panel_password"
             pw = data.get("current" if own_form else "password")
             ask = {} if own_form else {"need_password": True}
             if not isinstance(pw, str) or not pw or pw == NO_PW:
-                return self._json(401, {"error": "Esta acción pide confirmar la contraseña del panel", **ask})
+                return self._json(401, {"error": I18N.tr("comun.err.confirmar"), **ask})
             if not login_ok(pw):
                 _fails.setdefault(ip, []).append(time.time())
                 time.sleep(1.5)
@@ -7375,7 +7395,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             return self._json(400, {"error": str(e), **({"line": e.line} if getattr(e, "line", None) else {})})
         except Exception as e:  # noqa: BLE001
             return self._json(500, {"error": scrub(str(e))})
-        return self._json(404, {"error": "no encontrado"})
+        return self._json(404, {"error": I18N.tr("comun.err.no_encontrado")})
 
     def _identity_action(self, data):
         """Acciones de /api/identity (las que paran el atomic_xmr llegan aquí ya con identity_change)."""
@@ -7408,7 +7428,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             return self._json(200, reveal_wallet(kind, wid))
         if a == "trash":
             return self._json(200, trash_wallet(kind, wid))
-        return self._json(404, {"error": "no encontrado"})
+        return self._json(404, {"error": I18N.tr("comun.err.no_encontrado")})
 
 
 if __name__ == "__main__":
