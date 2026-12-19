@@ -173,3 +173,25 @@ def tr(key, default="", **params):
 
 def current():
     return catalog().lang()
+
+
+def from_spanish(prefix, text, lang=None):
+    """Un texto que otro programa escribe en español (p. ej. deploy/update.py), en el idioma del panel: se busca la
+    plantilla de es.json bajo «prefix» (p. ej. "updates.det") cuyos {marcadores} encajan y se da la del idioma elegido.
+    Si no encaja ninguna, el texto tal cual."""
+    cat = catalog()
+    code = cat.lang(lang)
+    if not text or code == BASE:
+        return text
+    es = cat._load(BASE)
+    if not es:
+        return text
+    pre = prefix.rstrip(".") + "."
+    for key, tpl in es[2].items():
+        if not key.startswith(pre) or not isinstance(tpl, str):
+            continue
+        parts = _PH.split(tpl)
+        m = re.fullmatch("".join("(.+?)" if i % 2 else re.escape(x) for i, x in enumerate(parts)), str(text), re.S)
+        if m:
+            return cat.t(key, dict(zip(parts[1::2], m.groups())), lang=code, default=text)
+    return text

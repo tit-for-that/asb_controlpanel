@@ -90,8 +90,9 @@ let BOTMSG = "";
 function botStart(d) {
   const sx = d.simplex || {}, job = sx.job || {};
   const installing = !sx.found && ["queued", "running"].includes(job.phase);
-  // job.message lo escribe el actualizador (deploy/update.py) en español: en otro idioma, solo el error tal cual.
-  const detail = I18N.lang === "es" ? job.message : "";
+  // job.message lo escribe el actualizador (deploy/update.py) en español; el servidor lo traduce por su plantilla
+  // (updates.det.*). Si no la conoce, en otro idioma se deja el texto genérico.
+  const detail = job.known === false ? "" : job.message;
   const text = installing ? esc(T("avisos.bot.instalando", { detalle: detail || T("avisos.bot.en_marcha") }))
     : !sx.found ? (job.phase === "error" ? esc(T("avisos.bot.no_instalado_err", { error: job.message || "" })) : esc(T("avisos.bot.no_instalado")))
     : esc(T("avisos.bot.no_en_marcha"));

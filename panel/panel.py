@@ -5985,6 +5985,10 @@ def simplex_setup():
             and job.get("phase") != "running":
         job = {"phase": "queued", "message": I18N.tr("avisos.srv.solicitada")}
     job = {k: job[k] for k in ("phase", "message", "version", "t") if k in job}
+    if job.get("message") and I18N.current() != "es":   # lo escribe deploy/update.py en español: plantillas updates.det.*
+        tr_msg = I18N.from_spanish("updates.det", job["message"])
+        job["known"] = tr_msg != job["message"]
+        job["message"] = tr_msg
     return {"package": package, "found": found, "auto": auto, "job": job}
 
 
