@@ -216,7 +216,7 @@ function panelBell(bell) {
   // Grupos: la página principal de cada uno es el enlace; la flecha abre el resto. Sin items, enlace suelto.
   const groups = [
     { main: ["/", "Estado"], items: [["/nodo", "Nodo"], ["/precios", "Precios"], ["/identidad", "Identidad"]] },
-    { main: ["/swaps", "Swaps"], items: [] },
+    { main: ["/swaps", "Swaps"], items: [["/swaps", "XMR → BTC"], ["/swaps/estadisticas", "Estadísticas XMR → BTC"], ["/swaps/comprar", "BTC → XMR"]] },
     { main: ["/mercado", "Mercado"], items: [] },
     { main: ["/wallets", "Wallets"], items: [] },
     { main: ["/red", "Red"], items: [] },  // Conexiones, Logs, Onion website, Información: pestañas dentro de /red

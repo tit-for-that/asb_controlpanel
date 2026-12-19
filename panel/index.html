@@ -730,6 +730,13 @@ function marketNow() {
 }
 // ef: electrumFault(d). Si no cotiza por Electrum, aquí solo una línea neutra; el error lo cuenta la tarjeta Electrum (BTC).
 const EL_LINE = 'Sin cotización mientras Electrum no responda. <a href="/wallets" title="La tarjeta Electrum (BTC) de arriba dice qué falla">Electrum (BTC) →</a>';
+// «Tu oferta»: cuántos XMR da el atomic_xmr por 1 BTC con el precio que ofrece (BTC por 1 XMR, ya con ask_spread):
+// «12,3457 XMR», con 4 decimales; "" sin precio.
+function xmrPerBtc(price) {
+  const p = Number(price);
+  if (!(p > 0) || !isFinite(p)) return "";
+  return (1 / p).toLocaleString("es-ES", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + " XMR";
+}
 function offerCard(q, lq, live, ef) {
   const price = lq ? btcOf(lq.price) : btcOf(q && q.ask_price);
   const maxBtc = lq ? btcOf(lq.max_quantity) : btcOf(q && q.max_bitcoin_for_monero);
@@ -748,6 +755,7 @@ function offerCard(q, lq, live, ef) {
     <div class="price"><span class="big">${fmtBtc(price)}</span><span class="sub">por 1 XMR</span>
       ${margin != null ? `<span class="margin ${margin < 0 ? "bad" : margin > 3 ? "warn" : "ok"}" title="Frente al precio de mercado que registra el atomic_xmr">${margin > 0 ? "+" : ""}${margin.toFixed(2)} % sobre mercado</span>` : ""}</div>
     ${be && price ? `<div class="eur">≈ ${fmtEur(price * be)} por XMR</div>` : ""}
+    ${xmrPerBtc(price) ? `<div class="eur" title="Lo que da el atomic_xmr por 1 BTC con el precio que ofrece (mercado con maker.ask_spread aplicado): 1 ÷ ${esc(fmtBtc(price))}">${xmrPerBtc(price)} por 1 BTC</div>` : ""}
     ${qw ? `<div class="notice" style="margin:10px 0 0">${qw.electrum ? EL_LINE : `Ahora no cotiza: ${esc(qw.text)}${/latest rate/.test(live.err) ? ' <a href="/precios">Estado → Precios</a>' : ""}`}</div>` : ""}
     <div class="kv3">
       <div><div class="k">Mínimo</div><div class="v">${minBtc != null ? fmtBtc(minBtc) : "—"}</div></div>

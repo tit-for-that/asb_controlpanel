@@ -3020,6 +3020,14 @@ def swaps_data():
             "updated": _datos["swaps_at"], "source": _datos["swaps_source"], "warning": _datos["swaps_error"]}
 
 
+def swaps_estadisticas(qs, now=None):
+    """Swaps → XMR → BTC → Estadísticas (swap_stats.stats), desde la base de datos del panel."""
+    try:
+        return SST.stats(DATOS, qs, now)
+    except SST.BadRange as e:
+        return {"error": str(e)}
+
+
 _cuenta = {"t": 0.0, "compra": None}
 
 
@@ -3272,6 +3280,7 @@ XP = XR.Pool(HERE / "xmr-sync", lambda: xmr_sources())
 import datos as DB  # noqa: E402
 import recogida as RC  # noqa: E402
 import swap_detalle as SD  # noqa: E402
+import swap_stats as SST  # noqa: E402
 
 DATOS = DB.Store(HERE / "datos.sqlite")
 DATOS_EVERY = 15         # swaps
@@ -6278,6 +6287,7 @@ PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html
          "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html",
          "/avisos/panel": "avisos-panel.html",
          "/red": "conexiones.html", "/mercado": "mercado.html", "/swaps/comprar": "compra.html",
+         "/swaps/estadisticas": "swaps-estadisticas.html",
          "/precios": "precios.html"}
 # Direcciones antiguas: Estado → Conexiones es ahora Red (/red).
 MOVED = {"/conexiones": "/red"}
@@ -6846,6 +6856,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/wallets/export": export_list,
             "/api/swaps": swaps_data,
             "/api/swaps/activos": swaps_activos,
+            "/api/swaps/estadisticas": lambda: swaps_estadisticas(qs),
             "/api/movimientos": lambda: movimientos_data(qs),
             "/api/precios": lambda: precios_data(qs),
             "/api/precio-fuentes": lambda: precio_fuentes_data(),

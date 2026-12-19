@@ -80,7 +80,8 @@
   <div class="meta" id="meta">Cargando…</div>
 </header>
 <nav class="dirtabs" aria-label="Tipo de swap"><a href="/swaps" class="on" aria-current="page">XMR → BTC <small>clientes de tu atomic_xmr</small></a><a href="/swaps/comprar">BTC → XMR <small>comprar para tu atomic_xmr</small></a></nav>
-<main id="app"></main>
+<main><nav class="tabs" aria-label="Swaps XMR → BTC"><a href="/swaps" class="on" aria-current="page">Historial</a><a href="/swaps/estadisticas">Estadísticas</a></nav>
+<div id="app" style="display:contents"></div></main>
 
 <script>
 const $ = (s) => document.querySelector(s);
@@ -130,6 +131,9 @@ const pct = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toLocaleString("es-ES",
 const whenTx = (sec) => sec ? `<time datetime="${new Date(sec * 1000).toISOString()}" title="${esc(new Date(sec * 1000).toLocaleString("es-ES"))}">${esc(Timeline.clock(sec, Date.now() / 1000))}</time>` : "";
 
 let DATA = null, open = new Set(), rawOpen = new Set(), filter = "todos", sort = { key: "fecha", dir: -1 };
+// /swaps#swap=<id> (enlace desde Estadísticas): ese swap sale abierto y a la vista.
+let focusId = (/^#swap=(.+)$/.exec(location.hash) || [])[1];
+if (focusId) { focusId = decodeURIComponent(focusId); open.add(focusId); }
 const numOr = (v) => typeof v === "number" ? v : null;
 const SORTS = { fecha: s => parseSwapDate(pick(s, "start_date")), btc: s => numOr(pick(s, "btc_amount")), xmr: s => numOr(pick(s, "xmr_amount")), precio: s => rateBtc(s) };
 
@@ -298,7 +302,14 @@ document.addEventListener("click", async (e) => {
 
 async function load() {
   if (document.activeElement && document.activeElement.type === "password") return; // no borrar lo que se está escribiendo
-  try { DATA = await (await fetch("/api/swaps", { cache: "no-store" })).json(); render(); }
+  try {
+    DATA = await (await fetch("/api/swaps", { cache: "no-store" })).json(); render();
+    if (focusId) {
+      const tr = [...document.querySelectorAll("tr.swap")].find(r => r.dataset.id === focusId);
+      if (tr) { tr.scrollIntoView({ block: "start" }); tr.querySelector("td").focus?.(); }
+      focusId = null;
+    }
+  }
   catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
 }
 // Recuerda qué «Todos los datos» están abiertos, para que el refresco de cada 20 s no los cierre.

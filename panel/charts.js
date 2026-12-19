@@ -1,5 +1,5 @@
-// Gráficas SVG mínimas: líneas (con huecos y crosshair) y barras (con tooltip).
-// Colores de serie: --s1 (azul) y --s2 (naranja), definidos en style.css por modo claro/oscuro.
+// Gráficas SVG mínimas: líneas (con huecos, puntos y crosshair), barras (sencillas o apiladas, con tooltip) y mapa de
+// calor. Colores de serie: --s1 (azul) y --s2 (naranja), definidos en style.css por modo claro/oscuro.
 (function () {
   const NS = "http://www.w3.org/2000/svg";
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -14,8 +14,8 @@
   }
 
   function timeTicks(t0, t1, n = 6) {
-    const span = t1 - t0, steps = [600, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800];
-    const step = steps.find(s => span / s <= n) || 86400 * 7;
+    const span = t1 - t0, steps = [600, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800, 1209600, 2592000, 7776000, 15552000, 31536000];
+    const step = steps.find(s => span / s <= n) || 31536000;
     const out = [];
     for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) out.push(t);
     return { ticks: out, step };
@@ -23,6 +23,7 @@
 
   function fmtT(t, step) {
     const d = new Date(t * 1000);
+    if (step >= 2592000) return d.toLocaleDateString("es-ES", { month: "short", year: "2-digit" });
     if (step >= 86400) return d.toLocaleDateString("es-ES", { day: "numeric", month: "short" });
     return d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
   }
@@ -65,7 +66,9 @@
         if (v === null) { pen = false; return; }
         d += `${pen ? "L" : "M"}${X(t).toFixed(1)},${Y(v).toFixed(1)}`; pen = true;
       });
-      g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      if (s.line !== false) g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}/>`;
+      // s.dots: un punto en cada valor (series con pocos puntos o con huecos, p. ej. los tramos con swaps)
+      if (s.dots) s.points.forEach(([t, v]) => { if (v !== null) g += `<circle cx="${X(t).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3.5" fill="${s.color}" stroke="var(--card)" stroke-width="1.5"/>`; });
       // marcas de fallo (valor null) como ticks en la base
       if (s.markNulls) s.points.forEach(([t, v]) => { if (v === null) g += `<line x1="${X(t)}" x2="${X(t)}" y1="${H - m.b}" y2="${H - m.b - 8}" stroke="var(--bad)" stroke-width="2"/>`; });
     });
@@ -88,9 +91,9 @@
       const t = t0 + (sx - m.l) / (W - m.l - m.r) * (t1 - t0);
       const ref = nearest(series[0].points, t);
       xh.setAttribute("x1", X(ref[0])); xh.setAttribute("x2", X(ref[0])); xh.setAttribute("visibility", "visible");
-      const rows = series.map(s => { const p = nearest(s.points, ref[0]);
+      const rows = series.map(s => { const p = opt.exact ? s.points.find(q => q[0] === ref[0]) || [ref[0], null] : nearest(s.points, ref[0]);
         return `<div><i style="background:${s.color}"></i>${esc(s.name)} <b>${p[1] === null ? (s.nullText || "—") : esc(yf(p[1], true))}</b></div>`; }).join("");
-      tip.innerHTML = `<div class="tt">${esc(new Date(ref[0] * 1000).toLocaleString("es-ES"))}</div>${rows}${opt.tipExtra ? opt.tipExtra(ref[0]) : ""}`;
+      tip.innerHTML = `<div class="tt">${esc(opt.tFmt ? opt.tFmt(ref[0]) : new Date(ref[0] * 1000).toLocaleString("es-ES"))}</div>${rows}${opt.tipExtra ? opt.tipExtra(ref[0]) : ""}`;
       tip.hidden = false;
       const px = X(ref[0]) / W * r.width;
       tip.style.left = Math.min(Math.max(0, px + 12), r.width - tip.offsetWidth) + "px"; tip.style.top = "8px";
@@ -98,27 +101,43 @@
     hit.addEventListener("mouseleave", () => { tip.hidden = true; xh.setAttribute("visibility", "hidden"); });
   }
 
+  // bars: [{value, label, tick, color}] o, apiladas, [{stack: [{value, color, name}], label, tick}] (de abajo arriba).
+  // opt: height, color, unit, yFmt (eje y tooltip), tip(b) → HTML propio del tooltip, maxTicks (etiquetas del eje x).
   function barChart(el, opt) {
     const { svg, tip, W, H } = frame(el, opt.height || 160);
     const bars = opt.bars;
-    const m = { l: 40, r: 10, t: 10, b: 24 };
-    const max = Math.max(1, ...bars.map(b => b.value));
-    const yt = niceTicks(0, max, 3);
+    const total = b => b.stack ? b.stack.reduce((a, s) => a + (s.value || 0), 0) : b.value;
+    const yf = opt.yFmt || (v => v);
+    const max = Math.max(opt.yMin || 0, ...bars.map(total));
+    const yt = niceTicks(0, max > 0 ? max : 1, 3);
+    const lw = Math.max(...yt.map(v => String(yf(v)).length));
+    const m = { l: Math.max(40, 12 + lw * 6.5), r: 10, t: 10, b: 24 };
     const Y = v => H - m.b - v / yt[yt.length - 1] * (H - m.t - m.b);
-    const bw = (W - m.l - m.r) / bars.length;
-    let g = "";
-    yt.forEach(v => { g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" class="axis">${v}</text>`; });
+    const bw = (W - m.l - m.r) / Math.max(1, bars.length);
+    const every = Math.max(1, Math.ceil(bars.filter(b => b.tick).length / (opt.maxTicks || Math.max(2, Math.floor((W - m.l - m.r) / 64)))));
+    const gap = bw > 6 ? (bw > 24 ? 2 : 1) : 0;
+    let g = "", k = 0;
+    yt.forEach(v => { g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" class="axis">${esc(yf(v))}</text>`; });
+    const top = (x, w, y, h, color) => `<path d="M${x},${y + h}V${y + Math.min(4, h)}q0,-4 4,-4h${Math.max(0, w - 8)}q4,0 4,4V${y + h}Z" fill="${color}"/>`;
     bars.forEach((b, i) => {
-      const x = m.l + i * bw + 1, w = Math.max(1, bw - 2), y = Y(b.value), h = H - m.b - y;
-      if (b.value > 0) g += `<path d="M${x},${H - m.b}V${y + Math.min(4, h)}q0,-4 4,-4h${Math.max(0, w - 8)}q4,0 4,4V${H - m.b}Z" fill="${b.color || opt.color}"/>`;
-      if (b.tick) g += `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle" class="axis">${esc(b.tick)}</text>`;
+      const x = m.l + i * bw + gap / 2, w = Math.max(1, bw - gap);
+      const segs = b.stack ? b.stack.filter(s => s.value > 0) : b.value > 0 ? [{ value: b.value, color: b.color || opt.color }] : [];
+      let acc = 0;
+      segs.forEach((sg, j) => {
+        const y = Y(acc + sg.value), h = Y(acc) - y;
+        acc += sg.value;
+        // entre segmentos apilados, 2 px del fondo de la tarjeta (se distinguen sin depender solo del color)
+        const cut = j > 0 && h > 3 ? 2 : 0;
+        g += j === segs.length - 1 && w >= 8 ? top(x, w, y, h - cut, sg.color) : `<rect x="${x}" y="${y}" width="${w}" height="${Math.max(0, h - cut)}" fill="${sg.color}"/>`;
+      });
+      if (b.tick && k++ % every === 0) g += `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle" class="axis">${esc(b.tick)}</text>`;
       g += `<rect x="${m.l + i * bw}" y="${m.t}" width="${bw}" height="${H - m.t - m.b}" fill="transparent" data-i="${i}" class="hitbar"/>`;
     });
     svg.innerHTML = g;
     svg.querySelectorAll(".hitbar").forEach(rc => {
       rc.addEventListener("mousemove", () => {
         const b = bars[+rc.dataset.i], r = svg.getBoundingClientRect();
-        tip.innerHTML = `<div class="tt">${esc(b.label)}</div><b>${esc(b.value)}</b> ${esc(opt.unit || "")}`; tip.hidden = false;
+        tip.innerHTML = opt.tip ? opt.tip(b) : `<div class="tt">${esc(b.label)}</div><b>${esc(yf(total(b), true))}</b> ${esc(opt.unit || "")}`; tip.hidden = false;
         const px = (m.l + (+rc.dataset.i + 0.5) * bw) / W * r.width;
         tip.style.left = Math.min(Math.max(0, px + 10), r.width - tip.offsetWidth) + "px"; tip.style.top = "4px";
       });
@@ -126,5 +145,39 @@
     });
   }
 
-  window.Charts = { lineChart, barChart };
+  // Mapa de calor: values[fila][columna] (números); rows / cols: etiquetas; color: el de la escala (de transparente a
+  // ese color); tip(fila, columna, valor) → HTML del tooltip; colEvery: cada cuántas columnas va una etiqueta.
+  function heatmap(el, opt) {
+    const rows = opt.rows, cols = opt.cols, vals = opt.values;
+    const { svg, tip, W } = frame(el, 10);
+    const m = { l: opt.labelW || 36, r: 4, t: 4, b: 20 };
+    const cw = (W - m.l - m.r) / cols.length, ch = Math.max(14, Math.min(28, cw));
+    const H = m.t + rows.length * ch + m.b;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("height", H);
+    const max = Math.max(1, ...vals.flat());
+    const every = opt.colEvery || Math.max(1, Math.ceil(cols.length / Math.max(2, Math.floor((W - m.l) / 34))));
+    let g = "";
+    rows.forEach((rl, i) => {
+      g += `<text x="${m.l - 6}" y="${m.t + i * ch + ch / 2 + 4}" text-anchor="end" class="axis">${esc(rl)}</text>`;
+      cols.forEach((_, j) => {
+        const v = vals[i][j] || 0, a = v ? 28 + Math.round(v / max * 72) : 0;
+        g += `<rect x="${(m.l + j * cw + 1).toFixed(1)}" y="${(m.t + i * ch + 1).toFixed(1)}" width="${Math.max(1, cw - 2).toFixed(1)}" height="${ch - 2}" rx="3"
+          fill="${v ? `color-mix(in srgb, ${opt.color} ${a}%, transparent)` : "var(--bg)"}" stroke="var(--line)" stroke-width="${v ? 0 : 1}" data-i="${i}" data-j="${j}" class="hm"/>`;
+      });
+    });
+    cols.forEach((cl, j) => { if (j % every === 0) g += `<text x="${m.l + j * cw + cw / 2}" y="${H - 5}" text-anchor="middle" class="axis">${esc(cl)}</text>`; });
+    svg.innerHTML = g;
+    svg.addEventListener("mousemove", ev => {
+      const c = ev.target.closest && ev.target.closest(".hm");
+      if (!c) { tip.hidden = true; return; }
+      const i = +c.dataset.i, j = +c.dataset.j, r = svg.getBoundingClientRect();
+      tip.innerHTML = opt.tip ? opt.tip(i, j, vals[i][j] || 0) : `${esc(rows[i])} ${esc(cols[j])}: <b>${vals[i][j] || 0}</b>`;
+      tip.hidden = false;
+      const px = (m.l + (j + 0.5) * cw) / W * r.width, py = (m.t + (i + 1) * ch) / H * r.height;
+      tip.style.left = Math.min(Math.max(0, px + 10), r.width - tip.offsetWidth) + "px"; tip.style.top = py + 4 + "px";
+    });
+    svg.addEventListener("mouseleave", () => { tip.hidden = true; });
+  }
+
+  window.Charts = { lineChart, barChart, heatmap, niceTicks };
 })();
