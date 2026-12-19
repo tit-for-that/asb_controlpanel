@@ -2299,6 +2299,18 @@
       "restaurado": "Restaurado el de fábrica ✓",
       "prueba_enviada": "Prueba enviada al móvil ✓",
       "confirm_restaurar": "¿Volver al texto de fábrica de «{nombre}»?",
+      "idioma": "Idioma de los avisos",
+      "idioma_panel": "Igual que el panel ({idioma})",
+      "idioma_ayuda": "Los textos de fábrica de los avisos y las respuestas del bot (/estado, /saldo, /swaps…) salen en este idioma. Tus textos propios no cambian: salen tal cual.",
+      "idioma_guardado": "Idioma de los avisos guardado ✓",
+      "restaurar_todos": "Restaurar textos por defecto",
+      "restaurar_todos_title": "Borra tus textos propios: todos los avisos vuelven a los de fábrica en {idioma}",
+      "sin_propios": "No hay textos propios: todos los avisos usan ya los de fábrica.",
+      "confirm_restaurar_todos": {
+        "one": "Se borrará tu texto propio y todos los avisos volverán a los textos de fábrica en {idioma}. No se puede deshacer. ¿Seguir?",
+        "other": "Se borrarán tus {n} textos propios y todos los avisos volverán a los textos de fábrica en {idioma}. No se puede deshacer. ¿Seguir?"
+      },
+      "restaurados_todos": "Textos de fábrica restaurados ✓",
       "err": {
         "vacio": "El texto no puede quedar vacío (usa «Restaurar» para volver al de fábrica)",
         "largo": "Demasiado largo: {n} caracteres (máximo {max})",
@@ -2434,7 +2446,8 @@
       "vincula": "Primero vincula tu móvil.",
       "volumen": "Volumen no válido",
       "volumen_rango": "El volumen va de 0 a 100",
-      "sonido": "Sonido desconocido"
+      "sonido": "Sonido desconocido",
+      "idioma": "Idioma de los avisos no válido"
     },
     "srv": {
       "interrumpida": "La instalación se interrumpió. Vuelve a intentarlo.",

@@ -6,6 +6,12 @@ admite (con un ejemplo para la vista previa y la prueba). Quien envía un aviso 
 un texto propio se usa ese; si falla al formatearse (no debería: se valida al guardar), se registra y se usa el de
 fábrica. Los estados de los swaps («BTC cobrado»…) también se pueden cambiar, pero solo en los avisos y en /swaps del
 bot: la línea de tiempo de la página Swaps (pasos.py) sigue con los de fábrica (avisos.state_label).
+
+Idioma de los avisos (Avisos SimpleX → Configuración, avisos.json → «lang»: «panel», «es» o «en»; por defecto «panel», el
+idioma del panel): los textos de fábrica salen en ese idioma. Los de fábrica en español son los de TEMPLATES (aquí); los
+ingleses son avisos.tpl.<clave> y avisos.estado.<slug> de panel/i18n/en.json (los mismos que enseña la campana), con las
+palabras fijas de los valores («oculto», «completado»…) en avisos.val.* (ver defaults() y _value()). Los textos propios
+del usuario (avisos-textos.json) no se tocan nunca: salen tal cual en cualquier idioma.
 """
 import json
 import os
@@ -70,6 +76,50 @@ V = {
     "mensaje": ("mensaje recibido", "Hola, ¿tienes liquidez para 2 XMR?"),
     "contacto": ("línea en blanco y «Contacto: …», o vacío si no dejó contacto", "\n\nContacto: simplex:/contact#…"),
 }
+
+
+# Ejemplos en inglés (vista previa y «Enviar prueba» con los avisos en inglés): los que llevan palabras en castellano.
+V_EN = {
+    "estado": "BTC redeemed", "resultado": "completed",
+    "importes": " · 0.0125 BTC ↔ 0.5 XMR · price 0.02500000 BTC/XMR",
+    "motivo": "no connection to the exchange", "antes": "…7Hq2 (shop)", "orden": "Buy 0.5 XMR", "error": "no message",
+    "desde": "atomic_xmr wallet", "limite_btc": "no limit", "cambios": "BTC withdrawals: yes",
+    "que": "The Monero wallets were", "activada": "enabled", "mensaje": "Hi, do you have liquidity for 2 XMR?",
+    "contacto": "\n\nContact: simplex:/contact#…",
+}
+
+# Idiomas con todos los textos de fábrica (español: TEMPLATES; inglés: en.json) y lo que se puede elegir.
+LANGS = ("es", "en")
+LANG_PREFS = ("panel", "es", "en")
+_pref = None   # función → «panel», «es» o «en» (panel.py: la de Avisos SimpleX); sin ella, «panel»
+
+
+def set_lang_pref(fn):
+    global _pref
+    _pref = fn
+
+
+def effective_lang(pref=None):
+    """Idioma en el que salen los avisos: el elegido o, con «panel», el del panel (si no es uno de LANGS, el español)."""
+    if pref is None:
+        try:
+            pref = _pref() if _pref else "panel"
+        except Exception as e:  # noqa: BLE001  (un ajuste ilegible no deja sin avisos)
+            print("avisos: no se pudo leer el idioma de los avisos:", repr(e), flush=True)
+            pref = "panel"
+    if pref in LANGS:
+        return pref
+    try:
+        cur = i18n.current()
+    except Exception as e:  # noqa: BLE001  (ajustes del panel ilegibles: el aviso sale igual, en español)
+        print("avisos: no se pudo leer el idioma del panel:", repr(e), flush=True)
+        return i18n.BASE
+    return cur if cur in LANGS else i18n.BASE
+
+
+def _tr(key, lang, default="", **params):
+    """Texto de i18n en un idioma concreto (no el del panel)."""
+    return i18n.catalog().t(key, params, lang=lang, default=default)
 
 
 def _t(group, name, text, event=None, required=()):
@@ -192,8 +242,25 @@ def allowed(key):
     return tuple(v) if v is not None else tuple(dict.fromkeys(f for f, _, _ in _fields(t["text"])))
 
 
-def examples(key):
-    return {k: V[k][1] for k in allowed(key)}
+def examples(key, lang=None):
+    en = lang is not None and lang != i18n.BASE
+    return {k: V_EN.get(k, V[k][1]) if en else V[k][1] for k in allowed(key)}
+
+
+def default_text(key, lang=None):
+    """Texto de fábrica de un aviso en un idioma (por defecto, el de los avisos)."""
+    lang = lang or effective_lang()
+    t = TEMPLATES[key]
+    if lang == i18n.BASE:
+        return t["text"]
+    if t["group"] == STATE_GROUP:
+        return _tr(state_key(t["text"]), lang, default=t["text"])
+    return _tr("avisos.tpl." + key, lang, default=t["text"])
+
+
+def defaults(lang):
+    """Todos los textos de fábrica de un idioma: {clave: texto} (mismas claves y marcadores en todos)."""
+    return {k: default_text(k, lang) for k in TEMPLATES}
 
 
 def validate(key, text):
@@ -261,8 +328,10 @@ class Textos:
             json.dump({"version": 1, "texts": texts}, f, ensure_ascii=False, indent=1)
         os.replace(tmp, self.path)
 
-    def save(self, changes):
-        """changes: {clave: texto o None (restaurar)}. Valida todo antes de escribir nada. → {clave: texto guardado}"""
+    def save(self, changes, lang=None):
+        """changes: {clave: texto o None (restaurar)}. Valida todo antes de escribir nada. → {clave: texto guardado}
+        Un texto igual al de fábrica del idioma de los avisos no se guarda (sigue siendo «de fábrica»)."""
+        lang = lang or effective_lang()
         if not isinstance(changes, dict) or not changes:
             raise ValueError(i18n.tr("avisos.tx.err.nada"))
         cur = self.overrides()
@@ -277,7 +346,7 @@ class Textos:
                 v = validate(k, v)
             except ValueError as e:
                 raise ValueError(f"{template_name(k)}: {e}") from None
-            clean[k] = None if v == TEMPLATES[k]["text"] else v   # igual que el de fábrica: no se guarda
+            clean[k] = None if v == default_text(k, lang) else v   # igual que el de fábrica: no se guarda
         for k, v in clean.items():
             if v is None:
                 cur.pop(k, None)
@@ -286,11 +355,20 @@ class Textos:
         self._write(cur)
         return cur
 
-    def text(self, key):
-        return self.overrides().get(key) or TEMPLATES[key]["text"]
+    def reset(self):
+        """«Restaurar textos por defecto»: borra todos los textos propios (vuelven los de fábrica del idioma de los
+        avisos). → cuántos había."""
+        n = len(self.overrides())
+        if self.path:
+            self._write({})
+        return n
 
-    def render(self, key, values=None, custom=True):
-        t = TEMPLATES[key]
+    def text(self, key, lang=None):
+        return self.overrides().get(key) or default_text(key, lang)
+
+    def render(self, key, values=None, custom=True, lang=None):
+        """El aviso: el texto propio tal cual (con los valores tal cual) o el de fábrica del idioma de los avisos (con
+        las palabras fijas de los valores en ese idioma)."""
         vals = {k: ("" if v is None else v) for k, v in (values or {}).items()}
         own = self.overrides().get(key) if custom else None
         if own:
@@ -298,41 +376,52 @@ class Textos:
                 return Msg.of(own.format_map(vals), key, vals, custom=True)
             except (KeyError, ValueError, IndexError, AttributeError, TypeError) as e:
                 print(f"avisos: el texto propio de «{key}» no se pudo usar ({e!r}); se envía el de fábrica", flush=True)
-        try:
-            return Msg.of(t["text"].format_map(vals), key, vals)
-        except (KeyError, ValueError, IndexError) as e:   # error de programación: que el aviso salga igual
-            print(f"avisos: faltan datos para «{key}» ({e!r})", flush=True)
-            return t["text"]
+        lang = lang or effective_lang()
+        out = _fill(key, vals, lang)
+        if out is None and lang != i18n.BASE:   # no debería pasar: el de fábrica en español
+            lang, out = i18n.BASE, _fill(key, vals, i18n.BASE)
+        if out is None:   # error de programación: que el aviso salga igual
+            return TEMPLATES[key]["text"]
+        return Msg.of(out, key, vals, lang=lang)
 
-    def state(self, label):
-        """Texto de un estado de swap para los avisos: el propio si lo hay."""
+    def state(self, label, lang=None):
+        """Texto de un estado de swap para los avisos: el propio si lo hay; si no, el de fábrica (en español si no se
+        da idioma: render() lo pasa luego al idioma de los avisos)."""
         key = _STATE_KEYS.get(label)
-        return (self.overrides().get(key) or label) if key else label
+        if not key:
+            return label
+        own = self.overrides().get(key)
+        if own:
+            return own
+        return label if not lang or lang == i18n.BASE else _tr(state_key(label), lang, default=label)
 
-    def catalog(self):
+    def catalog(self, lang=None):
         """Para Configuración → Avisos SimpleX → Configuración. «group» y «name» van en el idioma del panel (la página);
-        «group_id» es el grupo de siempre. Los textos (de fábrica y propios) y los ejemplos son lo que llega a SimpleX y
-        no se traducen."""
+        «group_id» es el grupo de siempre. «default» es el texto de fábrica en el idioma de los avisos (lang), y los
+        ejemplos de la vista previa también; los textos propios salen tal cual."""
+        lang = lang or effective_lang()
         own = self.overrides()
         out = []
         for k, t in TEMPLATES.items():
-            ex = examples(k)
-            cur = own.get(k) or t["text"]
+            ex = examples(k, lang)
+            dflt = default_text(k, lang)
+            cur = own.get(k) or dflt
             try:
                 preview = cur.format_map(ex)
             except (KeyError, ValueError, IndexError):
-                preview = t["text"].format_map(ex)
+                preview = dflt.format_map(ex)
             out.append({"key": k, "group_id": t["group"], "group": group_name(t["group"]), "name": template_name(k),
-                        "default": t["text"], "text": cur, "custom": k in own, "event": t["event"], "required": list(t["required"]),
-                        "vars": [{"name": v, "help": i18n.tr("avisos.tx.var." + v, default=V[v][0]), "example": V[v][1]}
+                        "default": dflt, "text": cur, "custom": k in own, "event": t["event"], "required": list(t["required"]),
+                        "vars": [{"name": v, "help": i18n.tr("avisos.tx.var." + v, default=V[v][0]), "example": ex[v]}
                                  for v in allowed(k)], "preview": preview})
         return out
 
 
-# ---------------------------------------------------------------- en el idioma del panel
-# Los avisos que llegan a SimpleX salen siempre con estos textos (o los propios). La página de Configuración y la campana
-# del panel (avisos_panel.py) los enseñan en el idioma elegido: nombres y grupos (avisos.tx.*), la plantilla de fábrica
-# traducida (avisos.tpl.<clave>) y, dentro de los valores, las palabras fijas del panel (estados, resultados, «oculto»…).
+# ---------------------------------------------------------------- en otros idiomas
+# Los avisos que llegan a SimpleX salen con los textos de fábrica del idioma de los avisos (o los propios). La página de
+# Configuración y la campana del panel (avisos_panel.py) los enseñan en el idioma del panel: nombres y grupos
+# (avisos.tx.*), la plantilla de fábrica de ese idioma (avisos.tpl.<clave>) y, dentro de los valores, las palabras fijas
+# del panel (estados, resultados, «oculto»…), que siempre llegan en español (Msg.values).
 GROUP_IDS = {"Swaps": "swaps", "Comprar XMR": "comprar_xmr", "atomic_xmr": "atomic_xmr", "Red y Tor": "red_y_tor",
              "Carteras y retiradas": "carteras", "Sistema": "sistema", STATE_GROUP: "estados"}
 
@@ -356,13 +445,14 @@ def template_name(key):
 
 class Msg(str):
     """El texto de un aviso (un str normal: es lo que se envía) que recuerda de qué plantilla salió y con qué valores,
-    para que la campana del panel lo pueda enseñar en otro idioma. custom: salió de un texto propio (no se traduce)."""
-    key, values, custom = None, None, False
+    para que la campana del panel lo pueda enseñar en otro idioma. custom: salió de un texto propio (no se traduce).
+    lang: idioma del texto de fábrica con el que se hizo."""
+    key, values, custom, lang = None, None, False, None
 
     @classmethod
-    def of(cls, text, key, values, custom=False):
+    def of(cls, text, key, values, custom=False, lang=None):
         m = cls(text)
-        m.key, m.custom = key, custom
+        m.key, m.custom, m.lang = key, custom, lang
         m.values = {k: v if isinstance(v, (int, float)) else str(v) for k, v in (values or {}).items()}
         return m
 
@@ -384,33 +474,49 @@ VALUE_FIELDS = {"resultado", "importes", "importe_btc", "importe_xmr", "precio",
                 "activada", "contacto", "claves", "que", "cambios", "motivo", "error", "estado", "valor"}
 
 
-def _value(name, v):
-    if name not in VALUE_FIELDS or not isinstance(v, str) or not v:
+def _value(name, v, lang=None):
+    """Un valor (en español) con sus palabras fijas en el idioma lang (por defecto, el del panel)."""
+    lang = lang or i18n.current()
+    if name not in VALUE_FIELDS or not isinstance(v, str) or not v or lang == i18n.BASE:
         return v
     if name == "estado" and v in _STATE_KEYS:
-        return i18n.tr(state_key(v), default=v)
+        return _tr(state_key(v), lang, default=v)
     if v in VALUE_EXACT:
-        return i18n.tr("avisos.val." + VALUE_EXACT[v], default=v)
+        return _tr("avisos.val." + VALUE_EXACT[v], lang, default=v)
     for es, k in sorted(VALUE_PHRASES.items(), key=lambda x: -len(x[0])):
         if es in v:
-            v = v.replace(es, i18n.tr("avisos.val." + k, default=es))
+            v = v.replace(es, _tr("avisos.val." + k, lang, default=es))
     m = re.search(r" y (\d+) más$", v) if name == "claves" else None
-    return v[:m.start()] + i18n.tr("avisos.val.y_mas", n=m.group(1)) if m else v
+    return v[:m.start()] + _tr("avisos.val.y_mas", lang, n=m.group(1)) if m else v
+
+
+def value(name, v, lang=None):
+    """_value para otros módulos (órdenes del bot: resultados de /swaps…)."""
+    return _value(name, v, lang)
+
+
+def _fill(key, values, lang):
+    """La plantilla de fábrica de lang con los valores (en español) pasados a ese idioma; None si no se puede."""
+    vals = {k: ("" if v is None else _value(k, v, lang)) for k, v in (values or {}).items()}
+    try:
+        return default_text(key, lang).format_map(vals)
+    except (KeyError, ValueError, IndexError, AttributeError, TypeError) as e:
+        print(f"avisos: faltan datos para «{key}» en «{lang}» ({e!r})", flush=True)
+        return None
 
 
 def localized(text):
     """El aviso en el idioma del panel (para la campana y las notificaciones del escritorio): la plantilla de fábrica
-    traducida con los valores. Si es el español, un texto propio o no se sabe de qué plantilla salió: el texto tal cual."""
+    de ese idioma con los valores (aunque a SimpleX saliera en otro). Si es un texto propio o no se sabe de qué
+    plantilla salió: el texto tal cual."""
     key = getattr(text, "key", None)
     return localized_from(key, getattr(text, "values", None), getattr(text, "custom", False)) or str(text)
 
 
 def localized_from(key, values, custom=False):
-    if not key or custom or key not in TEMPLATES or i18n.current() == i18n.BASE:
+    if not key or custom or key not in TEMPLATES:
         return None
-    vals = {k: ("" if v is None else _value(k, v)) for k, v in (values or {}).items()}
-    out = i18n.tr("avisos.tpl." + key, **vals)
-    return out or None
+    return _fill(key, values, i18n.current()) or None
 
 
 # Uno para todo el panel: panel.py lo apunta a su carpeta con configure(); sin eso (pruebas, otros módulos sueltos)

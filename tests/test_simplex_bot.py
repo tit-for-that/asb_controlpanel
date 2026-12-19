@@ -297,5 +297,160 @@ class PanelSimplexTest(unittest.TestCase):
         self.assertIn('action: "start"', html)
 
 
+class FakeClient:
+    """simplex-chat de mentira: nada sale de aquí (se apunta lo que se habría enviado)."""
+    alive = True
+
+    def __init__(self):
+        self.cmds, self.sent = [], []
+
+    def cmd(self, c):
+        self.cmds.append(c)
+        return {}
+
+    def send_text(self, cid, text):
+        self.sent.append((cid, text))
+
+    def delete_contact(self, cid):
+        self.cmds.append(f"(borrar contacto {cid})")
+
+
+class BotLanguageTest(unittest.TestCase):
+    """Idioma de los avisos: respuestas del bot, menú de órdenes y órdenes en inglés (/status, /balance, /help)."""
+
+    def setUp(self):
+        import avisos as AV
+        import avisos_textos as AT
+        self.AV, self.AT = AV, AT
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(AT, "TEXTOS", AT.Textos(self.tmp)))
+        self.enterContext(patch.object(panel.I18N.catalog(), "current", lambda: "es"))   # panel en español
+        self.swaps = {"swaps": [{"swap_id": "ab12cd34ef", "state": "btc is redeemed", "start_date": "2026-03-02 9:05:03",
+                                 "btc_amount": 1_250_000, "xmr_amount": 500_000_000_000}]}
+        src = {"service": lambda: {"active": "active", "sub": "running"}, "node": lambda: {"ok": True, "height": 3_400_000, "synced": False},
+               "quote": lambda: {"ask_price": "0.0025 BTC"}, "swaps": lambda: self.swaps, "job": lambda: None,
+               "disk_path": str(self.tmp), "balances": lambda: {"btc": 1000, "xmr": 2 * 10**12}}
+        self.bot = AV.Avisos(self.tmp, src)
+        self.bot.client, self.bot.uid = FakeClient(), 1
+        self.bot.state["owner"] = {"id": 7, "name": "phone", "since": 0}
+        self.bot._save_state = lambda: None
+
+    def ask(self, text):
+        self.bot._command(text)
+        return self.bot.client.sent[-1][1]
+
+    def test_default_is_the_panel_language_and_spanish_stays_as_before(self):
+        self.assertEqual(self.bot.settings()["lang"], "panel")
+        self.assertEqual(self.bot.lang(), "es")
+        self.assertTrue(self.ask("/ayuda").startswith("Órdenes (solo lectura):\n/estado – atomic_xmr, nodo y minado"))
+        out = self.ask("/estado")
+        self.assertIn("atomic_xmr: en marcha\nNodo: OK, altura 3400000 (sincronizando)\nPrecio ofrecido: 0.0025 BTC\nSwaps en curso: 0", out)
+        self.assertRegex(out, r"Disco: \d+% usado$")
+        self.assertIn("· ab12cd34 · completado\n  BTC cobrado\n  0.0125 BTC ↔ 0.5 XMR · precio 0.02500000 BTC/XMR", self.ask("/swaps"))
+        self.assertTrue(self.ask("/swaps").startswith("Últimos swaps:\n\n2 mar 2026, "))
+        with patch.object(panel.I18N.catalog(), "current", lambda: "en"):   # panel en inglés: los avisos también
+            self.assertEqual(self.bot.lang(), "en")
+
+    def test_english_replies_and_english_commands(self):
+        self.bot.save_settings({"lang": "en"})
+        self.assertEqual(json.loads((self.tmp / "avisos.json").read_text())["lang"], "en")   # en avisos.json (va en los backups)
+        help_ = self.ask("/help")
+        self.assertTrue(help_.startswith("Commands (read-only):\n/status – atomic_xmr, node and mining"), help_)
+        self.assertEqual(self.ask("/ayuda"), help_)
+        self.assertEqual(self.ask("/cualquiera"), help_)
+        st = self.ask("/status")
+        self.assertIn("atomic_xmr: running\nNode: OK, height 3400000 (syncing)\nOffered price: 0.0025 BTC\nSwaps in progress: 0", st)
+        self.assertRegex(st, r"Disk: \d+% used$")
+        self.assertEqual(self.ask("/estado"), st)   # las órdenes en español siguen valiendo
+        sw = self.ask("/swaps")
+        self.assertTrue(sw.startswith("Latest swaps:\n\n2 Mar 2026, "), sw)
+        self.assertIn("· ab12cd34 · completed\n  BTC redeemed\n  0.0125 BTC ↔ 0.5 XMR · price 0.02500000 BTC/XMR", sw)
+        self.assertEqual(self.ask("/balance"), "Bitcoin: 0.00001 BTC\nMonero: 2 XMR")
+        self.assertEqual(self.ask("/saldo"), "Bitcoin: 0.00001 BTC\nMonero: 2 XMR")
+        self.bot.save_settings({"detail": False})
+        self.assertEqual(self.ask("/balance"), "Amounts are turned off in the panel (Settings → SimpleX alerts).")
+        self.bot.src["swaps"] = lambda: {"swaps": []}
+        self.assertEqual(self.ask("/swaps"), "No swaps.")
+        self.bot.src["service"] = lambda: 1 / 0
+        self.assertTrue(self.ask("/status").startswith("Could not get it: "))
+        self.assertNotRegex("\n".join(t for _, t in self.bot.client.sent), r"[áéíóúñ¿¡«»]")
+
+    def test_custom_state_text_is_kept_in_english_replies(self):
+        self.bot.save_settings({"lang": "en"})
+        self.AT.TEXTOS.save({"estado_btc_cobrado": "cobrado ✓"})
+        self.assertIn("\n  cobrado ✓\n", self.ask("/swaps"))
+
+    def test_command_menu_follows_the_language(self):
+        self.bot.sync_commands()
+        self.assertEqual(self.bot.client.cmds, ["/set bot commands " + self.AV.BOT_COMMANDS])
+        self.bot.sync_commands()   # sin cambios: no se repite
+        self.assertEqual(len(self.bot.client.cmds), 1)
+        self.bot.save_settings({"lang": "en"})
+        self.assertEqual(self.bot.client.cmds[-1], "/set bot commands 'Status':/status,'Balance':/balance,'Swaps':/swaps,'Help':/help")
+        for c in ("/status", "/balance", "/swaps", "/help"):
+            self.assertIn(c, self.AV.BOT_COMMANDS_EN)
+        self.bot.save_settings({"lang": "panel"})
+        with patch.object(panel.I18N.catalog(), "current", lambda: "en"):   # cambia el idioma del panel: check() lo pone
+            self.bot.sync_commands()
+        self.assertEqual(self.bot.client.cmds[-1], "/set bot commands " + self.AV.BOT_COMMANDS_EN)
+        with self.assertRaises(ValueError):
+            self.bot.save_settings({"lang": "fr"})
+
+    def test_welcome_test_and_test_text_in_english(self):
+        self.bot.save_settings({"lang": "en"})
+        self.assertTrue(self.bot.test()["ok"])
+        self.assertEqual(self.bot.client.sent[-1][1], "Test alert from the atomic_xmr panel. If you can read it, alerts work.")
+        self.bot.test_text("peer_rotation")
+        self.assertEqual(self.bot.client.sent[-1][1], "🧪 Test (“Peer ID rotated”, with example data):\n🔄 Peer ID rotated: …7Hq2 (shop) → …k9Lm")
+        self.bot.test_text("estado_btc_cobrado")
+        self.assertEqual(self.bot.client.sent[-1][1], "🧪 Test (“BTC redeemed”, with example data):\nBTC redeemed")
+        self.bot.unlink()
+        self.assertEqual(self.bot.client.sent[-1], (7, "This phone has been unlinked from the atomic_xmr panel. You will not receive more alerts."))
+        self.bot.save_settings({"lang": "es"})
+        self.bot.state["owner"] = {"id": 7, "name": "phone", "since": 0}
+        self.bot.test_text("peer_rotation")
+        self.assertEqual(self.bot.client.sent[-1][1], "🧪 Prueba («Peer ID rotado», con datos de ejemplo):\n🔄 Peer ID rotado: …7Hq2 (tienda) → …k9Lm")
+
+    def test_alerts_from_checks_in_english(self):
+        self.bot.save_settings({"lang": "en"})
+        sent = []
+        self.bot.emit = lambda ev, text: sent.append(text)
+        self.bot.state["swap_states"] = {}
+        self.bot.check_swaps()
+        self.assertEqual(sent, ["✅ Swap ab12cd34 completed: BTC redeemed · 0.0125 BTC ↔ 0.5 XMR · price 0.02500000 BTC/XMR"])
+        self.bot._flag("asb", True, 1, self.bot._render("asb_down", detalle_estado="inactive/dead"), self.bot._render("asb_up"), "asb")
+        self.assertEqual(sent[-1], "🔴 atomic_xmr is stopped (inactive/dead)")
+
+
+class PanelAvisosLanguageTest(unittest.TestCase):
+    """/api/avisos: «Idioma de los avisos» y «Restaurar textos por defecto» (Avisos SimpleX → Configuración)."""
+
+    def setUp(self):
+        import avisos as AV
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(panel.AT, "TEXTOS", panel.AT.Textos(self.tmp)))
+        bot = AV.Avisos(self.tmp, {})
+        bot.client = None
+        self.enterContext(patch.object(panel, "AVISOS", bot))
+        self.enterContext(patch.object(panel, "_log_change", lambda e: None))
+        self.enterContext(patch.object(panel.I18N.catalog(), "current", lambda: "es"))
+
+    def test_language_and_reset(self):
+        r = panel.avisos_action({"action": "texts_lang", "lang": "en"})
+        self.assertEqual((r["settings"]["lang"], r["texts_lang"]), ("en", "en"))
+        cat = {t["key"]: t for t in r["texts"]}
+        self.assertEqual(cat["asb_up"]["default"], "🟢 atomic_xmr is running again")
+        self.assertEqual(cat["asb_up"]["name"], "atomic_xmr recuperado")   # la página sigue en el idioma del panel
+        self.assertEqual(panel.AT.render("asb_up"), "🟢 atomic_xmr is running again")   # otros módulos: el mismo ajuste
+        panel.avisos_action({"action": "texts_save", "changes": {"asb_up": "propio", "asb_down": "🔴 parado"}})
+        r = panel.avisos_action({"action": "texts_reset"})
+        self.assertEqual(r["removed"], 2)
+        self.assertFalse(any(t["custom"] for t in r["texts"]))
+        self.assertEqual(panel.AT.TEXTOS.overrides(), {})
+        self.assertEqual(panel.avisos_action({"action": "texts_lang", "lang": "panel"})["texts_lang"], "es")
+        with self.assertRaises(panel.EditError):
+            panel.avisos_action({"action": "texts_lang", "lang": "xx"})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,7 +2,7 @@
 
 - Las claves pasos.* en español son exactamente los textos de fábrica de los avisos (avisos.STATE_TEXTS y STATE_LABELS),
   BOB_LABELS y los resultados: no pueden separarse.
-- Con el panel en inglés, la web sale en inglés; los avisos de SimpleX (avisos.state_label / state_text) siguen en español.
+- Con el panel en inglés, la web sale en inglés; avisos.state_label / state_text siguen en español (los avisos de SimpleX los pasan luego a su propio idioma).
 """
 import json
 import re

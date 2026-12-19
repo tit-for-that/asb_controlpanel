@@ -152,7 +152,11 @@ window.addEventListener("hashchange", () => { const t = tabFrom(location.hash); 
 
 // ---- Configuración: textos de los avisos. DRAFT guarda lo escrito y aún sin guardar (sobrevive a los refrescos).
 const DRAFT = {}, TMSG = {};
-let TQ = "", TONLY = false;
+let TQ = "", TONLY = false, TLMSG = null;
+// Idioma de los avisos: «panel» (el del panel), «es» o «en». Los nombres de los idiomas, como en el selector del menú.
+const AV_LANGS = ["panel", "es", "en"];
+const langName = (c) => ((typeof I18N !== "undefined" && I18N.langs) || []).find(l => l.code === c)?.name || ({ es: "Español", en: "English" })[c] || c;
+const langLabel = (p) => p === "panel" ? T("avisos.tx.idioma_panel", { idioma: langName(I18N.lang) }) : langName(p);
 const OPEN = new Set(["Swaps"]);
 const tByKey = (k) => (D && D.texts || []).find(t => t.key === k);
 const tCur = (t) => DRAFT[t.key] ?? t.text;
@@ -188,7 +192,7 @@ function tUsed(text) { const u = new Set(); text.replace(/\{\{|\{([a-z_]+)\}/g, 
 function tRow(t) {
   const cur = tCur(t), err = tCheck(t, cur), dirty = DRAFT[t.key] !== undefined && DRAFT[t.key] !== t.text;
   const used = tUsed(cur), max = (D && D.texts_max) || 1000, m = TMSG[t.key];
-  // El ejemplo es un dato de los avisos (en español, como llegan a SimpleX): el globo no lo traduce.
+  // El ejemplo es un dato de los avisos (en el idioma de los avisos, como llegan a SimpleX): el globo no lo traduce.
   const chips = t.vars.length ? t.vars.map(v => `<button type="button" class="chip${t.required.includes(v.name) ? " req" : ""}${used.has(v.name) ? " used" : ""}"
       data-chip="${esc(v.name)}" title="${esc(T("avisos.tx.chip_title", { ayuda: v.help, ejemplo: v.example.replace(/\n/g, " ") }))}${t.required.includes(v.name) ? esc(T("avisos.tx.obligatorio")) : ""}" data-no-i18n>{${esc(v.name)}}</button>`).join("")
     : `<span class="sub">${esc(T("avisos.tx.sin_marcadores"))}</span>`;
@@ -221,13 +225,44 @@ function configPane(d) {
   const head = `<section class="card wide"><h2>${esc(T("avisos.tx.titulo"))}</h2>
     <p class="sub" style="margin-top:0">${T("avisos.tx.intro_html")}</p>
     <div class="ttools"><input class="field" id="tq" type="search" placeholder="${esc(T("avisos.tx.buscar"))}" value="${esc(TQ)}" aria-label="${esc(T("avisos.tx.buscar_aria"))}">
-      <label class="ev" style="margin:0"><input type="checkbox" id="tonly" ${TONLY ? "checked" : ""}> ${esc(T("avisos.tx.solo_cambiados", { n: own }))}</label></div></section>`;
+      <label class="ev" style="margin:0"><input type="checkbox" id="tonly" ${TONLY ? "checked" : ""}> ${esc(T("avisos.tx.solo_cambiados", { n: own }))}</label></div>
+    ${langTools(d, own)}</section>`;
   const body = groups.length ? groups.map(g => {
     const open = q || TONLY || OPEN.has(g.id), n = g.rows.filter(t => t.custom).length;
     return `<section class="card wide"><details class="tgroup" data-group="${esc(g.id)}" ${open ? "open" : ""}><summary>${esc(g.name)}
       <span class="tag">${g.rows.length}</span>${n ? `<span class="tag">${esc(T("avisos.tx.n_propios", { n }))}</span>` : ""}</summary>${g.rows.map(tRow).join("")}</details></section>`;
   }).join("") : `<section class="card wide"><div class="empty">${esc(T("avisos.tx.ninguno"))}</div></section>`;
   return head + body;
+}
+
+function langTools(d, own) {
+  const pref = (d.settings && d.settings.lang) || "panel", eff = d.texts_lang || I18N.lang;
+  const opts = AV_LANGS.map(p => `<option value="${p}"${p === pref ? " selected" : ""}>${esc(langLabel(p))}</option>`).join("");
+  return `<div class="ttools" style="margin-top:12px"><label class="ev" style="margin:0">${esc(T("avisos.tx.idioma"))}
+      <select class="field" id="tlang" aria-label="${esc(T("avisos.tx.idioma"))}">${opts}</select></label>
+    <button class="btn" id="tresetall" ${own ? "" : "disabled"} title="${esc(own ? T("avisos.tx.restaurar_todos_title", { idioma: langName(eff) }) : T("avisos.tx.sin_propios"))}">${esc(T("avisos.tx.restaurar_todos"))}</button>
+    <span id="tlmsg" class="${TLMSG ? (TLMSG.ok ? "msg-ok" : "msg-bad") : ""}" style="font-size:12px">${esc(TLMSG ? TLMSG.t : "")}</span></div>
+    <p class="sub" style="margin-bottom:0">${esc(T("avisos.tx.idioma_ayuda"))}</p>`;
+}
+function tApply(j, m) {
+  D.texts = j.texts;
+  if (j.texts_lang) D.texts_lang = j.texts_lang;
+  if (j.settings) D.settings = j.settings;
+  TLMSG = m;
+  render(D);
+}
+async function tLang(lang) {
+  const j = await post({ action: "texts_lang", lang }, (e) => { TLMSG = { t: e, ok: false }; render(D); });
+  if (j) tApply(j, { t: T("avisos.tx.idioma_guardado"), ok: true });
+}
+async function tResetAll() {
+  const own = (D.texts || []).filter(t => t.custom).length;
+  if (!own || !confirm(T("avisos.tx.confirm_restaurar_todos", { n: own, idioma: langName(D.texts_lang || I18N.lang) }))) return;
+  const j = await post({ action: "texts_reset" }, (e) => { TLMSG = { t: e, ok: false }; render(D); });
+  if (!j) return;
+  for (const k of Object.keys(DRAFT)) delete DRAFT[k];
+  for (const k of Object.keys(TMSG)) delete TMSG[k];
+  tApply(j, { t: T("avisos.tx.restaurados_todos"), ok: true });
 }
 
 function tRefreshRow(key) {
@@ -267,6 +302,8 @@ function bindConfig() {
   const app = $("#app");
   $("#tq").oninput = (e) => { TQ = e.target.value; const pos = e.target.selectionStart; render(D); const n = $("#tq"); n.focus(); n.setSelectionRange(pos, pos); };
   $("#tonly").onchange = (e) => { TONLY = e.target.checked; render(D); };
+  $("#tlang").onchange = (e) => tLang(e.target.value);
+  $("#tresetall").onclick = () => tResetAll();
   app.querySelectorAll("details.tgroup").forEach(dt => dt.addEventListener("toggle", () => { dt.open ? OPEN.add(dt.dataset.group) : OPEN.delete(dt.dataset.group); }));
   app.querySelectorAll("textarea[data-tkey]").forEach(ta => ta.addEventListener("input", () => tLive(ta.dataset.tkey, ta.value)));
 }

@@ -2272,11 +2272,11 @@
     "hist": {
       "titulo": "Latest alerts",
       "vacio": "No alerts yet.",
-      "ordenes_html": "Commands the bot understands (read-only): <code>/estado</code>, <code>/saldo</code>, <code>/swaps</code>, <code>/ayuda</code>."
+      "ordenes_html": "Commands the bot understands (read-only): <code>/status</code>, <code>/balance</code>, <code>/swaps</code>, <code>/help</code> (also in Spanish: <code>/estado</code>, <code>/saldo</code>, <code>/ayuda</code>)."
     },
     "tx": {
       "titulo": "Alert texts",
-      "intro_html": "Change what each SimpleX alert says. The <b>&#123;placeholders&#125;</b> are replaced by the real data when sending (click one to insert it; the highlighted ones are required). Plain text only, no HTML. If a custom text failed when sending, the panel sends the default one. Swap states change in the alerts and in <code>/swaps</code>, but the timeline on the Swaps page keeps the defaults. The alerts reach SimpleX exactly as written here (the defaults are in Spanish).",
+      "intro_html": "Change what each SimpleX alert says. The <b>&#123;placeholders&#125;</b> are replaced by the real data when sending (click one to insert it; the highlighted ones are required). Plain text only, no HTML. If a custom text failed when sending, the panel sends the default one. Swap states change in the alerts and in <code>/swaps</code>, but the timeline on the Swaps page keeps the defaults. Custom texts reach SimpleX exactly as written here; the defaults use the “Alert language”.",
       "buscar": "Search alert or text…",
       "buscar_aria": "Search alert",
       "solo_cambiados": "Changed only ({n})",
@@ -2299,6 +2299,18 @@
       "restaurado": "Default restored ✓",
       "prueba_enviada": "Test sent to the phone ✓",
       "confirm_restaurar": "Go back to the default text of “{nombre}”?",
+      "idioma": "Alert language",
+      "idioma_panel": "Same as the panel ({idioma})",
+      "idioma_ayuda": "The default alert texts and the bot's replies (/status, /balance, /swaps…) use this language. Your custom texts do not change: they are sent as written.",
+      "idioma_guardado": "Alert language saved ✓",
+      "restaurar_todos": "Restore default texts",
+      "restaurar_todos_title": "Deletes your custom texts: every alert goes back to the defaults in {idioma}",
+      "sin_propios": "There are no custom texts: every alert already uses the defaults.",
+      "confirm_restaurar_todos": {
+        "one": "Your custom text will be deleted and every alert will go back to the default texts in {idioma}. This cannot be undone. Continue?",
+        "other": "Your {n} custom texts will be deleted and every alert will go back to the default texts in {idioma}. This cannot be undone. Continue?"
+      },
+      "restaurados_todos": "Default texts restored ✓",
       "err": {
         "vacio": "The text cannot be empty (use “Restore” to go back to the default)",
         "largo": "Too long: {n} characters (maximum {max})",
@@ -2434,7 +2446,8 @@
       "vincula": "Link your phone first.",
       "volumen": "Invalid volume",
       "volumen_rango": "Volume goes from 0 to 100",
-      "sonido": "Unknown sound"
+      "sonido": "Unknown sound",
+      "idioma": "Invalid alert language"
     },
     "srv": {
       "interrumpida": "The installation was interrupted. Try again.",
@@ -2560,7 +2573,7 @@
       "tls": "🔐 Panel HTTPS certificate renewed for {nombres}",
       "tls_nueva_ca": "⚠️ NEW panel authority: it has to be installed again on your devices. 🔐 Panel HTTPS certificate renewed for {nombres}",
       "backup": "🗄️ A full atomic_xmr backup has been downloaded from the panel ({archivo}). It contains the wallet keys.",
-      "bot_vinculado": "Phone linked to the atomic_xmr panel. You will receive the alerts here.\nType /ayuda to see the commands.",
+      "bot_vinculado": "Phone linked to the atomic_xmr panel. You will receive the alerts here.\nType /help to see the commands.",
       "bot_desvinculado": "This phone has been unlinked from the atomic_xmr panel. You will not receive more alerts.",
       "prueba": "Test alert from the atomic_xmr panel. If you can read it, alerts work."
     },

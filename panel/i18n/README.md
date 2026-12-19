@@ -2,8 +2,8 @@
 
 El panel web está en español (idioma base) y se puede ver en otros idiomas. El idioma se elige en el
 menú superior (desplegable «Español / English») y se guarda en el servidor como preferencia del panel
-(`panel/ajustes.json` → `lang`, que va en los backups). Los avisos de SimpleX **no** cambian: tienen sus
-propios textos en Configuración → Avisos SimpleX.
+(`panel/ajustes.json` → `lang`, que va en los backups). Los avisos de SimpleX tienen su propio ajuste,
+«Idioma de los avisos» (Avisos SimpleX → Configuración; por defecto, igual que el panel): ver «Avisos» más abajo.
 
 ## Dónde está cada cosa
 
@@ -62,7 +62,8 @@ import i18n
 i18n.tr("swaps.err.rango", n=3)   # en el idioma del panel; lo que falte, en español
 ```
 
-Solo para textos que van a la web (respuestas de la API). Nunca en lo que acaba en SimpleX.
+Solo para textos que van a la web (respuestas de la API). Nunca en lo que acaba en SimpleX: eso va en el «Idioma de
+los avisos», no en el del panel (ver «Avisos»).
 
 ## Añadir un idioma
 
@@ -103,10 +104,19 @@ está en la dirección). Idioma inicial: el del navegador. Al terminar, el elegi
 (`ajustes.json` → `lang`), así que el panel y la página de entrar arrancan ya en él. Los mensajes de terminal de
 `deploy/install.sh` siguen en español. Pruebas: `tests/test_setup_i18n.py` y `tests/test_setup_page.cjs`.
 
-Avisos: lo que se envía a SimpleX (textos de fábrica o propios) no cambia de idioma. La pestaña de textos traduce la
-interfaz, los nombres, grupos y marcadores (`avisos.tx.*`), y la campana y las notificaciones del escritorio enseñan cada
-aviso con su plantilla traducida (`avisos.tpl.<clave>`, con las palabras fijas de los valores en `avisos.val.*`): el
-aviso recuerda la plantilla y los valores (`avisos_textos.Msg`). Los textos propios salen tal cual.
+Avisos: lo que se envía a SimpleX sale en el «Idioma de los avisos» (Avisos SimpleX → Configuración: Español, English o
+igual que el panel, que es el valor por defecto; se guarda en `panel/avisos.json` → `lang`, que va en los backups). Los
+textos de fábrica en español son los de `avisos_textos.TEMPLATES`; los ingleses, `avisos.tpl.<clave>` y
+`avisos.estado.<slug>` de `en.json`, con las palabras fijas que el panel mete en los valores («oculto», «completado»,
+resultados…) en `avisos.val.*` (`avisos_textos.defaults(idioma)`; deben tener los mismos marcadores que los españoles,
+lo comprueba `tests/test_avisos_i18n.py`). Los textos propios del usuario (`avisos-textos.json`) no se traducen nunca: salen
+tal cual en cualquier idioma; «Restaurar textos por defecto» los borra todos y vuelven los de fábrica del idioma elegido.
+Las respuestas del bot (`/estado`, `/saldo`, `/swaps`, `/ayuda`, y sus equivalentes `/status`, `/balance`, `/help`, que
+entiende siempre) y su menú de órdenes también van en ese idioma (`avisos.BOT`, en el propio módulo). La pestaña de textos
+traduce la interfaz, los nombres, grupos y marcadores (`avisos.tx.*`) según el idioma del panel, y enseña como «de
+fábrica» y en la vista previa los del idioma de los avisos. La campana y las notificaciones del escritorio enseñan cada
+aviso con la plantilla de fábrica del idioma del panel (aunque a SimpleX saliera en otro): el aviso recuerda la plantilla y
+los valores (`avisos_textos.Msg`). Los textos propios salen tal cual.
 
 Updates: `deploy/update.py` escribe los mensajes de `status.json` en español (y al actualizar corre el actualizador ya
 instalado, el de la versión anterior): la página los traduce por el texto exacto (`UPDATE_MSGS` en updates.html) o, si

@@ -5788,6 +5788,8 @@ import avisos_panel as APN  # noqa: E402
 
 PANEL_AVISOS = APN.PanelFeed(HERE, AV.EVENTS)
 AVISOS.channels.append(PANEL_AVISOS)
+# Idioma de los avisos (Avisos SimpleX → Configuración, avisos.json → «lang»): también para los que mandan otros módulos.
+AT.set_lang_pref(lambda: AVISOS.settings().get("lang", "panel"))
 
 
 def avisos_panel_data():
@@ -5996,7 +5998,8 @@ def avisos_data():
     st["service_active"] = SVC.is_active(AVISOS_SERVICE)
     st["host"] = socket.gethostname()
     st["simplex"] = simplex_setup()
-    st["texts"] = AT.TEXTOS.catalog()
+    st["texts_lang"] = AVISOS.lang()   # idioma efectivo de los avisos: el de los textos de fábrica del catálogo
+    st["texts"] = AT.TEXTOS.catalog(st["texts_lang"])
     st["texts_max"] = AT.MAX_LEN
     if st["pending"]:
         st["pending"]["qr"] = qr_svg(st["pending"]["link"]).decode()
@@ -6020,9 +6023,20 @@ def avisos_action(data):
             return r
         if a == "texts_save":   # Configuración → Avisos SimpleX → Configuración: {clave: texto, o null para el de fábrica}
             changes = data.get("changes") or {}
-            AT.TEXTOS.save(changes)
+            lang = AVISOS.lang()
+            AT.TEXTOS.save(changes, lang)
             _log_change({"avisos_textos": {k: ("de fábrica" if v is None else "propio") for k, v in changes.items()}})
-            return {"ok": True, "texts": AT.TEXTOS.catalog()}
+            return {"ok": True, "texts": AT.TEXTOS.catalog(lang), "texts_lang": lang}
+        if a == "texts_lang":   # Configuración: «Idioma de los avisos» (panel, es o en)
+            s = AVISOS.save_settings({"lang": data.get("lang")})
+            _log_change({"avisos_idioma": s["lang"]})
+            lang = AVISOS.lang()
+            return {"ok": True, "settings": s, "texts": AT.TEXTOS.catalog(lang), "texts_lang": lang}
+        if a == "texts_reset":   # Configuración: «Restaurar textos por defecto» (borra todos los textos propios)
+            n = AT.TEXTOS.reset()
+            _log_change({"avisos_textos": "todos de fábrica", "propios_borrados": n})
+            lang = AVISOS.lang()
+            return {"ok": True, "removed": n, "texts": AT.TEXTOS.catalog(lang), "texts_lang": lang}
         if a == "texts_test":
             text = data.get("text")
             return AVISOS.test_text(str(data.get("key") or ""), None if text is None else str(text))

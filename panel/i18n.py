@@ -6,8 +6,8 @@
   anidadas por página (nav, comun, estado, swaps, timeline, stats…) y se usan con puntos: «nav.estado».
 - Plurales: un objeto con «one»/«other» (y opcionalmente «zero»): {"one": "{n} swap", "other": "{n} swaps"}.
 - Marcadores: {n}, {nombre}… se sustituyen con los parámetros; los que no llegan se dejan como están.
-- El idioma elegido es una preferencia del panel (ajustes.json → «lang», va en los backups). Los avisos de SimpleX
-  no pasan por aquí: tienen sus propios textos (Configuración → Avisos SimpleX).
+- El idioma elegido es una preferencia del panel (ajustes.json → «lang», va en los backups). Los avisos de SimpleX van
+  en su propio idioma (avisos.json → «lang»; avisos_textos.py lee sus textos de fábrica ingleses con un idioma fijo).
 """
 import json
 import re

@@ -104,6 +104,25 @@ class Store(Base):
 
     def test_backup_includes_file(self):
         self.assertIn(AT.FILE_NAME, BK.PANEL_FILES)
+        # «Idioma de los avisos» va con los demás ajustes de avisos (avisos.json), también en los backups
+        self.assertIn("avisos.json", BK.PANEL_FILES)
+        self.assertEqual(AV.DEFAULTS["lang"], "panel")
+
+    def test_reset_removes_every_custom_text(self):
+        self.T.save({"asb_up": "arriba", "estado_btc_cobrado": "cobrado ✓"}, "es")
+        self.assertEqual(self.T.reset(), 2)
+        self.assertEqual(json.loads((self.dir / AT.FILE_NAME).read_text())["texts"], {})
+        self.assertEqual(AT.render("asb_up"), AT.TEMPLATES["asb_up"]["text"])
+        self.assertEqual(self.T.reset(), 0)
+
+    def test_english_defaults_and_custom_texts_side_by_side(self):
+        self.T.save({"asb_up": "arriba (propio)"}, "es")
+        self.assertEqual(self.T.render("asb_up", lang="en"), "arriba (propio)")   # el propio, tal cual
+        self.assertEqual(self.T.render("asb_down", {"detalle_estado": "failed/failed"}, lang="en"), "🔴 atomic_xmr is stopped (failed/failed)")
+        self.assertEqual(self.T.text("asb_down", "en"), "🔴 atomic_xmr is stopped ({detalle_estado})")
+        self.assertEqual(self.T.text("asb_down", "es"), AT.TEMPLATES["asb_down"]["text"])
+        self.assertEqual(AT.render("found", tipo="Bitcoin", motor="GPU", segundos=4, valor="bc1q…"),
+                         "⛏️ Minado encontrado (Bitcoin, GPU, 4 s): bc1q…")   # sin ajuste y panel en español: como siempre
 
 
 class Senders(Base):

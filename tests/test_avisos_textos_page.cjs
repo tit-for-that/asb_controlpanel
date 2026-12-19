@@ -20,9 +20,9 @@ const T = (over = {}) => ({
 });
 const FIXED = T({ key: "asb_up", group: "atomic_xmr", name: "atomic_xmr recuperado", default: "🟢 vuelve", text: "🟢 vuelve", event: "asb", required: [], vars: [] });
 
-function load(texts = [T(), FIXED]) {
+function load(texts = [T(), FIXED], lang = "es") {
   const ctx = vm.createContext({});
-  loadI18n(ctx, "es");
+  loadI18n(ctx, lang);
   vm.runInContext(code, ctx);
   ctx.D = { texts, texts_max: 1000, events: { swap_new: "Swap nuevo", asb: "atomic_xmr" }, settings: { events: { swap_new: true, asb: false } } };
   vm.runInContext("D = globalThis.D", ctx);
@@ -105,4 +105,40 @@ test("los textos se escapan (nada de HTML del usuario en la página)", () => {
   const row = run(ctx, "tRow(D.texts[0])");
   assert.doesNotMatch(row, /<img/);
   assert.match(row, /&lt;img src=x/);
+});
+
+test("idioma de los avisos y «Restaurar textos por defecto»", () => {
+  // Panel en español: el selector con «Igual que el panel (Español)», Español y English; sin textos propios, el botón apagado
+  let ctx = load();
+  let out = run(ctx, "configPane(D)");
+  assert.match(out, /Idioma de los avisos/);
+  assert.match(out, /<option value="panel" selected>Igual que el panel \(Español\)<\/option><option value="es">Español<\/option><option value="en">English<\/option>/);
+  assert.match(out, /id="tresetall" disabled title="No hay textos propios/);
+  assert.match(out, /Tus textos propios no cambian/);
+  // Con un texto propio y los avisos en inglés: el botón explica qué hace y la confirmación también
+  ctx = load([T(), { ...FIXED, custom: true, text: "🟢 propio" }]);
+  run(ctx, "D.settings.lang = 'en'; D.texts_lang = 'en'");
+  out = run(ctx, "configPane(D)");
+  assert.match(out, /<option value="en" selected>English/);
+  assert.match(out, /id="tresetall"  title="Borra tus textos propios: todos los avisos vuelven a los de fábrica en English">Restaurar textos por defecto/);
+  assert.equal(run(ctx, "T('avisos.tx.confirm_restaurar_todos', { n: 1, idioma: langName(D.texts_lang) })"),
+    "Se borrará tu texto propio y todos los avisos volverán a los textos de fábrica en English. No se puede deshacer. ¿Seguir?");
+  // Interfaz en inglés
+  ctx = load([T(), { ...FIXED, custom: true }, { ...FIXED, key: "asb_down", custom: true }], "en");
+  run(ctx, "D.texts_lang = 'en'");
+  out = run(ctx, "configPane(D)");
+  assert.match(out, /Alert language/);
+  assert.match(out, /<option value="panel" selected>Same as the panel \(English\)<\/option>/);
+  assert.match(out, />Restore default texts</);
+  assert.equal(run(ctx, "T('avisos.tx.confirm_restaurar_todos', { n: 2, idioma: langName(D.texts_lang) })"),
+    "Your 2 custom texts will be deleted and every alert will go back to the default texts in English. This cannot be undone. Continue?");
+  // el mensaje tras guardar el idioma
+  run(ctx, "TLMSG = { t: T('avisos.tx.idioma_guardado'), ok: true }");
+  assert.match(run(ctx, "configPane(D)"), /<span id="tlmsg" class="msg-ok"[^>]*>Alert language saved ✓/);
+});
+
+test("la página manda las acciones del idioma y de restaurar", () => {
+  assert.match(html, /action: "texts_lang", lang/);
+  assert.match(html, /action: "texts_reset"/);
+  assert.match(html, /confirm\(T\("avisos\.tx\.confirm_restaurar_todos"/);
 });

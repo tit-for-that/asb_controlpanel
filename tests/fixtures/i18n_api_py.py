@@ -63,14 +63,16 @@ def avisos_y_campana(d):
         feed.push(app.AT.render("prueba"), test=True, now=NOW - 12000)
         feed.mark_read([1])
         textos.save({"asb_up": "🟢 atomic_xmr de nuevo en marcha (texto propio)"})   # en la pestaña de textos: «propio»
-        cat = textos.catalog()
+        texts_lang = app.AT.effective_lang("panel")   # avisos «igual que el panel»: los de fábrica en el idioma de la prueba
+        cat = textos.catalog(texts_lang)
     st = {"connected": True, "bot_name": "atomic_xmr test", "error": None, "service_active": "active", "host": "test-host",
           "owner": {"name": "test-phone", "since": NOW - 30 * DAY}, "unlinked_by_phone": None, "pending": None, "queued": 2,
-          "settings": {"events": {k: v[1] for k, v in app.AV.EVENTS.items()} | {"gpu": False}, "xmr_min": 1.0, "disk_pct": 90, "detail": True},
+          "settings": {"events": {k: v[1] for k, v in app.AV.EVENTS.items()} | {"gpu": False}, "xmr_min": 1.0, "disk_pct": 90, "detail": True,
+                       "lang": "panel"},
           "events": {k: app.I18N.tr("avisos.ev." + k, default=v[0]) for k, v in app.AV.EVENTS.items()},
           "history": [{"t": NOW - 600, "text": "✅ Swap 3f9c1a2b completado: BTC cobrado"},
                       {"t": NOW - 7200, "text": "⚠️ Disco al 92% (14 GB libres)"}],
-          "simplex": {"package": True, "found": True, "auto": True, "job": {}}, "texts": cat, "texts_max": app.AT.MAX_LEN}
+          "simplex": {"package": True, "found": True, "auto": True, "job": {}}, "texts": cat, "texts_lang": texts_lang, "texts_max": app.AT.MAX_LEN}
     panel = feed.status()
     panel["shared"] = {"xmr_min": 1.0, "disk_pct": 90, "detail": True}
     return st, panel, feed.feed(full=True)

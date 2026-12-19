@@ -37,9 +37,61 @@ EVENTS = {  # clave: (texto en el panel, activo por defecto)
     "onion_selftest": ("El .onion no responde a la prueba propia (3 veces seguidas) / vuelve a responder", True),
     "peer_rotation": ("Peer ID rotado (rotación automática en Identidad)", True),
 }
-DEFAULTS = {"events": {k: v[1] for k, v in EVENTS.items()}, "xmr_min": 1.0, "disk_pct": 90, "detail": True}
+# lang: idioma de los avisos y de las respuestas del bot: «panel» (el del panel), «es» o «en» (avisos_textos.LANG_PREFS).
+DEFAULTS = {"events": {k: v[1] for k, v in EVENTS.items()}, "xmr_min": 1.0, "disk_pct": 90, "detail": True, "lang": "panel"}
 LINK_SECS = 1800
+# Menú de órdenes que el bot enseña en SimpleX, en el idioma de los avisos. El bot entiende las dos versiones siempre.
 BOT_COMMANDS = "'Estado':/estado,'Saldo':/saldo,'Swaps':/swaps,'Ayuda':/ayuda"
+BOT_COMMANDS_EN = "'Status':/status,'Balance':/balance,'Swaps':/swaps,'Help':/help"
+COMMANDS = {"/estado": "estado", "/status": "estado", "/saldo": "saldo", "/balance": "saldo", "/swaps": "swaps"}
+
+# Respuestas del bot (van a SimpleX: no pasan por i18n.tr, que es el idioma del panel). Mismas claves y marcadores.
+BOT = {
+    "es": {
+        "ayuda": ("Órdenes (solo lectura):\n/estado – atomic_xmr, nodo y minado\n/saldo – saldo de cada cartera (Wallets → Carteras)\n"
+                  "/swaps – últimos swaps\n\nEl bot no mueve fondos ni muestra claves."),
+        "error": "No se pudo obtener: {error}",
+        "asb_ok": "atomic_xmr: en marcha", "asb_parado": "atomic_xmr: PARADO ({detalle})",
+        "nodo_ok": "Nodo: OK, altura {altura}", "nodo_sync": " (sincronizando)", "nodo_mal": "Nodo: sin respuesta",
+        "precio": "Precio ofrecido: {precio}", "swaps_curso": "Swaps en curso: {n}",
+        "minando": "Minando {tipo} «{texto}» ({motor})", "disco": "Disco: {uso}% usado",
+        "importes_off": "Los importes están desactivados en el panel (Configuración → Avisos SimpleX).",
+        "no_consulta": "no se pudo consultar", "no_disponible": "no disponible",
+        "sin_confirmar": "{v} sin confirmar", "mas_sin_confirmar": " (+{v} sin confirmar)",
+        "cobro_ext": "Bitcoin, dirección de cobro {dir}: {cobro}", "btc_interna": "Bitcoin, wallet interna del atomic_xmr: {v}",
+        "reservado": "{v} reservado", "desbloqueado": "desbloqueado {v}", "entrando": "entrando {v}", "bloqueado": "bloqueado {v}",
+        "sincronizando": "sincronizando", "ultimo_dato": "último dato conocido", "tag_cobro": " · cobro",
+        "ninguna": "• Ninguna cartera {unidad} con saldo", "total": "Total {unidad}: {v}",
+        "saldos": "💰 Saldos (Wallets → Carteras)", "sin_dato": "Sin dato ahora: {lista}",
+        "no_swaps": "No hay swaps.", "ultimos": "Últimos swaps:",
+        "hoy": "hoy {hora}", "ayer": "ayer {hora}", "fecha": "{dia} {mes} {anio}, {hora}",
+        "prueba": "🧪 Prueba («{nombre}», con datos de ejemplo):\n",
+    },
+    "en": {
+        "ayuda": ("Commands (read-only):\n/status – atomic_xmr, node and mining\n/balance – balance of each wallet (Wallets → Wallets)\n"
+                  "/swaps – latest swaps\n\nThe bot does not move funds or show keys."),
+        "error": "Could not get it: {error}",
+        "asb_ok": "atomic_xmr: running", "asb_parado": "atomic_xmr: STOPPED ({detalle})",
+        "nodo_ok": "Node: OK, height {altura}", "nodo_sync": " (syncing)", "nodo_mal": "Node: not responding",
+        "precio": "Offered price: {precio}", "swaps_curso": "Swaps in progress: {n}",
+        "minando": "Mining {tipo} “{texto}” ({motor})", "disco": "Disk: {uso}% used",
+        "importes_off": "Amounts are turned off in the panel (Settings → SimpleX alerts).",
+        "no_consulta": "could not be checked", "no_disponible": "not available",
+        "sin_confirmar": "{v} unconfirmed", "mas_sin_confirmar": " (+{v} unconfirmed)",
+        "cobro_ext": "Bitcoin, payout address {dir}: {cobro}", "btc_interna": "Bitcoin, atomic_xmr internal wallet: {v}",
+        "reservado": "{v} reserved", "desbloqueado": "unlocked {v}", "entrando": "incoming {v}", "bloqueado": "locked {v}",
+        "sincronizando": "syncing", "ultimo_dato": "last known value", "tag_cobro": " · payout",
+        "ninguna": "• No {unidad} wallet with a balance", "total": "Total {unidad}: {v}",
+        "saldos": "💰 Balances (Wallets → Wallets)", "sin_dato": "No data right now: {lista}",
+        "no_swaps": "No swaps.", "ultimos": "Latest swaps:",
+        "hoy": "today {hora}", "ayer": "yesterday {hora}", "fecha": "{dia} {mes} {anio}, {hora}",
+        "prueba": "🧪 Test (“{nombre}”, with example data):\n",
+    },
+}
+
+
+def bot_text(lang, key, **values):
+    return BOT.get(lang, BOT["es"])[key].format(**values)
 
 
 def swap_cat(state):
@@ -168,18 +220,19 @@ def amounts(sw):
     return out
 
 
-def fmt(v, div, unit, dec):
+def fmt(v, div, unit, dec, lang="es"):
     if not isinstance(v, (int, float)):
-        return "no disponible"
+        return bot_text(lang, "no_disponible")
     return (f"{v / div:.{dec}f}".rstrip("0").rstrip(".") or "0") + " " + unit
 
 
 MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+MESES_EN = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
-def fecha_corta(v, now=None):
+def fecha_corta(v, now=None, lang="es"):
     """Fecha de un swap en la hora local del equipo: «hoy 05:42», «ayer 23:10» o «18 dic 2026, 05:42» (como la página
-    Swaps). Si no se entiende, el texto tal cual (recortado)."""
+    Swaps; en inglés «today 05:42», «18 Dec 2026, 05:42»). Si no se entiende, el texto tal cual (recortado)."""
     import pasos  # pasos importa este módulo
     t = pasos.epoch(v)
     if t is None:
@@ -188,10 +241,11 @@ def fecha_corta(v, now=None):
     hm = f"{d.tm_hour:02d}:{d.tm_min:02d}"
     days = (date(n.tm_year, n.tm_mon, n.tm_mday) - date(d.tm_year, d.tm_mon, d.tm_mday)).days
     if days == 0:
-        return f"hoy {hm}"
+        return bot_text(lang, "hoy", hora=hm)
     if days == 1:
-        return f"ayer {hm}"
-    return f"{d.tm_mday} {MESES[d.tm_mon - 1]} {d.tm_year}, {hm}"
+        return bot_text(lang, "ayer", hora=hm)
+    meses = MESES_EN if lang == "en" else MESES
+    return bot_text(lang, "fecha", dia=d.tm_mday, mes=meses[d.tm_mon - 1], anio=d.tm_year, hora=hm)
 
 
 def short_addr(a):
@@ -202,10 +256,12 @@ def short_addr(a):
 COINS = (("btc", "Bitcoin", 1e8, "BTC", 8), ("xmr", "Monero", 1e12, "XMR", 6))
 
 
-def saldo_text(rows):
+def saldo_text(rows, lang="es"):
     """/saldo con las filas de Wallets → Carteras: cada cartera con saldo (en uso o no), con su etiqueta, dirección
     acortada y desglose (sin confirmar, desbloqueado, bloqueado). La wallet XMR del atomic_xmr sale siempre (es la
-    que vende); la interna BTC solo si tiene algo. Las demás, solo con saldo > 0. Nunca claves ni seeds."""
+    que vende); la interna BTC solo si tiene algo. Las demás, solo con saldo > 0. Nunca claves ni seeds. lang: idioma de
+    los avisos (las etiquetas de las carteras son las del panel, tal cual)."""
+    b = lambda k, **kw: bot_text(lang, k, **kw)  # noqa: E731
     out, missing = [], []
     for kind, name, div, unit, dec in COINS:
         lines, total = [], 0
@@ -216,41 +272,41 @@ def saldo_text(rows):
             label = str(r.get("label") or key or "?")
             if not isinstance(bal, (int, float)) or isinstance(bal, bool):
                 if key == "xmr:asb":
-                    lines.append(f"• {label}: no disponible" + (f" ({str(r['error'])[:80]})" if r.get("error") else ""))
+                    lines.append(f"• {label}: {b('no_disponible')}" + (f" ({str(r['error'])[:80]})" if r.get("error") else ""))
                 elif r.get("error") or r.get("syncing"):
-                    missing.append(label + (" (sincronizando)" if r.get("syncing") else ""))
+                    missing.append(label + (f" ({b('sincronizando')})" if r.get("syncing") else ""))
                 continue
             if bal <= 0 and key != "xmr:asb":
                 continue
             total += bal
-            f = lambda v: fmt(v, div, unit, dec)  # noqa: E731
+            f = lambda v: fmt(v, div, unit, dec, lang)  # noqa: E731
             extra = []
             pend, avail, locked = r.get("pending"), r.get("available"), r.get("locked")
             num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0  # noqa: E731
             if kind == "btc":
                 if num(pend):
-                    extra.append(f"{f(pend)} sin confirmar")
+                    extra.append(b("sin_confirmar", v=f(pend)))
                 if num(locked):
-                    extra.append(f"{f(locked)} reservado")
+                    extra.append(b("reservado", v=f(locked)))
             else:
                 if isinstance(avail, (int, float)) and avail != bal:
-                    extra.append(f"desbloqueado {f(avail)}")
+                    extra.append(b("desbloqueado", v=f(avail)))
                 if num(pend):
-                    extra.append(f"entrando {f(pend)}")
+                    extra.append(b("entrando", v=f(pend)))
                 if num(locked):
-                    extra.append(f"bloqueado {f(locked)}")
+                    extra.append(b("bloqueado", v=f(locked)))
             if r.get("syncing"):
-                extra.append("sincronizando")
+                extra.append(b("sincronizando"))
             elif r.get("error"):
-                extra.append("último dato conocido")
-            tag = " · cobro" if "cobro" in (r.get("tags") or []) else ""
+                extra.append(b("ultimo_dato"))
+            tag = b("tag_cobro") if "cobro" in (r.get("tags") or []) else ""
             addr = f" {short_addr(r.get('address'))}" if r.get("address") else ""
             lines.append(f"• {label}{tag}{addr}: {f(bal)}" + (f" ({', '.join(extra)})" if extra else ""))
-        out.append(f"{name}\n" + ("\n".join(lines) if lines else f"• Ninguna cartera {unit} con saldo")
-                   + f"\nTotal {unit}: {fmt(total, div, unit, dec)}")
-    text = "💰 Saldos (Wallets → Carteras)\n\n" + "\n\n".join(out)
+        out.append(f"{name}\n" + ("\n".join(lines) if lines else b("ninguna", unidad=unit))
+                   + "\n" + b("total", unidad=unit, v=fmt(total, div, unit, dec, lang)))
+    text = b("saldos") + "\n\n" + "\n\n".join(out)
     if missing:
-        text += "\n\nSin dato ahora: " + ", ".join(missing)
+        text += "\n\n" + b("sin_dato", lista=", ".join(missing))
     return text
 
 
@@ -275,6 +331,7 @@ class Avisos:
         self.state.setdefault("flags", {})
         # Otros canales de los mismos avisos (hoy, Avisos del panel): cada uno con su «Qué avisar».
         self.channels = []
+        self.commands_lang = None   # idioma del menú de órdenes que tiene puesto simplex-chat
 
     # ------------------------------------------------------------------ persistencia
     @staticmethod
@@ -298,7 +355,16 @@ class Avisos:
         for k in ("xmr_min", "disk_pct", "detail"):
             if k in s:
                 out[k] = s[k]
+        if s.get("lang") in AT.LANG_PREFS:
+            out["lang"] = s["lang"]
         return out
+
+    def lang(self):
+        """Idioma de los avisos y de las respuestas del bot («es» o «en»)."""
+        return AT.effective_lang(self.settings().get("lang", "panel"))
+
+    def _render(self, key, **values):
+        return AT.TEXTOS.render(key, values, lang=self.lang())
 
     def save_settings(self, new):
         s = self.settings()
@@ -316,7 +382,12 @@ class Avisos:
             s["disk_pct"] = v
         if "detail" in new:
             s["detail"] = bool(new["detail"])
+        if "lang" in new:
+            if new["lang"] not in AT.LANG_PREFS:
+                raise ValueError(i18n.tr("avisos.err.idioma"))
+            s["lang"] = new["lang"]
         self._save(self.settings_file, s)
+        self.sync_commands()
         return s
 
     def _save_state(self):
@@ -341,16 +412,25 @@ class Avisos:
                         self.bot_name = ((c.cmd("/user").get("user") or {}).get("profile") or {}).get("displayName")
                     except WSError:
                         pass
-                    try:
-                        c.cmd("/set bot commands " + BOT_COMMANDS)
-                    except WSError:
-                        pass
                     with self.lock:
                         self.client, self.uid, self.last_error = c, uid, None
+                        self.commands_lang = None
+                    self.sync_commands()
                     self._flush()
                 except (OSError, WSError) as e:
                     self.last_error = str(e)[:200]
             time.sleep(5)
+
+    def sync_commands(self):
+        """Pone el menú de órdenes del bot en el idioma de los avisos (al conectar y si cambia el idioma)."""
+        lang = self.lang()
+        if lang == self.commands_lang or not self.connected():
+            return
+        try:
+            self.client.cmd("/set bot commands " + (BOT_COMMANDS_EN if lang == "en" else BOT_COMMANDS))
+            self.commands_lang = lang
+        except (OSError, WSError):
+            pass
 
     def owner(self):
         return self.state.get("owner")
@@ -427,7 +507,7 @@ class Avisos:
                     self._save_state()
                     if old and old["id"] != cid:
                         self._delete_contact(old["id"])
-                    threading.Thread(target=self.send, daemon=True, args=(AT.render("bot_vinculado"), False)).start()
+                    threading.Thread(target=self.send, daemon=True, args=(self._render("bot_vinculado"), False)).start()
                 else:
                     # Nadie más puede conectarse: el enlace es de un solo uso, pero por si acaso.
                     threading.Thread(target=self._delete_contact, args=(cid,), daemon=True).start()
@@ -476,7 +556,7 @@ class Avisos:
         self._save_state()
         if o:
             try:
-                self.client.send_text(o["id"], AT.render("bot_desvinculado"))
+                self.client.send_text(o["id"], self._render("bot_desvinculado"))
             except (OSError, WSError, AttributeError):
                 pass
             self._delete_contact(o["id"])
@@ -488,7 +568,7 @@ class Avisos:
             raise RuntimeError(i18n.tr("avisos.err.vincula"))
         if not self.connected():
             raise RuntimeError(i18n.tr("avisos.err.no_conectado"))
-        ok = self.send(text or AT.render("prueba"), record=False)
+        ok = self.send(text or self._render("prueba"), record=False)
         return {"ok": ok, "message": i18n.tr("avisos.enviado") if ok else i18n.tr("avisos.en_cola")}
 
     def test_text(self, key, text=None):
@@ -496,9 +576,17 @@ class Avisos:
         valores de ejemplo. Marcado como prueba para que no se confunda con un aviso de verdad."""
         if key not in AT.TEMPLATES:
             raise ValueError(i18n.tr("avisos.tx.err.desconocido"))
-        tpl = AT.validate(key, text) if text is not None else AT.TEXTOS.text(key)
-        body = tpl.format_map(AT.examples(key))
-        return self.test("🧪 Prueba («" + AT.TEMPLATES[key]["name"] + "», con datos de ejemplo):\n" + body)
+        lang = self.lang()
+        tpl = AT.validate(key, text) if text is not None else AT.TEXTOS.text(key, lang)
+        body = tpl.format_map(AT.examples(key, lang))
+        t = AT.TEMPLATES[key]
+        if lang == i18n.BASE:
+            name = t["name"]
+        elif t["group"] == AT.STATE_GROUP:
+            name = AT.default_text(key, lang)
+        else:
+            name = AT._tr("avisos.tx.n." + key, lang, default=t["name"])
+        return self.test(bot_text(lang, "prueba", nombre=name) + body)
 
     def status(self):
         p = self.pending_link
@@ -520,78 +608,83 @@ class Avisos:
 
     # ------------------------------------------------------------------ órdenes del móvil
     def _command(self, text):
-        cmd = text.split()[0].lower()
+        """Órdenes del móvil, en español o en inglés (/estado o /status, /saldo o /balance, /swaps, /ayuda o /help);
+        la respuesta, en el idioma de los avisos."""
+        cmd = COMMANDS.get(text.split()[0].lower())
+        lang = self.lang()
         try:
-            if cmd == "/estado":
-                reply = self._estado()
-            elif cmd == "/saldo":
-                reply = self._saldo()
-            elif cmd == "/swaps":
-                reply = self._swaps()
+            if cmd == "estado":
+                reply = self._estado(lang)
+            elif cmd == "saldo":
+                reply = self._saldo(lang)
+            elif cmd == "swaps":
+                reply = self._swaps(lang)
             else:
-                reply = ("Órdenes (solo lectura):\n/estado – atomic_xmr, nodo y minado\n/saldo – saldo de cada cartera (Wallets → Carteras)\n"
-                         "/swaps – últimos swaps\n\nEl bot no mueve fondos ni muestra claves.")
+                reply = bot_text(lang, "ayuda")
         except Exception as e:  # noqa: BLE001
-            reply = "No se pudo obtener: " + str(e)[:150]
+            reply = bot_text(lang, "error", error=str(e)[:150])
         self.send(reply, record=False)
 
-    def _estado(self):
+    def _estado(self, lang="es"):
+        b = lambda k, **kw: bot_text(lang, k, **kw)  # noqa: E731
         sv = self.src["service"]()
-        lines = ["atomic_xmr: " + ("en marcha" if sv.get("active") == "active" else f"PARADO ({sv.get('active')}/{sv.get('sub')})")]
+        lines = [b("asb_ok") if sv.get("active") == "active" else b("asb_parado", detalle=f"{sv.get('active')}/{sv.get('sub')}")]
         n = self.src["node"]()
         if n:
-            lines.append("Nodo: " + (f"OK, altura {n.get('height')}" + ("" if n.get("synced", True) else " (sincronizando)")
-                                     if n.get("ok") else "sin respuesta"))
+            lines.append(b("nodo_ok", altura=n.get("height")) + ("" if n.get("synced", True) else b("nodo_sync"))
+                         if n.get("ok") else b("nodo_mal"))
         q = self.src["quote"]()
         if q and q.get("ask_price"):
-            lines.append(f"Precio ofrecido: {q.get('ask_price')}")
+            lines.append(b("precio", precio=q.get("ask_price")))
         act = [s for s in self._swap_list() if swap_cat(self._state_of(s)) == "en curso"]
-        lines.append(f"Swaps en curso: {len(act)}")
+        lines.append(b("swaps_curso", n=len(act)))
         j = self.src["job"]()
         if j and j.get("status") == "running":
-            lines.append(f"Minando {j.get('kind')} «{j.get('text')}» ({(j.get('engine') or 'cpu').upper()})")
+            lines.append(b("minando", tipo=j.get("kind"), texto=j.get("text"), motor=(j.get("engine") or "cpu").upper()))
         du = shutil.disk_usage(self.src["disk_path"])
-        lines.append(f"Disco: {100 * du.used // du.total}% usado")
+        lines.append(b("disco", uso=100 * du.used // du.total))
         return "\n".join(lines)
 
-    def _saldo(self):
+    def _saldo(self, lang="es"):
+        b = lambda k, **kw: bot_text(lang, k, **kw)  # noqa: E731
         if not self.settings()["detail"]:
-            return "Los importes están desactivados en el panel (Configuración → Avisos SimpleX)."
+            return b("importes_off")
         if "wallets" in self.src:
-            return saldo_text(self.src["wallets"]())
-        b = self.src["balances"]()
+            return saldo_text(self.src["wallets"](), lang)
+        bal = self.src["balances"]()
         try:
             ext = self.src["btc_redeem"]() if "btc_redeem" in self.src else None
         except Exception:  # noqa: BLE001
-            ext = {"address": "", "error": "no se pudo consultar"}
+            ext = {"address": "", "error": b("no_consulta")}
         if not ext:
-            return f"Bitcoin: {fmt(b.get('btc'), 1e8, 'BTC', 8)}\nMonero: {fmt(b.get('xmr'), 1e12, 'XMR', 6)}"
+            return f"Bitcoin: {fmt(bal.get('btc'), 1e8, 'BTC', 8, lang)}\nMonero: {fmt(bal.get('xmr'), 1e12, 'XMR', 6, lang)}"
         # El BTC de los swaps va a una dirección externa: la wallet interna del ASB no lo ve.
         a = str(ext.get("address") or "")
         short = f"{a[:6]}…{a[-4:]}" if len(a) > 12 else a
         conf, unc = ext.get("confirmed"), ext.get("unconfirmed")
         if isinstance(conf, int):
-            cobro = fmt(conf, 1e8, "BTC", 8) + (f" (+{fmt(unc, 1e8, 'BTC', 8)} sin confirmar)" if isinstance(unc, int) and unc else "")
+            cobro = fmt(conf, 1e8, "BTC", 8) + (b("mas_sin_confirmar", v=fmt(unc, 1e8, "BTC", 8)) if isinstance(unc, int) and unc else "")
         else:
-            cobro = "no disponible" + (f" ({str(ext.get('error'))[:80]})" if ext.get("error") else "")
-        return (f"Bitcoin, dirección de cobro {short}: {cobro}\n"
-                f"Bitcoin, wallet interna del atomic_xmr: {fmt(b.get('btc'), 1e8, 'BTC', 8)}\n"
-                f"Monero: {fmt(b.get('xmr'), 1e12, 'XMR', 6)}")
+            cobro = b("no_disponible") + (f" ({str(ext.get('error'))[:80]})" if ext.get("error") else "")
+        return (b("cobro_ext", dir=short, cobro=cobro) + "\n"
+                + b("btc_interna", v=fmt(bal.get("btc"), 1e8, "BTC", 8, lang)) + "\n"
+                + f"Monero: {fmt(bal.get('xmr'), 1e12, 'XMR', 6, lang)}")
 
-    def _swaps(self):
+    def _swaps(self, lang="es"):
         import pasos  # pasos importa este módulo
         lst = sorted(self._swap_list(), key=lambda s: pasos.epoch(pick(s, "start_date")) or 0, reverse=True)[:5]
         if not lst:
-            return "No hay swaps."
+            return bot_text(lang, "no_swaps")
         det = self.settings()["detail"]
         out = []
         for s in lst:
             st = self._state_of(s)
-            line = f"{fecha_corta(pick(s, 'start_date'))} · {str(pick(s, 'swap_id', 'id') or '')[:8]} · {swap_cat(st)}\n  {state_text(st)}"
+            line = (f"{fecha_corta(pick(s, 'start_date'), lang=lang)} · {str(pick(s, 'swap_id', 'id') or '')[:8]} · "
+                    f"{AT.value('resultado', swap_cat(st), lang)}\n  {AT.TEXTOS.state(state_label(st), lang)}")
             if det:
-                line += f"\n  {amounts(s)}"
+                line += f"\n  {AT.value('importes', amounts(s), lang)}"
             out.append(line)
-        return "Últimos swaps:\n\n" + "\n\n".join(out)
+        return bot_text(lang, "ultimos") + "\n\n" + "\n\n".join(out)
 
     # ------------------------------------------------------------------ comprobaciones periódicas
     @staticmethod
@@ -692,7 +785,7 @@ class Avisos:
                 if notified.get(sid) == label:  # ese mismo aviso ya se dio (dos estados con el mismo texto)
                     continue
                 notified[sid] = label
-                out.append((kind, AT.render(kind, swap=sid[:8], estado=AT.TEXTOS.state(label), resultado=cat, **swap_values(sw, det))))
+                out.append((kind, self._render(kind, swap=sid[:8], estado=AT.TEXTOS.state(label), resultado=cat, **swap_values(sw, det))))
             if upgrade:
                 self.state.pop("seen_swaps", None)
             if len(seen) > 500:  # no crecer sin fin: se quedan los que siguen en la lista del ASB
@@ -709,19 +802,20 @@ class Avisos:
     def check(self):
         s = self.settings()
         det = s["detail"]
+        self.sync_commands()   # por si cambió el idioma del panel (con los avisos «igual que el panel»)
 
         # ASB
         sv = self.src["service"]()
         # Detenido a mano (held): no es un fallo
         self._flag("asb", sv.get("active") != "active" and not sv.get("held"), 2,
-                   AT.render("asb_down", detalle_estado=f"{sv.get('active')}/{sv.get('sub')}"), AT.render("asb_up"), "asb")
+                   self._render("asb_down", detalle_estado=f"{sv.get('active')}/{sv.get('sub')}"), self._render("asb_up"), "asb")
 
         # Nodo
         n = self.src["node"]()
         if n:
-            self._flag("node_down", not n.get("ok"), 3, AT.render("node_down"), AT.render("node_up"), "node")
+            self._flag("node_down", not n.get("ok"), 3, self._render("node_down"), self._render("node_up"), "node")
             self._flag("node_sync", n.get("ok") and n.get("synced") is False, 10,
-                       AT.render("node_unsync"), AT.render("node_sync"), "node")
+                       self._render("node_unsync"), self._render("node_sync"), "node")
 
         # Precio: el ASB no puede calcularlo (y los clientes no le ven). Solo si el ASB está en marcha.
         qh = self.src.get("quote_health")
@@ -729,7 +823,7 @@ class Avisos:
             q = qh()
             mins = int((time.time() - q["since"]) / 60) if q.get("since") else 15
             self._flag("no_quote", q.get("bad"), 15,
-                       AT.render("quote_bad", minutos=mins, motivo=q.get("reason")), AT.render("quote_ok"), "quote")
+                       self._render("quote_bad", minutos=mins, motivo=q.get("reason")), self._render("quote_ok"), "quote")
 
         # Saldo XMR
         xmr = self.src["balances"]().get("xmr")
@@ -737,18 +831,18 @@ class Avisos:
             low_was = self.state["flags"].get("xmr_low")
             limit = s["xmr_min"] * (1.1 if low_was else 1.0) * 1e12  # margen para no avisar en bucle
             amount = f": {fmt(xmr, 1e12, 'XMR', 4)}" if det else ""
-            self._flag("xmr_low", xmr < limit, 1, AT.render("xmr_low", minimo=s["xmr_min"], saldo=amount),
-                       AT.render("xmr_ok", saldo=amount), "xmr_low")
+            self._flag("xmr_low", xmr < limit, 1, self._render("xmr_low", minimo=s["xmr_min"], saldo=amount),
+                       self._render("xmr_ok", saldo=amount), "xmr_low")
 
         # Disco
         du = shutil.disk_usage(self.src["disk_path"])
         pct = 100 * du.used / du.total
-        self._flag("disk", pct >= s["disk_pct"], 1, AT.render("disk_full", uso=f"{pct:.0f}", libres=du.free // 2**30),
-                   AT.render("disk_ok", uso=f"{pct:.0f}"), "disk")
+        self._flag("disk", pct >= s["disk_pct"], 1, self._render("disk_full", uso=f"{pct:.0f}", libres=du.free // 2**30),
+                   self._render("disk_ok", uso=f"{pct:.0f}"), "disk")
 
         # GPU (solo si el minero GPU está compilado)
         if self.src["gpu_expected"]():
-            self._flag("gpu", not self.src["gpu_ok"](), 3, AT.render("gpu_down"), AT.render("gpu_up"), "gpu")
+            self._flag("gpu", not self.src["gpu_ok"](), 3, self._render("gpu_down"), self._render("gpu_up"), "gpu")
 
         # Swaps: nuevos, cada cambio de estado y final
         self.check_swaps()
@@ -767,7 +861,7 @@ class Avisos:
                     val = r.get("value", "")
                     shown = val if det or r.get("kind") in ("onion", "peer") else val[:12] + "…"
                     eng = (r.get("engine") or "cpu").upper()
-                    self.emit("found", AT.render("found", tipo=names.get(r.get("kind"), r.get("kind")), motor=eng,
+                    self.emit("found", self._render("found", tipo=names.get(r.get("kind"), r.get("kind")), motor=eng,
                                         segundos=r.get("seconds", 0), valor=shown))
             self.state["seen_vanity"] = ids[:200]
         self._save_state()
