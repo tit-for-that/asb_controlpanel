@@ -34,6 +34,7 @@ const PAGINAS_TRADUCIDAS = {
   "/precios": "precios.html",
   "/nodo": "node.html",
   "/identidad": "identity.html",
+  "/red": "conexiones.html",
 };
 // Páginas con poco texto (por defecto se exigen más de 20 textos para dar la página por pintada).
 const MIN_TEXTOS = { "/login": 6 };
@@ -42,7 +43,10 @@ const VISTAS = { "/swaps": ["#swap=" + SWAP_OPEN], "/config": ["", "#editar", "#
   "/panel": ["#general", "#explorador", "#web", "#https", "#backups"], "/avisos": ["#avisos", "#configuracion"],
   "/swaps/comprar": ["#swaps", "#xmr", "#btc", "#tx", "#ajustes"], "/mercado": ["#makers", "#precios"],
   "/precios": ["#precios", "#config"],
-  "/identidad": ["#generar", "#mineria", "#guardadas", "#carteras", "#rotacion", "#copias"] };
+  "/identidad": ["#generar", "#mineria", "#guardadas", "#carteras", "#rotacion", "#copias"],
+  "/red": ["", "#logs", "#onion", "#info", "#nym"] };
+// Lo que se pulsa en una vista antes de mirarla (ramas que solo salen tras un botón), por «ruta#hash».
+const PULSAR = { "/red#info": '[data-iact="ext"]', "/red#nym": '[data-nact="ip"]' };
 const SHARED = ["/style.css", "/nav.js", "/charts.js", "/timeline.js", "/favicon.svg"];
 
 const flat = (tree, prefix = "", out = {}) => {
@@ -110,6 +114,10 @@ run("páginas traducidas: en inglés no queda texto en español, en español sal
             const page = await browser.page({ width: 1360, height: 900 }, shots ? 2 : 1);
             await page.goto(base + route + hash);
             await new Promise(r => setTimeout(r, 2000));
+            if (PULSAR[route + hash]) {
+              await page.eval(`document.querySelector(${JSON.stringify(PULSAR[route + hash])}).click()`);
+              await new Promise(r => setTimeout(r, 800));
+            }
             assert.equal(await page.eval("document.documentElement.lang"), lang, `${file}: <html lang>`);
             assert.equal(await page.eval("document.documentElement.classList.contains('i18n-wait')"), false);
             const errors = page.logs.filter(l => l.level === "error" || /i18n: falta/.test(l.text || "")).map(l => l.text);

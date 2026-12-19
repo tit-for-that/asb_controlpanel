@@ -2,8 +2,8 @@
 verdad del panel (panel.swaps_data, pasos, swap_stats) sobre una base de datos temporal, en el idioma que se pida
 (así los textos que genera el servidor, como los pasos de la línea de tiempo, salen ya traducidos).
 También Avisos SimpleX (/api/avisos, con el catálogo de textos), Avisos del panel (/api/avisos/panel y la lista de la
-campana, con los avisos traducidos), Logs (las pistas de log_hint) y los swaps de compra (BTC → XMR: estados y línea de
-tiempo de pasos.bob). Lo que llega a SimpleX y las líneas del log siguen en su idioma (no se traducen).
+campana, con los avisos traducidos), Logs (las pistas de log_hint), los swaps de compra (BTC → XMR: estados y línea de
+tiempo de pasos.bob) y Red (ver red()). Lo que llega a SimpleX y las líneas del log siguen en su idioma (no se traducen).
 Uso: python3 tests/fixtures/i18n_api_py.py <es|en>  → JSON {"swaps": …, "stats": {"default": …, "7d": …}, …} por stdout."""
 import io
 import json
@@ -167,6 +167,130 @@ def identidad():
     }
 
 
+PEER_A = "12D3KooWSyntheticPeerAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+PEER_B = "12D3KooWSyntheticPeerBbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+ONION = "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx"
+
+
+def red(d):
+    """Red (/red): Conexiones, Logs de conexión y Onion website hechos con panel.conexiones_data, conn_logs_data y
+    web_visits_data de verdad (sin mirar la red de este equipo: sockets, DNS, relés y estado del atomic_xmr inventados);
+    Información y Nym con los textos que da el servidor (veredicto de DNS, mensajes del ayudante, «Nueva ruta», errores)."""
+    tin = {"has_logs": True, "since": NOW - 6 * H, "ok": [NOW - 300] * 3, "fail": [NOW - 900], "inc_fail": [NOW - 500, NOW - 400],
+           "open": {(PEER_A, f"L|/onion3/{ONION}:9939|/onion3/{ONION}:9939"): [NOW - 120],
+                    (PEER_B, "D|/dns4/rv1.example.org/tcp/443/wss"): [NOW - 3000]},
+           "events": [{"t": NOW - 3000, "ev": "abre", "peer": PEER_B, "in": False, "addr": "/dns4/rv1.example.org/tcp/443/wss"},
+                      {"t": NOW - 200, "ev": "cierra", "peer": PEER_A, "in": True, "addr": f"/onion3/{ONION}:9939",
+                       "why": "circuito de Tor cerrado"},
+                      {"t": NOW - 150, "ev": "cierra", "peer": PEER_B, "in": False, "addr": "/dns4/rv1.example.org/tcp/443/wss",
+                       "why": "el otro lado cerró"}],
+           "conn": [(NOW - 3000, "out_ok", "", "rv1.example.org"), (NOW - 2500, "in_ok", "", "aaaaaaaa"),
+                    (NOW - 2000, "in_fail", "saludo cifrado · circuito de Tor cerrado", ""),
+                    (NOW - 1800, "rend_fail", "tiempo agotado al abrir el circuito Tor", ""),
+                    (NOW - 1500, "hs_dial_fail", "no se pudo bajar la descripción (circuitos lentos)", "…abcdefgh.onion"),
+                    (NOW - 1400, "dial_fail", "el DNS no encuentra el nombre", "rv2.example.org"),
+                    (NOW - 1300, "ping_fail", "tiempo agotado", "entrante"), (NOW - 1200, "circ_slow", "circuito de Tor tardó demasiado", ""),
+                    (NOW - 1100, "hsdir_fail", "ningún directorio respondió", ""), (NOW - 1000, "self_test", "prueba propia del panel", ""),
+                    (NOW - 900, "closed", "sin actividad", "bbbbbbbb"), (NOW - 800, "onion_status", "DegradedReachable", ""),
+                    (NOW - 700, "upgrade_fail", "Select(ProtocolError)", "")],
+           "rtt": [(NOW - 600, 0.84), (NOW - 590, 2.4)], "latest": {}}
+    rpc = {"peer_id": {"result": {"peer_id": PEER_A}}, "multiaddresses": {"result": {"multiaddresses": [f"/onion3/{ONION}:9939"]}},
+           "active_connections": {"result": {"connections": 4}},
+           "registration_status": {"result": {"registrations": [
+               {"address": "/dns4/rv1.example.org/tcp/443/wss/p2p/" + PEER_B, "connection": "Connected", "registration": "Registered"},
+               {"address": "/dns4/rv2.example.org/tcp/443/wss/p2p/" + PEER_B, "connection": "Disconnected", "paused": True},
+               {"address": "/dns4/rv3.example.org/tcp/443/wss/p2p/" + PEER_B, "connection": "Disconnected", "disabled": True}]}},
+           "onion_service_status": {"result": {"state": "Running", "working": True, "incoming": {
+               "count": 3, "inc_fail": 2, "rend_fail": 1, "rtt_med": 1.84,
+               "latest": {"accepted": {"t": NOW - 240}, "failed": {"t": NOW - 500, "reason": app.reason_text("saludo cifrado · circuito de Tor cerrado")},
+                          "quote": {"t": NOW - 600}}}}}}
+    cfg = {"monero": {"daemon_url": "http://node.example.org:18089"},
+           "bitcoin": {"electrum_rpc_urls": ["ssl://electrum.example.org:50002", "tcp://192.168.1.20:50001"]},
+           "network": {"rendezvous_point": ["/dns4/rv1.example.org/tcp/443/wss/p2p/" + PEER_B, f"/onion3/{ONION}:8888/p2p/{PEER_B}"]},
+           "maker": {"price_ticker_ws_url_kraken": "wss://ws.kraken.com"}}
+    relays = {"map": {("185.220.101.1", 443): "SyntheticRelay"}, "count": 7123, "valid_after": "2026-12-19 10:00:00", "key": None}
+    socks = [("10.0.0.5", 40000, "185.220.101.1", 443), ("10.0.0.5", 40001, "203.0.113.9", 18089),
+             ("10.0.0.5", 9939, "198.51.100.7", 51000), ("10.0.0.5", 40002, "192.168.1.20", 50001), ("10.0.0.5", 40003, "198.51.100.8", 1234)]
+    dns = {"node.example.org": ["203.0.113.9"], "electrum.example.org": ["0.0.0.0"], "192.168.1.20": [], "rv1.example.org": ["198.51.100.20"],
+           "ws.kraken.com": ["104.16.1.1"]}
+    st = {"ok": False, "error": "unreachable", "reason": app.AP.reason_text("unreachable"), "detail": "SOCKS 4", "t": NOW - 900,
+          "port": 9939, "source": "auto"}
+    selftest = {"last": st, "streak": 2, "warn": True, "running": False, "every": 1800,
+                "history": [st, {"t": NOW - 2700, "ok": True, "total_s": 3.1}, {"t": NOW - 4500, "ok": None, "error": "tor_down"}]}
+    with patch.dict(app._tin, tin), patch.object(app, "_libp2p_scan", lambda: None), patch.object(app, "_tor_scan", lambda: None), \
+            patch.object(app, "status", lambda: {"rpc": {"methods": rpc}}), patch.object(app.SVC, "pid", lambda *a: 4242), \
+            patch.object(app, "effective_config", lambda: cfg), patch.object(app.CX, "resolve", lambda hosts: {h: dns.get(h, []) for h in hosts}), \
+            patch.object(app.CX, "tor_relays", lambda *_: relays), patch.object(app.CX, "sockets", lambda pid: socks), \
+            patch.object(app.CX, "listening", lambda pid: [("0.0.0.0", 9939), ("127.0.0.1", 9944)]), \
+            patch.object(app.CX, "network_info", lambda: {"hostname": "maker-test", "ips": [{"iface": "eth0", "ip": "10.0.0.5"}], "gateway": "10.0.0.1"}), \
+            patch.object(app.CX, "public_ip", lambda: {"ipv4": "203.0.113.50", "ipv6": None, "via": app.CX.OPENDNS, "t": NOW}), \
+            patch.object(app, "active_daemon_url", lambda: "http://node.example.org:18089"), \
+            patch.object(app, "node_data", lambda: {"primary": {"last": {"ok": True, "ms": 142, "height": 3_512_345, "synced": False, "t": NOW - 60}}}), \
+            patch.object(app.SELFTEST, "summary", lambda: selftest), patch.object(app, "RPC_URL", "http://127.0.0.1:9944"):
+        conexiones = app.conexiones_data(public=True)
+        logs_cx = app.conn_logs_data({"hours": ["3"]})
+    visits = app.DB.Visits(Path(d) / "web-visitas.sqlite")
+    uas = ["Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0", "", "curl/8.5.0",
+           "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "SomethingOdd/1.0"]
+    notes = [None, "web_off", "contact_sent", "captcha_bad", "not_found"]
+    for i in range(12):
+        ua = uas[i % len(uas)]
+        br, osname = app.WP.browser_info(ua)
+        visits.save({"at": NOW - i * 5000, "visitor": f"{i % 4:032x}", "new": int(i < 4), "method": "GET" if i % 5 else "POST",
+                     "path": "/" if i % 3 else "/contacto", "status": (200, 200, 303, 400, 404)[i % 5], "bytes": 4000, "ms": 12 + i,
+                     "lang": ("es", "en", "fr")[i % 3], "browser": br, "os": osname, "ua": ua, "accept_language": "es-ES,es;q=0.9",
+                     "note": notes[i % len(notes)]})
+    with patch.object(app, "VISITAS", visits), patch.object(app.WP_SETTINGS, "get", lambda: {"enabled": False}):
+        web = app.web_visits_data({"period": ["0"], "per": ["25"]})
+    visits.close()
+    ext = {"t": NOW - 30, "cached": True,
+           "ipv4": {"ip": "203.0.113.50", "isp": "Example ISP", "asn": "AS64500", "country": "Spain", "city": "Madrid", "via": "ipleak.net"},
+           "ipv6": {"ip": None, "error": app.I18N.tr("red.srv.info.sin_respuesta")},
+           "dns": {"resolvers": [{"ip": "80.58.61.250", "isp": "Telefonica", "country": "Spain", "queries": 3}],
+                   "configured": ["1.1.1.1"], "verdict": app.RI.dns_verdict(["1.1.1.1"], [{"ip": "80.58.61.250", "isp": "Telefonica"}])}}
+    info = {"t": NOW - 5, "available": True, "hostname": "maker-test", "fqdn": "maker-test.lan", "main": "eth0",
+            "interfaces": [{"name": "eth0", "state": "UP", "mac": "bc:24:11:00:00:01",
+                            "ipv4": [{"ip": "10.0.0.5", "prefix": 24, "mask": "255.255.255.0"}], "ipv6": [{"ip": "fe80::1", "prefix": 64, "scope": "link"}],
+                            "dhcp": {"dhcp": True, "source": app.I18N.tr("red.srv.info.dhcp_kernel"), "server": "10.0.0.1", "expires": NOW + 7200}},
+                           {"name": "eth1", "state": "DOWN", "mac": "bc:24:11:00:00:02", "ipv4": [{"ip": "192.168.5.2", "prefix": 24}], "ipv6": [],
+                            "dhcp": {"dhcp": False, "source": app.I18N.tr("red.srv.info.ipv4_fija")}}],
+            "gateways4": [{"gateway": "10.0.0.1", "dev": "eth0"}], "gateways6": [{"gateway": "fe80::1", "dev": "eth0"}],
+            "dns": {"stub": True, "resolv_conf": ["127.0.0.53"], "upstream": [{"servers": ["10.0.0.1"], "link": "eth0"}], "search": ["lan"]}}
+    test = {"running": False, "finished": NOW - 3600, "error": None, "result": {
+        "latency": [{"host": "1.1.1.1", "port": 443, "ip": "1.1.1.1", "min": 8.2, "avg": 9.1, "ok": 3, "tries": 3},
+                    {"host": "speed.cloudflare.com", "port": 443, "ip": "104.16.1.1", "error": "timed out", "ok": 0, "tries": 3}],
+        "download": {"mbps": 94.3, "bytes": 30_000_000, "secs": 2.5}, "upload": {"error": app.I18N.tr("red.srv.info.nada_subido")}}}
+    gw = {"entry": [{"id": "8nZ3aKk5kqbdHGWGCbmjTVrkKoDPpLz9xN4FchQFDeMh", "name": "zurich-1", "city": "Zurich", "country": "CH", "score": "High"},
+                    {"id": "MASi45ub7Qe4ZE36UT5G6cU4ud8Fhhe4deS4F3cw9KTA", "name": "vienna-1", "city": "Vienna", "country": "AT", "score": "Medium"}],
+          "exit": [{"id": "2xU4CBE6QiiYt6EyBXSALwxkNvM7gqJfjHXaMkjiFmYW", "name": "oslo-1", "city": "Oslo", "country": "NO", "score": "High"}]}
+    N = app.NYM
+    with patch.dict(N._route, {"phase": "running", "t": NOW - 7, "msg": ("ruta_fallback", {}),
+                               "to": {"entry": {"id": gw["entry"][1]["id"], "name": "vienna-1", "country": "AT"},
+                                      "exit": {"id": gw["exit"][0]["id"], "name": "oslo-1", "country": "NO"}}}, clear=True), \
+            patch.dict(N._restart, {"pending": "x", "notice": N.SWAP_NOTICE, "result": None, "last": 0.0}):
+        route, restart = N.route_public(), N.restart_public(text=True)
+    nym = {"settings": dict(N.DEFAULTS, enabled=True, entry="CH", exit="node:" + gw["exit"][0]["id"]), "helper": True, "tun": False,
+           "docker": False, "version": N.VERSION, "installed": True, "installed_version": "2026.16.0", "lockdown": True, "daemon": True,
+           "auto_setup": True, "job": {"phase": "running", "message": N.helper_text("Instalando NymVPN…"), "t": NOW},
+           "asb": {"ready": True, "want": True, "applied": True, "running": True, "direct": True, "report": {"applied": True, "table": ["x"]},
+                   "restart": restart},
+           "firewall": {"t": NOW - 10, "lockdown": True, "nym": True, "nym_lan": False, "lan_rules": 4, "lan_order": False},
+           "desired": {"lockdown": True, "lan": True}, "reverted": None, "lan_dns_suggest": "192.168.1.1", "guard_seconds": 150,
+           "route": route, "guard": {"kind": "connect", "remaining": 117, "confirmed": False},
+           "error": N.explain("Permission denied"),
+           "status": {"state": "connecting", "mode": "dvpn", "entry_id": gw["entry"][0]["id"], "entry_addr": "1.2.3.4:51820",
+                      "exit_id": gw["exit"][0]["id"], "exit_addr": "5.6.7.8:51820"},
+           "live": {"allow_lan": True, "mode": "dvpn", "entry": "CH", "exit": "", "lan_dns": "192.168.1.1"},
+           "account": {"id": "n1syntheticaccount0000000000000000000000", "state": "Active", "device": "MASi45ub7Qe4ZE36UT5G6cU4ud8Fhhe4deS4F3cw9KTA"}}
+    account = {"summary": {"active": True, "kind": "Annual", "valid_until": "2027-06-01 00:00 UTC", "devices_active": 2, "devices_max": 10,
+                           "devices_remaining": 8, "used_gb": 12, "limit_gb": 200},
+               "devices": [{"id": "MASi45ub7Qe4ZE36UT5G6cU4ud8Fhhe4deS4F3cw9KTA", "created": "2026-11-01", "updated": "2026-12-18", "status": "Active"},
+                           {"id": "b8dLcukC7edhDQ7cn5d4gEYkbUrMWeWQLGsCmrG6dLaY", "created": "2026-10-01", "updated": "2026-10-02", "status": "Active"}],
+               "this_device": "MASi45ub7Qe4ZE36UT5G6cU4ud8Fhhe4deS4F3cw9KTA"}
+    return {"conexiones": conexiones, "logs_conexiones": logs_cx, "web_visitas": web, "red_info": info, "red_externo": ext,
+            "red_test": test, "nym": nym, "nym_gateways": gw, "nym_account": account, "selftest": selftest}
+
+
 def main():
     with tempfile.TemporaryDirectory() as d:
         store = app.DB.Store(Path(d) / "datos.sqlite")
@@ -183,7 +307,7 @@ def main():
             avisos, avisos_panel, feed = avisos_y_campana(d)
             out = {"swaps": app.swaps_data(), "avisos": avisos, "avisos_panel": avisos_panel, "feed": feed,
                    "compra_swaps": compra_swaps(), "logs": logs(), "precio_fuentes": precio_fuentes(d),
-                   "identidad": identidad(),
+                   "identidad": identidad(), "red": red(d),
                    "stats": {"default": app.swaps_estadisticas({}, now=NOW),
                              "30d": app.swaps_estadisticas({"period": ["30d"]}, now=NOW),
                              "7d": app.swaps_estadisticas({"period": ["7d"]}, now=NOW)}}

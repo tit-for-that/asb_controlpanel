@@ -58,7 +58,7 @@ def job():
         if not isinstance(j, dict):
             return {}
         if j.get("phase") == "running" and time.time() - report.stat().st_mtime > 900:
-            j = dict(j, phase="error", message="La instalación se interrumpió.")
+            j = dict(j, phase="error", message=i18n.tr("red.srv.tor.interrumpida"))
         return {k: j[k] for k in ("phase", "message", "t") if k in j}
     except (OSError, ValueError):
         return {}

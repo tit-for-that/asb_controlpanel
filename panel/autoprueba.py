@@ -14,6 +14,7 @@ la tarjeta de Tor en amarillo; con tres se avisa por SimpleX (una vez por racha)
 """
 import json
 import os
+import re
 import socket
 import threading
 import time
@@ -323,10 +324,32 @@ class SelfTest:
                 last = {**last, "reason": reason_text(code)}
                 if code in SKIPS and last.get("detail") == SKIPS[code]:
                     last["detail"] = reason_text(code)
+                else:
+                    last["detail"] = detail_text(last.get("detail"))
             return {"last": last,
                     "streak": st["streak"], "warn": st["streak"] >= WARN_STREAK, "running": self.running,
                     "every": EVERY, "history": [{k: h.get(k) for k in ("t", "ok", "total_s", "error", "source")}
                                                 for h in st["history"][:10]]}
+
+
+# Detalles técnicos fijos de probe()/handshake() (se guardan en español) → red.srv.st.*; el resto (SOCKS, excepciones,
+# el problema del Tor del panel, ya traducido) sale tal cual.
+_DETAILS = [(re.compile(rx), key) for rx, key in (
+    (r"sin respuesta$", "sin_respuesta"), (r"conexión cerrada$", "cerrada"), (r"longitud no válida$", "longitud"),
+    (r"mensaje de (?P<n>\d+) bytes$", "mensaje"), (r"primer mensaje de (?P<n>\d+) bytes \(byte inicial (?P<b>\S+)\)$", "primer"),
+    (r"cabecera (?P<x>.*)$", "cabecera"), (r"contestó «na»$", "na"), (r"respuesta (?P<x>b['\"].*)$", "respuesta"),
+    (r"Tor no completó la conexión a tiempo$", "tor_tiempo"))]
+
+
+def detail_text(detail):
+    """Un detalle técnico de la prueba en el idioma del panel web (lo que no se conoce, tal cual)."""
+    if not detail or i18n.current() == "es":
+        return detail
+    for rx, key in _DETAILS:
+        m = rx.match(str(detail))
+        if m:
+            return i18n.tr("red.srv.st." + key, **m.groupdict())
+    return detail
 
 
 def reason_text(code):

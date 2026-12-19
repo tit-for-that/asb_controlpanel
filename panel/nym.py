@@ -83,6 +83,11 @@ class NymError(Exception):
     pass
 
 
+def _t(key, **params):
+    """Texto de la pestaña Red → Nym en el idioma del panel web (red.srv.nym.*)."""
+    return i18n.tr("red.srv.nym." + key, **params)
+
+
 # ------------------------------------------------------------------ ajustes ---
 def settings():
     try:
@@ -114,9 +119,9 @@ def vpnc(*args, timeout=10, secret=None):
         r = subprocess.run([NYMVPNC, "--table-style", "markdown", *args], capture_output=True, text=True,
                            timeout=timeout, env=ENV, stdin=subprocess.DEVNULL)
     except FileNotFoundError:
-        return 127, "nym-vpnc no está instalado"
+        return 127, _t("vpnc_falta")
     except subprocess.TimeoutExpired:
-        return 124, "nym-vpnd no ha contestado a tiempo"
+        return 124, _t("vpnd_tiempo")
     except OSError as exc:
         return 126, str(exc)
     return r.returncode, scrub(r.stdout + ("\n" + r.stderr if r.stderr.strip() else ""), secret).strip()
@@ -130,13 +135,13 @@ def must(*args, timeout=15, secret=None):
 
 
 def explain(out):
-    """Mensaje corto y en español para los errores habituales de nym-vpnc."""
+    """Mensaje corto, en el idioma del panel, para los errores habituales de nym-vpnc."""
     if "Failed to create RPC client" in out or "No such file or directory" in out or "Connection refused" in out:
-        return "nym-vpnd no está en marcha. Instala o actualiza el cliente desde esta página."
+        return _t("vpnd_parado")
     if "Permission denied" in out or "PermissionDenied" in out or "AuthorizationDenied" in out:
-        return "nym-vpnd no deja entrar al usuario del panel (falta en el grupo nym-vpn): vuelve a instalar el cliente."
+        return _t("vpnd_permiso")
     lines = [ln for ln in out.splitlines() if ln.strip()]
-    return (lines[0] if lines else "nym-vpnc falló")[:300]
+    return (lines[0] if lines else _t("vpnc_fallo"))[:300]
 
 
 def kv(out):
@@ -254,8 +259,52 @@ def helper_job():
     except (OSError, ValueError):
         return {}
     if job.get("phase") == "running" and time.time() - job.get("t", 0) > 960:
-        job = dict(job, phase="error", message="La operación se interrumpió.")
+        job = dict(job, phase="error", message=_t("interrumpida"))
     return job
+
+
+def job_public():
+    """El último trabajo del ayudante para la pestaña, con su mensaje en el idioma del panel web."""
+    job = helper_job()
+    return dict(job, message=helper_text(job["message"])) if isinstance(job.get("message"), str) else job
+
+
+# Mensajes del ayudante root (scripts/nym-helper.py, en español: status.json y revert.json) → red.srv.nym.helper.*.
+# Cada patrón cubre el principio del mensaje; lo que venga detrás (salida de un programa) se deja tal cual.
+_HELPER_MSGS = [(re.compile(rx), key) for rx, key in (
+    (r"Instalando NymVPN…", "instalando"), (r"Aplicando el bloqueo…", "bloqueo"), (r"Aplicando la red de Nym…", "red"),
+    (r"Acción no válida\.", "accion"), (r"NymVPN (?P<v>\S+) instalado y nym-vpnd en marcha\.", "instalado"),
+    (r"Red de Nym al día\.", "al_dia"), (r" ?Vuelta atrás automática en (?P<s>\d+) s si el navegador no confirma\.", "vuelta"),
+    (r"El navegador no confirmó el cambio a tiempo\.", "no_confirmo"),
+    (r"El usuario del panel guardado no es válido\.", "usuario"),
+    (r"El paquete de Nym descargado no coincide con su SHA-256: no se instala\.", "sha"),
+    (r"El paquete de Nym contiene entradas inesperadas\.", "entradas"),
+    (r"Al paquete de Nym le faltan nym-vpnd o nym-vpnc\.", "faltan"),
+    (r"Falta nft \(paquete nftables\), necesario para el bloqueo sin VPN\.", "nft"),
+    (r"Solo hay binarios de Nym preparados para Linux x86_64\.", "x86"),
+    (r"nym-vpnd no responde como se esperaba: ", "version"),
+    (r"No se pudo añadir la regla de rutas para (?P<net>\S+)\.", "regla"),
+    (r"No se puede abrir /dev/net/tun \((?P<error>[^)]*)\)\. ", "tun_abrir"),
+    (r"Falta el dispositivo /dev/net/tun\. .*?y reinicia el LXC\.", "tun"),
+)]
+
+
+def helper_text(msg):
+    """Un mensaje del ayudante root en el idioma del panel web; lo que no se reconoce, tal cual."""
+    if not msg or i18n.current() == "es":
+        return msg
+    out, rest = [], str(msg)
+    while rest:
+        for rx, key in _HELPER_MSGS:
+            m = rx.match(rest)
+            if m:
+                out.append((" " if rest.startswith(" ") else "") + _t("helper." + key, **m.groupdict()))
+                rest = rest[m.end():]
+                break
+        else:
+            out.append(rest)
+            break
+    return "".join(out)
 
 
 def auto_setup():
@@ -311,7 +360,7 @@ def setup_loop(waits=(20, 100, 480, 1800)):
 
 def ask_helper(action, **extra):
     if not helper_ready():
-        raise NymError("El ayudante de Nym aún no está preparado en este equipo (mira el aviso de esta página).")
+        raise NymError(_t("ayudante_no_listo"))
     req_id = secrets.token_hex(8)
     (STATE / "request").write_text(json.dumps({"action": action, "id": req_id, **extra}) + "\n")
     return req_id
@@ -359,8 +408,7 @@ def sync(guard_kind=None, wait=0, sleep=None):
     pending = guard()
     token = secrets.token_hex(8) if guard_kind else pending.get("token", "")
     if guard_kind and not os.access(STATE / "confirm", os.W_OK):
-        raise NymError("Falta preparar el ayudante de Nym de esta versión (se hace solo al actualizar el panel): "
-                       "sin él no hay vuelta atrás automática y no se conecta.")
+        raise NymError(_t("ayudante_version"))
     req_id = ask_helper("sync", lockdown=want["lockdown"], lan=want["lan"], guard=token,
                         guard_seconds=GUARD_SECONDS, guard_kind=guard_kind or pending.get("kind", "config"))
     _sync["t"] = time.time()
@@ -370,10 +418,10 @@ def sync(guard_kind=None, wait=0, sleep=None):
         if job.get("id") == req_id and job.get("phase") == "done":
             return req_id
         if job.get("id") == req_id and job.get("phase") == "error":
-            raise NymError("El ayudante de Nym no pudo aplicar la red: " + str(job.get("message", ""))[:300])
+            raise NymError(_t("ayudante_error", error=helper_text(str(job.get("message", ""))[:300])))
         sleep(0.25)
     if wait:
-        raise NymError("El ayudante de Nym no ha contestado: no se conecta sin las reglas de la red local.")
+        raise NymError(_t("ayudante_sin_respuesta"))
     return req_id
 
 
@@ -415,7 +463,7 @@ def reverted():
     s = settings()
     if t > s["reverted_seen"]:
         save_settings(dict(s, enabled=False, reverted_seen=t))
-    return {"t": t, "reason": str(r.get("reason", ""))[:200]}
+    return {"t": t, "reason": helper_text(str(r.get("reason", ""))[:200])}
 
 
 def lan_dns_suggest():
@@ -440,14 +488,14 @@ def lan_dns_suggest():
 def check_lan_dns(value):
     ips = str(value or "").replace(",", " ").split()
     if len(ips) > 3:
-        raise NymError("Como mucho 3 servidores DNS de la red local.")
+        raise NymError(_t("dns_max"))
     for v in ips:
         try:
             ip = ipaddress.ip_address(v)
         except ValueError:
-            raise NymError(f"«{v[:40]}» no es una dirección IP.") from None
+            raise NymError(_t("dns_no_ip", valor=v[:40])) from None
         if not ip.is_private or ip.is_loopback:
-            raise NymError(f"{v} no es de la red local: el DNS de la red local tiene que ser una IP privada.")
+            raise NymError(_t("dns_no_lan", valor=v))
     return " ".join(ips)
 
 
@@ -642,7 +690,7 @@ def asb_state(s):
     procs = asb_procs()
     return {"ready": asb_ready(), "want": asb_want(s), "applied": asb_applied(), "report": rep,
             "running": bool(procs), "direct": bool(procs) and all(d for _, d in procs),
-            "restart": restart_public()}
+            "restart": restart_public(text=True)}
 
 
 def tor_route(s=None, rep=None, procs=None):
@@ -708,10 +756,12 @@ def want_restart(reason, auto=False, now=None):
     _restart["since"] = now  # se espera a que se asiente el último cambio
 
 
-def restart_public():
+def restart_public(text=False):
+    """Reinicio pendiente o el último. text: el aviso en el idioma del panel web (se guarda en español)."""
     if _restart["pending"] is None and not _restart["result"]:
         return None
-    out = {"pending": _restart["pending"], "notice": _restart["notice"], "last": _restart["last"] or None}
+    notice = notice_text(_restart["notice"]) if text and _restart["notice"] else _restart["notice"]
+    out = {"pending": _restart["pending"], "notice": notice, "last": _restart["last"] or None}
     if _restart["result"]:
         out["result"] = _restart["result"]
     return out
@@ -825,7 +875,7 @@ def restart_loop_tick(now=None):
 def state():
     rev = reverted()
     s = settings()
-    d = {"settings": s, "defaults": DEFAULTS, "helper": helper_ready(), "job": helper_job(),
+    d = {"settings": s, "defaults": DEFAULTS, "helper": helper_ready(), "job": job_public(),
          "tun": tun_ok(), "docker": Path("/.dockerenv").exists(), "version": VERSION,
          "installed": os.path.exists(NYMVPNC), "installed_version": installed_version(),
          "lockdown": lockdown_applied(), "daemon": False, "auto_setup": auto_setup(), "asb": asb_state(s),
@@ -846,7 +896,7 @@ def state():
         report = setup_report()
         d["preparing"] = bool(_setup["t"]) and time.time() - _setup["t"] < 120 and report.get("t", 0) < _setup["t"]
         if report.get("ok") is False and not d["preparing"]:
-            d["setup_error"] = str(report.get("message") or "error desconocido")[:300]
+            d["setup_error"] = str(report.get("message") or _t("error_desconocido"))[:300]
     if not d["installed"]:
         return d
     code, out = vpnc("status", timeout=6)
@@ -906,7 +956,7 @@ def account_info():
 def check_point(value, label):
     value = str(value or "").strip()
     if value and not CC.fullmatch(value) and not (value.startswith("node:") and NODE.fullmatch(value[5:])):
-        raise NymError(f"{label} no válida")
+        raise NymError(_t("punto_no_valido", punto=label))
     return value
 
 
@@ -940,8 +990,7 @@ def verify_lan(s):
         return
     code, out = vpnc("lan", "get", timeout=6)
     if code or kv(out).get("local network policy") != "allow":
-        raise NymError("No se pudo comprobar que nym-vpnd permite la red local («nym-vpnc lan get»): no se conecta, "
-                       "para no dejarte sin acceso al panel.")
+        raise NymError(_t("lan_sin_comprobar"))
 
 
 BLOCKING = ("connecting", "error", "offline", "disconnecting")
@@ -951,9 +1000,9 @@ def config(data):
     s = settings()
     mode = data.get("mode", s["mode"])
     if mode not in ("dvpn", "mixnet"):
-        raise NymError("Modo no válido")
-    new = dict(s, mode=mode, entry=check_point(data.get("entry", s["entry"]), "Entrada"),
-               exit=check_point(data.get("exit", s["exit"]), "Salida"),
+        raise NymError(_t("modo_no_valido"))
+    new = dict(s, mode=mode, entry=check_point(data.get("entry", s["entry"]), _t("entrada")),
+               exit=check_point(data.get("exit", s["exit"]), _t("salida")),
                allow_lan=bool(data.get("allow_lan", s["allow_lan"])),
                killswitch=bool(data.get("killswitch", s["killswitch"])),
                asb_direct=bool(data.get("asb_direct", s["asb_direct"])),
@@ -972,9 +1021,9 @@ def config(data):
         st = parse_status(must("status"))
         if st["state"] in ("connected", "connecting") and (new["mode"], new["entry"], new["exit"]) != (s["mode"], s["entry"], s["exit"]):
             must("reconnect")
-            msgs.append("Reconectando con los nodos nuevos.")
+            msgs.append(_t("reconectando"))
     else:
-        msgs.append("Se aplicará al conectar.")
+        msgs.append(_t("al_conectar"))
     save_settings(new)
     if helper_ready() and not (daemon and kind):
         sync()  # el bloqueo y las reglas, siempre según los ajustes (también con Nym desactivado: quita lo que sobre)
@@ -984,22 +1033,20 @@ def config(data):
             kind or new["asb_direct"] != s["asb_direct"]):
         want_restart("Configuración de Nym")
     if kind and daemon:
-        msgs.append(f"Si este navegador deja de llegar al panel, el cambio se deshace solo en {GUARD_SECONDS} s.")
+        msgs.append(_t("guard_config", s=GUARD_SECONDS))
     if not new["killswitch"] and st["state"] in BLOCKING:
-        msgs.append("Ojo: mientras Nym conecta o está en error, nym-vpnd bloquea internet por su cuenta (también "
-                    "a root): eso no es el kill switch. Para quitarlo, desconecta.")
-    return {"ok": True, "message": " ".join(["Configuración guardada."] + msgs)}
+        msgs.append(_t("ojo_bloqueo"))
+    return {"ok": True, "message": " ".join([_t("guardada")] + msgs)}
 
 
 def connect():
     s = settings()
     if not os.path.exists(NYMVPNC):
-        raise NymError("Primero instala el cliente de Nym.")
+        raise NymError(_t("instala_primero"))
     if not tun_ok():
-        raise NymError("Falta /dev/net/tun: sin él Nym no puede crear el túnel (mira la nota de esta página).")
+        raise NymError(_t("sin_tun"))
     if not helper_ready():
-        raise NymError("El ayudante de Nym aún no está preparado en este equipo: sin él no se conecta (no habría "
-                       "reglas de la red local ni vuelta atrás automática).")
+        raise NymError(_t("ayudante_conectar"))
     _route.clear()
     apply_config(s)
     verify_lan(s)
@@ -1019,8 +1066,7 @@ def connect():
         raise
     ask_asb(asb_want(s))
     want_restart("Conectar Nym")
-    return {"ok": True, "message": f"Conectando a Nym… Si este navegador deja de llegar al panel, se desconecta solo en "
-                                   f"{GUARD_SECONDS} s."}
+    return {"ok": True, "message": _t("conectando", s=GUARD_SECONDS)}
 
 
 # ------------------------------------------------------------- nueva ruta ---
@@ -1032,7 +1078,11 @@ def connect():
 # de reconectar (si el navegador deja de llegar al panel, se desconecta solo). Al quedar conectado, el ayudante vuelve
 # a poner nuestras reglas de rutas por delante de las que nym-vpnd añade al reconectar.
 def route_public():
-    r = {k: v for k, v in _route.items() if k in ("phase", "t", "from", "to", "message")}
+    """La «Nueva ruta» en curso o la última, con su mensaje en el idioma del panel web."""
+    r = {k: v for k, v in _route.items() if k in ("phase", "t", "from", "to")}
+    if _route.get("msg"):
+        key, params = _route["msg"]
+        r["message"] = _t(key, **params)
     if r.get("phase") == "running":
         r["elapsed"] = int(time.time() - r.get("t", 0))
     return r or None
@@ -1058,17 +1108,16 @@ def pick_route(s, current, gws, rng):
         if CC.fullmatch(s[side]):
             nodes = [g for g in nodes if g.get("country") == s[side]]
             if not nodes:
-                raise NymError(f"No hay otro nodo de {label} en {s[side]} (el país de los ajustes) distinto de los de la "
-                               "ruta actual.")
+                raise NymError(_t("sin_nodo_pais_" + side, pais=s[side]))
         good = [g for g in nodes if g.get("score") in ("High", "Medium")]
         return good or nodes
-    entries, exits = pool("entry", "entrada"), pool("exit", "salida")
+    entries, exits = pool("entry", "entry"), pool("exit", "exit")
     rng.shuffle(entries)
     for entry in entries:
         others = [g for g in exits if g["id"] != entry["id"]]
         if others:
             return entry, rng.choice(others)
-    raise NymError("No hay nodos libres para otra ruta: ninguna entrada y salida distintas de las de ahora.")
+    raise NymError(_t("sin_nodos_ruta"))
 
 
 def node_info(g):
@@ -1078,18 +1127,17 @@ def node_info(g):
 def new_route(rng=None, watch=True):
     s = settings()
     if not os.path.exists(NYMVPNC):
-        raise NymError("Primero instala el cliente de Nym.")
+        raise NymError(_t("instala_primero"))
     if not helper_ready():
-        raise NymError("El ayudante de Nym aún no está preparado en este equipo: sin él no se cambia de ruta (no habría "
-                       "vuelta atrás automática).")
+        raise NymError(_t("ayudante_ruta"))
     if _route.get("phase") == "running" and time.time() - _route.get("t", 0) < ROUTE_GIVEUP:
-        raise NymError("Ya se está cambiando de ruta: espera a que termine.")
+        raise NymError(_t("ruta_en_curso"))
     st = parse_status(must("status"))
     if st["state"] not in ("connected", "connecting"):
-        raise NymError("Nym no está conectado: «Nueva ruta» solo sirve con Nym conectado.")
+        raise NymError(_t("ruta_sin_conexion"))
     gws = gateways(s["mode"])
     if gws.get("error"):
-        raise NymError("No se pudo leer la lista de nodos de Nym: " + gws["error"])
+        raise NymError(_t("nodos_error", error=gws["error"]))
     entry, exit_ = pick_route(s, st, gws, rng or random.SystemRandom())
     save_settings(dict(s, enabled=True))
     sync(guard_kind="connect", wait=8)  # bloqueo, reglas de la red local y vuelta atrás, antes de tocar nada
@@ -1100,11 +1148,10 @@ def new_route(rng=None, watch=True):
     before = {k: st.get(k) for k in ("entry_id", "exit_id", "entry_addr", "exit_addr")}
     _route.clear()
     _route.update(phase="running", t=time.time(), **{"from": before},
-                  to={"entry": node_info(entry), "exit": node_info(exit_)}, message="Cambiando de ruta…")
+                  to={"entry": node_info(entry), "exit": node_info(exit_)}, msg=("cambiando", {}))
     if watch:
         threading.Thread(target=route_watch, args=(_route["t"],), daemon=True).start()
-    return {"ok": True, "message": f"Cambiando de ruta… Si este navegador deja de llegar al panel, Nym se desconecta "
-                                   f"solo en {GUARD_SECONDS} s.", "route": route_public()}
+    return {"ok": True, "message": _t("ruta_guard", s=GUARD_SECONDS), "route": route_public()}
 
 
 def route_watch(started, status_fn=None, sleep=time.sleep, clock=time.time, every=3):
@@ -1132,11 +1179,10 @@ def route_watch(started, status_fn=None, sleep=time.sleep, clock=time.time, ever
                     apply_config(settings())
                     must("reconnect", timeout=20)
                     want_restart("Nueva ruta de Nym (vuelta a la de los ajustes)")
-                _route["message"] = "La ruta elegida no conecta: probando con la entrada y la salida de los ajustes…"
+                _route["msg"] = ("ruta_fallback", {})
             except NymError as exc:
-                _route["message"] = "La ruta elegida no conecta y no se pudo volver a los ajustes: " + str(exc)
-    _route.update(phase="error", message="Nym no ha conectado con la ruta nueva. Si sigue sin conectar, la vuelta atrás "
-                                         f"automática lo desconecta a los {GUARD_SECONDS} s del cambio.")
+                _route["msg"] = ("ruta_fallback_error", {"error": str(exc)})
+    _route.update(phase="error", msg=("ruta_no_conecto", {"s": GUARD_SECONDS}))
     log_change({"nym": "nueva ruta", "resultado": "no conectó",
                 "antes": f"{old[0]} → {old[1]}"})
 
@@ -1146,9 +1192,8 @@ def route_done(st, fell_back):
           "exit_addr": st.get("exit_addr")}
     old = _route.get("from") or {}
     _route.update(phase="done", to=dict(_route.get("to") or {}, live=to),
-                  message=("Nueva ruta (con la entrada y la salida de los ajustes: la elegida no conectó): "
-                           if fell_back else "Nueva ruta: ") + f"{to['entry_addr'] or to['entry_id']} → "
-                                                              f"{to['exit_addr'] or to['exit_id']}")
+                  msg=("ruta_hecha_ajustes" if fell_back else "ruta_hecha",
+                       {"ruta": f"{to['entry_addr'] or to['entry_id']} → {to['exit_addr'] or to['exit_id']}"}))
     log_change({"nym": "nueva ruta", "antes": f"{old.get('entry_id')} → {old.get('exit_id')}",
                 "ahora": f"{to['entry_id']} → {to['exit_id']}", **({"nota": "ruta de los ajustes"} if fell_back else {})})
     try:
@@ -1183,14 +1228,14 @@ def disconnect():
     if asb_applied() != asb_want():
         ask_asb(asb_want())
     if problems:
-        raise NymError("Bloqueo y reglas quitados, pero nym-vpnd no se ha desconectado: " + problems[0])
-    return {"ok": True, "message": "Nym desconectado: el servidor vuelve a salir directamente a internet."}
+        raise NymError(_t("desconectar_error", error=problems[0]))
+    return {"ok": True, "message": _t("desconectado")}
 
 
 def mnemonic(value):
     words = unicodedata.normalize("NFKD", str(value or "")).lower().split()
     if len(words) not in WORDS or not all(re.fullmatch(r"[a-z]{3,8}", w) for w in words):
-        raise NymError("La frase de recuperación debe tener 12 o 24 palabras en inglés, separadas por espacios.")
+        raise NymError(_t("frase_formato"))
     return " ".join(words)
 
 
@@ -1198,18 +1243,18 @@ def login(data):
     phrase = mnemonic(data.get("mnemonic"))
     code, out = vpnc("account", "set", phrase, timeout=45, secret=phrase)
     if code or "Account set successfully" not in out:
-        raise NymError("Nym no aceptó la frase: " + explain(out))
-    return {"ok": True, "message": "Sesión iniciada en Nym. Este servidor cuenta como un dispositivo de la cuenta."}
+        raise NymError(_t("frase_rechazada", error=explain(out)))
+    return {"ok": True, "message": _t("login_ok")}
 
 
 def logout():
     st = parse_status(must("status"))
     if st["state"] not in ("disconnected", "offline", "error"):
-        raise NymError("Desconecta Nym antes de cerrar la sesión.")
+        raise NymError(_t("logout_conectado"))
     out = must("account", "forget", timeout=40)
     if "forgotten successfully" not in out:
         raise NymError(explain(out))
-    return {"ok": True, "message": "Sesión cerrada y este dispositivo dado de baja de la cuenta."}
+    return {"ok": True, "message": _t("logout_ok")}
 
 
 # --------------------------------------- borrar un dispositivo de la cuenta ---
@@ -1307,25 +1352,25 @@ def _patch(url, jwt):
 def delete_device(data, patch=_patch, clock=time.time):
     did = str(data.get("id") or "")
     if not NODE.fullmatch(did):
-        raise NymError("Identificador de dispositivo no válido")
+        raise NymError(_t("dispositivo_no_valido"))
     phrase = mnemonic(data.get("mnemonic"))
     code, out = vpnc("device", "get", timeout=6)
     if not code and kv(out).get("device identity") == did:
-        raise NymError("Ese es este servidor: usa «Cerrar sesión» para darlo de baja.")
+        raise NymError(_t("dispositivo_este"))
     code, out = vpnc("account", "get", timeout=6)
     current = kv(out).get("account identity") if not code else None
     k = account_key(phrase)
     address = account_address(k) or current
     if not address:
-        raise NymError("No se pudo calcular la cuenta de esa frase.")
+        raise NymError(_t("frase_cuenta"))
     if current and current != "unset" and current != address:
-        raise NymError("Esa frase es de otra cuenta, no de la que tiene este servidor.")
+        raise NymError(_t("frase_otra_cuenta"))
     url = f"{API}/account/{address}/device/{did}"
     now = clock()
     for attempt in (1, 2):
         try:
             patch(url, account_jwt(k, address, now))
-            return {"ok": True, "message": "Dispositivo eliminado de la cuenta de Nym."}
+            return {"ok": True, "message": _t("dispositivo_eliminado")}
         except urllib.error.HTTPError as exc:
             server = exc.headers.get("Date") if exc.headers else None
             if attempt == 1 and exc.code in (400, 401, 403) and server:
@@ -1335,10 +1380,10 @@ def delete_device(data, patch=_patch, clock=time.time):
                     continue
                 except (TypeError, ValueError):
                     pass
-            raise NymError(f"La API de Nym rechazó el borrado (HTTP {exc.code}).") from None
+            raise NymError(_t("api_rechazo_http", code=exc.code)) from None
         except (OSError, ValueError) as exc:
-            raise NymError(f"No se pudo contactar con la API de Nym: {exc}") from None
-    raise NymError("La API de Nym rechazó el borrado.")
+            raise NymError(_t("api_contacto", error=exc)) from None
+    raise NymError(_t("api_rechazo"))
 
 
 def act(data):
@@ -1347,8 +1392,8 @@ def act(data):
     with _lock:
         if a == "install":
             if Path("/.dockerenv").exists():
-                raise NymError("En Docker no se puede instalar Nym desde el panel.")
-            return {"ok": True, "id": ask_helper("install"), "message": "Instalación solicitada…"}
+                raise NymError(_t("docker"))
+            return {"ok": True, "id": ask_helper("install"), "message": _t("instalacion_pedida")}
         if a == "connect":
             return connect()
         if a == "disconnect":
@@ -1363,4 +1408,4 @@ def act(data):
             return logout()
         if a == "delete_device":
             return delete_device(data)
-    raise NymError("Acción no válida")
+    raise NymError(_t("accion_no_valida"))

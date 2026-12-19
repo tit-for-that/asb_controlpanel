@@ -314,8 +314,10 @@ function setPython(lang, data) { PY[lang] = data; }
 
 function api(pathname, qs, method, lang) {
   if (pathname === "/api/config/raw") return configRaw();
-  if (method && method !== "GET") return { ok: true };
   const py = PY[lang] || {};
+  const red = py.red || {};
+  if (pathname === "/api/red/externo") return red.red_externo;   // Red → Información / Nym: «Comprobar IP» (POST)
+  if (method && method !== "GET") return { ok: true };
   switch (pathname) {
     case "/api/status": return status();
     case "/api/prices": return prices(qs.get("range") || "24h");
@@ -340,6 +342,15 @@ function api(pathname, qs, method, lang) {
     case "/api/compra": return compra(py);
     case "/api/swaps": return py.swaps;
     case "/api/swaps/estadisticas": return py.stats && (py.stats[qs.get("p")] || py.stats.default);
+    // Red (/red): todo hecho por el panel (Python) en el idioma de la prueba; ver red() en i18n_api_py.py.
+    case "/api/conexiones": return red.conexiones;
+    case "/api/logs/conexiones": return red.logs_conexiones;
+    case "/api/web-visitas": return red.web_visitas;
+    case "/api/red/info": return red.red_info;
+    case "/api/red/test": return red.red_test;
+    case "/api/red/nym": return red.nym;
+    case "/api/red/nym/gateways": return red.nym_gateways;
+    case "/api/red/nym/account": return red.nym_account;
     default: return undefined;
   }
 }

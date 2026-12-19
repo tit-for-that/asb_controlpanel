@@ -21,6 +21,8 @@ import urllib.request
 from glob import glob
 from pathlib import Path
 
+import i18n
+
 _ENV = {"LC_ALL": "C", "LANG": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
 UA = "panel-asb"
 TIMEOUT = 10
@@ -224,11 +226,11 @@ def _dhcp(ifaces, routes):
         if info:
             info["dhcp"] = True
         elif dyn4 or by_proto.get(name) == "dhcp":
-            info = {"dhcp": True, "source": "dirección dinámica del kernel", "router": None, "server": None, "dns": []}
+            info = {"dhcp": True, "source": i18n.tr("red.srv.info.dhcp_kernel"), "router": None, "server": None, "dns": []}
             if dyn4 and dyn4[0].get("valid_secs") is not None:
                 info["expires"] = now + dyn4[0]["valid_secs"]
         elif it["ipv4"]:
-            info = {"dhcp": False, "source": "dirección IPv4 fija (no dinámica)"}
+            info = {"dhcp": False, "source": i18n.tr("red.srv.info.ipv4_fija")}
         else:
             info = {"dhcp": None}
         if info.get("dhcp") and not info.get("expires") and dyn4 and dyn4[0].get("valid_secs") is not None:
@@ -363,23 +365,23 @@ def dns_leak(rounds=3):
         g["queries"] = seen[ip]
         out.append(g)
     return {"resolvers": out, "rounds": rounds, "errors": errors,
-            "error": None if out else (errors[0] if errors else "ipleak.net no vio ninguna consulta")}
+            "error": None if out else (errors[0] if errors else i18n.tr("red.srv.info.sin_consultas"))}
 
 
 def dns_verdict(configured, resolvers):
     """Compara los DNS configurados con los que se ven desde fuera -> {level, text}."""
     seen = [r["ip"] for r in resolvers if r.get("ip")]
     if not seen:
-        return {"level": "warn", "text": "No se pudo ver qué resolvedores usa el equipo."}
+        return {"level": "warn", "text": i18n.tr("red.srv.info.dns_sin_ver")}
     pub_conf = [c for c in configured if not is_private(c)]
     if pub_conf and all(ip in pub_conf for ip in seen):
-        return {"level": "ok", "text": "Las consultas salen por los servidores DNS configurados."}
+        return {"level": "ok", "text": i18n.tr("red.srv.info.dns_ok")}
     if configured and not pub_conf:
-        return {"level": "info", "text": "El DNS configurado es de tu red local (router o servidor DNS propio): "
-                "reenvía las consultas, y estos son los resolvedores que llegan a internet."}
+        return {"level": "info", "text": i18n.tr("red.srv.info.dns_local")}
     isps = sorted({r.get("isp") for r in resolvers if r.get("isp")})
-    return {"level": "warn", "text": "Los resolvedores vistos desde fuera no son los DNS configurados"
-            + (f" (los ve como {', '.join(isps)})" if isps else "") + ": algo en medio (router, proveedor, VPN) los redirige."}
+    if isps:
+        return {"level": "warn", "text": i18n.tr("red.srv.info.dns_otros_isp", isps=", ".join(isps))}
+    return {"level": "warn", "text": i18n.tr("red.srv.info.dns_otros")}
 
 
 _ext = {"t": 0, "v": None}
@@ -390,7 +392,9 @@ def external(force=False):
     """IP pública + fuga de DNS, con caché de 5 min. Una sola comprobación a la vez."""
     with _ext_lock:
         if not force and _ext["v"] and time.time() - _ext["t"] < EXT_TTL:
-            return dict(_ext["v"], cached=True)
+            v = _ext["v"]   # el veredicto, en el idioma de ahora (se guardó en el de entonces)
+            dns = dict(v["dns"], verdict=dns_verdict(v["dns"].get("configured") or [], v["dns"].get("resolvers") or []))
+            return dict(v, dns=dns, cached=True)
         pub = {}
         th = threading.Thread(target=lambda: pub.update(public_ip()), daemon=True)
         th.start()
@@ -399,8 +403,8 @@ def external(force=False):
         configured = dns_config()["servers"]
         dns["configured"] = configured
         dns["verdict"] = dns_verdict(configured, dns["resolvers"])
-        v = {"t": int(time.time()), "ipv4": pub.get("ipv4") or {"ip": None, "error": "sin respuesta"},
-             "ipv6": pub.get("ipv6") or {"ip": None, "error": "sin respuesta"}, "dns": dns,
+        v = {"t": int(time.time()), "ipv4": pub.get("ipv4") or {"ip": None, "error": i18n.tr("red.srv.info.sin_respuesta")},
+             "ipv6": pub.get("ipv6") or {"ip": None, "error": i18n.tr("red.srv.info.sin_respuesta")}, "dns": dns,
              "services": ["ipleak.net", "1.1.1.1 (solo si ipleak.net no responde)"]}
         _ext.update(t=time.time(), v=v)
         return dict(v, cached=False)
@@ -457,7 +461,7 @@ def download(limit_s=10, sizes=(5 * MB, 25 * MB, 25 * MB)):
                     break
             secs += time.perf_counter() - t0
     if not total or secs <= 0:
-        raise RuntimeError("no se descargó nada")
+        raise RuntimeError(i18n.tr("red.srv.info.nada_bajado"))
     return {"mbps": round(total * 8 / secs / MB, 2), "bytes": total, "secs": round(secs, 2)}
 
 
@@ -477,7 +481,7 @@ def upload(limit_s=10, first=1 * MB, max_each=10 * MB, max_total=15 * MB):
             break
         n = int(min(max_each, max_total - total, n / max(dt, 1e-3) * left * 0.7))
     if not total or secs <= 0:
-        raise RuntimeError("no se subió nada")
+        raise RuntimeError(i18n.tr("red.srv.info.nada_subido"))
     return {"mbps": round(total * 8 / secs / MB, 2), "bytes": total, "secs": round(secs, 2)}
 
 
@@ -507,7 +511,7 @@ class SpeedTest:
     def start(self):
         with self._lock:
             if self._st["running"]:
-                return {"ok": False, "running": True, "message": "Ya hay un test en curso"}
+                return {"ok": False, "running": True, "message": i18n.tr("red.srv.info.test_en_curso")}
             self._st.update(running=True, phase="start", started=int(time.time()), error=None)
         threading.Thread(target=self._work, daemon=True, name="red-speedtest").start()
         return {"ok": True, "running": True}

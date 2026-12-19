@@ -896,7 +896,9 @@ class AsbPanelTests(Base):
         html = (ROOT / "panel" / "conexiones.html").read_text()
         self.assertIn('id="nym-asb"', html)
         self.assertIn("asb_direct: f.asb_direct", html)
-        self.assertIn("atomic_xmr fuera de Nym (Tor directo)", html)
+        self.assertIn('R("nym.cfg.asb")', html)   # el texto, en panel/i18n/*.json
+        es = json.loads((ROOT / "panel" / "i18n" / "es.json").read_text(encoding="utf-8"))
+        self.assertEqual(es["red"]["nym"]["cfg"]["asb"], "atomic_xmr fuera de Nym (Tor directo)")
 
 
 class RestartTests(Base):

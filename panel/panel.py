@@ -283,16 +283,28 @@ def _fail_reason(msg):
 _REASON_KEYS = (("tiempo agotado al abrir el circuito Tor", "rend_timeout"), ("negociando protocolo", "negociando"),
                 ("saludo cifrado", "saludo"), ("abriendo el circuito", "abriendo"), ("circuito de Tor cerrado", "circuito_cerrado"),
                 ("el cliente cerró", "cliente_cerro"), ("conexión reiniciada", "reiniciada"), ("tiempo agotado", "tiempo_agotado"))
+# Los demás motivos de Red → Logs de conexión y de los eventos P2P (_close_reason, _hs_dial_reason, _dial_reason, tracing-tor).
+_REASON_KEYS_RED = (("el otro lado cerró", "otro_lado"), ("sin actividad", "sin_actividad"), ("desconectado", "desconectado"),
+                    ("cerrada", "cerrada"), ("no se pudo bajar la descripción", "descripcion"),
+                    ("no se pudo bajar la descripción (circuitos lentos)", "descripcion_lenta"),
+                    ("el rendezvous no se completó a tiempo", "rend_tarde"), ("punto de introducción falló", "intro"),
+                    ("circuito lento", "circuito_lento"),
+                    ("el DNS no encuentra el nombre", "dns"), ("conexión rechazada", "rechazada"),
+                    ("circuito de Tor", "circuito_tor"), ("prueba propia del panel", "prueba_propia"),
+                    ("circuito de Tor tardó demasiado", "circ_lento"), ("ningún directorio respondió", "hsdir"))
 
 
 def reason_text(text):
-    """Un motivo de fallo de conexión por Tor (de _fail_reason) en el idioma del panel; lo desconocido, tal cual."""
+    """Un motivo de fallo de conexión por Tor (de _fail_reason y los de Red → Logs de conexión) en el idioma del panel;
+    lo desconocido, tal cual."""
     if not text or I18N.current() == "es":
         return text
     parts = []
     for part in str(text).split(" · "):
         k = next((k for es, k in _REASON_KEYS if part == es), None)
+        r = next((k for es, k in _REASON_KEYS_RED if part == es), None)
         parts.append(I18N.tr("estado.srv.motivo." + k, default=part) if k else
+                     I18N.tr("red.srv.motivo." + r, default=part) if r else
                      I18N.tr("estado.srv.motivo.otro") if part == "otro" else part)
     return " · ".join(parts)
 
@@ -609,10 +621,22 @@ def conn_logs_data(qs):
         b["rtt"] = round(r[len(r) // 2], 2) if r else None
         b["pings"] = len(r)
     events.sort(key=lambda e: -e["t"])
+    events = [dict(e, why=reason_text(e["why"]), who=I18N.tr("red.srv.entrante") if e["who"] == "entrante" else e["who"])
+              for e in events[:300]]
+    tr_cat = lambda k, f, es: I18N.tr(f"red.srv.cat.{k}.{f}", default=es)  # noqa: E731
     return {"generated_at": now, "hours": hours, "step": step, "has_logs": has_logs, "log_since": log_since,
-            "cats": [{"key": k, "label": l, "group": g, "help": h, "total": totals[k],
-                      "reasons": sorted(reasons[k].items(), key=lambda x: -x[1])[:8]} for k, l, g, h in CONN_CATS],
-            "buckets": buckets, "events": events[:300], "cpu": cpu_load()}
+            "cats": [{"key": k, "label": tr_cat(k, "label", l), "group": g, "help": tr_cat(k, "help", h), "total": totals[k],
+                      "reasons": [[reason_text(w), n] for w, n in sorted(reasons[k].items(), key=lambda x: -x[1])[:8]]}
+                     for k, l, g, h in CONN_CATS],
+            "buckets": buckets, "events": events, "cpu": cpu_load()}
+
+
+def public_ip_data():
+    """Red → Conexiones, «Consultar»: la IP de internet («vía», en el idioma del panel)."""
+    v = dict(CX.public_ip())
+    if v.get("via") == CX.OPENDNS:
+        v["via"] = I18N.tr("red.srv.cx.opendns")
+    return v
 
 
 def conexiones_data(public=False):
@@ -639,17 +663,17 @@ def conexiones_data(public=False):
     rows = []
     for la, lp, ra, rp in socks:
         if (ra, rp) in relays["map"]:
-            what, via = f"Tor · relé {relays['map'][(ra, rp)]}", "tor"
+            what, via = I18N.tr("red.srv.cx.rele", nombre=relays["map"][(ra, rp)]), "tor"
         elif lp in listen_ports and lp != rpc_port:
-            what, via = "Entrante directa al puerto P2P (sin Tor)", "directa"
+            what, via = I18N.tr("red.srv.cx.entrante_directa"), "directa"
         elif (ra, rp) in by_ip:
             what, via = " / ".join(sorted(by_ip[(ra, rp)])), "directa"
         elif pool and rp in (18081, 18089):
-            what, via = "Nodo Monero del pool público", "directa"
+            what, via = I18N.tr("red.srv.cx.pool"), "directa"
         elif lp == rpc_port or rp == rpc_port:
             continue  # el propio panel hablando con el RPC
         else:
-            what, via = "Sin identificar", "directa"
+            what, via = I18N.tr("red.srv.cx.sin_identificar"), "directa"
         rows.append({"local": f"{la}:{lp}", "remote": ra, "port": rp, "what": what, "via": via,
                      "net": "red local" if CX.is_private(ra) else "internet"})
     rows.sort(key=lambda r: (r["via"] != "tor", r["what"], r["remote"]))
@@ -682,13 +706,13 @@ def conexiones_data(public=False):
         "generated_at": int(time.time()),
         "asb_running": bool(pid),
         "net": CX.network_info(),
-        "public": CX.public_ip() if public else None,
+        "public": public_ip_data() if public else None,
         "asb": {"peer_id": (res("peer_id") or {}).get("peer_id"),
                 "multiaddresses": (res("multiaddresses") or {}).get("multiaddresses") or [],
                 "active_connections": (res("active_connections") or {}).get("connections"),
                 "onion": {"state": on.get("state"), "reachable": on.get("reachable"), "working": on.get("working"), "incoming": on.get("incoming"),
                           "selftest": SELFTEST.summary()},
-                "listen": [{"ip": h, "port": p, "what": "RPC del atomic_xmr (asb-controller)" if p == rpc_port else "P2P (conexiones directas, sin Tor)",
+                "listen": [{"ip": h, "port": p, "what": I18N.tr("red.srv.cx.rpc") if p == rpc_port else I18N.tr("red.srv.cx.p2p"),
                             "local_only": h in ("127.0.0.1", "::1")} for h, p in listen]},
         "rendezvous": [{"address": r.get("address"), "connection": r.get("connection"), "registration": r.get("registration"),
                         "paused": r.get("paused") is True, "disabled": r.get("disabled") is True} for r in reg],
@@ -787,7 +811,8 @@ def libp2p_state():
             for t in ts:
                 conns.append({"peer": peer, "in": inc, "addr": addr, "since": t})
         conns.sort(key=lambda c: c["since"])
-        return {"has_logs": _tin["has_logs"], "open": conns, "events": list(_tin["events"])[-40:][::-1],
+        events = [dict(e, why=reason_text(e["why"])) if e.get("why") else e for e in list(_tin["events"])[-40:][::-1]]
+        return {"has_logs": _tin["has_logs"], "open": conns, "events": events,
                 "log_since": _tin["since"], "incoming_1h": len(_tin["ok"]), "rend_fail_1h": len(_tin["fail"]),
                 "inc_fail_1h": len(_tin["inc_fail"])}
 
@@ -6792,8 +6817,21 @@ def web_visits_data(qs):
     now = time.time()
     since = now - period if period else 0
     rows, total = VISITAS.rows(since, who, per, page * per)
+    stats = VISITAS.stats(since)
+    for col in ("browser", "os"):
+        stats[col] = [[visit_label(r[0]), *r[1:]] for r in stats.get(col) or []]
+    rows = [dict(r, browser=visit_label(r.get("browser")), os=visit_label(r.get("os"))) for r in rows]
     return {"enabled": enabled, "period": period, "per": per, "page": page, "visitor": who,
-            "stats": VISITAS.stats(since), "rows": rows, "total": total, "generated_at": now}
+            "stats": stats, "rows": rows, "total": total, "generated_at": now}
+
+
+# Navegador y sistema de cada visita (web_publica.browser_info): se guardan en español; estos, en el idioma del panel.
+_VISIT_LABELS = {"Desconocido": "desconocido", "Otro": "otro", "oculto por Tor Browser": "oculto_tor", "Bot (otro)": "bot_otro"}
+
+
+def visit_label(v):
+    k = _VISIT_LABELS.get(v)
+    return I18N.tr("red.srv.visita." + k, default=v) if k else v
 
 
 def web_set(changes):

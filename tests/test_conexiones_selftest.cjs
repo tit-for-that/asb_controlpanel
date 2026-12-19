@@ -4,14 +4,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { loadI18n } = require("./i18n_env.cjs");
 
 const html = fs.readFileSync(path.join(__dirname, "../panel/conexiones.html"), "utf8");
 const pick = (re) => html.match(re)[0];
 const card = html.slice(html.indexOf("let STX = null;"), html.indexOf("async function selftestNow"));
-const code = [pick(/const esc = .*\n/), "function ago() { return 'hace 1 min'; }", card].join("\n");
+const code = [pick(/const esc = .*\n/), pick(/const RH = .*\n/), "function ago() { return 'hace 1 min'; }", card].join("\n");
 
-function load() {
+function load(lang = "es") {
   const ctx = vm.createContext({ Intl, Date });
+  loadI18n(ctx, lang);
   vm.runInContext(code, ctx);
   return ctx;
 }
@@ -50,4 +52,17 @@ test("Anteriores: separadas por « · », con ✓ / ✗ / – y el tiempo de las
   // la última no se repite en «Anteriores»
   ctx.d.asb.onion.selftest.history = [hist[0]];
   assert.doesNotMatch(vm.runInContext("selftestCard(d)", ctx), /Anteriores/);
+});
+
+test("en inglés: estado, tiempos y «Anteriores» con el formato del idioma", () => {
+  const ctx = load("en");
+  const hist = [{ t: T + 60, ok: true, total_s: 4.25, connect_s: 1.5, first_byte_s: 0.4, port: 9939, source: "panel" }, { ...TOR_DOWN, t: T }];
+  ctx.d = { asb: { onion: { selftest: { streak: 0, warn: false, running: false, history: hist, last: hist[0] } } } };
+  const out = vm.runInContext("selftestCard(d)", ctx);
+  const text = out.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  assert.match(text, /\.onion self-test answers Test now/);
+  assert.match(text, /Tor connection 1\.5 s · first byte 0\.4 s · total 4\.3 s/);
+  assert.match(text, /\(from the panel\)/);
+  assert.match(text, /Earlier: 16:37 –/);
+  assert.match(out, /title="[^"]*could not test \(tor_down\)"/);
 });

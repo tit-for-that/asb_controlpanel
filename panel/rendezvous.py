@@ -313,7 +313,10 @@ class Rendezvous:
         with self.lock:
             for peer, addresses in self.nodes().items():
                 c = self.checks.get(peer) if peer in dis else None
+                check = {k: c.get(k) for k in ("t", "ok", "results", "back")} if c else None
+                if check and check.get("results"):   # «Tor del panel no disponible»: se guarda así, sale traducido
+                    check["results"] = [dict(r, detail=i18n.tr("red.srv.rv.tor_down")) if r.get("detail") == TOR_DOWN else r
+                                        for r in check["results"]]
                 out["nodes"].append({"peer_id": peer, "name": label_of(addresses), "addresses": addresses,
-                                     "disabled": peer in dis, "checking": peer in self.running,
-                                     "check": {k: c.get(k) for k in ("t", "ok", "results", "back")} if c else None})
+                                     "disabled": peer in dis, "checking": peer in self.running, "check": check})
         return out

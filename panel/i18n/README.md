@@ -89,8 +89,9 @@ Estado de la migración: traducidas Estado (`/`), Swaps XMR → BTC (`/swaps`, d
 Estadísticas (`/swaps/estadisticas`), Swaps BTC → XMR (`/swaps/comprar`: todas sus secciones), Configuración
 (`/config`: editar, config.toml y backup), Configuración → Panel (`/panel`: todas sus pestañas), Avisos SimpleX
 (`/avisos`, también la pestaña de textos) y Avisos del panel (`/avisos/panel`), Updates (`/updates`) y Logs (`/logs`),
-la página de entrar (`/login`) y el asistente de instalación, además del menú, la campana y la paginación comunes. El
-resto de páginas (Nodo, Precios, Identidad, Mercado, Wallets y Red) sigue en español (con el menú ya traducido).
+la página de entrar (`/login`), Red (`/red`: todas sus pestañas) y el asistente de instalación, además del menú, la campana
+y la paginación comunes. El resto de páginas (Nodo, Precios, Identidad, Mercado y Wallets) sigue en español (con el menú ya
+traducido).
 
 Página de entrar (`/login`, sin sesión): sale en el idioma de este navegador (cookie `am_lang`, que ponen su selector y
 el del menú), si no en el guardado en el panel (`ajustes.json` → `lang`), si no en el del navegador (`Accept-Language`:
@@ -140,3 +141,10 @@ monero-wallet-cli, simplex-chat y tor) se traduce por su plantilla en español: 
 lista y en el mismo orden que `updates.det.*` de es.json (los `{marcadores}` valen cualquier texto; las más concretas
 primero). Si cambia un texto de update.py, añádelo allí (`tests/test_updates_page.cjs` y `tests/test_install_lang.py` lo
 comprueban).
+
+Red: lo que el servidor guarda en español (motivos de conexión del log del atomic_xmr, navegador y sistema de las visitas a
+la web pública, mensajes del ayudante root de Nym en `status.json`/`revert.json`, el aviso de reinicio y el mensaje de
+«Nueva ruta») se traduce al responder: `panel.reason_text`, `panel.visit_label`, `nym.helper_text` (`_HELPER_MSGS`),
+`nym.restart_public(text=True)` y `nym.route_public` (claves `red.srv.*`). Si cambia un texto de `scripts/nym-helper.py`,
+añádelo a `_HELPER_MSGS` (lo que no se reconoce sale tal cual). Pruebas: `tests/test_red_i18n.py`, `tests/test_nym_page.cjs`
+y `tests/test_conexiones_selftest.cjs`.

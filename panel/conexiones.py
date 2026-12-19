@@ -18,6 +18,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+import i18n
+
 _C = {"LC_ALL": "C", "LANG": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin:/opt/homebrew/bin:/usr/local/bin"}
 
 
@@ -131,15 +133,15 @@ DEFAULT_PORT = {"http": 80, "https": 443, "ws": 80, "wss": 443, "ssl": 50002, "t
 def _label(key):
     k = key.lower()
     if "daemon_url" in k:
-        return "Nodo Monero"
+        return i18n.tr("red.srv.cx.nodo_monero")
     if "electrum" in k:
         return "Electrum (Bitcoin)"
     if "rendezvous" in k:
-        return "Punto de encuentro (rendezvous)"
+        return i18n.tr("red.srv.cx.rendezvous")
     if "bitcoin_rpc" in k or k.startswith("bitcoin."):
         return "Bitcoin"
     if "price" in k:
-        return "Fuente de precio"
+        return i18n.tr("red.srv.cx.precio")
     return key.split(".")[-1]
 
 
@@ -235,6 +237,7 @@ def network_info():
 
 
 _pub = {"t": 0, "v": None}
+OPENDNS = "DNS de OpenDNS"   # «vía»: se guarda así y panel.py lo enseña en el idioma del panel
 
 
 def _opendns_myip(server="208.67.222.222", qtype=1):
@@ -285,7 +288,7 @@ def public_ip():
     if not res["ipv4"]:
         try:
             res["ipv4"] = _opendns_myip("208.67.222.222", 1)
-            res["via"] = res["via"] or ("DNS de OpenDNS" if res["ipv4"] else None)
+            res["via"] = res["via"] or (OPENDNS if res["ipv4"] else None)
         except (OSError, ValueError, IndexError):
             pass
     if not res["ipv6"]:

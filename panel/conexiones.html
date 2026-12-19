@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-i18n-ready>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Red · Panel atomic_xmr</title>
+<title data-i18n="red.titulo">Red · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -74,10 +74,10 @@
 <header>
   <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
-  <div class="meta" id="meta">Cargando…</div>
+  <div class="meta" id="meta" data-i18n="comun.cargando">Cargando…</div>
 </header>
 <main>
-  <nav class="tabs"><a href="#conexiones" id="t-cx">Conexiones</a><a href="#logs" id="t-logs">Logs de conexión</a><a href="#onion" id="t-onion">Onion website</a><a href="#info" id="t-info">Información</a><a href="#nym" id="t-nym">Nym</a></nav>
+  <nav class="tabs"><a href="#conexiones" id="t-cx" data-i18n="red.tabs.cx">Conexiones</a><a href="#logs" id="t-logs" data-i18n="red.tabs.logs">Logs de conexión</a><a href="#onion" id="t-onion" data-i18n="red.tabs.onion">Onion website</a><a href="#info" id="t-info" data-i18n="red.tabs.info">Información</a><a href="#nym" id="t-nym">Nym</a></nav>
   <div class="pane" id="app"></div>
   <div class="pane" id="v-logs" hidden></div>
   <div class="pane" id="v-onion" hidden></div>
@@ -88,10 +88,12 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// Textos de la página (red.*): R() ya escapado para meter en HTML; RH() tal cual (claves *_html, textContent, alert).
+const RH = (k, p) => T("red." + k, p), R = (k, p) => esc(T("red." + k, p));
 const ago = (t) => { if (!t) return "—"; const m = Math.max(0, Math.floor((Date.now() / 1000 - t) / 60));
-  return m < 1 ? "hace <1 min" : m < 120 ? `hace ${m} min` : m < 2880 ? `hace ${Math.floor(m / 60)} h` : `hace ${Math.floor(m / 1440)} d`; };
+  return m < 1 ? RH("ago.menos") : m < 120 ? RH("ago.min", { n: m }) : m < 2880 ? RH("ago.h", { n: Math.floor(m / 60) }) : RH("ago.d", { n: Math.floor(m / 1440) }); };
 const short = (p) => p ? `${p.slice(0, 12)}…${p.slice(-6)}` : "—";
-const viaTag = (v) => v === "tor" ? '<span class="via tor">Tor</span>' : v === "lan" ? '<span class="via lan">red local</span>' : '<span class="via dir">directa</span>';
+const viaTag = (v) => v === "tor" ? '<span class="via tor">Tor</span>' : v === "lan" ? `<span class="via lan">${R("via.lan")}</span>` : `<span class="via dir">${R("via.dir")}</span>`;
 let D = null, PUB = null;
 
 // Dirección libp2p -> {ruta, texto}
@@ -109,39 +111,39 @@ function kpis(d) {
   const s = d.sockets || [], torS = s.filter(r => r.via === "tor").length;
   const inc = d.asb.onion.incoming || (p.has_logs ? { count: p.incoming_1h, last: null } : null);
   return `<div class="kpis">
-    <section class="card kpi"><h2>Conexiones P2P</h2><div class="big">${d.asb.active_connections ?? open.length}</div>
-      <div class="sub">${open.length ? `${torOpen} por Tor · ${open.length - torOpen} directas` : "según el atomic_xmr"}</div></section>
-    <section class="card kpi"><h2>Entrantes por Tor · 1 h</h2><div class="big">${inc ? inc.count : (p.incoming_1h ?? "—")}</div>
-      <div class="sub">Última conexión aceptada: ${inc?.latest?.accepted ? esc(ago(inc.latest.accepted.t)) : "sin registro"}${inc && (inc.inc_fail || inc.rend_fail) ? ` · ${(inc.inc_fail || 0) + (inc.rend_fail || 0)} fallidas` : ""}${inc && inc.rtt_med != null ? ` · ping ${inc.rtt_med.toLocaleString("es-ES", { maximumFractionDigits: 1 })} s` : ""}</div></section>
-    <section class="card kpi"><h2>Conexiones de red</h2><div class="big">${s.length}</div>
-      <div class="sub">${torS} a relés de Tor · ${s.length - torS} directas</div></section>
-    <section class="card kpi"><h2>Servicio .onion</h2><div class="big" style="font-size:18px;margin-top:8px">${esc(d.asb.onion.state === "Running" || d.asb.onion.working ? "En marcha" : d.asb.onion.state || "Sin datos")}</div>
-      <div class="sub">Último fallo entrante: ${inc?.latest?.failed ? esc(ago(inc.latest.failed.t) + " · " + inc.latest.failed.reason) : "sin registro"}</div>
-      <div class="sub">Última petición P2P de cotización: ${inc?.latest?.quote ? esc(ago(inc.latest.quote.t)) : "sin registro"}</div></section>
+    <section class="card kpi"><h2>${R("cx.kpi_p2p")}</h2><div class="big">${d.asb.active_connections ?? open.length}</div>
+      <div class="sub">${open.length ? R("cx.kpi_p2p_sub", { tor: torOpen, dir: open.length - torOpen }) : R("cx.kpi_p2p_asb")}</div></section>
+    <section class="card kpi"><h2>${R("cx.kpi_in")}</h2><div class="big">${inc ? inc.count : (p.incoming_1h ?? "—")}</div>
+      <div class="sub">${R("cx.kpi_in_ultima", { cuando: inc?.latest?.accepted ? ago(inc.latest.accepted.t) : RH("cx.sin_registro") })}${inc && (inc.inc_fail || inc.rend_fail) ? R("cx.kpi_in_fallidas", { n: (inc.inc_fail || 0) + (inc.rend_fail || 0) }) : ""}${inc && inc.rtt_med != null ? R("cx.kpi_in_ping", { s: I18N.num(inc.rtt_med, { maximumFractionDigits: 1 }) }) : ""}</div></section>
+    <section class="card kpi"><h2>${R("cx.kpi_red")}</h2><div class="big">${s.length}</div>
+      <div class="sub">${R("cx.kpi_red_sub", { tor: torS, dir: s.length - torS })}</div></section>
+    <section class="card kpi"><h2>${R("cx.kpi_onion")}</h2><div class="big" style="font-size:18px;margin-top:8px">${esc(d.asb.onion.state === "Running" || d.asb.onion.working ? RH("cx.en_marcha") : d.asb.onion.state || RH("cx.sin_datos"))}</div>
+      <div class="sub">${R("cx.ultimo_fallo", { cuando: inc?.latest?.failed ? ago(inc.latest.failed.t) + " · " + inc.latest.failed.reason : RH("cx.sin_registro") })}</div>
+      <div class="sub">${R("cx.ultima_cotizacion", { cuando: inc?.latest?.quote ? ago(inc.latest.quote.t) : RH("cx.sin_registro") })}</div></section>
   </div>`;
 }
 
 function netCard(d) {
   const n = d.net || {};
-  const pub = PUB ? `${PUB.ipv4 ? `<div class="mono">${esc(PUB.ipv4)}</div>` : ""}${PUB.ipv6 ? `<div class="mono">${esc(PUB.ipv6)}</div>` : ""}${!PUB.ipv4 && !PUB.ipv6 ? "no se pudo consultar" : `<div class="sub">vía ${esc(PUB.via || "?")}</div>`}`
-    : `<button class="btn" data-act="pub">Consultar</button>`;
-  return `<section class="card"><h2>Red del equipo</h2><dl class="kv">
-    <dt>Equipo</dt><dd class="mono">${esc(n.hostname)}</dd>
-    <dt>IP local</dt><dd>${(n.ips || []).map(i => `<div class="mono">${esc(i.ip)} <span class="sub">(${esc(i.iface)})</span></div>`).join("") || "—"}</dd>
-    <dt>Puerta de enlace</dt><dd class="mono">${esc(n.gateway || "—")}</dd>
-    <dt>IP de internet</dt><dd>${pub}</dd></dl>
-    <p class="note">La IP de internet se consulta solo al pulsar «Consultar»: a api.ipify.org o, si tu DNS lo bloquea, directamente al DNS de OpenDNS. Es la IP de tu conexión, no la que ven los clientes: ellos llegan por Tor y no la conocen.</p></section>`;
+  const pub = PUB ? `${PUB.ipv4 ? `<div class="mono">${esc(PUB.ipv4)}</div>` : ""}${PUB.ipv6 ? `<div class="mono">${esc(PUB.ipv6)}</div>` : ""}${!PUB.ipv4 && !PUB.ipv6 ? R("cx.pub_error") : `<div class="sub">${R("cx.via", { via: PUB.via || "?" })}</div>`}`
+    : `<button class="btn" data-act="pub">${R("cx.consultar")}</button>`;
+  return `<section class="card"><h2>${R("cx.red_equipo")}</h2><dl class="kv">
+    <dt>${R("cx.equipo")}</dt><dd class="mono">${esc(n.hostname)}</dd>
+    <dt>${R("cx.ip_local")}</dt><dd>${(n.ips || []).map(i => `<div class="mono">${esc(i.ip)} <span class="sub">(${esc(i.iface)})</span></div>`).join("") || "—"}</dd>
+    <dt>${R("cx.puerta_enlace")}</dt><dd class="mono">${esc(n.gateway || "—")}</dd>
+    <dt>${R("cx.ip_internet")}</dt><dd>${pub}</dd></dl>
+    <p class="note">${R("cx.red_nota")}</p></section>`;
 }
 
 function asbCard(d) {
   const a = d.asb || {};
   const ma = (a.multiaddresses || []).map(x => { const r = route(x); return `<div>${viaTag(r.via)} <span class="mono">${esc(x)}</span></div>`; }).join("");
-  const ls = (a.listen || []).map(l => `<div><span class="mono">${esc(l.ip)}:${l.port}</span> · ${esc(l.what)}${l.local_only ? ' <span class="via lan">solo este equipo</span>' : ' <span class="via dir">abierto a la red</span>'}</div>`).join("");
-  return `<section class="card"><h2>Identidad de red del atomic_xmr</h2><dl class="kv">
+  const ls = (a.listen || []).map(l => `<div><span class="mono">${esc(l.ip)}:${l.port}</span> · ${esc(l.what)}${l.local_only ? ` <span class="via lan">${R("cx.solo_equipo")}</span>` : ` <span class="via dir">${R("cx.abierto_red")}</span>`}</div>`).join("");
+  return `<section class="card"><h2>${R("cx.identidad")}</h2><dl class="kv">
     <dt>Peer ID</dt><dd class="mono">${esc(a.peer_id || "—")}</dd>
-    <dt>Anuncia</dt><dd>${ma || "—"}</dd>
-    <dt>Escucha en</dt><dd>${ls || (d.asb_running ? "—" : "el atomic_xmr no está en marcha")}</dd></dl>
-    <p class="note">Los clientes encuentran el atomic_xmr por su dirección .onion (Tor). El puerto P2P directo solo sirve si lo abres en el router, y entonces quien conecte por ahí ve tu IP.</p></section>`;
+    <dt>${R("cx.anuncia")}</dt><dd>${ma || "—"}</dd>
+    <dt>${R("cx.escucha")}</dt><dd>${ls || (d.asb_running ? "—" : R("cx.asb_parado"))}</dd></dl>
+    <p class="note">${R("cx.identidad_nota")}</p></section>`;
 }
 
 // Prueba propia: el panel llama por Tor a su .onion:<puerto P2P> y hace la apertura libp2p (multistream + /noise).
@@ -150,40 +152,40 @@ function selftestCard(d) {
   const a = d.asb.onion.selftest, b = STX;
   const st = !a ? b : !b ? a : (b.running || (b.last?.t || 0) >= (a.last?.t || 0) ? b : a);
   if (!st) return "";
-  const s = (x) => x == null ? "—" : Number(x).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " s";
-  const when = (t) => t ? `${new Date(t * 1000).toLocaleString("es-ES")} · ${ago(t)}` : "—";
-  const src = { auto: "automática", panel: "desde el panel", web: "desde la web pública" };
-  const pill = (l) => l.ok === true ? '<span class="pill ok">responde</span>' : l.ok === false ? '<span class="pill bad">no responde</span>' : '<span class="pill">no se pudo probar</span>';
+  const s = (x) => x == null ? "—" : I18N.num(x, { maximumFractionDigits: 1 }) + " s";
+  const when = (t) => t ? `${I18N.date(t)} · ${ago(t)}` : "—";
+  const src = { auto: RH("st.src_auto"), panel: RH("st.src_panel"), web: RH("st.src_web") };
+  const pill = (l) => l.ok === true ? `<span class="pill ok">${R("st.responde")}</span>` : l.ok === false ? `<span class="pill bad">${R("st.no_responde")}</span>` : `<span class="pill">${R("st.no_probada")}</span>`;
   const l = st.last;
-  const head = st.running ? '<span class="pill">probando…</span>' : l ? pill(l) : '<span class="pill">sin probar aún</span>';
+  const head = st.running ? `<span class="pill">${R("st.probando")}</span>` : l ? pill(l) : `<span class="pill">${R("st.sin_probar")}</span>`;
   const kv = l ? `<dl class="kv">
-    <dt>Cuándo</dt><dd>${esc(when(l.t))} <span class="sub">(${esc(src[l.source] || l.source || "")})</span></dd>
-    ${l.port ? `<dt>Puerto</dt><dd class="mono">${esc(l.port)}</dd>` : ""}
-    ${l.ok === true ? `<dt>Tiempos</dt><dd>conexión por Tor ${s(l.connect_s)} · primer byte ${s(l.first_byte_s)} · total ${s(l.total_s)}</dd>`
-      : l.ok === null && l.detail ? `<dt>Motivo</dt><dd>${esc(l.detail)}</dd>`
-      : `<dt>Motivo</dt><dd>${esc(l.reason || l.error || "—")}${l.detail && l.detail !== l.reason ? ` <span class="sub">(${esc(l.detail)})</span>` : ""}</dd>`}
-    ${st.streak ? `<dt>Fallos seguidos</dt><dd>${st.streak}</dd>` : ""}</dl>` : "";
+    <dt>${R("st.cuando")}</dt><dd>${esc(when(l.t))} <span class="sub">(${esc(src[l.source] || l.source || "")})</span></dd>
+    ${l.port ? `<dt>${R("st.puerto")}</dt><dd class="mono">${esc(l.port)}</dd>` : ""}
+    ${l.ok === true ? `<dt>${R("st.tiempos")}</dt><dd>${R("st.tiempos_txt", { conexion: s(l.connect_s), primer: s(l.first_byte_s), total: s(l.total_s) })}</dd>`
+      : l.ok === null && l.detail ? `<dt>${R("st.motivo")}</dt><dd>${esc(l.detail)}</dd>`
+      : `<dt>${R("st.motivo")}</dt><dd>${esc(l.reason || l.error || "—")}${l.detail && l.detail !== l.reason ? ` <span class="sub">(${esc(l.detail)})</span>` : ""}</dd>`}
+    ${st.streak ? `<dt>${R("st.fallos_seguidos")}</dt><dd>${st.streak}</dd>` : ""}</dl>` : "";
   const hist = selftestHist(st.history || [], when, s);
-  return `<section class="card wide"><h2>Prueba propia del .onion</h2>
+  return `<section class="card wide"><h2>${R("st.titulo")}</h2>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${head}
-      <button class="btn" data-act="selftest" ${st.running ? "disabled" : ""}>Probar ahora</button></div>
-    ${st.warn ? '<p class="note" style="color:var(--warn)">El .onion no responde a una prueba propia: falla varias veces seguidas.</p>' : ""}
-    ${kv}${hist ? `<div class="sub" style="margin-top:6px">Anteriores: ${hist}</div>` : ""}
-    <p class="note">El panel llama a tu propia .onion por su Tor (no por la red local), al puerto P2P que anuncia el atomic_xmr, y hace la apertura de libp2p como la app de un cliente: multistream-select y propuesta de cifrado /noise. Se repite cada 30 min; dos fallos seguidos ponen la tarjeta de Tor en amarillo y tres avisan por SimpleX (Avisos). Esa llamada sale en «Logs de conexión» como prueba propia, no como entrante cortada.</p></section>`;
+      <button class="btn" data-act="selftest" ${st.running ? "disabled" : ""}>${R("st.probar")}</button></div>
+    ${st.warn ? `<p class="note" style="color:var(--warn)">${R("st.warn")}</p>` : ""}
+    ${kv}${hist ? `<div class="sub" style="margin-top:6px">${R("st.anteriores")} ${hist}</div>` : ""}
+    <p class="note">${R("st.nota")}</p></section>`;
 }
 // «Anteriores»: «16:37 ✓ 4,2 s · 16:07 ✗ · 15:37 –», cada una con su marca, separadas y con la hora completa y el motivo
 // al pasar el ratón. ✓ responde, ✗ no responde, – no se pudo probar (p. ej. sin Tor del panel).
 function selftestHist(history, when, s) {
   const mark = (h) => h.ok === true ? "✓" : h.ok === false ? "✗" : "–";
   const col = (h) => h.ok === true ? "var(--ok)" : h.ok === false ? "var(--bad)" : "var(--muted)";
-  const why = (h) => h.ok === true ? "responde" : h.ok === false ? "no responde" : "no se pudo probar";
-  return history.slice(1).map(h => `<span title="${esc(when(h.t) + " · " + why(h) + (h.ok !== true && h.error ? ` (${h.error})` : ""))}" style="white-space:nowrap;color:${col(h)}">${esc(new Date(h.t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }))} ${mark(h)}${h.ok === true ? " " + s(h.total_s) : ""}</span>`).join(" · ");
+  const why = (h) => h.ok === true ? RH("st.responde") : h.ok === false ? RH("st.no_responde") : RH("st.no_probada");
+  return history.slice(1).map(h => `<span title="${esc(when(h.t) + " · " + why(h) + (h.ok !== true && h.error ? ` (${h.error})` : ""))}" style="white-space:nowrap;color:${col(h)}">${esc(I18N.time(h.t, { hour: "2-digit", minute: "2-digit" }))} ${mark(h)}${h.ok === true ? " " + s(h.total_s) : ""}</span>`).join(" · ");
 }
 async function selftestNow() {
   try {
     const r = await fetch("/api/onion-autoprueba", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: "{}" });
-    const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
-    if (!r.ok) { if (r.status !== 401 || !j.login) alert(j.error || "Error"); return; }
+    const j = await r.json().catch(() => ({ error: T("comun.respuesta_no_valida") }));
+    if (!r.ok) { if (r.status !== 401 || !j.login) alert(j.error || T("comun.error")); return; }
     STX = { ...j, running: true };
     if (D) render();
     for (let i = 0; i < 40; i++) {
@@ -193,61 +195,63 @@ async function selftestNow() {
       if (D && view() === "cx") render();
       if (!STX.running) break;
     }
-  } catch (e) { alert("No se pudo contactar con el panel"); }
+  } catch (e) { alert(T("comun.no_contacto")); }
 }
 
 function nodeCard(d) {
   const n = d.node || {};
-  const st = n.pool ? '<span class="pill warn">pool público</span>' : n.ok === false ? '<span class="pill bad">no responde</span>'
-    : n.ok ? (n.synced === false ? '<span class="pill warn">sincronizando</span>' : '<span class="pill ok">funcionando</span>') : '<span class="pill">sin datos aún</span>';
+  const st = n.pool ? `<span class="pill warn">${R("nodo.pool")}</span>` : n.ok === false ? `<span class="pill bad">${R("st.no_responde")}</span>`
+    : n.ok ? (n.synced === false ? `<span class="pill warn">${R("nodo.sincronizando")}</span>` : `<span class="pill ok">${R("nodo.funcionando")}</span>`) : `<span class="pill">${R("nodo.sin_datos")}</span>`;
   const srv = (d.servers || []).filter(s => !s.off);
   const off = (d.servers || []).filter(s => s.off);
   const row = s => `<tr><td>${esc(s.label)}</td><td class="mono">${esc(s.host)}:${s.port}${s.ips.length && !s.onion ? `<div class="sub">${s.ips.map(esc).join(", ")}</div>` : ""}</td>
-    <td>${s.onion ? viaTag("tor") : s.dns_blocked ? '<span class="pill warn" title="Tu DNS devuelve una IP vacía para este nombre">bloqueado por DNS</span>' : viaTag(s.lan ? "lan" : "dir")}</td>
-    <td>${s.connected ? '<span class="pill ok">conectado</span>' : '<span class="sub">no ahora</span>'}</td></tr>`;
-  return `<section class="card wide"><h2>Nodo Monero y servidores</h2>
+    <td>${s.onion ? viaTag("tor") : s.dns_blocked ? `<span class="pill warn" title="${R("nodo.dns_bloqueado_title")}">${R("nodo.dns_bloqueado")}</span>` : viaTag(s.lan ? "lan" : "dir")}</td>
+    <td>${s.connected ? `<span class="pill ok">${R("nodo.conectado")}</span>` : `<span class="sub">${R("nodo.no_ahora")}</span>`}</td></tr>`;
+  return `<section class="card wide"><h2>${R("nodo.titulo")}</h2>
     <div class="twocol" style="margin-bottom:12px"><dl class="kv">
-      <dt>Nodo Monero</dt><dd>${st}${n.using_backup ? ' <span class="pill warn">de reserva</span>' : ""}</dd>
-      <dt>Dirección</dt><dd class="mono">${esc(n.pool ? "nodos públicos que elige el atomic_xmr" : n.url || "—")}</dd>
-      <dt>Latencia</dt><dd>${n.ms != null ? n.ms + " ms" : "—"}</dd>
-      <dt>Altura</dt><dd>${n.height != null ? Number(n.height).toLocaleString("es-ES") : "—"}${n.t ? ` <span class="sub">(${ago(n.t)})</span>` : ""}</dd></dl>
-      <p class="note" style="margin:0">El atomic_xmr habla con el nodo Monero, Electrum, las fuentes de precio y los puntos de encuentro <b>directamente, sin Tor</b>: esos servidores ven la IP de este equipo. Solo el servicio .onion (los clientes) va por Tor.</p></div>
-    <div class="scroll"><table><thead><tr><th>Para qué</th><th>Servidor</th><th>Ruta</th><th>Estado</th></tr></thead>
-      <tbody>${srv.map(row).join("") || '<tr><td colspan="4" class="empty">Sin datos de la configuración</td></tr>'}</tbody></table></div>
-    ${off.length ? `<p class="note">Desactivadas en la configuración: ${off.map(s => esc(s.label.replace("Precio · ", ""))).join(", ")}.</p>` : ""}
-    ${(d.rendezvous || []).length ? `<h2 style="margin-top:14px">Registro en puntos de encuentro</h2><div class="scroll"><table><thead><tr><th>Punto</th><th>Conexión</th><th>Registro</th></tr></thead><tbody>
-      ${d.rendezvous.map(r => `<tr><td class="mono">${esc((r.address || "—").replace(/\/p2p\/.*/, ""))}</td><td>${r.connection === "Connected" ? '<span class="pill ok">conectado</span>' : `<span class="pill warn">${esc(r.connection)}</span>`}</td><td>${r.disabled ? "desactivado" : r.paused ? "en pausa: sin XMR para ofrecer" : esc(r.registration)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      <dt>${R("nodo.nodo")}</dt><dd>${st}${n.using_backup ? ` <span class="pill warn">${R("nodo.reserva")}</span>` : ""}</dd>
+      <dt>${R("nodo.direccion")}</dt><dd class="mono">${esc(n.pool ? RH("nodo.pool_dir") : n.url || "—")}</dd>
+      <dt>${R("nodo.latencia")}</dt><dd>${n.ms != null ? n.ms + " ms" : "—"}</dd>
+      <dt>${R("nodo.altura")}</dt><dd>${n.height != null ? I18N.num(n.height) : "—"}${n.t ? ` <span class="sub">(${ago(n.t)})</span>` : ""}</dd></dl>
+      <p class="note" style="margin:0">${RH("nodo.nota_html")}</p></div>
+    <div class="scroll"><table><thead><tr><th>${R("nodo.col_para")}</th><th>${R("nodo.col_servidor")}</th><th>${R("nodo.col_ruta")}</th><th>${R("nodo.col_estado")}</th></tr></thead>
+      <tbody>${srv.map(row).join("") || `<tr><td colspan="4" class="empty">${R("nodo.sin_config")}</td></tr>`}</tbody></table></div>
+    ${off.length ? `<p class="note">${R("nodo.desactivadas", { lista: off.map(s => s.label.replace("Precio · ", "")).join(", ") })}</p>` : ""}
+    ${(d.rendezvous || []).length ? `<h2 style="margin-top:14px">${R("nodo.rv_titulo")}</h2><div class="scroll"><table><thead><tr><th>${R("nodo.rv_punto")}</th><th>${R("nodo.rv_conexion")}</th><th>${R("nodo.rv_registro")}</th></tr></thead><tbody>
+      ${d.rendezvous.map(r => `<tr><td class="mono">${esc((r.address || "—").replace(/\/p2p\/.*/, ""))}</td><td>${r.connection === "Connected" ? `<span class="pill ok">${R("nodo.conectado")}</span>` : `<span class="pill warn">${esc(r.connection)}</span>`}</td><td>${r.disabled ? R("nodo.rv_desactivado") : r.paused ? R("nodo.rv_pausa") : esc(r.registration)}</td></tr>`).join("")}</tbody></table></div>` : ""}
   </section>`;
 }
 
 function p2pCard(d) {
   const p = d.p2p || {};
-  if (!p.has_logs) return `<section class="card wide"><h2>Conexiones P2P</h2><p class="empty">Esta versión del atomic_xmr no escribe tracing-libp2p*.log, así que no se puede ver la lista.</p></section>`;
+  if (!p.has_logs) return `<section class="card wide"><h2>${R("cx.kpi_p2p")}</h2><p class="empty">${R("p2p.sin_logs")}</p></section>`;
   const open = (p.open || []).slice().reverse();
+  const dir = (c) => c.in ? RH("p2p.entrante") : RH("p2p.saliente");
   const rows = open.map(c => { const r = route(c.addr);
-    return `<tr><td class="mono" title="${esc(c.peer)}">${esc(short(c.peer))}</td><td>${c.in ? "entrante" : "saliente"}</td><td>${viaTag(r.via)}</td><td class="mono">${esc(r.txt)}</td><td>${ago(c.since)}</td></tr>`; }).join("");
+    return `<tr><td class="mono" title="${esc(c.peer)}">${esc(short(c.peer))}</td><td>${esc(dir(c))}</td><td>${viaTag(r.via)}</td><td class="mono">${esc(r.txt)}</td><td>${esc(ago(c.since))}</td></tr>`; }).join("");
   const ev = (p.events || []).slice(0, 15).map(e => { const r = route(e.addr);
-    return `<tr><td>${new Date(e.t * 1000).toLocaleTimeString("es-ES")}</td><td>${e.ev === "abre" ? '<span class="pill ok">abre</span>' : '<span class="pill">cierra</span>'}</td><td class="mono" title="${esc(e.peer)}">${esc(short(e.peer))}</td><td>${e.in ? "entrante" : "saliente"} ${viaTag(r.via)}</td><td class="sub">${esc(e.why || "")}</td></tr>`; }).join("");
-  return `<section class="card wide"><h2>Conexiones P2P abiertas · ${open.length}</h2>
-    <div class="scroll"><table><thead><tr><th>Peer</th><th>Sentido</th><th>Ruta</th><th>Dirección</th><th>Desde</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="5" class="empty">Ninguna ahora mismo</td></tr>'}</tbody></table></div>
-    <p class="note">Entrantes: clientes y otros makers que llegan a tu .onion. Salientes: tu atomic_xmr conectando a puntos de encuentro y a otros peers. Lista sacada del log del atomic_xmr (desde ${p.log_since ? new Date(p.log_since * 1000).toLocaleTimeString("es-ES") : "—"}); el total de arriba es el que da el propio atomic_xmr.${p.rend_fail_1h ? ` En la última hora, ${p.rend_fail_1h} intentos de clientes no llegaron a completarse.` : ""}</p>
-    ${ev ? `<details><summary>Últimos eventos</summary><div class="scroll"><table><tbody>${ev}</tbody></table></div></details>` : ""}</section>`;
+    return `<tr><td>${I18N.time(e.t)}</td><td>${e.ev === "abre" ? `<span class="pill ok">${R("p2p.abre")}</span>` : `<span class="pill">${R("p2p.cierra")}</span>`}</td><td class="mono" title="${esc(e.peer)}">${esc(short(e.peer))}</td><td>${esc(dir(e))} ${viaTag(r.via)}</td><td class="sub">${esc(e.why || "")}</td></tr>`; }).join("");
+  return `<section class="card wide"><h2>${R("p2p.titulo", { n: open.length })}</h2>
+    <div class="scroll"><table><thead><tr><th>${R("p2p.col_peer")}</th><th>${R("p2p.col_sentido")}</th><th>${R("nodo.col_ruta")}</th><th>${R("nodo.direccion")}</th><th>${R("p2p.col_desde")}</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="5" class="empty">${R("p2p.ninguna")}</td></tr>`}</tbody></table></div>
+    <p class="note">${R("p2p.nota", { desde: p.log_since ? I18N.time(p.log_since) : "—" })}${p.rend_fail_1h ? R("p2p.nota_rend", { n: p.rend_fail_1h }) : ""}</p>
+    ${ev ? `<details><summary>${R("p2p.eventos")}</summary><div class="scroll"><table><tbody>${ev}</tbody></table></div></details>` : ""}</section>`;
 }
 
 function sockCard(d) {
   const s = d.sockets || [];
-  const rows = s.map(r => `<tr><td>${viaTag(r.via === "tor" ? "tor" : r.net === "red local" ? "lan" : "dir")}</td><td>${esc(r.what)}</td><td class="mono">${esc(r.remote)}:${r.port}</td><td class="sub">${esc(r.net)}</td></tr>`).join("");
-  return `<section class="card wide"><h2>Conexiones de red del proceso atomic_xmr · ${s.length}</h2>
-    <div class="scroll"><table><thead><tr><th>Ruta</th><th>Qué es</th><th>Destino</th><th>Red</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="4" class="empty">${d.asb_running ? "Ninguna" : "El atomic_xmr no está en marcha"}</td></tr>`}</tbody></table></div>
-    <p class="note">Sockets TCP reales del atomic_xmr. «Tor» = conexión a un relé de Tor (comprobado con el consenso que guarda el atomic_xmr: ${d.tor.relays_known} relés${d.tor.consensus ? ", " + esc(d.tor.consensus) + " UTC" : ""}); por ellas viajan todas las conexiones .onion, cifradas.</p></section>`;
+  const net = (n) => n === "red local" ? RH("sock.red_local") : n === "internet" ? RH("sock.internet") : n;
+  const rows = s.map(r => `<tr><td>${viaTag(r.via === "tor" ? "tor" : r.net === "red local" ? "lan" : "dir")}</td><td>${esc(r.what)}</td><td class="mono">${esc(r.remote)}:${r.port}</td><td class="sub">${esc(net(r.net))}</td></tr>`).join("");
+  return `<section class="card wide"><h2>${R("sock.titulo", { n: s.length })}</h2>
+    <div class="scroll"><table><thead><tr><th>${R("nodo.col_ruta")}</th><th>${R("sock.col_que")}</th><th>${R("sock.col_destino")}</th><th>${R("sock.col_red")}</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="4" class="empty">${d.asb_running ? R("sock.ninguna") : R("sock.asb_parado")}</td></tr>`}</tbody></table></div>
+    <p class="note">${R("sock.nota", { n: d.tor.relays_known, consenso: d.tor.consensus ? ", " + d.tor.consensus + " UTC" : "" })}</p></section>`;
 }
 
 function render() {
   const d = D;
   $("#app").innerHTML = kpis(d) + `<div class="twocol">${netCard(d)}${asbCard(d)}</div>` + selftestCard(d) + nodeCard(d) + p2pCard(d) + sockCard(d);
-  if (view() === "cx") $("#meta").textContent = `Actualizado ${new Date(d.generated_at * 1000).toLocaleTimeString("es-ES")} · se refresca cada 30 s`;
+  if (view() === "cx") $("#meta").textContent = RH("cx.meta", { hora: I18N.time(d.generated_at) });
 }
 
 async function load(pub) {
@@ -257,11 +261,11 @@ async function load(pub) {
     D = await r.json();
     if (D.public) PUB = D.public;
     render();
-  } catch (e) { if (view() === "cx") $("#meta").textContent = "Error al cargar: " + e.message; }
+  } catch (e) { if (view() === "cx") $("#meta").textContent = RH("cx.error_carga", { error: e.message }); }
 }
 document.addEventListener("click", e => {
   if (e.target.dataset.act === "selftest") { e.target.disabled = true; selftestNow(); return; }
-  if (e.target.dataset.act === "pub") { e.target.disabled = true; e.target.textContent = "Consultando…"; load(true); }
+  if (e.target.dataset.act === "pub") { e.target.disabled = true; e.target.textContent = RH("cx.consultando"); load(true); }
 });
 // Pestañas: «Conexiones» (por defecto) y «Logs de conexión» (#logs). Solo se refresca la que está a la vista.
 const view = () => ({ "#logs": "logs", "#onion": "onion", "#info": "info", "#nym": "nym" })[location.hash] || "cx";
@@ -269,8 +273,8 @@ let netTimer = null;
 // ------------------------------------------------------- Logs de conexión ---
 // Cuenta los errores de conexión que deja el atomic_xmr en tracing-libp2p*.log y tracing-tor*.log.
 let cxHours = 3, cxCat = "", cxTimer = null, cxData = null;
-const hhmm = (t) => new Date(t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-const nf = (n) => Number(n).toLocaleString("es-ES");
+const hhmm = (t) => I18N.time(t, { hour: "2-digit", minute: "2-digit" });
+const nf = (n) => I18N.num(n);
 
 function verdict(d) {
   const c = Object.fromEntries(d.cats.map(x => [x.key, x.total]));
@@ -278,13 +282,13 @@ function verdict(d) {
   const rate = inTotal ? Math.round(100 * c.in_ok / inTotal) : null;
   const last = d.buckets.filter(b => b.rtt != null).slice(-1)[0];
   const lines = [];
-  if (!d.has_logs) return '<p>El atomic_xmr no escribe <code>tracing-libp2p*.log</code>: no hay datos de conexión.</p>';
-  if (inTotal === 0) lines.push('<p><span class="pill bad">Sin entradas</span> Ningún cliente ha llegado a tu .onion en este periodo.</p>');
-  else lines.push(`<p><span class="pill ${rate >= 60 ? "ok" : rate >= 35 ? "warn" : "bad"}">${rate} % de entradas completadas</span> `
-    + `${nf(c.in_ok)} de ${nf(inTotal)} intentos de clientes a tu .onion terminaron bien. Lo normal con Tor es que se pierda una parte (clientes que se rinden o circuitos que se caen).</p>`);
-  if (last) lines.push(`<p><span class="pill ${last.rtt < 1 ? "ok" : last.rtt < 3 ? "warn" : "bad"}">ping ${last.rtt.toLocaleString("es-ES")} s</span> Mediana del ping con los clientes en la última franja (lo normal: menos de 1 s; la app corta a los 10 s).</p>`);
-  if (c.hs_dial_fail) lines.push(`<p><span class="pill warn">${nf(c.hs_dial_fail)} salientes a .onion fallidas</span> El propio atomic_xmr tampoco consigue llegar a algunos .onion: el mismo error que ves en la app. Si son muchas, el Tor de esta red va justo.</p>`);
-  if (d.cpu && d.cpu.busy) lines.push(`<p><span class="pill bad">CPU saturada</span> Carga ${d.cpu.load1.toLocaleString("es-ES")} con ${d.cpu.cpus} núcleos: frena el Tor del atomic_xmr.</p>`);
+  if (!d.has_logs) return `<p>${RH("logs.sin_logs_html")}</p>`;
+  if (inTotal === 0) lines.push(`<p><span class="pill bad">${R("logs.sin_entradas")}</span> ${R("logs.sin_entradas_txt")}</p>`);
+  else lines.push(`<p><span class="pill ${rate >= 60 ? "ok" : rate >= 35 ? "warn" : "bad"}">${R("logs.tasa", { rate })}</span> `
+    + `${R("logs.tasa_txt", { ok: nf(c.in_ok), total: nf(inTotal) })}</p>`);
+  if (last) lines.push(`<p><span class="pill ${last.rtt < 1 ? "ok" : last.rtt < 3 ? "warn" : "bad"}">${R("logs.ping", { s: I18N.num(last.rtt) })}</span> ${R("logs.ping_txt")}</p>`);
+  if (c.hs_dial_fail) lines.push(`<p><span class="pill warn">${R("logs.hs_fail", { n: nf(c.hs_dial_fail) })}</span> ${R("logs.hs_fail_txt")}</p>`);
+  if (d.cpu && d.cpu.busy) lines.push(`<p><span class="pill bad">${R("logs.cpu")}</span> ${R("logs.cpu_txt", { carga: I18N.num(d.cpu.load1), n: d.cpu.cpus })}</p>`);
   return lines.join("");
 }
 
@@ -300,30 +304,30 @@ function renderCx() {
   const grp = Object.fromEntries(d.cats.map(x => [x.key, x.group]));
   const rows = d.buckets.slice().reverse().map(b => `<tr><td>${hhmm(b.t)}</td>${cols.map(k => {
       const v = b.c[k]; const cls = !v ? "z" : grp[k] === "bad" && v >= 5 ? "hb" : (grp[k] === "bad" || grp[k] === "warn") && v ? "hw" : "";
-      return `<td class="${cls}">${v}</td>`; }).join("")}<td class="${b.rtt == null ? "z" : b.rtt >= 3 ? "hb" : b.rtt >= 1 ? "hw" : ""}">${b.rtt == null ? "—" : b.rtt.toLocaleString("es-ES") + " s"}</td></tr>`).join("");
+      return `<td class="${cls}">${v}</td>`; }).join("")}<td class="${b.rtt == null ? "z" : b.rtt >= 3 ? "hb" : b.rtt >= 1 ? "hw" : ""}">${b.rtt == null ? "—" : I18N.num(b.rtt) + " s"}</td></tr>`).join("");
   const evs = d.events.filter(e => !cxCat || e.cat === cxCat).slice(0, 150).map(e =>
-    `<tr><td class="t">${esc(new Date(e.t * 1000).toLocaleTimeString("es-ES"))}</td><td><span class="pill ${grp[e.cat] === "ok" ? "ok" : grp[e.cat] === "bad" ? "bad" : grp[e.cat] === "warn" ? "warn" : ""}">${esc(lab[e.cat] || e.cat)}</span></td>
+    `<tr><td class="t">${esc(I18N.time(e.t))}</td><td><span class="pill ${grp[e.cat] === "ok" ? "ok" : grp[e.cat] === "bad" ? "bad" : grp[e.cat] === "warn" ? "warn" : ""}">${esc(lab[e.cat] || e.cat)}</span></td>
       <td>${esc(e.why || "")}</td><td class="t">${esc(e.who || "")}</td></tr>`).join("");
   $("#v-logs").innerHTML = `
     <section class="card wide"><div class="bar">
-      <span class="sub">Periodo:</span>
+      <span class="sub">${R("periodo")}</span>
       ${[1, 3, 6].map(h => `<button class="btn${h === cxHours ? " primary" : ""}" data-h="${h}">${h} h</button>`).join("")}
-      <span class="sub" style="margin-left:auto">Del log del atomic_xmr (guarda unas 6 h${d.log_since ? `, desde las ${hhmm(d.log_since)}` : ""}). Pulsa una tarjeta para ver solo esos eventos.</span>
+      <span class="sub" style="margin-left:auto">${R("logs.fuente", { desde: d.log_since ? RH("logs.fuente_desde", { hora: hhmm(d.log_since) }) : "" })}</span>
     </div></section>
-    <section class="card wide verdict"><h2>Resumen</h2>${verdict(d)}</section>
+    <section class="card wide verdict"><h2>${R("logs.resumen")}</h2>${verdict(d)}</section>
     <div class="ckpis">${kp}</div>
-    <section class="card wide"><h2>Por franja de ${d.step / 60} min</h2>
-      <div class="scroll"><table class="grid"><thead><tr><th>Hora</th>${cols.map(k => `<th>${esc(lab[k])}</th>`).join("")}<th>Ping (mediana)</th></tr></thead><tbody>${rows}</tbody></table></div></section>
-    <section class="card wide"><h2>Últimos eventos${cxCat ? " · " + esc(lab[cxCat]) + ' <a href="#logs" id="cx-all" class="sub">(ver todos)</a>' : ""}</h2>
-      ${evs ? `<div class="scroll"><table class="log"><thead><tr><th>Hora</th><th>Tipo</th><th>Motivo</th><th>Quién</th></tr></thead><tbody>${evs}</tbody></table></div>` : '<p class="empty">Ningún evento de ese tipo en el periodo.</p>'}</section>`;
-  if (view() === "logs") $("#meta").textContent = `Logs de conexión · últimas ${d.hours} h · actualizado ${new Date().toLocaleTimeString("es-ES")} (cada 30 s)`;
+    <section class="card wide"><h2>${R("logs.franja", { n: d.step / 60 })}</h2>
+      <div class="scroll"><table class="grid"><thead><tr><th>${R("col.hora")}</th>${cols.map(k => `<th>${esc(lab[k])}</th>`).join("")}<th>${R("logs.col_ping")}</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+    <section class="card wide"><h2>${R("logs.eventos")}${cxCat ? " · " + esc(lab[cxCat]) + ` <a href="#logs" id="cx-all" class="sub">${R("ver_todos")}</a>` : ""}</h2>
+      ${evs ? `<div class="scroll"><table class="log"><thead><tr><th>${R("col.hora")}</th><th>${R("logs.col_tipo")}</th><th>${R("st.motivo")}</th><th>${R("logs.col_quien")}</th></tr></thead><tbody>${evs}</tbody></table></div>` : `<p class="empty">${R("logs.sin_eventos")}</p>`}</section>`;
+  if (view() === "logs") $("#meta").textContent = RH("logs.meta", { n: d.hours, hora: I18N.time(new Date()) });
 }
 
 async function loadCx() {
   try {
     cxData = await (await fetch(`/api/logs/conexiones?hours=${cxHours}`, { cache: "no-store" })).json();
     renderCx();
-  } catch (e) { if (view() === "logs") $("#meta").textContent = "No se pudo cargar: " + e.message; }
+  } catch (e) { if (view() === "logs") $("#meta").textContent = RH("error_carga", { error: e.message }); }
 }
 
 $("#v-logs").addEventListener("click", (e) => {
@@ -339,53 +343,51 @@ const LS = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (_) { 
 const LSset = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 const OP = { period: Number(LS("wv_period", "604800")), per: Number(LS("wv_per", "50")), page: 0, visitor: null };
 let OD = null, onTimer = null;
-const PERIODS = [[86400, "24 h"], [604800, "7 días"], [2592000, "30 días"], [0, "Todo"]];
-const NOTES = { contact_sent: "mensaje enviado", contact_short: "mensaje demasiado corto", contact_long: "mensaje demasiado largo",
-  contact_busy: "límite de mensajes alcanzado", contact_repeat: "envío repetido", captcha_bad: "captcha incorrecto",
-  honeypot: "spam (campo trampa)", not_found: "no existe", sent: "vio «mensaje enviado»", short: "vio «mensaje corto»",
-  long: "vio «mensaje largo»", busy: "vio «límite de mensajes»", web_off: "web desactivada" };
-const dt = (t) => new Date(t * 1000).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const PERIODS = [[86400, "24 h"], [604800, "7d"], [2592000, "30d"], [0, "todo"]];
+const NOTES = ["contact_sent", "contact_short", "contact_long", "contact_busy", "contact_repeat", "captcha_bad", "honeypot", "not_found",
+  "sent", "short", "long", "busy", "web_off"];
+const dt = (t) => I18N.date(t, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const day = (d) => { const [y, m, dd] = d.split("-"); return `${dd}/${m}/${y}`; };
 
-function topCard(title, rows) {
+function topCard(title, rows, data) {  // data: la primera columna son datos (códigos de idioma), no textos del panel
   const max = Math.max(1, ...rows.map(r => r[1]));
-  return `<section class="card"><h2>${title}</h2>${rows.length ? `<table><thead><tr><th></th><th class="num">Visitas</th><th class="num">Visitantes</th></tr></thead><tbody>
-    ${rows.map(([k, n, u]) => `<tr><td>${esc(k)}<div class="meter" style="width:${Math.round(100 * n / max)}%"></div></td><td class="num">${nf(n)}</td><td class="num">${nf(u)}</td></tr>`).join("")}
-    </tbody></table>` : '<p class="empty">Sin visitas en el periodo.</p>'}</section>`;
+  return `<section class="card"><h2>${title}</h2>${rows.length ? `<table><thead><tr><th></th><th class="num">${R("onion.visitas")}</th><th class="num">${R("onion.visitantes")}</th></tr></thead><tbody>
+    ${rows.map(([k, n, u]) => `<tr><td${data ? " data-no-i18n" : ""}>${esc(k)}<div class="meter" style="width:${Math.round(100 * n / max)}%"></div></td><td class="num">${nf(n)}</td><td class="num">${nf(u)}</td></tr>`).join("")}
+    </tbody></table>` : `<p class="empty">${R("onion.sin_visitas")}</p>`}</section>`;
 }
 
 function renderOnion() {
   const d = OD; if (!d) return;
   const st = d.stats, pages = Math.max(1, Math.ceil(d.total / d.per));
-  const off = d.enabled ? "" : `<section class="card wide notice">La web pública está desactivada: quien entra recibe «Not found», pero las visitas se siguen apuntando aquí. Se activa en <a href="/panel">Configuración → Panel</a>, pestaña «Web pública».</section>`;
-  const kp = [["Visitas", st.views, "páginas servidas"], ["Visitantes únicos", st.uniques, "navegadores distintos (cookie)"],
-    ["Visitantes nuevos", st.new, "llegaron por primera vez"], ["Mensajes de contacto", st.messages, "enviados por el formulario"],
-    ["Peticiones", st.requests, `${nf(st.errors)} con error · ${nf(st.bots)} visitas de bots`]]
-    .map(([h, n, sub]) => `<section class="card kpi"><h2>${h}</h2><div class="big">${nf(n)}</div><div class="sub">${sub}</div></section>`).join("");
+  const off = d.enabled ? "" : `<section class="card wide notice">${RH("onion.off_html")}</section>`;
+  const kp = [["kpi_visitas", st.views, RH("onion.kpi_visitas_sub")], ["kpi_unicos", st.uniques, RH("onion.kpi_unicos_sub")],
+    ["kpi_nuevos", st.new, RH("onion.kpi_nuevos_sub")], ["kpi_mensajes", st.messages, RH("onion.kpi_mensajes_sub")],
+    ["kpi_peticiones", st.requests, RH("onion.kpi_peticiones_sub", { errores: nf(st.errors), bots: nf(st.bots) })]]
+    .map(([h, n, sub]) => `<section class="card kpi"><h2>${R("onion." + h)}</h2><div class="big">${nf(n)}</div><div class="sub">${esc(sub)}</div></section>`).join("");
   const maxd = Math.max(1, ...st.daily.map(r => r[1]));
   const days = st.daily.slice().reverse().map(([dd, n, u]) => `<tr><td class="t">${day(dd)}</td><td class="num">${nf(n)}</td><td class="num">${nf(u)}</td>
     <td style="width:50%"><div class="meter" style="width:${Math.round(100 * n / maxd)}%"></div></td></tr>`).join("");
   const rows = d.rows.map(r => `<tr><td class="t">${esc(dt(r.at))}</td>
-    <td><a class="vis" data-vis="${esc(r.visitor)}" title="Ver solo este visitante">${esc((r.visitor || "").slice(0, 8))}</a>${r.new ? ' <span class="tag">nuevo</span>' : ""}</td>
+    <td><a class="vis" data-vis="${esc(r.visitor)}" title="${R("onion.ver_visitante")}">${esc((r.visitor || "").slice(0, 8))}</a>${r.new ? ` <span class="tag">${R("onion.nuevo")}</span>` : ""}</td>
     <td class="mono">${esc(r.method)} ${esc(r.path)}</td>
-    <td><span class="pill ${r.status >= 400 ? "bad" : r.status >= 300 ? "warn" : "ok"}">${esc(r.status)}</span>${r.note && NOTES[r.note] ? `<div class="sub">${esc(NOTES[r.note])}</div>` : ""}</td>
-    <td>${esc(r.lang || "—")}${r.accept_language ? `<div class="sub mono" title="Accept-Language">${esc(r.accept_language)}</div>` : ""}</td>
-    <td title="${esc(r.ua || "sin User-Agent")}">${esc(r.browser || "—")}</td><td>${esc(r.os || "—")}</td>
+    <td><span class="pill ${r.status >= 400 ? "bad" : r.status >= 300 ? "warn" : "ok"}">${esc(r.status)}</span>${r.note && NOTES.includes(r.note) ? `<div class="sub">${R("onion.nota." + r.note)}</div>` : ""}</td>
+    <td data-no-i18n>${esc(r.lang || "—")}${r.accept_language ? `<div class="sub mono" title="Accept-Language">${esc(r.accept_language)}</div>` : ""}</td>
+    <td title="${esc(r.ua || RH("onion.sin_ua"))}">${esc(r.browser || "—")}</td><td>${esc(r.os || "—")}</td>
     <td class="num">${r.ms != null ? nf(r.ms) + " ms" : "—"}</td></tr>`).join("");
   $("#v-onion").innerHTML = off + `
-    <section class="card wide"><div class="bar"><span class="sub">Periodo:</span>
-      ${PERIODS.map(([p, t]) => `<button class="btn${p === d.period ? " primary" : ""}" data-period="${p}">${t}</button>`).join("")}
-      <span class="sub" style="margin-left:auto">${st.first_ever ? `Registro desde ${esc(dt(st.first_ever))}` : "Aún no hay visitas registradas"}</span></div></section>
+    <section class="card wide"><div class="bar"><span class="sub">${R("periodo")}</span>
+      ${PERIODS.map(([p, t]) => `<button class="btn${p === d.period ? " primary" : ""}" data-period="${p}">${t === "24 h" ? t : R("onion.periodo." + t)}</button>`).join("")}
+      <span class="sub" style="margin-left:auto">${st.first_ever ? R("onion.desde", { fecha: dt(st.first_ever) }) : R("onion.aun_no")}</span></div></section>
     <div class="ckpis">${kp}</div>
-    <section class="card wide"><h2>Por día</h2>${days ? `<div class="days"><table><thead><tr><th>Día</th><th class="num">Visitas</th><th class="num">Visitantes</th><th></th></tr></thead><tbody>${days}</tbody></table></div>` : '<p class="empty">Sin visitas en el periodo.</p>'}</section>
-    <div class="three">${topCard("Navegadores", st.browser)}${topCard("Sistemas", st.os)}${topCard("Idiomas de la página", st.lang)}</div>
-    <section class="card wide"><h2>Registro de visitas${d.visitor ? ` · visitante <span class="mono">${esc(d.visitor.slice(0, 8))}</span> <a href="#onion" id="wv-all" class="sub">(ver todos)</a>` : ""}</h2>
-      ${rows ? `<div class="scroll"><table class="log"><thead><tr><th>Hora</th><th>Visitante</th><th>Petición</th><th>Respuesta</th><th>Idioma</th><th>Navegador</th><th>Sistema</th><th class="num">Tiempo</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="empty">Ninguna petición en el periodo.</p>'}
-      <div class="pgrow">${pagerHtml(d.page, pages, { attr: "wpage", label: "Páginas del registro" })}
-        <span class="sub">${nf(d.total)} peticiones</span>
-        <select class="field" id="wv-per" aria-label="Filas por página">${[25, 50, 100].map(n => `<option value="${n}"${n === d.per ? " selected" : ""}>${n} por página</option>`).join("")}</select></div>
-      <p class="note">Por Tor no llega ninguna IP: todas las visitas entran por el atomic_xmr desde 127.0.0.1. Cada navegador se reconoce por una cookie con un número al azar; Tor Browser la borra al cerrarse o con «Nueva identidad», así que cada sesión cuenta como un visitante. Pasa el ratón por el navegador para ver el User-Agent completo. Con la web desactivada también se apunta quien entra (respuesta «web desactivada») y cuenta como visita. Se guarda todo en <code>web-visitas.sqlite</code> del panel (hasta 200.000 peticiones; después se borran las más antiguas). No entra en las copias de seguridad.</p></section>`;
-  if (view() === "onion") $("#meta").textContent = `Onion website · actualizado ${new Date().toLocaleTimeString("es-ES")} (cada 30 s)`;
+    <section class="card wide"><h2>${R("onion.por_dia")}</h2>${days ? `<div class="days"><table><thead><tr><th>${R("onion.col_dia")}</th><th class="num">${R("onion.visitas")}</th><th class="num">${R("onion.visitantes")}</th><th></th></tr></thead><tbody>${days}</tbody></table></div>` : `<p class="empty">${R("onion.sin_visitas")}</p>`}</section>
+    <div class="three">${topCard(R("onion.navegadores"), st.browser)}${topCard(R("onion.sistemas"), st.os)}${topCard(R("onion.idiomas"), st.lang, true)}</div>
+    <section class="card wide"><h2>${R("onion.registro")}${d.visitor ? ` · ${R("onion.visitante")} <span class="mono">${esc(d.visitor.slice(0, 8))}</span> <a href="#onion" id="wv-all" class="sub">${R("ver_todos")}</a>` : ""}</h2>
+      ${rows ? `<div class="scroll"><table class="log"><thead><tr><th>${R("col.hora")}</th><th>${R("onion.col_visitante")}</th><th>${R("onion.col_peticion")}</th><th>${R("onion.col_respuesta")}</th><th>${R("onion.col_idioma")}</th><th>${R("onion.col_navegador")}</th><th>${R("onion.col_sistema")}</th><th class="num">${R("onion.col_tiempo")}</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="empty">${R("onion.sin_peticiones")}</p>`}
+      <div class="pgrow">${pagerHtml(d.page, pages, { attr: "wpage", label: R("onion.paginas") })}
+        <span class="sub">${R("onion.n_peticiones", { n: d.total, num: nf(d.total) })}</span>
+        <select class="field" id="wv-per" aria-label="${R("onion.filas")}">${[25, 50, 100].map(n => `<option value="${n}"${n === d.per ? " selected" : ""}>${R("onion.por_pagina", { n })}</option>`).join("")}</select></div>
+      <p class="note">${RH("onion.nota_html")}</p></section>`;
+  if (view() === "onion") $("#meta").textContent = RH("onion.meta", { hora: I18N.time(new Date()) });
 }
 
 async function loadOnion() {
@@ -397,7 +399,7 @@ async function loadOnion() {
     OD = await r.json();
     if (OD.page > 0 && OD.page * OD.per >= OD.total) { OP.page = Math.max(0, Math.ceil(OD.total / OD.per) - 1); return loadOnion(); }
     renderOnion();
-  } catch (e) { if (view() === "onion") $("#meta").textContent = "No se pudo cargar: " + e.message; }
+  } catch (e) { if (view() === "onion") $("#meta").textContent = RH("error_carga", { error: e.message }); }
 }
 
 $("#v-onion").addEventListener("click", (e) => {
@@ -417,100 +419,100 @@ $("#v-onion").addEventListener("change", (e) => {
 // Red local (al abrir la pestaña, sin salir a internet). IP pública, DNS vistos desde fuera y test de conexión:
 // solo al pulsar los botones; salen por internet (no por Tor) y enseñan la IP del servidor a ipleak.net / Cloudflare.
 let IL = null, IE = null, IT = null, infoErr = "", extBusy = false, itTimer = null;
-const idt = (t) => t ? new Date(t * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "—";
-const nfd = (n, d = 1) => Number(n).toLocaleString("es-ES", { maximumFractionDigits: d });
+const idt = (t) => t ? I18N.date(t, { dateStyle: "short", timeStyle: "short" }) : "—";
+const nfd = (n, d = 1) => I18N.num(n, { maximumFractionDigits: d });
 const POSTJ = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body || {}) });
 const place = (g) => [g.city, g.region && g.region !== g.city ? g.region : null, g.country].filter(Boolean).map(esc).join(", ") || "—";
 
 function dhcpTxt(d) {
-  if (!d || d.dhcp == null) return '<span class="sub">no detectado</span>';
-  if (!d.dhcp) return `estática <span class="sub">(${esc(d.source || "")})</span>`;
-  const bits = [d.server ? `servidor <span class="mono">${esc(d.server)}</span>` : "", d.expires ? `concesión hasta ${esc(idt(d.expires))}` : ""].filter(Boolean);
-  return `<span class="pill ok">sí</span> ${bits.join(" · ")}<div class="sub">según ${esc(d.source || "?")}</div>`;
+  if (!d || d.dhcp == null) return `<span class="sub">${R("info.no_detectado")}</span>`;
+  if (!d.dhcp) return `${R("info.estatica")} <span class="sub">(${esc(d.source || "")})</span>`;
+  const bits = [d.server ? `${R("info.servidor")} <span class="mono">${esc(d.server)}</span>` : "", d.expires ? R("info.concesion", { fecha: idt(d.expires) }) : ""].filter(Boolean);
+  return `<span class="pill ok">${R("info.si")}</span> ${bits.join(" · ")}<div class="sub">${R("info.segun", { fuente: d.source || "?" })}</div>`;
 }
 
 function localCard() {
-  if (!IL) return `<section class="card wide"><h2>Red local</h2><p class="empty">${infoErr ? "No se pudo cargar: " + esc(infoErr) : "Cargando…"}</p></section>`;
+  if (!IL) return `<section class="card wide"><h2>${R("info.red_local")}</h2><p class="empty">${infoErr ? R("error_carga", { error: infoErr }) : esc(T("comun.cargando"))}</p></section>`;
   const ifs = IL.interfaces || [], main = ifs.find(i => i.name === IL.main) || ifs[0] || null, dns = IL.dns || {};
   const v4 = main && main.ipv4[0], gw = (IL.gateways4 || [])[0], gw6 = (IL.gateways6 || [])[0];
-  const rows = ifs.map(i => `<tr><td class="mono">${esc(i.name)}${i.name === IL.main ? ' <span class="sub">(principal)</span>' : ""}</td>
-    <td>${i.state === "UP" ? '<span class="pill ok">activa</span>' : `<span class="pill">${esc((i.state || "?").toLowerCase())}</span>`}</td>
+  const rows = ifs.map(i => `<tr><td class="mono">${esc(i.name)}${i.name === IL.main ? ` <span class="sub">${R("info.principal")}</span>` : ""}</td>
+    <td>${i.state === "UP" ? `<span class="pill ok">${R("info.activa")}</span>` : `<span class="pill">${esc((i.state || "?").toLowerCase())}</span>`}</td>
     <td>${i.ipv4.map(a => `<div class="mono">${esc(a.ip)}/${esc(a.prefix)}</div>`).join("") || "—"}</td>
-    <td>${i.ipv6.map(a => `<div class="mono">${esc(a.ip)}/${esc(a.prefix)}${a.scope === "link" ? ' <span class="sub">(enlace)</span>' : ""}</div>`).join("") || "—"}</td>
+    <td>${i.ipv6.map(a => `<div class="mono">${esc(a.ip)}/${esc(a.prefix)}${a.scope === "link" ? ` <span class="sub">${R("info.enlace")}</span>` : ""}</div>`).join("") || "—"}</td>
     <td class="mono">${esc(i.mac || "—")}</td></tr>`).join("");
   const up = (dns.upstream || []).map(l => `<div><span class="mono">${l.servers.map(esc).join(", ")}</span> <span class="sub">(${esc(l.link)})</span></div>`).join("");
-  const dnsTxt = dns.stub ? `${up || '<span class="sub">no se pudo saber a cuáles reenvía</span>'}<div class="sub">resolv.conf apunta a systemd-resolved (${(dns.resolv_conf || []).map(esc).join(", ")}), que reenvía a estos</div>`
+  const dnsTxt = dns.stub ? `${up || `<span class="sub">${R("info.reenvia_no")}</span>`}<div class="sub">${R("info.stub", { lista: (dns.resolv_conf || []).join(", ") })}</div>`
     : (dns.servers || []).map(s => `<div class="mono">${esc(s)}</div>`).join("") || "—";
-  return `<section class="card wide"><h2>Red local</h2>
-    ${IL.available ? "" : '<p class="notice">No se pudo leer la red con <code>ip</code> (iproute2): datos no disponibles.</p>'}
+  return `<section class="card wide"><h2>${R("info.red_local")}</h2>
+    ${IL.available ? "" : `<p class="notice">${RH("info.sin_ip_html")}</p>`}
     <div class="twocol" style="margin-bottom:12px"><dl class="kv">
-      <dt>Equipo</dt><dd class="mono">${esc(IL.hostname)}${IL.fqdn && IL.fqdn !== IL.hostname ? `<div class="sub">${esc(IL.fqdn)}</div>` : ""}</dd>
-      <dt>IP local</dt><dd>${v4 ? `<span class="mono">${esc(v4.ip)}</span> <span class="sub">(${esc(main.name)})</span>` : "—"}</dd>
-      <dt>Máscara</dt><dd>${v4 ? `<span class="mono">${esc(v4.mask || "—")}</span> <span class="sub">/${esc(v4.prefix)}</span>` : "—"}</dd>
-      <dt>Puerta de enlace</dt><dd>${gw ? `<span class="mono">${esc(gw.gateway || "—")}</span> <span class="sub">(${esc(gw.dev)})</span>` : "—"}${gw6 ? `<div><span class="mono">${esc(gw6.gateway || "—")}</span> <span class="sub">(IPv6, ${esc(gw6.dev)})</span></div>` : ""}</dd>
+      <dt>${R("cx.equipo")}</dt><dd class="mono">${esc(IL.hostname)}${IL.fqdn && IL.fqdn !== IL.hostname ? `<div class="sub">${esc(IL.fqdn)}</div>` : ""}</dd>
+      <dt>${R("cx.ip_local")}</dt><dd>${v4 ? `<span class="mono">${esc(v4.ip)}</span> <span class="sub">(${esc(main.name)})</span>` : "—"}</dd>
+      <dt>${R("info.mascara")}</dt><dd>${v4 ? `<span class="mono">${esc(v4.mask || "—")}</span> <span class="sub">/${esc(v4.prefix)}</span>` : "—"}</dd>
+      <dt>${R("cx.puerta_enlace")}</dt><dd>${gw ? `<span class="mono">${esc(gw.gateway || "—")}</span> <span class="sub">(${esc(gw.dev)})</span>` : "—"}${gw6 ? `<div><span class="mono">${esc(gw6.gateway || "—")}</span> <span class="sub">(IPv6, ${esc(gw6.dev)})</span></div>` : ""}</dd>
     </dl><dl class="kv">
       <dt>DHCP</dt><dd>${main ? dhcpTxt(main.dhcp) : "—"}</dd>
-      <dt>Servidores DNS</dt><dd>${dnsTxt}</dd>
-      ${(dns.search || []).length ? `<dt>Dominio de búsqueda</dt><dd class="mono">${dns.search.map(esc).join(" ")}</dd>` : ""}
+      <dt>${R("info.dns")}</dt><dd>${dnsTxt}</dd>
+      ${(dns.search || []).length ? `<dt>${R("info.dominio")}</dt><dd class="mono">${dns.search.map(esc).join(" ")}</dd>` : ""}
       ${main && main.mac ? `<dt>MAC</dt><dd class="mono">${esc(main.mac)}</dd>` : ""}
     </dl></div>
-    <div class="scroll"><table><thead><tr><th>Interfaz</th><th>Estado</th><th>IPv4</th><th>IPv6</th><th>MAC</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="5" class="empty">No disponible</td></tr>'}</tbody></table></div>
-    <p class="note">Leído en este equipo (sin salir a internet) con <code>ip</code>, <code>/etc/resolv.conf</code> y, si están, las concesiones DHCP de systemd-networkd, dhclient o NetworkManager.</p></section>`;
+    <div class="scroll"><table><thead><tr><th>${R("info.col_interfaz")}</th><th>${R("nodo.col_estado")}</th><th>IPv4</th><th>IPv6</th><th>MAC</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="5" class="empty">${R("info.no_disponible_may")}</td></tr>`}</tbody></table></div>
+    <p class="note">${RH("info.local_nota_html")}</p></section>`;
 }
 
 function ipRow(label, g) {
-  if (!g || !g.ip) return `<dt>${label}</dt><dd><span class="sub">${label === "IPv6" ? "sin IPv6" : "no disponible"}${g && g.error ? ` (${esc(g.error)})` : ""}</span></dd>`;
-  return `<dt>${label}</dt><dd><span class="mono">${esc(g.ip)}</span>${g.via ? ` <span class="sub">vía ${esc(g.via)}</span>` : ""}
+  if (!g || !g.ip) return `<dt>${label}</dt><dd><span class="sub">${label === "IPv6" ? R("info.sin_ipv6") : R("info.no_disponible")}${g && g.error ? ` (${esc(g.error)})` : ""}</span></dd>`;
+  return `<dt>${label}</dt><dd><span class="mono">${esc(g.ip)}</span>${g.via ? ` <span class="sub">${R("cx.via", { via: g.via })}</span>` : ""}
     <div>${esc(g.isp || "—")}${g.asn ? ` <span class="sub">${esc(g.asn)}</span>` : ""}</div><div class="sub">${place(g)}</div></dd>`;
 }
 
 function extCards() {
-  const btn = `<button class="btn primary" data-iact="ext"${extBusy ? " disabled" : ""}>${extBusy ? "Comprobando…" : IE ? "Volver a comprobar" : "Comprobar IP y DNS"}</button>`;
-  const when = IE ? `<span class="sub">${IE.cached ? "de hace un momento (se guarda 5 min)" : "comprobado"} · ${esc(idt(IE.t))}</span>` : "";
+  const btn = `<button class="btn primary" data-iact="ext"${extBusy ? " disabled" : ""}>${extBusy ? R("info.comprobando") : IE ? R("info.recomprobar") : R("info.comprobar")}</button>`;
+  const when = IE ? `<span class="sub">${IE.cached ? R("info.cache") : R("info.comprobado")} · ${esc(idt(IE.t))}</span>` : "";
   const inet = IE ? `<dl class="kv">${ipRow("IPv4", IE.ipv4)}${ipRow("IPv6", IE.ipv6)}</dl>`
-    : `<p class="empty">${extBusy ? "Preguntando a ipleak.net…" : "Sin comprobar. Pulsa el botón."}</p>`;
-  let dnsB = `<p class="empty">${extBusy ? "Resolviendo nombres al azar…" : "Sin comprobar."}</p>`;
+    : `<p class="empty">${extBusy ? R("info.preguntando") : R("info.sin_comprobar_btn")}</p>`;
+  let dnsB = `<p class="empty">${extBusy ? R("info.resolviendo") : R("info.sin_comprobar")}</p>`;
   if (IE) {
     const d = IE.dns || {}, rs = d.resolvers || [];
     const rows = rs.map(r => `<tr><td class="mono">${esc(r.ip)}</td><td>${esc(r.isp || "—")}${r.asn ? ` <span class="sub">${esc(r.asn)}</span>` : ""}</td><td>${place(r)}</td>
       <td class="num">${esc(r.queries)}</td></tr>`).join("");
     const v = d.verdict || {};
-    dnsB = rs.length ? `<div class="scroll"><table><thead><tr><th>Resolvedor</th><th>Proveedor</th><th>Dónde</th><th class="num">Consultas</th></tr></thead><tbody>${rows}</tbody></table></div>`
-      : `<p class="empty">No disponible${d.error ? ": " + esc(d.error) : ""}</p>`;
-    dnsB += `<p class="sub" style="margin:8px 0 0">DNS configurados en el equipo: ${(d.configured || []).map(s => `<span class="mono">${esc(s)}</span>`).join(", ") || "—"}</p>`;
+    dnsB = rs.length ? `<div class="scroll"><table><thead><tr><th>${R("info.col_resolvedor")}</th><th>${R("info.col_proveedor")}</th><th>${R("info.col_donde")}</th><th class="num">${R("info.col_consultas")}</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : `<p class="empty">${R("info.no_disponible_may")}${d.error ? ": " + esc(d.error) : ""}</p>`;
+    dnsB += `<p class="sub" style="margin:8px 0 0">${R("info.dns_conf")} ${(d.configured || []).map(s => `<span class="mono">${esc(s)}</span>`).join(", ") || "—"}</p>`;
     if (v.text) dnsB += `<div class="verdict ${esc(v.level)}">${esc(v.text)}</div>`;
   }
   return `<section class="card"><h2>Internet</h2>${inet}<div class="bar">${btn} ${when}</div></section>
-    <section class="card"><h2>DNS que se ven desde fuera</h2>${dnsB}
-      <p class="note">Se resuelven 3 nombres al azar de ipleak.net y ipleak.net dice desde qué IPs le llegaron las consultas: esos son los resolvedores que de verdad salen a internet.</p></section>`;
+    <section class="card"><h2>${R("info.dns_fuera")}</h2>${dnsB}
+      <p class="note">${R("info.dns_nota")}</p></section>`;
 }
 
 function testCard() {
   const t = IT || {}, r = t.result || null, run = !!t.running;
-  const phase = { start: "empezando", latency: "midiendo latencia", download: "midiendo bajada", upload: "midiendo subida" }[t.phase] || "en curso";
+  const phase = ["start", "latency", "download", "upload"].includes(t.phase) ? RH("info.fase." + t.phase) : RH("info.fase.curso");
   const lat = r && (r.latency || []).filter(x => x.avg != null);
   const best = lat && lat.length ? Math.min(...lat.map(x => x.min)) : null;
   const k = (title, val, unit, sub) => `<div class="kpi"><div class="sub">${title}</div><div class="big">${val}${val !== "—" ? `<span class="u">${unit}</span>` : ""}</div><div class="sub">${sub || ""}</div></div>`;
   const sp = (x) => x && x.mbps != null ? nfd(x.mbps) : "—";
-  const spSub = (x) => x ? (x.error ? esc(x.error) : `${nfd(x.bytes / 1e6)} MB en ${nfd(x.secs)} s`) : "";
-  let body = r ? `<div class="ckpis">${k("Latencia (TCP)", best != null ? nfd(best) : "—", "ms", best != null ? "la mejor de los 3 destinos" : (r.latency || []).map(x => x.error).filter(Boolean).map(esc)[0] || "")}
-      ${k("Bajada", sp(r.download), "Mbps", spSub(r.download))}${k("Subida", sp(r.upload), "Mbps", spSub(r.upload))}</div>
-      ${lat ? `<div class="scroll" style="margin-top:12px"><table><thead><tr><th>Destino</th><th class="num">Mín.</th><th class="num">Media</th><th class="num">Intentos</th></tr></thead><tbody>
+  const spSub = (x) => x ? (x.error ? esc(x.error) : R("info.mb_en", { mb: nfd(x.bytes / 1e6), s: nfd(x.secs) })) : "";
+  let body = r ? `<div class="ckpis">${k(R("info.latencia"), best != null ? nfd(best) : "—", "ms", best != null ? R("info.mejor") : (r.latency || []).map(x => x.error).filter(Boolean).map(esc)[0] || "")}
+      ${k(R("info.bajada"), sp(r.download), "Mbps", spSub(r.download))}${k(R("info.subida"), sp(r.upload), "Mbps", spSub(r.upload))}</div>
+      ${lat ? `<div class="scroll" style="margin-top:12px"><table><thead><tr><th>${R("info.col_destino")}</th><th class="num">${R("info.col_min")}</th><th class="num">${R("info.col_media")}</th><th class="num">${R("info.col_intentos")}</th></tr></thead><tbody>
         ${(r.latency || []).map(x => `<tr><td class="mono">${esc(x.host)}:${esc(x.port)}${x.ip && x.ip !== x.host ? ` <span class="sub">${esc(x.ip)}</span>` : ""}</td>
           <td class="num">${x.min != null ? nfd(x.min) + " ms" : "—"}</td><td class="num">${x.avg != null ? nfd(x.avg) + " ms" : esc(x.error || "—")}</td><td class="num">${esc(x.ok ?? 0)}/${esc(x.tries ?? 3)}</td></tr>`).join("")}</tbody></table></div>` : ""}`
-    : `<p class="empty">${run ? "" : "Todavía no se ha hecho ningún test."}</p>`;
-  if (t.error) body += `<p class="msg-bad">Error: ${esc(t.error)}</p>`;
-  return `<section class="card wide"><h2>Test de conexión</h2>${body}
-    <div class="bar"><button class="btn primary" data-iact="test"${run ? " disabled" : ""}>${run ? "Test en curso…" : r ? "Repetir test" : "Iniciar test"}</button>
-      <span class="sub">${run ? esc(phase) + "… (tarda unos 30 s)" : r && t.finished ? "último test: " + esc(idt(t.finished)) : ""}</span></div>
-    <p class="note">La latencia es el tiempo de abrir una conexión TCP al puerto 443 de 1.1.1.1, 8.8.8.8 y speed.cloudflare.com (3 intentos cada uno; el ping ICMP necesita privilegios). La bajada y la subida se miden contra speed.cloudflare.com durante unos 10 s cada una (hasta ~30 MB de bajada y ~15 MB de subida). El atomic_xmr sigue funcionando mientras tanto, pero el test ocupa la conexión.</p></section>`;
+    : `<p class="empty">${run ? "" : R("info.sin_test")}</p>`;
+  if (t.error) body += `<p class="msg-bad">${R("info.error", { error: t.error })}</p>`;
+  return `<section class="card wide"><h2>${R("info.test")}</h2>${body}
+    <div class="bar"><button class="btn primary" data-iact="test"${run ? " disabled" : ""}>${run ? R("info.test_curso") : r ? R("info.test_repetir") : R("info.test_iniciar")}</button>
+      <span class="sub">${run ? R("info.test_fase", { fase: phase }) : r && t.finished ? R("info.test_ultimo", { fecha: idt(t.finished) }) : ""}</span></div>
+    <p class="note">${R("info.test_nota")}</p></section>`;
 }
 
 function renderInfo() {
-  $("#v-info").innerHTML = `<section class="card wide notice">Las comprobaciones de «Internet», «DNS» y el test de conexión salen por internet (no por Tor) y muestran la IP del servidor a ipleak.net y a Cloudflare (speed.cloudflare.com, 1.1.1.1), y a Google (8.8.8.8) en la latencia. Solo se hacen al pulsar los botones.</section>`
+  $("#v-info").innerHTML = `<section class="card wide notice">${R("info.aviso")}</section>`
     + localCard() + `<div class="twocol">${extCards()}</div>` + testCard();
-  if (view() === "info") $("#meta").textContent = IL ? `Red local leída ${new Date(IL.t * 1000).toLocaleTimeString("es-ES")}` : "Cargando…";
+  if (view() === "info") $("#meta").textContent = IL ? RH("info.meta", { hora: I18N.time(IL.t) }) : T("comun.cargando");
 }
 
 async function loadInfo() {
@@ -543,7 +545,7 @@ $("#v-info").addEventListener("click", async (e) => {
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
       IE = d;
-    } catch (err) { alert("No se pudo comprobar: " + err.message); }
+    } catch (err) { alert(RH("info.err_comprobar", { error: err.message })); }
     extBusy = false; renderInfo();
   } else if (b.dataset.iact === "test") {
     b.disabled = true;
@@ -552,7 +554,7 @@ $("#v-info").addEventListener("click", async (e) => {
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
       IT = Object.assign({}, IT, { running: true, phase: "start", error: null });
-    } catch (err) { alert("No se pudo iniciar el test: " + err.message); }
+    } catch (err) { alert(RH("info.err_test", { error: err.message })); }
     renderInfo(); pollTest();
   }
 });
@@ -561,10 +563,10 @@ $("#v-info").addEventListener("click", async (e) => {
 // Cliente NymVPN para todo el servidor. Estado cada 8 s mientras la pestaña está a la vista; cuenta y
 // dispositivos al abrirla y tras cada cambio. Ninguna acción pide contraseña: basta con la sesión del panel.
 let NS = null, ND = null, NA = null, NG = null, NF = null, nymErr = "", nymMsg = null, nymBusy = "", nymTimer = null, ngMode = null;
-const region = (() => { try { const d = new Intl.DisplayNames(["es"], { type: "region" }); return (c) => { try { return d.of(c); } catch (_) { return c; } }; } catch (_) { return (c) => c; } })();
-const NSTATE = { connected: ["ok", "Conectado"], connecting: ["warn", "Conectando"], disconnecting: ["warn", "Desconectando"],
-  disconnected: ["bad", "Desconectado"], error: ["bad", "Error"], offline: ["warn", "Sin red"], unknown: ["warn", "Desconocido"] };
-const MODES = { dvpn: "dVPN · 2 saltos (WireGuard)", mixnet: "Mixnet · 5 saltos" };
+const region = (() => { try { const d = new Intl.DisplayNames([I18N.lang], { type: "region" }); return (c) => { try { return d.of(c); } catch (_) { return c; } }; } catch (_) { return (c) => c; } })();
+const NSTATE = { connected: ["ok", "conectado"], connecting: ["warn", "conectando"], disconnecting: ["warn", "desconectando"],
+  disconnected: ["bad", "desconectado"], error: ["bad", "error"], offline: ["warn", "sin_red"], unknown: ["warn", "desconocido"] };
+const MODES = ["dvpn", "mixnet"];  // nombres en red.nym.modos.*
 
 function nymNode(id) {
   for (const side of ["entry", "exit"]) {
@@ -581,22 +583,22 @@ function nodeTxt(id, addr) {
     <div class="sub mono" title="${esc(id)}">${esc(short(id))}${addr ? " · " + esc(addr) : ""}</div>`;
 }
 function pointTxt(v) {
-  if (!v) return "Automático (al azar)";
-  if (v.startsWith("node:")) { const g = nymNode(v.slice(5)); return "Nodo " + (g ? `${g.name} (${g.country})` : short(v.slice(5))); }
+  if (!v) return RH("nym.auto");
+  if (v.startsWith("node:")) { const g = nymNode(v.slice(5)); return RH("nym.nodo", { nodo: g ? `${g.name} (${g.country})` : short(v.slice(5)) }); }
   return region(v) + ` (${v})`;
 }
 function pointSelect(id, side, value) {
   const list = (NG && NG[side]) || [];
   const counts = {};
   list.forEach(g => { if (g.country && g.score !== "Offline") counts[g.country] = (counts[g.country] || 0) + 1; });
-  const cs = Object.keys(counts).sort((a, b) => region(a).localeCompare(region(b), "es"));
+  const cs = Object.keys(counts).sort((a, b) => region(a).localeCompare(region(b), I18N.lang));
   if (value && !value.startsWith("node:") && !counts[value]) cs.unshift(value);
   const nodes = list.filter(g => g.score !== "Offline").sort((a, b) => (a.country + a.name).localeCompare(b.country + b.name));
   if (value && value.startsWith("node:") && !nodes.some(g => "node:" + g.id === value)) nodes.unshift({ id: value.slice(5), name: short(value.slice(5)), country: "?" });
   const o = (v, t) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(t)}</option>`;
-  return `<select id="${id}">${o("", "Automático (al azar)")}
-    ${cs.length ? `<optgroup label="País (nodo al azar dentro del país)">${cs.map(c => o(c, `${region(c)} (${c})${counts[c] ? " · " + counts[c] : ""}`)).join("")}</optgroup>` : ""}
-    ${nodes.length ? `<optgroup label="Nodo concreto">${nodes.map(g => o("node:" + g.id, `${g.country} · ${g.name || short(g.id)}${g.city ? " · " + g.city : ""}${g.score ? " · " + g.score : ""}`)).join("")}</optgroup>` : ""}
+  return `<select id="${id}">${o("", RH("nym.auto"))}
+    ${cs.length ? `<optgroup label="${R("nym.grupo_pais")}">${cs.map(c => o(c, `${region(c)} (${c})${counts[c] ? " · " + counts[c] : ""}`)).join("")}</optgroup>` : ""}
+    ${nodes.length ? `<optgroup label="${R("nym.grupo_nodo")}">${nodes.map(g => o("node:" + g.id, `${g.country} · ${g.name || short(g.id)}${g.city ? " · " + g.city : ""}${g.score ? " · " + g.score : ""}`)).join("")}</optgroup>` : ""}
   </select>`;
 }
 
@@ -605,56 +607,57 @@ function asbRestartTxt(d) {
   const r = (d.asb || {}).restart;
   if (!r) return "";
   if (r.notice) return `<div class="notice" style="margin-top:6px">${esc(r.notice)}</div>`;
-  if (r.pending) return '<div class="sub">El atomic_xmr se reiniciará en unos segundos, cuando Nym termine de cambiar (sus conexiones de Tor de antes se quedarían atascadas).</div>';
+  if (r.pending) return `<div class="sub">${R("nym.asb.reinicio_pendiente")}</div>`;
   const x = r.result;
-  return x && x.code === "ok" ? `<div class="sub">atomic_xmr reiniciado tras cambiar Nym a las ${esc(new Date(x.t * 1000).toLocaleTimeString("es-ES"))}.</div>` : "";
+  return x && x.code === "ok" ? `<div class="sub">${R("nym.asb.reiniciado", { hora: I18N.time(x.t) })}</div>` : "";
 }
 function asbTxt(d) {
   return asbTxtBase(d) + asbRestartTxt(d);
 }
 function asbTxtBase(d) {
   const a = d.asb || {}, rep = a.report || {};
-  if (!a.ready) return '<span class="sub">sin el ayudante de Nym</span>';
-  if (!a.want) return '<span class="sub">no (el atomic_xmr sale por Nym)</span>';
-  if (!a.applied) return '<span class="sub">aplicando…</span>';
+  const sub = (k) => `<span class="sub">${R("nym.asb." + k)}</span>`, err = (k) => `<span class="lvl-ERROR">${R("nym.asb." + k)}</span>`;
+  if (!a.ready) return sub("sin_ayudante");
+  if (!a.want) return sub("no");
+  if (!a.applied) return sub("aplicando");
   if ((rep.errors || []).length) return '<span class="lvl-ERROR">' + esc(rep.errors.join("; ")) + "</span>";
-  if (!(d.settings || {}).enabled && a.applied && a.running && a.direct) return '<span class="sub">preparado: el atomic_xmr ya está en su cgroup y saldrá directo al conectar Nym</span>';
-  if (rep.nym_split === false) return '<span class="lvl-ERROR">no disponible: nym-vpnd no tiene activo su túnel dividido en este equipo, así que el atomic_xmr sigue dentro de Nym</span>';
-  if (!a.running) return '<span class="sub">sí; se aplica cuando arranque el atomic_xmr</span>';
-  if (!a.direct) return '<span class="sub">aplicando al proceso del atomic_xmr…</span>';
-  if (rep.table && !rep.table.length || rep.applied === false) return '<span class="lvl-ERROR">falta la marca de nftables (tabla atomic_market_asb): Tor pasa por Nym; el ayudante lo vuelve a poner en 20 s</span>';
-  return '<span class="pill ok">activo</span> <span class="sub">Tor del atomic_xmr directo</span>';
+  if (!(d.settings || {}).enabled && a.applied && a.running && a.direct) return sub("preparado");
+  if (rep.nym_split === false) return err("sin_split");
+  if (!a.running) return sub("al_arrancar");
+  if (!a.direct) return sub("aplicando_proceso");
+  if (rep.table && !rep.table.length || rep.applied === false) return err("sin_marca");
+  return `<span class="pill ok">${R("nym.activo")}</span> ${sub("directo")}`;
 }
 
 // Lo que hay de verdad en nftables y en las reglas de rutas (lo mira el ayudante root; firewall.json).
 function fwTxt(d) {
   const f = d.firewall || {}, want = d.desired || {};
-  if (!f.t) return d.lockdown ? '<span class="pill ok">activo</span> <span class="sub">(sin comprobar)</span>' : '<span class="sub">no aplicado (sin comprobar)</span>';
-  if (f.lockdown) return '<span class="pill ok">activo</span>' + (want.lockdown ? "" : ' <span class="lvl-ERROR">no debería: quitándolo…</span>');
-  return '<span class="sub">no aplicado</span>' + (want.lockdown ? ' <span class="sub">(aplicando…)</span>' : "");
+  if (!f.t) return d.lockdown ? `<span class="pill ok">${R("nym.activo")}</span> <span class="sub">${R("nym.fw.sin_comprobar_p")}</span>` : `<span class="sub">${R("nym.fw.no_aplicado_sc")}</span>`;
+  if (f.lockdown) return `<span class="pill ok">${R("nym.activo")}</span>` + (want.lockdown ? "" : ` <span class="lvl-ERROR">${R("nym.fw.quitando")}</span>`);
+  return `<span class="sub">${R("nym.fw.no_aplicado")}</span>` + (want.lockdown ? ` <span class="sub">${R("nym.fw.aplicando_p")}</span>` : "");
 }
 function nymFwTxt(d, st) {
   const f = d.firewall || {};
-  if (!f.t) return '<span class="sub">sin comprobar</span>';
-  if (!f.nym) return '<span class="sub">no (nym-vpnd no filtra nada)</span>';
-  const lan = f.nym_lan === false ? ' <span class="lvl-ERROR">· red local bloqueada</span>' : ' <span class="sub">· red local permitida</span>';
-  if (st.state === "connected") return '<span class="pill ok">activo</span>' + lan;
-  return '<span class="lvl-ERROR">bloqueando internet (también a root) mientras Nym está «' + esc(st.state) + '»</span>' + lan;
+  if (!f.t) return `<span class="sub">${R("nym.fw.sin_comprobar")}</span>`;
+  if (!f.nym) return `<span class="sub">${R("nym.fw.nym_no")}</span>`;
+  const lan = f.nym_lan === false ? ` <span class="lvl-ERROR">${R("nym.fw.lan_bloqueada")}</span>` : ` <span class="sub">${R("nym.fw.lan_permitida")}</span>`;
+  if (st.state === "connected") return `<span class="pill ok">${R("nym.activo")}</span>` + lan;
+  return `<span class="lvl-ERROR">${R("nym.fw.bloqueando", { estado: st.state })}</span>` + lan;
 }
 function lanTxt(d) {
   const f = d.firewall || {}, want = d.desired || {};
-  if (!want.lan) return '<span class="sub">no (sin «Permitir la red local»)</span>';
-  if (!f.t) return '<span class="sub">sin comprobar</span>';
-  if (f.lan_rules < 4) return '<span class="sub">aplicando…</span>';
-  return '<span class="pill ok">activas</span> <span class="sub">10.x, 172.16-31.x y todas las 192.168.x van por la red local</span>'
-    + (f.lan_order === false ? ' <span class="sub">· Nym reconectó: reordenando las reglas (la red local sigue por la marca 0x14d)</span>' : '');
+  if (!want.lan) return `<span class="sub">${R("nym.fw.lan_no")}</span>`;
+  if (!f.t) return `<span class="sub">${R("nym.fw.sin_comprobar")}</span>`;
+  if (f.lan_rules < 4) return `<span class="sub">${R("nym.asb.aplicando")}</span>`;
+  return `<span class="pill ok">${R("nym.fw.activas")}</span> <span class="sub">${R("nym.fw.lan_rutas")}</span>`
+    + (f.lan_order === false ? ` <span class="sub">${R("nym.fw.reordenando")}</span>` : '');
 }
 function guardCard(d) {
   const g = d.guard;
-  if (g && !g.confirmed) return `<section class="card wide notice"><b>Comprobando que sigues llegando al panel…</b>
-    ${g.kind === "connect" ? "Se confirma en cuanto Nym esté conectado y esta página siga cargando." : "Se confirma en unos segundos si esta página sigue cargando."}
-    Si este navegador deja de llegar al panel, el cambio se deshace solo en <b>${g.remaining} s</b>: Nym se desconecta y se quitan el bloqueo y las reglas. No cierres esta página hasta que se confirme.</section>`;
-  if (d.reverted && Date.now() / 1000 - d.reverted.t < 3600) return `<section class="card wide"><div class="msg err">A las ${new Date(d.reverted.t * 1000).toLocaleTimeString("es-ES")} se deshizo solo el último cambio de Nym (${esc(d.reverted.reason)}): Nym está desconectado y sin bloqueo.</div></section>`;
+  if (g && !g.confirmed) return `<section class="card wide notice"><b>${R("nym.guard.titulo")}</b>
+    ${g.kind === "connect" ? R("nym.guard.connect") : R("nym.guard.config")}
+    ${RH("nym.guard.deshace_html", { s: Number(g.remaining) || 0 })}</section>`;
+  if (d.reverted && Date.now() / 1000 - d.reverted.t < 3600) return `<section class="card wide"><div class="msg err">${R("nym.guard.revertido", { hora: I18N.time(d.reverted.t), motivo: d.reverted.reason })}</div></section>`;
   return "";
 }
 
@@ -663,12 +666,12 @@ function routeTxt(r) {
   if (!r || !r.phase || (r.phase !== "running" && Date.now() / 1000 - (r.t || 0) > 600)) return "";
   const to = r.to || {}, live = to.live || {};
   const name = (n, id, addr) => esc(n && n.name ? `${n.name}${n.country ? " (" + n.country + ")" : ""}` : (addr || short(id)));
-  if (r.phase === "running") return `<div class="notice" style="margin-top:12px"><b>Cambiando de ruta…</b> ${esc(r.message && r.message !== "Cambiando de ruta…" ? r.message : "")}
-    <div class="sub">Hacia ${name(to.entry, (to.entry || {}).id)} → ${name(to.exit, (to.exit || {}).id)}${r.elapsed ? ` · ${r.elapsed} s` : ""}</div></div>`;
+  if (r.phase === "running") return `<div class="notice" style="margin-top:12px"><b>${R("nym.cambiando")}</b> ${esc(r.message && r.message !== RH("nym.cambiando") ? r.message : "")}
+    <div class="sub">${R("nym.hacia")} ${name(to.entry, (to.entry || {}).id)} → ${name(to.exit, (to.exit || {}).id)}${r.elapsed ? ` · ${r.elapsed} s` : ""}</div></div>`;
   if (r.phase === "error") return `<div class="msg err" style="margin-top:12px">${esc(r.message)}</div>`;
   const sameE = to.entry && to.entry.id === live.entry_id, sameX = to.exit && to.exit.id === live.exit_id;
-  return `<div class="msg" style="margin-top:12px">Nueva ruta: ${sameE ? name(to.entry) : nodeTxtShort(live.entry_id, live.entry_addr)} → ${sameX ? name(to.exit) : nodeTxtShort(live.exit_id, live.exit_addr)}
-    <span class="sub">(${new Date(r.t * 1000).toLocaleTimeString("es-ES")})</span></div>`;
+  return `<div class="msg" style="margin-top:12px">${R("nym.nueva_ruta_hecha")} ${sameE ? name(to.entry) : nodeTxtShort(live.entry_id, live.entry_addr)} → ${sameX ? name(to.exit) : nodeTxtShort(live.exit_id, live.exit_addr)}
+    <span class="sub">(${I18N.time(r.t)})</span></div>`;
 }
 function nodeTxtShort(id, addr) {
   const g = id ? nymNode(id) : null;
@@ -676,100 +679,102 @@ function nodeTxtShort(id, addr) {
 }
 function nymStatusCard() {
   const d = NS;
-  if (!d) return `<section class="card"><h2>Estado</h2><p class="empty">${nymErr ? "No se pudo cargar: " + esc(nymErr) : "Cargando…"}</p></section>`;
+  if (!d) return `<section class="card"><h2>${R("nym.estado")}</h2><p class="empty">${nymErr ? R("error_carga", { error: nymErr }) : esc(T("comun.cargando"))}</p></section>`;
   const st = d.status || { state: d.installed ? "unknown" : "disconnected" };
-  const [cls, txt] = d.daemon ? NSTATE[st.state] || NSTATE.unknown : ["bad", d.installed ? "nym-vpnd parado" : "Sin instalar"];
+  const [cls, txtKey] = d.daemon ? NSTATE[st.state] || NSTATE.unknown : ["bad", d.installed ? "parado" : "sin_instalar"];
+  const txt = R("nym.st." + txtKey);
   const job = d.job || {}, running = job.phase === "running" || nymBusy === "install";
-  const ver = d.installed_version || (d.installed ? "instalado" : "");
+  const ver = d.installed_version || (d.installed ? RH("nym.instalado") : "");
   const upd = d.installed && d.installed_version !== d.version;
   const connected = ["connected", "connecting", "error", "offline", "disconnecting"].includes(st.state) || (d.firewall || {}).nym;
   const route = d.route || {}, routing = route.phase === "running" || nymBusy === "new_route";
+  const mode = st.mode || (d.live || {}).mode || d.settings.mode;
   const warn = [];
-  if (d.docker) warn.push("En Docker, Nym no se puede instalar desde el panel: el contenedor no tiene systemd ni permisos de red.");
-  else if (!d.helper && d.preparing) warn.push("Preparando el ayudante de Nym: lo hace el actualizador del panel, sin que tengas que hacer nada. Tarda unos segundos.");
-  else if (!d.helper && d.setup_error) warn.push(`El actualizador del panel no pudo preparar el ayudante de Nym: ${esc(d.setup_error)}. Se vuelve a intentar cada minuto mientras tengas esta página abierta.`);
-  else if (!d.helper && d.auto_setup) warn.push("El ayudante de Nym se prepara con el actualizador del panel, sin que tengas que hacer nada: en unos segundos esta página lo mostrará listo.");
-  else if (!d.helper) warn.push(`Esta instalación no tiene el actualizador del panel (que corre como root), así que el panel no puede preparar el ayudante de Nym por sí solo. Se prepara al actualizar con el instalador de tu sistema: vuelve a ejecutar <code>./install.sh</code> en la carpeta del panel y responde que sí a NymVPN.`);
-  if (!d.tun) warn.push(`Falta <code>/dev/net/tun</code>: sin él Nym no puede crear el túnel. En Proxmox, añade al <code>/etc/pve/lxc/ID.conf</code> del contenedor <code>lxc.cgroup2.devices.allow: c 10:200 rwm</code> y <code>lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file</code> (o <code>dev0: /dev/net/tun</code> en Proxmox 8.1+) y reinicia el LXC.`);
+  if (d.docker) warn.push(R("nym.w.docker"));
+  else if (!d.helper && d.preparing) warn.push(R("nym.w.preparando"));
+  else if (!d.helper && d.setup_error) warn.push(R("nym.w.setup_error", { error: d.setup_error }));
+  else if (!d.helper && d.auto_setup) warn.push(R("nym.w.auto_setup"));
+  else if (!d.helper) warn.push(RH("nym.w.sin_actualizador_html"));
+  if (!d.tun) warn.push(RH("nym.w.tun_html"));
   const fw = d.firewall || {};
-  if ((fw.t ? fw.lockdown : d.lockdown) && st.state !== "connected") warn.push("El bloqueo sin VPN está activo y Nym no está conectado: ahora el panel (y el atomic_xmr si no está fuera de Nym) no tiene internet (la red local sí funciona). Las actualizaciones del panel sí funcionan: las hace root.");
-  if (fw.nym && st.state !== "connected") warn.push("nym-vpnd bloquea internet por su cuenta mientras conecta, sin conexión o en error (a todo el servidor, también a root y a las actualizaciones). No es el kill switch: para quitarlo, pulsa «Desconectar».");
+  if ((fw.t ? fw.lockdown : d.lockdown) && st.state !== "connected") warn.push(R("nym.w.lockdown"));
+  if (fw.nym && st.state !== "connected") warn.push(R("nym.w.nym_fw"));
   if (d.error && d.installed) warn.push(esc(d.error));
   if (st.state === "error" && st.reason) warn.push("Nym: " + esc(st.reason));
-  return `<section class="card"><h2>Estado</h2>
+  return `<section class="card"><h2>${R("nym.estado")}</h2>
     <div class="big"><span class="pill ${cls}">${txt}</span></div>
     <dl class="kv">
-      <dt>Modo</dt><dd>${esc(MODES[st.mode || (d.live || {}).mode || d.settings.mode] || "—")}</dd>
-      <dt>Entrada</dt><dd>${st.entry_id ? nodeTxt(st.entry_id, st.entry_addr) : esc(pointTxt((d.live || {}).entry ?? d.settings.entry))}</dd>
-      <dt>Salida</dt><dd>${st.exit_id ? nodeTxt(st.exit_id, st.exit_addr) : esc(pointTxt((d.live || {}).exit ?? d.settings.exit))}</dd>
-      <dt>IP pública</dt><dd>${NF ? (NF.ipv4 && NF.ipv4.ip ? `<span class="mono">${esc(NF.ipv4.ip)}</span> <span class="sub">${esc(NF.ipv4.isp || "")} ${place(NF.ipv4)}</span>` : '<span class="sub">no disponible</span>') : '<span class="sub">sin comprobar</span>'}
-        <div><button class="btn" data-nact="ip"${nymBusy === "ip" ? " disabled" : ""}>${nymBusy === "ip" ? "Comprobando…" : "Comprobar IP"}</button></div></dd>
-      <dt>Bloqueo sin VPN</dt><dd>${fwTxt(d)}</dd>
-      <dt>Cortafuegos de nym-vpnd</dt><dd>${nymFwTxt(d, st)}</dd>
-      <dt>Rutas de la red local</dt><dd>${lanTxt(d)}</dd>
-      <dt>atomic_xmr fuera de Nym</dt><dd>${asbTxt(d)}</dd>
-      <dt>Cliente</dt><dd>${ver ? esc(ver) : '<span class="sub">no instalado</span>'}${upd ? ` <span class="sub">(disponible ${esc(d.version)})</span>` : ""}
+      <dt>${R("nym.modo")}</dt><dd>${esc(MODES.includes(mode) ? RH("nym.modos." + mode) : "—")}</dd>
+      <dt>${R("nym.entrada")}</dt><dd>${st.entry_id ? nodeTxt(st.entry_id, st.entry_addr) : esc(pointTxt((d.live || {}).entry ?? d.settings.entry))}</dd>
+      <dt>${R("nym.salida")}</dt><dd>${st.exit_id ? nodeTxt(st.exit_id, st.exit_addr) : esc(pointTxt((d.live || {}).exit ?? d.settings.exit))}</dd>
+      <dt>${R("nym.ip_publica")}</dt><dd>${NF ? (NF.ipv4 && NF.ipv4.ip ? `<span class="mono">${esc(NF.ipv4.ip)}</span> <span class="sub">${esc(NF.ipv4.isp || "")} ${place(NF.ipv4)}</span>` : `<span class="sub">${R("info.no_disponible")}</span>`) : `<span class="sub">${R("nym.fw.sin_comprobar")}</span>`}
+        <div><button class="btn" data-nact="ip"${nymBusy === "ip" ? " disabled" : ""}>${nymBusy === "ip" ? R("info.comprobando") : R("nym.comprobar_ip")}</button></div></dd>
+      <dt>${R("nym.bloqueo")}</dt><dd>${fwTxt(d)}</dd>
+      <dt>${R("nym.cortafuegos")}</dt><dd>${nymFwTxt(d, st)}</dd>
+      <dt>${R("nym.rutas_lan")}</dt><dd>${lanTxt(d)}</dd>
+      <dt>${R("nym.asb_fuera")}</dt><dd>${asbTxt(d)}</dd>
+      <dt>${R("nym.cliente")}</dt><dd>${ver ? esc(ver) : `<span class="sub">${R("nym.no_instalado")}</span>`}${upd ? ` <span class="sub">${R("nym.disponible", { v: d.version })}</span>` : ""}
         ${job.phase ? `<div class="sub">${job.phase === "error" ? '<span class="lvl-ERROR">' + esc(job.message) + "</span>" : esc(job.message)}</div>` : ""}</dd>
     </dl>
     ${warn.length ? `<div class="notice" style="margin-top:12px">${warn.join("<br>")}</div>` : ""}
     ${routeTxt(route)}
     <div class="bar">
-      ${connected ? `<button class="btn" data-nact="disconnect"${nymBusy ? " disabled" : ""}>Desconectar</button>`
-        : `<button class="btn primary" data-nact="connect"${nymBusy || !d.daemon || !d.tun ? " disabled" : ""}>Conectar</button>`}
-      ${["connected", "connecting"].includes(st.state) ? `<button class="btn" data-nact="new_route" title="Vuelve a conectar por otra entrada y otra salida, al azar y distintas de las de ahora"${nymBusy || routing || !d.helper ? " disabled" : ""}>${routing ? "Cambiando de ruta…" : "Nueva ruta"}</button>` : ""}
-      ${!d.docker ? `<button class="btn" data-nact="install"${running || !d.helper ? " disabled" : ""}>${running ? "Instalando…" : !d.installed ? "Instalar cliente " + esc(d.version) : upd ? "Actualizar a " + esc(d.version) : "Reinstalar cliente"}</button>` : ""}
+      ${connected ? `<button class="btn" data-nact="disconnect"${nymBusy ? " disabled" : ""}>${R("nym.desconectar")}</button>`
+        : `<button class="btn primary" data-nact="connect"${nymBusy || !d.daemon || !d.tun ? " disabled" : ""}>${R("nym.conectar")}</button>`}
+      ${["connected", "connecting"].includes(st.state) ? `<button class="btn" data-nact="new_route" title="${R("nym.nueva_ruta_title")}"${nymBusy || routing || !d.helper ? " disabled" : ""}>${routing ? R("nym.cambiando") : R("nym.nueva_ruta")}</button>` : ""}
+      ${!d.docker ? `<button class="btn" data-nact="install"${running || !d.helper ? " disabled" : ""}>${running ? R("nym.instalando") : !d.installed ? R("nym.instalar", { v: d.version }) : upd ? R("nym.actualizar_a", { v: d.version }) : R("nym.reinstalar")}</button>` : ""}
     </div>
-    <p class="note">«Nueva ruta» vuelve a conectar Nym por otra entrada y otra salida, elegidas al azar entre los nodos en línea y distintas de las de ahora (dentro del país de los ajustes, si has elegido uno), con el mismo modo, red local, DNS y bloqueo. Esa ruta se queda hasta que vuelvas a pulsar «Conectar» o «Guardar». Mientras cambia, internet se corta unos segundos; la red local y el panel siguen.</p>
-    <p class="note">«Desconectar» apaga Nym del todo: quita el bloqueo y las reglas, y el servidor vuelve a salir directamente a internet. Mientras Nym está activado, si el túnel se cae o se reinicia el equipo, el bloqueo impide salir sin VPN hasta que vuelve a conectar. Al conectar o cambiar la configuración, si el navegador deja de llegar al panel, todo se deshace solo en ${d.guard_seconds || 150} s.</p></section>`;
+    <p class="note">${R("nym.nota_ruta")}</p>
+    <p class="note">${R("nym.nota_desconectar", { s: d.guard_seconds || 150 })}</p></section>`;
 }
 
 function nymConfigCard() {
   const d = NS;
   if (!d) return "";
   const s = ND || d.settings, mode = s.mode;  // ND: cambios sin guardar (el refresco no los pisa)
-  return `<section class="card"><h2>Configuración</h2>
+  return `<section class="card"><h2>${R("nym.config")}</h2>
     <div class="seg">
-      <label><input type="radio" name="nym-mode" id="nym-mode-dvpn" value="dvpn"${mode === "dvpn" ? " checked" : ""}> <b>dVPN</b><div class="sub">2 saltos con WireGuard: rápido, para el día a día.</div></label>
-      <label><input type="radio" name="nym-mode" id="nym-mode-mixnet" value="mixnet"${mode === "mixnet" ? " checked" : ""}> <b>Mixnet</b><div class="sub">5 saltos con mezcla de tráfico: más privado, más lento.</div></label>
+      <label><input type="radio" name="nym-mode" id="nym-mode-dvpn" value="dvpn"${mode === "dvpn" ? " checked" : ""}> <b>dVPN</b><div class="sub">${R("nym.cfg.dvpn")}</div></label>
+      <label><input type="radio" name="nym-mode" id="nym-mode-mixnet" value="mixnet"${mode === "mixnet" ? " checked" : ""}> <b>Mixnet</b><div class="sub">${R("nym.cfg.mixnet")}</div></label>
     </div>
-    <div class="field"><span>Entrada</span>${pointSelect("nym-entry", "entry", s.entry)}</div>
-    <div class="field"><span>Salida</span>${pointSelect("nym-exit", "exit", s.exit)}</div>
-    ${NG && NG.error ? `<p class="sub">No se pudo leer la lista de nodos: ${esc(NG.error)}</p>` : !NG && d.daemon ? '<p class="sub">Cargando la lista de nodos…</p>' : ""}
-    <label class="opt"><input type="checkbox" id="nym-lan"${s.allow_lan ? " checked" : ""}><span><b>Permitir la red local (bypass LAN)</b>
-      <div class="sub">La red local no pasa por Nym: el panel, Proxmox y los nodos de la red local (Electrum, Monero) siguen accesibles, también desde otras subredes (todas las 192.168.x, 10.x y 172.16-31.x).</div></span></label>
-    <div class="field"><span>DNS de la red local</span><input id="nym-dns" style="width:100%;max-width:360px" value="${esc(s.lan_dns || "")}" placeholder="${esc(d.lan_dns_suggest ? "p. ej. " + d.lan_dns_suggest : "IP del DNS de tu red, p. ej. 192.168.1.1")}" spellcheck="false" autocomplete="off">
-      <div class="sub">Opcional. Hace falta si usas nombres de tu red (p. ej. un nodo en <code>cryptonode.lan</code>): con Nym, el servidor pregunta los nombres a este DNS en vez de al de Nym. Tu DNS resolverá también los nombres de internet, así que quien lo gestione (o tu operador, si tu DNS no los cifra) los verá. Vacío: el DNS de Nym (los nombres de tu red no se resuelven).${(d.live || {}).lan_dns ? ` Ahora en nym-vpnd: <span class="mono">${esc(d.live.lan_dns)}</span>.` : ""}</div></div>
-    <label class="opt"><input type="checkbox" id="nym-ks"${s.killswitch ? " checked" : ""}><span><b>Bloquear sin VPN (kill switch)</b>
-      <div class="sub">Mientras Nym está activado, el panel (y el atomic_xmr si no lo sacas de Nym) solo salen a internet por el túnel: si Nym se cae, se quedan sin internet en vez de salir por tu IP. La red local queda fuera del bloqueo y el panel siempre contesta a quien se conecta a él. Lo de root (el propio Nym, apt, las actualizaciones del panel) no se bloquea. Aparte, nym-vpnd bloquea todo mientras conecta o está en error: eso solo se quita desconectando.</div></span></label>
-    <label class="opt"><input type="checkbox" id="nym-asb"${s.asb_direct ? " checked" : ""}${d.asb && !d.asb.ready ? " disabled" : ""}><span><b>atomic_xmr fuera de Nym (Tor directo)</b>
-      <div class="sub">El Tor del atomic_xmr sale directo por tu conexión; el resto del servidor (panel, compra de XMR, sistema) sigue por Nym. El atomic_xmr solo usa Tor y la red local, así que las contrapartes siguen sin ver tu IP, y Tor va más rápido y estable que metido dentro de Nym.</div></span></label>
-    <div class="bar"><button class="btn primary" data-nact="config"${nymBusy ? " disabled" : ""}>Guardar</button>
-      <span class="sub">Por defecto: dVPN, entrada y salida al azar, red local permitida, bloqueo activado y atomic_xmr fuera de Nym.</span></div>
-    <p class="note">El atomic_xmr usa su propio Tor (arti). Con «atomic_xmr fuera de Nym», Tor se conecta directo; sin ella, a través del túnel (y con Mixnet, Tor y el atomic_xmr irán bastante más lentos).</p></section>`;
+    <div class="field"><span>${R("nym.entrada")}</span>${pointSelect("nym-entry", "entry", s.entry)}</div>
+    <div class="field"><span>${R("nym.salida")}</span>${pointSelect("nym-exit", "exit", s.exit)}</div>
+    ${NG && NG.error ? `<p class="sub">${R("nym.cfg.nodos_error", { error: NG.error })}</p>` : !NG && d.daemon ? `<p class="sub">${R("nym.cfg.nodos_cargando")}</p>` : ""}
+    <label class="opt"><input type="checkbox" id="nym-lan"${s.allow_lan ? " checked" : ""}><span><b>${R("nym.cfg.lan")}</b>
+      <div class="sub">${R("nym.cfg.lan_sub")}</div></span></label>
+    <div class="field"><span>${R("nym.cfg.dns")}</span><input id="nym-dns" style="width:100%;max-width:360px" value="${esc(s.lan_dns || "")}" placeholder="${d.lan_dns_suggest ? R("nym.cfg.dns_ph_ej", { ip: d.lan_dns_suggest }) : R("nym.cfg.dns_ph")}" spellcheck="false" autocomplete="off">
+      <div class="sub">${RH("nym.cfg.dns_sub_html")}${(d.live || {}).lan_dns ? ` ${RH("nym.cfg.dns_ahora_html", { dns: esc(d.live.lan_dns) })}` : ""}</div></div>
+    <label class="opt"><input type="checkbox" id="nym-ks"${s.killswitch ? " checked" : ""}><span><b>${R("nym.cfg.ks")}</b>
+      <div class="sub">${R("nym.cfg.ks_sub")}</div></span></label>
+    <label class="opt"><input type="checkbox" id="nym-asb"${s.asb_direct ? " checked" : ""}${d.asb && !d.asb.ready ? " disabled" : ""}><span><b>${R("nym.cfg.asb")}</b>
+      <div class="sub">${R("nym.cfg.asb_sub")}</div></span></label>
+    <div class="bar"><button class="btn primary" data-nact="config"${nymBusy ? " disabled" : ""}>${R("nym.guardar")}</button>
+      <span class="sub">${R("nym.cfg.defecto")}</span></div>
+    <p class="note">${R("nym.cfg.nota")}</p></section>`;
 }
 
 function nymAccountCard() {
   const d = NS;
   if (!d) return "";
   const a = d.account || {};
-  if (!d.daemon) return `<section class="card"><h2>Cuenta</h2><p class="empty">Se gestiona cuando nym-vpnd está en marcha.</p></section>`;
-  if (!a.id) return `<section class="card"><h2>Cuenta</h2>
-    <p>Inicia sesión con la frase de recuperación de tu cuenta de Nym (24 palabras). Este servidor ocupará una plaza de dispositivo de la cuenta.</p>
+  if (!d.daemon) return `<section class="card"><h2>${R("nym.cuenta")}</h2><p class="empty">${R("nym.acc.sin_daemon")}</p></section>`;
+  if (!a.id) return `<section class="card"><h2>${R("nym.cuenta")}</h2>
+    <p>${R("nym.acc.login_txt")}</p>
     <form id="nym-login" autocomplete="off" onsubmit="return false">
-      <input type="password" id="nym-phrase" autocomplete="off" spellcheck="false" placeholder="palabra1 palabra2 … palabra24">
-      <div class="bar"><button class="btn primary" data-nact="login"${nymBusy ? " disabled" : ""}>Iniciar sesión</button></div></form>
-    <p class="note">La frase va por HTTPS al panel y de ahí a nym-vpnd, que la guarda en su almacén de root. El panel no la guarda ni la escribe en sus registros. Por limitación de nym-vpnc, durante un instante se le pasa como argumento.</p></section>`;
+      <input type="password" id="nym-phrase" autocomplete="off" spellcheck="false" placeholder="${R("nym.acc.frase_ph")}">
+      <div class="bar"><button class="btn primary" data-nact="login"${nymBusy ? " disabled" : ""}>${R("nym.acc.login")}</button></div></form>
+    <p class="note">${R("nym.acc.login_nota")}</p></section>`;
   const sm = (NA && NA.summary) || {};
-  return `<section class="card"><h2>Cuenta</h2><dl class="kv">
-      <dt>Cuenta</dt><dd class="mono">${esc(a.id)}</dd>
-      <dt>Estado</dt><dd>${esc(a.state || "—")}</dd>
-      <dt>Suscripción</dt><dd>${NA ? (NA.summary ? `${sm.active ? '<span class="pill ok">activa</span>' : '<span class="pill warn">' + esc(sm.sub_status || "inactiva") + "</span>"} ${esc(sm.kind || "")}` : '<span class="sub">' + esc(NA.summary_error || "—") + "</span>") : '<span class="sub">cargando…</span>'}</dd>
-      <dt>Válida hasta</dt><dd>${esc(sm.valid_until || "—")}</dd>
-      <dt>Dispositivos</dt><dd>${sm.devices_max != null ? `${esc(sm.devices_active ?? "?")} de ${esc(sm.devices_max)}${sm.devices_remaining != null ? ` <span class="sub">(${esc(sm.devices_remaining)} libres)</span>` : ""}` : "—"}</dd>
-      ${sm.limit_gb ? `<dt>Uso</dt><dd>${esc(sm.used_gb ?? 0)} de ${esc(sm.limit_gb)} GB</dd>` : ""}
-      <dt>Este servidor</dt><dd class="mono">${esc(short(a.device || ""))}</dd>
+  return `<section class="card"><h2>${R("nym.cuenta")}</h2><dl class="kv">
+      <dt>${R("nym.cuenta")}</dt><dd class="mono">${esc(a.id)}</dd>
+      <dt>${R("nym.estado")}</dt><dd>${esc(a.state || "—")}</dd>
+      <dt>${R("nym.acc.suscripcion")}</dt><dd>${NA ? (NA.summary ? `${sm.active ? `<span class="pill ok">${R("nym.acc.activa")}</span>` : '<span class="pill warn">' + esc(sm.sub_status || RH("nym.acc.inactiva")) + "</span>"} ${esc(sm.kind || "")}` : '<span class="sub">' + esc(NA.summary_error || "—") + "</span>") : `<span class="sub">${R("nym.acc.cargando")}</span>`}</dd>
+      <dt>${R("nym.acc.valida")}</dt><dd>${esc(sm.valid_until || "—")}</dd>
+      <dt>${R("nym.acc.dispositivos")}</dt><dd>${sm.devices_max != null ? `${R("nym.acc.de", { a: sm.devices_active ?? "?", b: sm.devices_max })}${sm.devices_remaining != null ? ` <span class="sub">${R("nym.acc.libres", { n: sm.devices_remaining })}</span>` : ""}` : "—"}</dd>
+      ${sm.limit_gb ? `<dt>${R("nym.acc.uso")}</dt><dd>${R("nym.acc.uso_gb", { a: sm.used_gb ?? 0, b: sm.limit_gb })}</dd>` : ""}
+      <dt>${R("nym.acc.este")}</dt><dd class="mono">${esc(short(a.device || ""))}</dd>
     </dl>
-    <div class="bar"><button class="btn" data-nact="logout"${nymBusy ? " disabled" : ""}>Cerrar sesión</button><span class="sub">Da de baja este dispositivo y borra la frase de nym-vpnd. Antes hay que desconectar.</span></div></section>`;
+    <div class="bar"><button class="btn" data-nact="logout"${nymBusy ? " disabled" : ""}>${R("nym.acc.logout")}</button><span class="sub">${R("nym.acc.logout_sub")}</span></div></section>`;
 }
 
 function nymDevicesCard() {
@@ -777,21 +782,21 @@ function nymDevicesCard() {
   if (!d || !d.daemon || !(d.account || {}).id) return "";
   const devs = (NA && NA.devices) || [];
   const me = (NA && NA.this_device) || (d.account || {}).device;
-  const rows = devs.map(x => `<tr><td class="mono" title="${esc(x.id)}">${esc(short(x.id))}${x.id === me ? ' <span class="pill ok">este servidor</span>' : ""}</td>
+  const rows = devs.map(x => `<tr><td class="mono" title="${esc(x.id)}">${esc(short(x.id))}${x.id === me ? ` <span class="pill ok">${R("nym.dev.este")}</span>` : ""}</td>
     <td>${esc(x.created)}</td><td>${esc(x.updated)}</td><td>${esc(x.status)}</td>
-    <td>${x.id === me ? "" : `<button class="btn" data-nact="delete" data-id="${esc(x.id)}"${nymBusy ? " disabled" : ""}>Eliminar</button>`}</td></tr>`).join("");
-  return `<section class="card wide"><h2>Dispositivos de la cuenta</h2>
-    ${!NA ? '<p class="empty">Cargando…</p>' : NA.devices_error ? `<p class="empty">${esc(NA.devices_error)}</p>`
-      : `<div class="scroll"><table><thead><tr><th>Dispositivo</th><th>Alta</th><th>Último cambio</th><th>Estado</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="empty">Ninguno</td></tr>'}</tbody></table></div>`}
-    <div class="bar"><button class="btn" data-nact="refresh-account">Actualizar</button>
-      <span class="sub">Para eliminar otro dispositivo hace falta la frase de recuperación: con ella se firma la petición a la API de Nym y se olvida al momento.</span></div></section>`;
+    <td>${x.id === me ? "" : `<button class="btn" data-nact="delete" data-id="${esc(x.id)}"${nymBusy ? " disabled" : ""}>${R("nym.dev.eliminar")}</button>`}</td></tr>`).join("");
+  return `<section class="card wide"><h2>${R("nym.dev.titulo")}</h2>
+    ${!NA ? `<p class="empty">${esc(T("comun.cargando"))}</p>` : NA.devices_error ? `<p class="empty">${esc(NA.devices_error)}</p>`
+      : `<div class="scroll"><table><thead><tr><th>${R("nym.dev.col_dispositivo")}</th><th>${R("nym.dev.col_alta")}</th><th>${R("nym.dev.col_cambio")}</th><th>${R("nym.estado")}</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="empty">${R("nym.dev.ninguno")}</td></tr>`}</tbody></table></div>`}
+    <div class="bar"><button class="btn" data-nact="refresh-account">${R("nym.dev.actualizar")}</button>
+      <span class="sub">${R("nym.dev.nota")}</span></div></section>`;
 }
 
 function renderNym() {
   const msg = nymMsg ? `<section class="card wide"><div class="msg${nymMsg.err ? " err" : ""}">${esc(nymMsg.text)}</div></section>` : "";
-  $("#v-nym").innerHTML = `<section class="card wide notice">Nym cifra y enruta por su red <b>todo el tráfico de internet de este servidor</b> (panel, actualizaciones y, si no lo sacas de Nym, el Tor del atomic_xmr). Con «Permitir la red local», la red local sigue directa: el panel, Proxmox y tus nodos de la LAN no se ven afectados.</section>`
+  $("#v-nym").innerHTML = `<section class="card wide notice">${RH("nym.aviso_html")}</section>`
     + msg + (NS ? guardCard(NS) : "") + `<div class="twocol">${nymStatusCard()}${nymConfigCard()}</div><div class="twocol">${nymAccountCard()}</div>` + nymDevicesCard();
-  if (view() === "nym") $("#meta").textContent = NS ? `Estado leído ${new Date().toLocaleTimeString("es-ES")}` : "Cargando…";
+  if (view() === "nym") $("#meta").textContent = NS ? RH("nym.meta", { hora: I18N.time(new Date()) }) : T("comun.cargando");
 }
 
 async function loadNym(full) {
@@ -825,15 +830,15 @@ function askPhrase(id) {
       dlg = document.createElement("dialog");
       dlg.id = "nymdlg";
       dlg.style.cssText = "border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);padding:22px;width:min(440px,92vw)";
-      dlg.innerHTML = `<form method="dialog" autocomplete="off"><h2 style="margin:0 0 4px">Eliminar dispositivo</h2>
+      dlg.innerHTML = `<form method="dialog" autocomplete="off"><h2 style="margin:0 0 4px">${R("nym.dlg.titulo")}</h2>
         <div class="sub" id="nymdlg-why"></div>
-        <input type="password" id="nymdlg-phrase" autocomplete="off" spellcheck="false" placeholder="Frase de recuperación (24 palabras)"
+        <input type="password" id="nymdlg-phrase" autocomplete="off" spellcheck="false" placeholder="${R("nym.dlg.frase_ph")}"
           style="font:inherit;width:100%;box-sizing:border-box;padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);margin:14px 0 10px">
-        <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="nymdlg-no">Cancelar</button><button type="submit" class="btn primary">Eliminar</button></div></form>`;
+        <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="nymdlg-no">${R("nym.dlg.cancelar")}</button><button type="submit" class="btn primary">${R("nym.dev.eliminar")}</button></div></form>`;
       document.body.appendChild(dlg);
     }
     const inp = dlg.querySelector("#nymdlg-phrase");
-    dlg.querySelector("#nymdlg-why").textContent = `El dispositivo ${short(id)} dejará de poder usar la cuenta (si es un móvil u ordenador tuyo, tendrás que volver a iniciar sesión en él). La frase solo se usa para firmar esta petición.`;
+    dlg.querySelector("#nymdlg-why").textContent = RH("nym.dlg.why", { id: short(id) });
     inp.value = "";
     const done = (v) => { dlg.onclose = null; dlg.querySelector("#nymdlg-no").onclick = null; if (dlg.open) dlg.close(); inp.value = ""; resolve(v); };
     dlg.querySelector("form").onsubmit = (e) => { e.preventDefault(); const v = inp.value.trim(); if (v) done(v); };
@@ -858,21 +863,21 @@ $("#v-nym").addEventListener("click", async (e) => {
   if (a === "ip") {
     nymBusy = "ip"; renderNym();
     try { const r = await POSTJ("/api/red/externo", { force: true }); const d = await r.json(); if (!r.ok) throw new Error(d.error || "HTTP " + r.status); NF = d; }
-    catch (err) { nymMsg = { err: true, text: "No se pudo comprobar la IP: " + err.message }; }
+    catch (err) { nymMsg = { err: true, text: RH("nym.err_ip", { error: err.message }) }; }
     nymBusy = ""; renderNym(); return;
   }
   let body = { action: a };
-  if (a === "new_route") { if (!confirm("¿Cambiar de ruta? Nym vuelve a conectar por otra entrada y otra salida al azar; internet se corta unos segundos (la red local y el panel siguen).")) return; }
-  else if (a === "disconnect") { if (!confirm("¿Desconectar Nym? El servidor volverá a salir a internet directamente, con su IP, y se quita el bloqueo sin VPN.")) return; }
+  if (a === "new_route") { if (!confirm(RH("nym.confirm.ruta"))) return; }
+  else if (a === "disconnect") { if (!confirm(RH("nym.confirm.desconectar"))) return; }
   else if (a === "config") {
     const f = nymDraft();
     body = { action: "config", mode: f.mode, entry: f.entry, exit: f.exit, allow_lan: f.allow_lan, killswitch: f.killswitch, asb_direct: f.asb_direct, lan_dns: f.lan_dns };
-    if (!body.allow_lan && !confirm("Sin «Permitir la red local», con Nym conectado no llegarás al panel desde la LAN ni a los nodos de tu red. ¿Seguro?")) return;
+    if (!body.allow_lan && !confirm(RH("nym.confirm.sin_lan"))) return;
   } else if (a === "login") {
     const ph = $("#nym-phrase").value.trim();
     if (!ph) { $("#nym-phrase").focus(); return; }
     body = { action: "login", mnemonic: ph };
-  } else if (a === "logout") { if (!confirm("¿Cerrar la sesión de Nym en este servidor? Se da de baja este dispositivo de la cuenta.")) return; }
+  } else if (a === "logout") { if (!confirm(RH("nym.confirm.logout"))) return; }
   else if (a === "delete") {
     const ph = await askPhrase(b.dataset.id);
     if (!ph) return;
@@ -881,7 +886,7 @@ $("#v-nym").addEventListener("click", async (e) => {
   nymBusy = a; nymMsg = null; renderNym();
   try {
     const d = await nymPost(body);
-    if (d) nymMsg = { text: d.message || "Hecho." };
+    if (d) nymMsg = { text: d.message || RH("nym.hecho") };
     if (d && a === "login") NA = null;
     if (d && a === "config") ND = null;
   } catch (err) { nymMsg = { err: true, text: err.message }; }
@@ -906,10 +911,10 @@ function show() {
   $("#t-cx").classList.toggle("on", v === "cx"); $("#t-logs").classList.toggle("on", v === "logs"); $("#t-onion").classList.toggle("on", v === "onion"); $("#t-info").classList.toggle("on", v === "info"); $("#t-nym").classList.toggle("on", v === "nym");
   $("#app").hidden = v !== "cx"; $("#v-logs").hidden = v !== "logs"; $("#v-onion").hidden = v !== "onion"; $("#v-info").hidden = v !== "info"; $("#v-nym").hidden = v !== "nym";
   clearInterval(netTimer); clearInterval(cxTimer); clearInterval(onTimer); clearInterval(nymTimer);
-  if (v === "logs") { $("#meta").textContent = "Cargando…"; loadCx(); cxTimer = setInterval(loadCx, 30000); }
-  else if (v === "info") { $("#meta").textContent = "Cargando…"; renderInfo(); loadInfo(); }
-  else if (v === "nym") { $("#meta").textContent = "Cargando…"; renderNym(); loadNym(true); nymTimer = setInterval(() => loadNym(false), 8000); }
-  else if (v === "onion") { $("#meta").textContent = "Cargando…"; if (OD) renderOnion(); loadOnion(); onTimer = setInterval(loadOnion, 30000); }
+  if (v === "logs") { $("#meta").textContent = T("comun.cargando"); loadCx(); cxTimer = setInterval(loadCx, 30000); }
+  else if (v === "info") { $("#meta").textContent = T("comun.cargando"); renderInfo(); loadInfo(); }
+  else if (v === "nym") { $("#meta").textContent = T("comun.cargando"); renderNym(); loadNym(true); nymTimer = setInterval(() => loadNym(false), 8000); }
+  else if (v === "onion") { $("#meta").textContent = T("comun.cargando"); if (OD) renderOnion(); loadOnion(); onTimer = setInterval(loadOnion, 30000); }
   else { if (D) render(); load(); netTimer = setInterval(() => load(false), 30000); }
 }
 window.addEventListener("hashchange", show);

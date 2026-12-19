@@ -4,14 +4,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { loadI18n } = require("./i18n_env.cjs");
 
 const html = fs.readFileSync(path.join(__dirname, "../panel/conexiones.html"), "utf8");
 const pick = (re) => html.match(re)[0];
 const nym = html.slice(html.indexOf("// ------------------------------------------------------------------- Nym ---"), html.indexOf("async function nymPost"));
-const code = [pick(/const esc = .*\n/), pick(/const short = .*\n/), pick(/const place = .*\n/), nym].join("\n");
+const code = [pick(/const esc = .*\n/), pick(/const RH = .*\n/), pick(/const short = .*\n/), pick(/const place = .*\n/), nym].join("\n");
 
-function load() {
+function load(lang = "es") {
   const ctx = vm.createContext({ location: { hash: "#nym" }, Intl, Date });
+  loadI18n(ctx, lang);
   vm.runInContext(code, ctx);
   return ctx;
 }
@@ -71,4 +73,16 @@ test("atomic_xmr fuera de Nym: falta la tabla, reinicio pendiente y aviso de swa
     /class="notice"[^>]*>Reinicia el atomic_xmr cuando termine el swap/);
   ctx.D_ = { settings: { enabled: false }, asb: { ready: true, want: true, applied: true, running: true, direct: true, report: {} } };
   assert.match(vm.runInContext("asbTxt(D_)", ctx), /saldrá directo al conectar Nym/);
+});
+
+test("en inglés: botones, ruta en curso y estado con los textos de red.nym.*", () => {
+  const ctx = load("en");
+  let h = card(ctx, "connected");
+  assert.match(h, /data-nact="disconnect"[^>]*>Disconnect<\/button>\s*<button class="btn" data-nact="new_route"[^>]*>New route<\/button>/);
+  assert.match(h, /pill ok">Connected</);
+  assert.match(h, /<dt>Mode<\/dt><dd>dVPN · 2 hops \(WireGuard\)/);
+  h = card(ctx, "connecting", { route: { phase: "running", t: Date.now() / 1000, elapsed: 7, message: "Changing route…",
+    to: { entry: { id: N3, name: "zurich-1", country: "CH" }, exit: { id: N4, name: "vienna-1", country: "AT" } } } });
+  assert.match(h, /<b>Changing route…<\/b>\s*<div class="sub">To zurich-1 \(CH\) → vienna-1 \(AT\) · 7 s/);
+  assert.doesNotMatch(h.replace(/<[^>]+>/g, " "), /[áéíóúñ¿¡]|Cambiando|Desconectar|Hacia/);
 });
