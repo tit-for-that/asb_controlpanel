@@ -3,16 +3,18 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { loadI18n } = require("./i18n_env.cjs");
 
 const html = fs.readFileSync(path.join(__dirname, "../panel/precios.html"), "utf8");
 const script = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/)[1].replace(/\nload\(\); setInterval\(load, 30000\);\s*$/, "");
 
-function load(hash = "") {
+function load(hash = "", lang = "es") {
   const app = { innerHTML: "" }, meta = { textContent: "" };
   const ctx = vm.createContext({
     document: { addEventListener() {}, querySelector: (s) => (s === "#app" ? app : s === "#meta" ? meta : null), activeElement: null },
     location: { hash }, fetch: () => new Promise(() => {}), setInterval() {},
   });
+  loadI18n(ctx, lang);
   vm.runInContext(script, ctx);
   return { ctx, app };
 }
@@ -162,4 +164,21 @@ test("on the Precios tab the refresh goes on, keeping the unsaved order", () => 
   ctx.J_ = data("");
   vm.runInContext("fresh(J_)", ctx);
   assert.deepEqual([...vm.runInContext("order", ctx)], ["coingecko", "url"]);
+});
+
+test("in English: texts, numbers and the percentage with a decimal point", () => {
+  const { ctx, app } = load("", "en");
+  show(ctx, data(""));
+  assert.match(app.innerHTML, /<a href="#precios" class="on">Prices<\/a><a href="#config">Settings<\/a>/);
+  assert.match(app.innerHTML, /Market price it uses<\/div><div class="big">590,000/);
+  assert.match(app.innerHTML, /\+2 % fee/);
+  assert.equal(vm.runInContext("pctText(0.015)", ctx), "1.5");
+  assert.equal(vm.runInContext("pctToFraction('1.5')", ctx), "0.015");
+  const c = load("#config", "en");
+  const d = data("");
+  d.pending_restart = true;
+  show(c.ctx, d);
+  assert.match(c.app.innerHTML, /data-restart="1">Restart atomic_xmr/);
+  assert.match(c.app.innerHTML, /between 1 min and 24 h · default 20 min/);
+  assert.doesNotMatch(c.app.innerHTML, /[áéíóúñ¿]/);
 });

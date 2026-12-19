@@ -33,6 +33,13 @@ import time
 import urllib.parse
 from decimal import ROUND_HALF_EVEN, Decimal
 
+import i18n
+
+
+def _tr(key, **kw):
+    """Texto que se ve en la web (Estado → Precios, Mercado), en el idioma del panel: claves precios.srv.*."""
+    return i18n.tr("precios.srv." + key, **kw)
+
 API_HOST = "api.coingecko.com"
 COINS = {"btc": "bitcoin", "xmr": "monero"}
 VS = "eur"
@@ -75,7 +82,7 @@ def _recv(s, n):
     while len(buf) < n:
         c = s.recv(n - len(buf))
         if not c:
-            raise FetchError("El proxy Tor cerró la conexión")
+            raise FetchError(_tr("err.proxy_cerro"))
         buf += c
     return buf
 
@@ -86,12 +93,12 @@ def socks5_connect(proxy, host, port, timeout=40):
     try:
         s.sendall(b"\x05\x01\x00")
         if _recv(s, 2) != b"\x05\x00":
-            raise FetchError("El proxy Tor no acepta la conexión")
+            raise FetchError(_tr("err.proxy_no_acepta"))
         h = host.encode("idna")
         s.sendall(b"\x05\x01\x00\x03" + bytes([len(h)]) + h + struct.pack(">H", port))
         rep = _recv(s, 4)
         if rep[1] != 0:
-            raise FetchError(f"Tor no pudo llegar a {host} (SOCKS {rep[1]})")
+            raise FetchError(_tr("err.tor_no_llega", host=host, code=rep[1]))
         skip = {1: 4, 4: 16}.get(rep[3])
         if skip is None:
             skip = _recv(s, 1)[0]
@@ -128,13 +135,13 @@ def get_json(path, proxy=None, timeout=40):
             wait = int(r.getheader("Retry-After") or 0)
         except ValueError:
             wait = 0
-        raise FetchError("CoinGecko pide esperar (demasiadas peticiones)", retry_after=max(60, min(wait, 3600)))
+        raise FetchError(_tr("err.espera", fuente="CoinGecko"), retry_after=max(60, min(wait, 3600)))
     if r.status != 200:
-        raise FetchError(f"CoinGecko respondió {r.status}", retry_after=120)
+        raise FetchError(_tr("err.respondio", fuente="CoinGecko", status=r.status), retry_after=120)
     try:
         return json.loads(body)
     except ValueError:
-        raise FetchError("CoinGecko devolvió algo que no es JSON (¿bloqueo a la salida de Tor?)", retry_after=120) from None
+        raise FetchError(_tr("err.no_json", fuente="CoinGecko"), retry_after=120) from None
 
 
 def https_json(host, path, proxy=None, method="GET", body=None, timeout=30, max_bytes=65536, name=None):
@@ -156,15 +163,15 @@ def https_json(host, path, proxy=None, method="GET", body=None, timeout=30, max_
     finally:
         raw.close()
     if r.status == 429:
-        raise FetchError(f"{name} pide esperar (demasiadas peticiones)")
+        raise FetchError(_tr("err.espera", fuente=name))
     if r.status != 200:
-        raise FetchError(f"{name} respondió {r.status}")
+        raise FetchError(_tr("err.respondio", fuente=name, status=r.status))
     if len(raw_body) > max_bytes:
-        raise FetchError(f"La respuesta de {name} es demasiado grande")
+        raise FetchError(_tr("err.grande", fuente=name))
     try:
         return json.loads(raw_body)
     except ValueError:
-        raise FetchError(f"{name} devolvió algo que no es JSON (¿bloqueo a la salida de Tor?)") from None
+        raise FetchError(_tr("err.no_json", fuente=name)) from None
 
 
 def _sats(btc_per_xmr, name):
@@ -172,32 +179,32 @@ def _sats(btc_per_xmr, name):
     try:
         v = Decimal(str(btc_per_xmr))
     except (ArithmeticError, ValueError):
-        raise FetchError(f"{name} no dio un precio numérico") from None
+        raise FetchError(_tr("err.no_numerico", fuente=name)) from None
     if not v.is_finite():
-        raise FetchError(f"{name} no dio un precio numérico")
+        raise FetchError(_tr("err.no_numerico", fuente=name))
     sats = int((v / SAT).to_integral_value(rounding=ROUND_HALF_EVEN))
     if not 1 <= sats < 100_000_000:
-        raise FetchError(f"Precio de {name} fuera de rango ({v} BTC por XMR)")
+        raise FetchError(_tr("err.fuera_rango", fuente=name, v=v))
     return sats
 
 
 def parse_kraken(d):
     """Ticker público de Kraken, par XMR/BTC: el último precio negociado («c»)."""
     if not isinstance(d, dict):
-        raise FetchError("Respuesta inesperada de Kraken")
+        raise FetchError(_tr("err.inesperada", fuente="Kraken"))
     if d.get("error"):
         raise FetchError("Kraken: " + "; ".join(str(e) for e in d["error"])[:150])
     res = d.get("result")
     if not isinstance(res, dict) or not res:
-        raise FetchError("Kraken no devolvió el par XMR/BTC (¿no disponible en esta región?)")
+        raise FetchError(_tr("err.kraken_sin_par"))
     keys = [k for k in res if "XMR" in str(k) and ("XBT" in str(k) or "BTC" in str(k))]
     if not keys and len(res) > 1:
-        raise FetchError("Kraken no devolvió el par XMR/BTC (¿no disponible en esta región?)")
+        raise FetchError(_tr("err.kraken_sin_par"))
     t = res[keys[0]] if keys else next(iter(res.values()))
     try:
         last = t["c"][0]
     except (TypeError, KeyError, IndexError):
-        raise FetchError("Kraken no trae el último precio del par XMR/BTC") from None
+        raise FetchError(_tr("err.kraken_sin_ultimo")) from None
     return _sats(last, "Kraken")
 
 
@@ -223,27 +230,27 @@ def parse_kraken_eur(d):
 def parse_wagyu(d):
     """Cotización de Wagyu para cambiar 1 XMR a BTC: toAmount en satoshis (ya con su comisión)."""
     if not isinstance(d, dict):
-        raise FetchError("Respuesta inesperada de Wagyu")
+        raise FetchError(_tr("err.inesperada", fuente="Wagyu"))
     if d.get("error") or d.get("code"):
         raise FetchError(f"Wagyu: {str(d.get('error') or d.get('code'))[:150]}")
     if d.get("fromSymbol") not in (None, "XMR") or d.get("toSymbol") not in (None, "BTC") \
             or str(d.get("fromAmount")) != str(WAGYU_ONE_XMR):
-        raise FetchError("Wagyu cotizó otro par u otra cantidad")
+        raise FetchError(_tr("err.wagyu_otro"))
     to = d.get("toAmount")
     if not isinstance(to, (str, int)) or not str(to).isdigit():
-        raise FetchError("Wagyu no trae toAmount")
+        raise FetchError(_tr("err.sin_campo", fuente="Wagyu", campo="toAmount"))
     return _sats(Decimal(int(to)) * SAT, "Wagyu")
 
 
 def parse_changenow(d):
     """Estimación de ChangeNOW para cambiar 1 XMR a BTC (estimatedAmount en BTC, ya con su comisión)."""
     if not isinstance(d, dict):
-        raise FetchError("Respuesta inesperada de ChangeNOW")
+        raise FetchError(_tr("err.inesperada", fuente="ChangeNOW"))
     if d.get("error"):
         raise FetchError(f"ChangeNOW: {str(d.get('message') or d.get('error'))[:150]}")
     v = d.get("estimatedAmount")
     if not isinstance(v, (int, float, str)) or isinstance(v, bool):
-        raise FetchError("ChangeNOW no trae estimatedAmount")
+        raise FetchError(_tr("err.sin_campo", fuente="ChangeNOW", campo="estimatedAmount"))
     return _sats(v, "ChangeNOW")
 
 
@@ -264,6 +271,16 @@ SOURCES = {
 }
 ALL_SOURCES = ["url", "coingecko", *SOURCES]
 LABELS = {"url": "URL propia", "coingecko": "CoinGecko", **{k: v[0] for k, v in SOURCES.items()}}
+
+
+def label(k):
+    """Nombre de una fuente para la web, en el idioma del panel (LABELS, en español, va a cambios.log)."""
+    return _tr("label.url") if k == "url" else LABELS[k]
+
+
+def _sin_tor(via, proxy):
+    """Ruta sin Tor: «directamente (no hay Tor en 127.0.0.1:9050)» / «… (no hay Tor en este nodo)»."""
+    return _tr("ruta.sin_tor", via=via, donde=f"{proxy[0]}:{proxy[1]}" if proxy else _tr("ruta.este_nodo"))
 SOURCE_EVERY = 300         # cada fuente extra, cada 5 min mientras esté activada
 SOURCE_RETRY = 120         # tras un fallo
 STALE_AFTER = 1800         # un precio de más de 30 min no se elige si otra fuente lo tiene más reciente
@@ -315,23 +332,23 @@ class PriceUrlError(ValueError):
 def check_intervals(intervals):
     """{fuente: segundos} válido (enteros dentro de INTERVALS) o SourcesError."""
     if not isinstance(intervals, dict):
-        raise SourcesError("Los intervalos tienen que ir por fuente.")
+        raise SourcesError(_tr("err.iv_por_fuente"))
     out = {}
     for k, v in intervals.items():
         if k not in INTERVALS:
-            raise SourcesError(f"Fuente desconocida: {k}")
+            raise SourcesError(_tr("err.fuente_desconocida_x", x=k))
         lo, hi, _ = INTERVALS[k]
         if isinstance(v, bool) or not isinstance(v, (int, float, str)):
-            raise SourcesError(f"{LABELS[k]}: el intervalo tiene que ser un número de segundos.")
+            raise SourcesError(_tr("err.iv_numero", fuente=label(k)))
         try:
             n = float(str(v).strip())
         except ValueError:
-            raise SourcesError(f"{LABELS[k]}: el intervalo tiene que ser un número de segundos.") from None
+            raise SourcesError(_tr("err.iv_numero", fuente=label(k))) from None
         if not math.isfinite(n) or n != int(n):
-            raise SourcesError(f"{LABELS[k]}: el intervalo tiene que ser un número entero de segundos.")
+            raise SourcesError(_tr("err.iv_entero", fuente=label(k)))
         n = int(n)
         if not lo <= n <= hi:
-            raise SourcesError(f"{LABELS[k]}: el intervalo tiene que estar entre {lo} y {hi} segundos.")
+            raise SourcesError(_tr("err.iv_rango", fuente=label(k), lo=lo, hi=hi))
         out[k] = n
     return out
 
@@ -343,17 +360,17 @@ def check_url_conf(url, every):
         parts = urllib.parse.urlsplit(url)
         if (parts.scheme not in ("http", "https") or not parts.hostname or len(url) > 500
                 or any(c.isspace() or ord(c) < 32 for c in url)):
-            raise PriceUrlError("La URL de precio tiene que ser http:// o https:// con un servidor (como mucho 500 caracteres).")
+            raise PriceUrlError(_tr("err.url_esquema"))
         try:
             parts.port
         except ValueError:
-            raise PriceUrlError("El puerto de la URL de precio no es válido.") from None
+            raise PriceUrlError(_tr("err.url_puerto")) from None
     try:
         every = int(every)
     except (TypeError, ValueError):
-        raise PriceUrlError("El intervalo tiene que ser un número de segundos.") from None
+        raise PriceUrlError(_tr("err.url_iv_numero")) from None
     if not URL_EVERY_MIN <= every <= URL_EVERY_MAX:
-        raise PriceUrlError(f"El intervalo tiene que estar entre {URL_EVERY_MIN} y {URL_EVERY_MAX} segundos.")
+        raise PriceUrlError(_tr("err.url_iv_rango", lo=URL_EVERY_MIN, hi=URL_EVERY_MAX))
     return url, every
 
 
@@ -403,18 +420,18 @@ def get_price_url(url, proxy=None, timeout=10):
     finally:
         raw.close()
     if r.status != 200:
-        raise FetchError(f"La URL de precio respondió {r.status}")
+        raise FetchError(_tr("err.url_respondio", status=r.status))
     if len(body) > URL_MAX_BYTES:
-        raise FetchError("La respuesta de la URL de precio pasa de 4 KB")
+        raise FetchError(_tr("err.url_grande"))
     try:
         d = json.loads(body)
     except ValueError:
-        raise FetchError("La URL de precio no devolvió JSON") from None
+        raise FetchError(_tr("err.url_no_json")) from None
     if not isinstance(d, dict):
-        raise FetchError("La URL de precio no devolvió un objeto JSON")
+        raise FetchError(_tr("err.url_no_objeto"))
     sats, at = d.get("sats_per_xmr"), d.get("observed_at")
     if type(sats) is not int or type(at) is not int or not 1 <= sats < 100_000_000 or at <= 0:
-        raise FetchError("La URL de precio no trae sats_per_xmr y observed_at válidos (enteros)")
+        raise FetchError(_tr("err.url_campos"))
     return {"sats_per_xmr": sats, "observed_at": at}
 
 
@@ -435,7 +452,7 @@ def _ts(iso):
 
 class Prices:
     def __init__(self, store, proxy=tor_proxy, fetch=get_json, price_file=None, fetch_url=get_price_url,
-                 fetch_source=fetch_quote, validity=lambda: 3600, direct_label=lambda: "directamente"):
+                 fetch_source=fetch_quote, validity=lambda: 3600, direct_label=lambda: _tr("ruta.directa")):
         self.store, self.proxy, self.fetch, self.fetch_url = store, proxy, fetch, fetch_url
         self.fetch_source, self.validity, self.direct_label = fetch_source, validity, direct_label
         self.samples = {k: v for k, v in (self.store.meta("precio_fuentes_muestras") or {}).items() if k in SOURCES}
@@ -492,10 +509,9 @@ class Prices:
                 if proxy and tor_up(proxy):
                     self.url_st["route"] = f"Tor ({proxy[0]}:{proxy[1]})"
                 elif onion:
-                    raise FetchError("Para una dirección .onion hace falta Tor en marcha")
+                    raise FetchError(_tr("err.onion_sin_tor"))
                 else:
-                    self.url_st["route"] = "directamente" if local_host(host) else \
-                        "directamente (no hay Tor en " + (f"{proxy[0]}:{proxy[1]}" if proxy else "este nodo") + ")"
+                    self.url_st["route"] = _tr("ruta.directa") if local_host(host) else _sin_tor(_tr("ruta.directa"), proxy)
                     proxy = None
                 sample = self.fetch_url(conf["url"], proxy)
                 if conf["url"] != self.url_conf()["url"]:   # cambiada mientras se consultaba
@@ -522,11 +538,11 @@ class Prices:
         order = cur["order"] if order is None else order
         off = cur["off"] if off is None else off
         if not isinstance(order, list) or sorted(order) != sorted(ALL_SOURCES):
-            raise SourcesError("El orden tiene que tener cada fuente una vez.")
+            raise SourcesError(_tr("err.orden"))
         if not isinstance(off, list) or any(k not in ALL_SOURCES for k in off):
-            raise SourcesError("Fuente desconocida.")
+            raise SourcesError(_tr("err.fuente_desconocida"))
         if "coingecko" in off:
-            raise SourcesError("CoinGecko no se puede desactivar: también da los datos de Mercado.")
+            raise SourcesError(_tr("err.coingecko_fija"))
         self.store.set_meta("precio_fuentes", {"order": order, "off": sorted(set(off))})
         for k in SOURCES:
             if k not in off and k in cur["off"]:
@@ -598,13 +614,13 @@ class Prices:
         now = now or time.time()
         cands = self.candidates()
         if not cands:
-            return None, None, "ninguna fuente activada tiene precio todavía"
+            return None, None, _tr("why.ninguna")
         for k in cands:
             smp = self.sample(k)
             if now - smp["at"] <= self.stale_after(k):
                 return k, smp, None
         k = cands[0]
-        return k, self.sample(k), "ninguna fuente tiene un precio reciente: se deja el último de " + LABELS[k]
+        return k, self.sample(k), _tr("why.vieja", fuente=label(k))
 
     def publish_price(self, now=None):
         if self.price_file is None:
@@ -633,8 +649,7 @@ class Prices:
                 if proxy and tor_up(proxy):
                     st["route"] = f"Tor ({proxy[0]}:{proxy[1]})"
                 else:
-                    st["route"] = self.direct_label() + " (no hay Tor en " + (
-                        f"{proxy[0]}:{proxy[1]}" if proxy else "este nodo") + ")"
+                    st["route"] = _sin_tor(self.direct_label(), proxy)
                     proxy = None
                 try:
                     got = self.fetch_source(k, proxy)
@@ -664,20 +679,20 @@ class Prices:
             if k == "coingecko":
                 st = {"error": self.st["error"], "route": self.st["route"], "at": self.st["markets_at"] or None,
                       "every": self.every(k)}
-                note = "XMR/EUR ÷ BTC/EUR (media de mercados); también da los datos de Mercado"
+                note = _tr("nota.coingecko")
             elif k == "url":
                 st = {"error": self.url_st["error"], "route": self.url_st["route"], "at": self.url_st["at"] or None,
                       "every": url["every"]}
-                note = url_label(url["url"]) if url["url"] else "sin URL"
+                note = url_label(url["url"]) if url["url"] else _tr("nota.sin_url")
             else:
                 s = self.src_st[k]
                 st = {"error": s["error"], "route": s["route"], "at": s["at"] or None, "every": self.every(k)}
-                note = SOURCES[k][3]
+                note = _tr("nota." + k)
             on = k not in conf["off"] and (k != "url" or bool(url["url"]))
             stale = smp is not None and age > self.stale_after(k)
             if on and smp and not stale:
                 fresh[k] = smp["sats"]
-            rows.append({"id": k, "label": LABELS[k], "enabled": k not in conf["off"], "available": k != "url" or bool(url["url"]),
+            rows.append({"id": k, "label": label(k), "enabled": k not in conf["off"], "available": k != "url" or bool(url["url"]),
                          "sats_per_xmr": smp["sats"] if smp else None,
                          "btc_per_xmr": format((Decimal(smp["sats"]) * SAT).quantize(SAT), "f") if smp else None,
                          "observed_at": smp["at"] if smp else None, "age": age, "stale": stale,
@@ -689,8 +704,7 @@ class Prices:
         dev = next((r["deviation"] for r in rows if r["chosen"]), None)
         warn = None
         if dev is not None and len(fresh) >= 2 and abs(dev) > SPREAD_WARN:
-            warn = (f"El precio que usa el atomic_xmr ({LABELS[chosen]}) se separa un {abs(dev):.1f} % de la mediana "
-                    f"de las fuentes (más de {SPREAD_WARN:g} %).")
+            warn = _tr("aviso_mediana", fuente=label(chosen), pct=f"{abs(dev):.1f}", max=f"{SPREAD_WARN:g}")
         return {"sources": rows, "order": conf["order"], "off": conf["off"], "chosen": chosen, "why": why,
                 "median_sats": med, "warning": warn, "published": self.published, "validity": int(self.validity() or 3600),
                 "every": SOURCE_EVERY, "spread_warn": SPREAD_WARN, "now": now,
@@ -820,7 +834,7 @@ class Prices:
         if proxy and tor_up(proxy):
             self.st["route"] = f"Tor ({proxy[0]}:{proxy[1]})"
             return self.fetch(path, proxy)
-        self.st["route"] = "directamente (no hay Tor en " + (f"{proxy[0]}:{proxy[1]}" if proxy else "este nodo") + ")"
+        self.st["route"] = _sin_tor(_tr("ruta.directa"), proxy)
         return self.fetch(path, None)
 
     def fetch_markets(self, now=None):
@@ -828,7 +842,7 @@ class Prices:
         lst = self._get(f"/api/v3/coins/markets?vs_currency={VS}&ids={','.join(COINS.values())}"
                         "&price_change_percentage=24h,7d&precision=full")
         if not isinstance(lst, list):
-            raise FetchError("Respuesta inesperada de CoinGecko")
+            raise FetchError(_tr("err.inesperada", fuente="CoinGecko"))
         by_id = {x.get("id"): x for x in lst if isinstance(x, dict)}
         out = {}
         for coin, cid in COINS.items():
@@ -846,7 +860,7 @@ class Prices:
             }
             self.store.save_prices(coin, [(now, out[coin]["price"], out[coin]["market_cap"], out[coin]["volume"])])
         if not out:
-            raise FetchError("CoinGecko no dio precios de BTC ni de XMR")
+            raise FetchError(_tr("err.coingecko_vacio"))
         if all(c in out and out[c]["price"] > 0 and 0 < (out[c]["updated"] or 0) <= now for c in ("btc", "xmr")):
             src = min(out[c]["updated"] for c in ("btc", "xmr"))
             self.feed = {"src_at": src, "btc": out["btc"]["price"], "xmr": out["xmr"]["price"]}
@@ -859,7 +873,7 @@ class Prices:
         for coin, cid in COINS.items():
             d = self._get(f"/api/v3/coins/{cid}/market_chart?vs_currency={VS}&days={days}")
             if not isinstance(d, dict):
-                raise FetchError("Respuesta inesperada de CoinGecko")
+                raise FetchError(_tr("err.inesperada", fuente="CoinGecko"))
             caps = {int(p[0] // 1000): _num(p[1]) for p in d.get("market_caps") or [] if isinstance(p, list) and len(p) == 2}
             vols = {int(p[0] // 1000): _num(p[1]) for p in d.get("total_volumes") or [] if isinstance(p, list) and len(p) == 2}
             pts = []

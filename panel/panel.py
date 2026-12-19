@@ -734,7 +734,7 @@ def market_data(force=False):
                 with urllib.request.urlopen(req, timeout=15) as r:
                     lst = json.loads(r.read().decode())
                 if not isinstance(lst, list):
-                    raise ValueError("respuesta inesperada del registro")
+                    raise ValueError(I18N.tr("mercado.srv.registro_inesperado"))
                 _mkt.update(t=time.time(), v=lst, err=None)
             except Exception as e:  # noqa: BLE001
                 _mkt.update(err=scrub(str(e))[:200], t=time.time() if not _mkt["v"] else _mkt["t"])
@@ -760,7 +760,7 @@ def market_data(force=False):
                        "mine": bool(mine) and x.get("peerId") == mine, "in_registry": True})
     if mine and not any(k["mine"] for k in makers) and q.get("price") is not None:
         price = _sats(q.get("price"))
-        makers.append({"peer": mine, "addr": None, "via": "tor", "where": "tu atomic_xmr", "price": price,
+        makers.append({"peer": mine, "addr": None, "via": "tor", "where": I18N.tr("mercado.srv.tu_atomic"), "price": price,
                        "min": _sats(q.get("min_quantity")), "max": _sats(q.get("max_quantity")),
                        "markup": round((price / market - 1) * 100, 2) if price and market else None,
                        "version": None, "age_days": None, "recommended": False, "relevancy": None,
@@ -2352,6 +2352,11 @@ def _btc_text(sats):
     return None if sats is None else format((Decimal(int(sats)) / Decimal(100_000_000)).quantize(Decimal("0.00000001")), "f")
 
 
+def _miles(n):
+    """Entero con separador de miles del idioma del panel (es: 660.000; en: 660,000)."""
+    return f"{int(n):,}".replace(",", "." if I18N.current() == "es" else ",")
+
+
 def _to_sats(btc):
     from decimal import Decimal, ROUND_HALF_EVEN
     d = _dec(btc)
@@ -2376,7 +2381,7 @@ def live_quote():
     r = q.get("result")
     if not isinstance(r, dict) or not all(isinstance(r.get(k), int) and not isinstance(r.get(k), bool) and r[k] >= 0
                                           for k in ("price", "min_quantity", "max_quantity")):
-        return {"error": "respuesta del RPC inesperada"}
+        return {"error": I18N.tr("precios.srv.rpc_inesperada")}
     return {k: r[k] for k in ("price", "min_quantity", "max_quantity")}
 
 
@@ -2411,22 +2416,16 @@ def offer_data(d, flat, pending):
     out["live"] = live
     notes = out["notes"]
     if out["offer_sats"] is not None and q["price"] and abs(q["price"] - out["offer_sats"]) > 1:
-        why = ("config.toml cambió después del último arranque: el atomic_xmr sigue con la comisión anterior hasta "
-               "reiniciarlo" if pending else
-               "la cotización del atomic_xmr puede ser de un precio anterior (la guarda un rato) o de otra fuente")
-        notes.append(f"La cotización en vivo ({q['price']:,} sats/XMR) no coincide con la calculada "
-                     f"({out['offer_sats']:,} sats/XMR): {why}.".replace(",", "."))
+        why = I18N.tr("precios.srv.nota.why_reinicio" if pending else "precios.srv.nota.why_anterior")
+        notes.append(I18N.tr("precios.srv.nota.vivo_distinta", vivo=_miles(q["price"]), calc=_miles(out["offer_sats"]), why=why))
     mx, mn = _to_sats(flat.get("maker.max_buy_btc")), _to_sats(flat.get("maker.min_buy_btc"))
     if q["max_quantity"] == 0 and q["price"]:
-        notes.append("Ahora no cotiza (mínimo y máximo 0): el saldo XMR libre no llega ni al mínimo que permiten "
-                     "las comisiones de Bitcoin.")
+        notes.append(I18N.tr("precios.srv.nota.no_cotiza"))
     else:
         if mx is not None and q["max_quantity"] < mx:
-            notes.append(f"El máximo en vivo ({live['max_btc']} BTC) es menor que el configurado ({_btc_text(mx)} BTC): "
-                         "el saldo XMR libre (sin lo reservado en swaps) no da para más.")
+            notes.append(I18N.tr("precios.srv.nota.max_menor", vivo=live["max_btc"], conf=_btc_text(mx)))
         if mn is not None and q["min_quantity"] > mn:
-            notes.append(f"El mínimo en vivo ({live['min_btc']} BTC) es mayor que el configurado ({_btc_text(mn)} BTC): "
-                         "con las comisiones de Bitcoin de ahora, un swap más pequeño no podría pagar su reembolso.")
+            notes.append(I18N.tr("precios.srv.nota.min_mayor", vivo=live["min_btc"], conf=_btc_text(mn)))
     return out
 
 
@@ -2442,8 +2441,7 @@ def price_url_action(data):
                                               "cada": before["every"]},
                                     "ahora": {"url": PR.url_label(conf["url"]) if conf["url"] else "CoinGecko",
                                               "cada": conf["every"]}}})
-    msg = (f"Guardado: el panel consultará la URL cada {conf['every']} s y el atomic_xmr usará ese precio."
-           if conf["url"] else "Guardado: el precio del atomic_xmr vuelve a ser el de CoinGecko.")
+    msg = (I18N.tr("precios.srv.url_guardada", s=conf["every"]) if conf["url"] else I18N.tr("precios.srv.url_quitada"))
     return {**precio_fuentes_data(), "ok": True, "message": msg}
 
 
@@ -2467,8 +2465,7 @@ def price_sources_action(data):
         _log_change({"precio_intervalos": {"antes": {PR.LABELS[k]: v for k, v in ibefore.items() if v != iv[k]},
                                            "ahora": {PR.LABELS[k]: v for k, v in iv.items() if v != ibefore[k]}}})
     first = next((k for k in conf["order"] if k not in conf["off"] and (k != "url" or PRECIOS.url_conf()["url"])), None)
-    return {"ok": True, "message": f"Guardado: el atomic_xmr usará {PR.LABELS[first]} y, si falla o se queda viejo, "
-                                   "la siguiente fuente de la lista.", **precio_fuentes_data()}
+    return {"ok": True, "message": I18N.tr("precios.srv.fuentes_guardadas", fuente=PR.label(first)), **precio_fuentes_data()}
 
 
 def retired_keys_loop():
@@ -3064,11 +3061,11 @@ def node_action(data):
     if action == "set_backup":
         url = str(data.get("url") or "").strip()
         if url and not re.match(r"^https?://[^\s]+$", url):
-            raise EditError("La URL debe empezar por http:// o https://")
+            raise EditError(I18N.tr("nodo.srv.url_http"))
         if url:
             r = probe_node(url)
             if not r["ok"]:
-                raise EditError("El nodo no responde: " + r.get("error", ""))
+                raise EditError(I18N.tr("nodo.srv.no_responde", error=r.get("error", "")))
         s["backup_url"] = url or None
         _node_hist["backup"].clear()
         save_node_settings(s)
@@ -3077,29 +3074,29 @@ def node_action(data):
         act = active_daemon_url()
         if action == "use_backup":
             if not s.get("backup_url"):
-                raise EditError("No hay nodo de respaldo configurado")
+                raise EditError(I18N.tr("nodo.srv.sin_respaldo"))
             if act != s["backup_url"]:
                 s["primary_url"] = act or ""  # "" = el pool público
             target = s["backup_url"]
         else:
             if s.get("primary_url") is None:
-                raise EditError("No hay nodo principal guardado")
+                raise EditError(I18N.tr("nodo.srv.sin_principal"))
             target = s["primary_url"]
-        return switch_node(target or None, s, "Nodo cambiado. ")
+        return switch_node(target or None, s, I18N.tr("nodo.srv.cambiado"))
     if action == "set_primary":
         url = str(data.get("url") or "").strip()
         if not url:
-            raise EditError("Escribe la URL del nodo (o usa «Volver al pool público»)")
+            raise EditError(I18N.tr("nodo.srv.escribe_url"))
         if not re.match(r"^https?://[^\s\"'\\]+$", url):
-            raise EditError("La URL debe empezar por http:// o https:// y no llevar espacios ni comillas")
+            raise EditError(I18N.tr("nodo.srv.url_mal"))
         trusted = data.get("trusted")
         s["primary_url"] = url
-        return switch_node(url, s, "Nodo principal guardado y en uso. ",
+        return switch_node(url, s, I18N.tr("nodo.srv.principal_guardado"),
                            trusted=bool(trusted) if isinstance(trusted, bool) else None)
     if action == "set_pool":
         s["primary_url"] = ""
-        return switch_node(None, s, "Ahora el atomic_xmr usa el pool de nodos públicos. ", trusted=False)
-    raise EditError("Acción no válida")
+        return switch_node(None, s, I18N.tr("nodo.srv.pool"), trusted=False)
+    raise EditError(I18N.tr("comun.err.accion"))
 
 
 def switch_node(target, s, msg, trusted=None):
@@ -3109,16 +3106,16 @@ def switch_node(target, s, msg, trusted=None):
     if target:
         r = probe_node(target)
         if not r["ok"]:
-            raise EditError("Ese nodo no responde ahora mismo; no se cambia: " + r.get("error", ""))
+            raise EditError(I18N.tr("nodo.srv.ese_no_responde", error=r.get("error", "")))
         if r.get("synced") is False:
-            raise EditError("Ese nodo responde pero no está sincronizado; no se cambia")
+            raise EditError(I18N.tr("nodo.srv.no_sincronizado"))
     restart_check_only()  # si hay swaps en curso no se toca nada
     with _edit_lock:
         old = CONFIG_FILE.read_text()
         new = set_monero_node(old, target, trusted)
         if new == old:
             save_node_settings(s)
-            return {"ok": True, "message": "config.toml ya tenía ese nodo: no hace falta reiniciar el atomic_xmr."}
+            return {"ok": True, "message": I18N.tr("nodo.srv.ya_tenia")}
         tomllib.loads(new)
         asb_validate(new)
         backups = HERE / "backups"
@@ -3133,7 +3130,7 @@ def switch_node(target, s, msg, trusted=None):
     save_node_settings(s)
     _node_hist["primary"].clear()
     res = restart_asb()
-    return {"ok": True, "message": msg + res["message"]}
+    return {"ok": True, "message": f"{msg} {res['message']}"}
 
 
 def active_swaps():
@@ -3666,9 +3663,9 @@ def asb_price_validity():
 
 def price_direct_label():
     try:
-        return "por el túnel de Nym" if NYM.settings().get("enabled") else "directamente"
+        return I18N.tr("precios.srv.ruta.nym") if NYM.settings().get("enabled") else I18N.tr("precios.srv.ruta.directa")
     except Exception:  # noqa: BLE001
-        return "directamente"
+        return I18N.tr("precios.srv.ruta.directa")
 
 
 PRECIOS = PR.Prices(DATOS, price_file=CONFIG_FILE.with_name("coingecko-price.json"), validity=asb_price_validity,

@@ -104,6 +104,39 @@ def logs():
     return {"entries": entries, "file": "/var/lib/atomic-market/asb/logs/swap-all.log"}
 
 
+def precio_fuentes(d):
+    """/api/precio-fuentes (Estado → Precios): las fuentes con sus notas, rutas, errores y el aviso de la mediana, y la
+    tarjeta del precio con las notas de la cotización en vivo, hechas por el panel (precios.py, offer_data) en el idioma
+    pedido. Sin red ni atomic_xmr: precios, rutas y errores puestos a mano; config.toml de prueba en la carpeta temporal."""
+    store = app.DB.Store(Path(d) / "precios.sqlite")
+    pr = app.PR.Prices(store, proxy=lambda: None, fetch=None, fetch_url=None, fetch_source=None)
+    pr.set_url_conf("https://price.example.org/xmr.json", 600)
+    pr.url_sample = {"sats_per_xmr": 372000, "observed_at": NOW - 120}
+    pr.url_st.update(at=NOW - 120, route=app.PR._sin_tor(app.PR._tr("ruta.directa"), None),
+                     error=app.PR._tr("err.url_respondio", status=503))
+    pr.feed = {"src_at": NOW - 200, "btc": 84250.0, "xmr": 300.0}
+    pr.st.update(route="Tor (127.0.0.1:9050)", markets_at=NOW - 200)
+    pr.samples = {"kraken": {"sats": 355500, "at": NOW - 90}, "wagyu": {"sats": 351000, "at": NOW - 7200}}
+    pr.src_st["kraken"].update(at=NOW - 90, route="Tor (127.0.0.1:9050)")
+    pr.src_st["wagyu"].update(at=NOW - 7200, route=app.PR._sin_tor(app.PR._tr("ruta.directa"), ("127.0.0.1", 9050)),
+                              error=app.PR._tr("err.respondio", fuente="Wagyu", status=502))
+    pr.src_st["changenow"].update(error=app.PR._tr("err.no_json", fuente="ChangeNOW"))
+    pr.set_sources_conf(["url", "coingecko", "kraken", "wagyu", "changenow"], [])
+    cfg = Path(d) / "precios-config.toml"
+    cfg.write_text("[maker]\nmin_buy_btc = 0.001\nmax_buy_btc = 0.05\nask_spread = 0.02\n")
+    pw = Path(d) / "rpc-password"
+    pw.write_text("x")
+    eff = {"maker": {"min_buy_btc": 0.001, "max_buy_btc": 0.05, "ask_spread": 0.02, "developer_tip_address": None,
+                     "price_ticker_validity_duration_secs": 3600}}
+    live = {"price": 375000, "min_quantity": 150000, "max_quantity": 2000000}
+    with patch.object(app, "PRECIOS", pr), patch.object(app, "CONFIG_FILE", cfg), patch.object(app, "PASSWORD_FILE", pw), \
+            patch.object(app, "effective_config", lambda: eff), patch.object(app, "config_pending_restart", lambda: True), \
+            patch.object(app, "live_quote", lambda: live):
+        out = app.precio_fuentes_data()
+    store.close()
+    return out
+
+
 def main():
     with tempfile.TemporaryDirectory() as d:
         store = app.DB.Store(Path(d) / "datos.sqlite")
@@ -119,7 +152,7 @@ def main():
                 patch.object(app, "CONFIG_FILE", Path(d) / "no-config.toml"), redirect_stdout(io.StringIO()):
             avisos, avisos_panel, feed = avisos_y_campana(d)
             out = {"swaps": app.swaps_data(), "avisos": avisos, "avisos_panel": avisos_panel, "feed": feed,
-                   "compra_swaps": compra_swaps(), "logs": logs(),
+                   "compra_swaps": compra_swaps(), "logs": logs(), "precio_fuentes": precio_fuentes(d),
                    "stats": {"default": app.swaps_estadisticas({}, now=NOW),
                              "30d": app.swaps_estadisticas({"period": ["30d"]}, now=NOW),
                              "7d": app.swaps_estadisticas({"period": ["7d"]}, now=NOW)}}

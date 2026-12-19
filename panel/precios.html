@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-i18n-ready>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Precios · Panel atomic_xmr</title>
+<title data-i18n="precios.titulo">Precios · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -31,17 +31,19 @@
 <header>
   <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
-  <div class="meta" id="meta">Cargando…</div>
+  <div class="meta" id="meta" data-i18n="comun.cargando">Cargando…</div>
 </header>
 <main id="app"></main>
 
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fmtAge = (s) => s == null ? "—" : s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400)} días`;
-const fmtSats = (n) => n == null ? "—" : Number(n).toLocaleString("es-ES");
+const fmtAge = (s) => s == null ? "—" : s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : T("precios.dias", { n: Math.round(s / 86400) });
+const fmtSats = (n) => n == null ? "—" : I18N.num(n);
 const fmtDev = (v) => v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)} %`;
 const fmtEvery = (n) => n % 60 ? n + " s" : n % 3600 ? n / 60 + " min" : n / 3600 + " h";
+// Separador decimal del idioma (es: «1,5»; en: «1.5»).
+const DEC = (1.5).toLocaleString(I18N.locale).includes(",") ? "," : ".";
 // Fracción ⇄ porcentaje moviendo la coma dos cifras en el texto, sin pasar por coma flotante (0.015 ⇄ 1.5).
 function shiftDec(v, k) {
   const s = String(v ?? "").trim(), e = s.match(/^([^eE]*)[eE]([-+]?\d+)$/);
@@ -55,9 +57,9 @@ function shiftDec(v, k) {
   const out = int + (frac ? "." + frac : "");
   return (m[1] === "-" && out !== "0" ? "-" : "") + out;
 }
-const pctText = (f) => f == null || f === "" ? "" : (shiftDec(f, 2) ?? "").replace(".", ",");
+const pctText = (f) => f == null || f === "" ? "" : (shiftDec(f, 2) ?? "").replace(".", DEC);
 const fmtPct = (f) => f == null ? "—" : pctText(f) + " %";
-const TABS = [["precios", "Precios"], ["config", "Configuración"]];
+const TABS = [["precios", T("precios.tab.precios")], ["config", T("precios.tab.config")]];
 const tabOf = () => { const h = (typeof location !== "undefined" ? location.hash : "").slice(1); return TABS.some(t => t[0] === h) ? h : "precios"; };
 const K = { spread: "maker.ask_spread", min: "maker.min_buy_btc", max: "maker.max_buy_btc", validity: "maker.price_ticker_validity_duration_secs" };
 let D = null, order = null, off = null, dirty = false, rpcPw = "";
@@ -66,7 +68,7 @@ let D = null, order = null, off = null, dirty = false, rpcPw = "";
 let F = {};
 async function post(url, body) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
+  const j = await r.json().catch(() => ({ error: T("comun.respuesta_no_valida") }));
   if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
   return j;
 }
@@ -77,75 +79,71 @@ async function pw() {
 const ae = (k) => (D.asb_edit || {})[K[k]] || {};
 const cur = (k) => { const e = ae(k); return e.in_file ?? e.effective; };
 const canAsb = (k) => D.can_edit !== false && ae(k).editable;
+const t = (k, p) => esc(T("precios." + k, p));
 
 function status(r) {
-  if (!r.available) return '<span class="pill warn">sin URL</span>';
-  if (!r.enabled) return '<span class="tag">desactivada</span>';
-  if (r.error && r.sats_per_xmr == null) return '<span class="pill bad">falla</span>';
-  if (r.sats_per_xmr == null) return '<span class="pill warn">sin precio aún</span>';
-  if (r.stale) return '<span class="pill warn">viejo</span>';
-  if (r.error) return '<span class="pill warn">último intento falló</span>';
-  return '<span class="pill ok">al día</span>';
+  const pill = (cls, k) => `<span class="pill ${cls}">${t("estado." + k)}</span>`;
+  if (!r.available) return pill("warn", "sin_url");
+  if (!r.enabled) return `<span class="tag">${t("estado.desactivada")}</span>`;
+  if (r.error && r.sats_per_xmr == null) return pill("bad", "falla");
+  if (r.sats_per_xmr == null) return pill("warn", "sin_precio");
+  if (r.stale) return pill("warn", "viejo");
+  if (r.error) return pill("warn", "ultimo_fallo");
+  return pill("ok", "al_dia");
 }
-const restartBtn = () => D.can_edit !== false ? ' <button class="btn mini" data-restart="1">Reiniciar atomic_xmr</button>' : "";
+const restartBtn = () => D.can_edit !== false ? ` <button class="btn mini" data-restart="1">${t("reiniciar")}</button>` : "";
 function restartNotice() {
   if (!D.pending_restart && !(D.validity_edit || {}).pending_restart) return "";
-  return `<div class="wide notice"><span class="pill warn">sin aplicar</span> config.toml cambió después del último arranque del atomic_xmr:
-    sigue con los valores de antes hasta reiniciarlo.${restartBtn()}<span class="rmsg"></span></div>`;
+  return `<div class="wide notice"><span class="pill warn">${t("sin_aplicar")}</span> ${t("sin_aplicar_texto")}${restartBtn()}<span class="rmsg"></span></div>`;
 }
 
 // ---------------------------------------------------------------- Precios ---
 function priceCard() {
   const o = D.offer || {};
-  if (o.market_sats == null) return `<section class="card pcard"><h2>Precio del atomic_xmr</h2><div class="big">—</div><div class="sub">${esc(D.why || "Todavía no hay precio")}</div></section>`;
-  let h = `<section class="card pcard"><h2>Precio del atomic_xmr</h2><div class="pgrid">
-    <div><div class="lbl">Precio de mercado que usa</div><div class="big">${fmtSats(o.market_sats)} <span class="sub">sats/XMR</span></div>
-      <div class="sub">${esc(o.market_btc)} BTC por XMR · ${esc(o.label)} · hace ${fmtAge(o.age)}</div></div>
-    <div><div class="lbl">Precio que ofrece${o.spread != null ? ` (${Number(o.spread) < 0 ? "" : "+"}${fmtPct(o.spread)} de comisión)` : ""}</div>
+  if (o.market_sats == null) return `<section class="card pcard"><h2>${t("oferta.titulo")}</h2><div class="big">—</div><div class="sub">${esc(D.why || T("precios.oferta.sin_precio"))}</div></section>`;
+  let h = `<section class="card pcard"><h2>${t("oferta.titulo")}</h2><div class="pgrid">
+    <div><div class="lbl">${t("oferta.mercado")}</div><div class="big">${fmtSats(o.market_sats)} <span class="sub">sats/XMR</span></div>
+      <div class="sub">${t("oferta.mercado_sub", { btc: o.market_btc, fuente: o.label, edad: fmtAge(o.age) })}</div></div>
+    <div><div class="lbl">${o.spread != null ? t("oferta.ofrece_comision", { pct: (Number(o.spread) < 0 ? "" : "+") + fmtPct(o.spread) }) : t("oferta.ofrece")}</div>
       <div class="big">${o.offer_sats != null ? fmtSats(o.offer_sats) + ' <span class="sub">sats/XMR</span>' : "—"}</div>
-      <div class="sub">${o.offer_btc != null ? `${esc(o.offer_btc)} BTC por XMR · mercado × (1 + <code>ask_spread</code>)` : "sin <code>maker.ask_spread</code> en config.toml"}</div></div>
-    <div><div class="lbl">Por swap (config.toml)</div><div class="big" style="font-size:18px">${o.min_btc != null ? esc(o.min_btc) : "—"} – ${o.max_btc != null ? esc(o.max_btc) : "—"} <span class="sub">BTC</span></div>
-      <div class="sub">mínimo y máximo que acepta</div></div>
+      <div class="sub">${o.offer_btc != null ? T("precios.oferta.ofrece_sub_html", { btc: esc(o.offer_btc) }) : T("precios.oferta.sin_spread_html")}</div></div>
+    <div><div class="lbl">${t("oferta.por_swap")}</div><div class="big" style="font-size:18px">${o.min_btc != null ? esc(o.min_btc) : "—"} – ${o.max_btc != null ? esc(o.max_btc) : "—"} <span class="sub">BTC</span></div>
+      <div class="sub">${t("oferta.por_swap_sub")}</div></div>
   </div>`;
   const l = o.live;
-  if (l && l.error) h += `<div class="pnote sub">Cotización en vivo: no se pudo pedir al atomic_xmr (${esc(l.error)}).</div>`;
-  else if (l) h += `<div class="pnote"><b>Cotización en vivo del atomic_xmr</b> (<code>get_current_quote</code>): ${fmtSats(l.price_sats)} sats/XMR
-      (${esc(l.price_btc)} BTC)${l.spread_pct != null ? ` · ${l.spread_pct > 0 ? "+" : ""}${String(l.spread_pct).replace(".", ",")} % sobre el mercado` : ""}
-      · por swap de ${esc(l.min_btc)} a ${esc(l.max_btc)} BTC</div>`;
+  if (l && l.error) h += `<div class="pnote sub">${t("oferta.vivo_error", { error: l.error })}</div>`;
+  else if (l) h += `<div class="pnote">${T("precios.oferta.vivo_html", { sats: fmtSats(l.price_sats), btc: esc(l.price_btc) })}${l.spread_pct != null ? ` · ${t("oferta.vivo_sobre", { pct: (l.spread_pct > 0 ? "+" : "") + String(l.spread_pct).replace(".", DEC) })}` : ""}
+      · ${t("oferta.vivo_por_swap", { min: l.min_btc, max: l.max_btc })}</div>`;
   if (o.notes && o.notes.length) h += `<div class="pnote">${o.notes.map(n => `<div class="notice">${esc(n)}</div>`).join("")}</div>`;
   return h + "</section>";
 }
 
 function viewPrecios() {
   const d = D, rows = d.order.map(k => d.sources.find(r => r.id === k)).filter(Boolean);
-  const tile = (t, v, s = "") => `<section class="card"><h2>${t}</h2><div class="big">${v}</div><div class="sub">${s}</div></section>`;
+  const tile = (title, v, s = "") => `<section class="card"><h2>${title}</h2><div class="big">${v}</div><div class="sub">${s}</div></section>`;
   let html = `<div class="kpis">${priceCard()}
-    ${tile("Mediana de las fuentes", d.median_sats ? fmtSats(Math.round(d.median_sats)) + ' <span class="sub">sats/XMR</span>' : "—",
-           "solo las activadas con precio reciente")}
-    ${tile("Lo más viejo que acepta", fmtAge(d.validity), `<code>maker.price_ticker_validity_duration_secs</code> · <a href="#config">cambiar</a>`)}
+    ${tile(t("mediana"), d.median_sats ? fmtSats(Math.round(d.median_sats)) + ' <span class="sub">sats/XMR</span>' : "—",
+           t("mediana_sub"))}
+    ${tile(t("validez"), fmtAge(d.validity), `<code>maker.price_ticker_validity_duration_secs</code> · <a href="#config">${t("cambiar")}</a>`)}
   </div>`;
   html += restartNotice();
   if (d.warning) html += `<div class="wide notice">${esc(d.warning)}</div>`;
   if (d.why) html += `<div class="wide notice">${esc(d.why)}</div>`;
-  html += `<section class="card wide"><h2>Fuentes de precio XMR/BTC</h2>
+  html += `<section class="card wide"><h2>${t("fuentes_titulo")}</h2>
     <div class="scroll"><table>
-    <thead><tr><th>#</th><th>Fuente</th><th class="num">sats / XMR</th><th class="num">BTC / XMR</th><th class="num">vs mediana</th>
-      <th class="num">Edad</th><th>Estado</th><th>Cómo se pide</th></tr></thead><tbody>
+    <thead><tr><th>#</th><th>${t("col.fuente")}</th><th class="num">sats / XMR</th><th class="num">BTC / XMR</th><th class="num">${t("col.vs_mediana")}</th>
+      <th class="num">${t("col.edad")}</th><th>${t("col.estado")}</th><th>${t("col.como")}</th></tr></thead><tbody>
     ${rows.map((r, i) => `<tr class="${d.off.includes(r.id) || !r.available ? "off" : ""}">
       <td>${i + 1}</td>
-      <td><b>${esc(r.label)}</b> ${r.chosen ? '<span class="tag">en uso</span>' : ""}<div class="sub">${esc(r.note)}</div></td>
+      <td><b>${esc(r.label)}</b> ${r.chosen ? `<span class="tag">${t("en_uso")}</span>` : ""}<div class="sub">${esc(r.note)}</div></td>
       <td class="num">${fmtSats(r.sats_per_xmr)}</td><td class="num">${esc(r.btc_per_xmr || "—")}</td>
       <td class="num">${r.deviation != null && Math.abs(r.deviation) > d.spread_warn ? `<span class="lvl-WARN">${fmtDev(r.deviation)}</span>` : fmtDev(r.deviation)}</td>
       <td class="num">${fmtAge(r.age)}</td>
       <td>${status(r)}${r.error ? `<div class="sub">${esc(r.error)}</div>` : ""}</td>
-      <td class="sub">${esc(r.route || "—")}<div>cada ${fmtAge(r.every)}</div></td>
+      <td class="sub">${esc(r.route || "—")}<div>${t("cada", { t: fmtAge(r.every) })}</div></td>
     </tr>`).join("")}
     </tbody></table></div>
-    <p class="sub">El atomic_xmr no pide precios: lee el archivo <code>coingecko-price.json</code> que escribe el panel con la primera fuente
-      de la lista que tenga un precio reciente (como mucho 30 min, o dos veces su intervalo, y nunca más de lo que acepta el atomic_xmr),
-      y le suma su comisión. Wagyu y ChangeNOW dan lo que darían por 1 XMR en un swap, ya con su comisión: suelen salir algo por debajo del mercado.
-      Se avisa si la fuente en uso se separa más de un ${d.spread_warn} % de la mediana.
-      La fuente, el orden, los intervalos, la URL propia, la comisión y las cantidades se cambian en <a href="#config">Configuración</a>.</p>
+    <p class="sub">${T("precios.fuentes_ayuda_html", { pct: esc(d.spread_warn) })}</p>
   </section>`;
   return html;
 }
@@ -162,78 +160,72 @@ function sourcesCard() {
   const d = D, can = d.can_edit !== false, rows = order.map(k => d.sources.find(r => r.id === k)).filter(Boolean);
   const firstOn = order.find(k => !off.includes(k) && (d.sources.find(r => r.id === k) || {}).available);
   const dis = can ? "" : " disabled";
-  return `<section class="card wide"><h2>Fuentes de precio</h2>
-    <div class="form" style="margin:0 0 12px"><label for="sel">Fuente del precio del atomic_xmr</label>
+  return `<section class="card wide"><h2>${t("cfg.fuentes")}</h2>
+    <div class="form" style="margin:0 0 12px"><label for="sel">${t("cfg.sel")}</label>
       <select id="sel" class="field"${dis}>${rows.filter(r => r.available).map(r => `<option value="${r.id}"${r.id === firstOn ? " selected" : ""}>${esc(r.label)}</option>`).join("")}</select>
-      <span class="sub">si falla o su precio se queda viejo, se usa la siguiente de la lista</span></div>
+      <span class="sub">${t("cfg.sel_sub")}</span></div>
     <div class="scroll"><table>
-    <thead><tr><th>#</th><th>Fuente</th><th>Activada</th><th>Consultar cada</th><th>Orden</th></tr></thead><tbody>
+    <thead><tr><th>#</th><th>${t("col.fuente")}</th><th>${t("cfg.col.activada")}</th><th>${t("cfg.col.cada")}</th><th>${t("cfg.col.orden")}</th></tr></thead><tbody>
     ${rows.map((r, i) => { const iv = (d.intervals || {})[r.id] || {}, v = ivOf(r.id); return `<tr class="${off.includes(r.id) || !r.available ? "off" : ""}">
       <td>${i + 1}</td>
-      <td class="keep"><b>${esc(r.label)}</b>${r.id === "url" && !r.available ? ' <span class="sub">(sin URL: ponla abajo)</span>' : ""}<div class="sub">${esc(r.note)}</div></td>
-      <td><input type="checkbox" data-on="${r.id}" ${off.includes(r.id) ? "" : "checked"} ${r.id === "coingecko" ? 'disabled title="CoinGecko también da los datos de Mercado"' : dis}></td>
-      <td class="ivc keep"><input class="field" data-iv="${r.id}" inputmode="numeric" value="${esc(v.n)}" aria-label="Intervalo de ${esc(r.label)}"${dis}>
-        <select class="field" data-ivu="${r.id}" aria-label="Unidad"${dis}><option value="s"${v.unit === "s" ? " selected" : ""}>s</option><option value="min"${v.unit === "min" ? " selected" : ""}>min</option></select>
-        <div class="sub">entre ${fmtEvery(iv.min)} y ${fmtEvery(iv.max)} · por defecto ${fmtEvery(iv.default)}</div></td>
-      <td style="white-space:nowrap"><button class="btn mv" data-up="${i}" ${i && can ? "" : "disabled"} aria-label="Subir ${esc(r.label)}">↑</button><button class="btn mv" data-down="${i}" ${i < rows.length - 1 && can ? "" : "disabled"} aria-label="Bajar ${esc(r.label)}">↓</button></td>
+      <td class="keep"><b>${esc(r.label)}</b>${r.id === "url" && !r.available ? ` <span class="sub">${t("cfg.sin_url")}</span>` : ""}<div class="sub">${esc(r.note)}</div></td>
+      <td><input type="checkbox" data-on="${r.id}" ${off.includes(r.id) ? "" : "checked"} ${r.id === "coingecko" ? `disabled title="${t("cfg.coingecko_fija")}"` : dis}></td>
+      <td class="ivc keep"><input class="field" data-iv="${r.id}" inputmode="numeric" value="${esc(v.n)}" aria-label="${t("cfg.iv_aria", { fuente: r.label })}"${dis}>
+        <select class="field" data-ivu="${r.id}" aria-label="${t("cfg.unidad")}"${dis}><option value="s"${v.unit === "s" ? " selected" : ""}>s</option><option value="min"${v.unit === "min" ? " selected" : ""}>min</option></select>
+        <div class="sub">${t("cfg.iv_rango", { min: fmtEvery(iv.min), max: fmtEvery(iv.max), def: fmtEvery(iv.default) })}</div></td>
+      <td style="white-space:nowrap"><button class="btn mv" data-up="${i}" ${i && can ? "" : "disabled"} aria-label="${t("cfg.subir", { fuente: r.label })}">↑</button><button class="btn mv" data-down="${i}" ${i < rows.length - 1 && can ? "" : "disabled"} aria-label="${t("cfg.bajar", { fuente: r.label })}">↓</button></td>
     </tr>`; }).join("")}
     </tbody></table></div>
-    <div class="form"><button class="btn primary" id="save" ${(dirty || F.iv) && can ? "" : "disabled"}>Guardar fuentes</button><span id="msg"></span></div>
-    <p class="sub">Los cambios de esta tarjeta los aplica el panel al momento (sin reiniciar el atomic_xmr). Las fuentes se piden por Tor si está en marcha.
-      CoinGecko no menos de cada minuto (corta si se le pide más, y por Tor la salida la comparten muchos); un intervalo bastante menor que
-      la antigüedad máxima evita quedarse sin precio.</p>
+    <div class="form"><button class="btn primary" id="save" ${(dirty || F.iv) && can ? "" : "disabled"}>${t("cfg.guardar_fuentes")}</button><span id="msg"></span></div>
+    <p class="sub">${t("cfg.fuentes_ayuda")}</p>
   </section>`;
 }
 
 function urlCard() {
   const pu = D.price_url || { url: "" }, can = D.can_edit !== false;
   const val = F.url ?? pu.url ?? "";
-  return `<section class="card span2"><h2>URL propia</h2>
-    <div class="ued" style="margin-top:0"><label style="flex:1;min-width:220px">URL de precio<input class="field" id="purl" type="url" spellcheck="false" style="width:100%;box-sizing:border-box"
-        placeholder="https://… (vacía: no se usa)" value="${esc(val)}"${can ? "" : " disabled"}></label>
-      <button class="btn primary" id="psave"${can ? "" : " disabled"}>Guardar</button>${pu.url && can ? '<button class="btn" id="pclear">Quitar</button>' : ""}</div>
+  const now = pu.url ? (((D.sources || []).find(r => r.id === "url") || {}).note || T("precios.url.puesta")) : T("precios.url.sin_url");
+  return `<section class="card span2"><h2>${t("url.titulo")}</h2>
+    <div class="ued" style="margin-top:0"><label style="flex:1;min-width:220px">${t("url.label")}<input class="field" id="purl" type="url" spellcheck="false" style="width:100%;box-sizing:border-box"
+        placeholder="${t("url.ph")}" value="${esc(val)}"${can ? "" : " disabled"}></label>
+      <button class="btn primary" id="psave"${can ? "" : " disabled"}>${t("guardar")}</button>${pu.url && can ? `<button class="btn" id="pclear">${t("url.quitar")}</button>` : ""}</div>
     <div id="umsg"></div>
-    <div class="sub" style="margin-top:6px">Ahora: ${pu.url ? esc(((D.sources || []).find(r => r.id === "url") || {}).note || "puesta") : "sin URL"}.
-      La consulta el panel (por Tor si está en marcha; directa si es de tu red local), no el atomic_xmr, con el intervalo de su fila en «Fuentes de precio».
-      Tiene que devolver <code>{"sats_per_xmr": 660000, "observed_at": 1767225600}</code> (enteros: satoshis por 1 XMR y fecha Unix en segundos),
-      como mucho 4 KB y sin redirecciones; tras un fallo se reintenta a los 30 s.</div>
+    <div class="sub" style="margin-top:6px">${T("precios.url.ayuda_html", { ahora: esc(now) })}</div>
   </section>`;
 }
 
 function asbCard(title, keys, inputs, help, extra = "") {
   const can = keys.every(canAsb), id = keys[0];
   let body;
-  if (!keys.every(k => ae(k).editable)) body = `<div class="sub">Se cambia en <a href="/config#editar">Configuración → Editar configuración</a>.</div>`;
-  else body = `<div class="ued" style="margin-top:0">${inputs(can)}<button class="btn primary" data-asb="${id}"${can ? "" : " disabled"}>Guardar</button>${extra}</div>`;
+  if (!keys.every(k => ae(k).editable)) body = `<div class="sub">${T("precios.asb.en_config_html")}</div>`;
+  else body = `<div class="ued" style="margin-top:0">${inputs(can)}<button class="btn primary" data-asb="${id}"${can ? "" : " disabled"}>${t("guardar")}</button>${extra}</div>`;
   return `<section class="card"><h2>${title}</h2>${body}<div id="m-${id}"></div><div class="sub" style="margin-top:6px">${help}
-    Se guarda en config.toml (con copia del archivo y nota en cambios.log) y no se aplica hasta reiniciar el atomic_xmr
-    (no se reinicia si hay swaps en curso).</div></section>`;
+    ${t("asb.se_guarda")}</div></section>`;
 }
 const inp = (k, label, val, can, size = 8, title = "") =>
   `<label>${label}<input class="field" data-f="${k}" inputmode="decimal" size="${size}" value="${esc(val ?? "")}"${title ? ` title="${esc(title)}"` : ""}${can ? "" : " disabled"}></label>`;
 
 const spreadWarn = (f) => f != null && f !== "" && Number(f) < 0
-  ? '<div class="notice" style="margin-top:6px">Margen negativo: vendes por debajo del precio de mercado y pierdes con cada swap.</div>' : "";
+  ? `<div class="notice" style="margin-top:6px">${t("asb.margen_negativo")}</div>` : "";
 function viewConfig() {
   const v = D.validity_edit || {};
   const spreadNow = cur("spread"), sp = ae("spread"), lo = sp.min ?? 0, hi = sp.max ?? 1;
   const typed = F.spread != null ? pctToFraction(F.spread, lo, hi) : null;
   let html = restartNotice() + sourcesCard() + urlCard();
-  html += asbCard("Comisión (ask_spread)", ["spread"],
-    (can) => inp("spread", "Porcentaje sobre el mercado", F.spread ?? pctText(spreadNow), can, 6, `Entre ${pctText(lo)} y ${pctText(hi)}`) + '<span class="sub">%</span>',
-    `Ahora: <b>${fmtPct(spreadNow)}</b> (<code>maker.ask_spread = ${esc(spreadNow ?? "—")}</code>). El atomic_xmr pide por 1 XMR el precio de mercado × (1 + comisión).
-     Escribe el porcentaje (2 = 2 %, 0,5 = medio por ciento); se guarda como fracción (2 % = 0.02). Entre ${pctText(lo)} y ${pctText(hi)} %${lo < 0 ? ": un valor negativo vende por debajo del precio de mercado" : ""}.
-     <div id="spwarn">${spreadWarn(F.spread != null ? typed : spreadNow)}</div>`);
-  html += asbCard("Cantidad por swap", ["min", "max"],
-    (can) => inp("min", "Mínima (BTC)", F.min ?? cur("min"), can, 10) + inp("max", "Máxima (BTC)", F.max ?? cur("max"), can, 10),
-    `<code>maker.min_buy_btc</code> y <code>maker.max_buy_btc</code>: BTC con hasta 8 decimales, mayores que 0 y la mínima no más que la máxima.
-     El atomic_xmr puede cotizar menos: el máximo, si el saldo XMR libre no da; el mínimo sube si las comisiones de Bitcoin no dejan pagar el reembolso.`);
-  html += asbCard("Lo más viejo que acepta", ["validity"],
-    (can) => inp("validity", "Segundos", F.validity ?? D.validity, can, 7, `Entre ${v.min ?? 10} y ${v.max ?? 86400}`),
-    `Ahora: <b>${fmtAge(D.validity)}</b> (<code>maker.price_ticker_validity_duration_secs</code>${v.in_file == null ? ", por defecto" : ""}).
-     Entre ${v.min ?? 10} y ${v.max ?? 86400} s (por defecto 3600 = 1 h). Si el precio es más viejo, el atomic_xmr deja de cotizar.`,
-    v.in_file != null && canAsb("validity") ? '<button class="btn" id="vdef">Por defecto</button>' : "");
-  if (D.can_edit === false) html = `<div class="wide notice">Para cambiar algo falta el archivo interno <code>panel/rpc-password</code> (con el que el panel habla con el atomic_xmr): vuelve a ejecutar <code>install.sh</code>.</div>` + html;
+  html += asbCard(t("asb.comision"), ["spread"],
+    (can) => inp("spread", t("asb.porcentaje"), F.spread ?? pctText(spreadNow), can, 6, T("precios.asb.entre", { lo: pctText(lo), hi: pctText(hi) })) + '<span class="sub">%</span>',
+    T("precios.asb.comision_ayuda_html", { pct: esc(fmtPct(spreadNow)), valor: esc(spreadNow ?? "—"), lo: esc(pctText(lo)), hi: esc(pctText(hi)),
+      negativo: lo < 0 ? esc(T("precios.asb.comision_negativo")) : "" })
+    + `<div id="spwarn">${spreadWarn(F.spread != null ? typed : spreadNow)}</div>`);
+  html += asbCard(t("asb.cantidad"), ["min", "max"],
+    (can) => inp("min", t("asb.minima"), F.min ?? cur("min"), can, 10) + inp("max", t("asb.maxima"), F.max ?? cur("max"), can, 10),
+    T("precios.asb.cantidad_ayuda_html"));
+  html += asbCard(t("validez"), ["validity"],
+    (can) => inp("validity", t("asb.segundos"), F.validity ?? D.validity, can, 7, T("precios.asb.entre", { lo: v.min ?? 10, hi: v.max ?? 86400 })),
+    T("precios.asb.validez_ayuda_html", { edad: esc(fmtAge(D.validity)), defecto: v.in_file == null ? esc(T("precios.asb.por_defecto_coma")) : "",
+      lo: v.min ?? 10, hi: v.max ?? 86400 }),
+    v.in_file != null && canAsb("validity") ? `<button class="btn" id="vdef">${t("asb.por_defecto")}</button>` : "");
+  if (D.can_edit === false) html = `<div class="wide notice">${T("precios.sin_rpc_html")}</div>` + html;
   return html;
 }
 
@@ -244,7 +236,7 @@ function render() {
   const kid = keep && (keep.id || (keep.dataset && (keep.dataset.f || keep.dataset.iv) && (keep.dataset.f ? `[data-f="${keep.dataset.f}"]` : `[data-iv="${keep.dataset.iv}"]`)));
   $("#app").innerHTML = nav + (tab === "config" ? viewConfig() : viewPrecios());
   if (kid && (kid === "purl" || kid.startsWith("["))) $(kid.startsWith("[") ? kid : "#" + kid)?.focus();
-  $("#meta").textContent = `Actualizado ${new Date().toLocaleTimeString("es-ES")} · se refresca cada 30 s`;
+  $("#meta").textContent = T("precios.meta", { hora: I18N.time(new Date()) });
 }
 
 function fresh(j) {
@@ -287,7 +279,7 @@ async function saveSources(btn) {
     const s = ivSecs(k), iv = (D.intervals || {})[k];
     if (!iv) continue;
     if (!Number.isInteger(s) || s < iv.min || s > iv.max) {
-      $("#msg").innerHTML = `<span class="msg-bad">${esc((D.sources.find(r => r.id === k) || {}).label || k)}: entre ${fmtEvery(iv.min)} y ${fmtEvery(iv.max)}, en segundos enteros.</span>`;
+      $("#msg").innerHTML = `<span class="msg-bad">${t("cfg.iv_mal", { fuente: (D.sources.find(r => r.id === k) || {}).label || k, min: fmtEvery(iv.min), max: fmtEvery(iv.max) })}</span>`;
       return;
     }
     intervals[k] = s;
@@ -303,10 +295,10 @@ async function saveSources(btn) {
 }
 
 async function saveUrl(btn, clear) {
-  if (clear && !confirm("¿Quitar la URL propia? El atomic_xmr usará la siguiente fuente de la lista.")) return;
+  if (clear && !confirm(T("precios.url.quitar_confirmar"))) return;
   const p = await pw();
   if (!p) return;
-  btn.disabled = true; $("#umsg").innerHTML = '<span class="sub">Guardando…</span>';
+  btn.disabled = true; $("#umsg").innerHTML = `<span class="sub">${t("guardando")}</span>`;
   try {
     const pu = D.price_url || {};
     const j = await post("/api/precio-url", { password: p, url: clear ? "" : String(F.url ?? pu.url ?? "").trim(), every: pu.every || pu.default || 900 });
@@ -326,43 +318,43 @@ function pctToFraction(raw, lo = 0, hi = 1) {
 const BTC_RE = /^\d+(\.\d{1,8})?$/;
 
 async function saveAsb(btn, id, toDefault = false) {
-  const msg = $("#m-" + id), bad = (t) => { msg.innerHTML = `<span class="msg-bad">${esc(t)}</span>`; };
+  const msg = $("#m-" + id), bad = (txt) => { msg.innerHTML = `<span class="msg-bad">${esc(txt)}</span>`; };
   const changes = {};
   if (id === "spread") {
     const { min: lo = 0, max: hi = 1 } = ae("spread");
     const f = pctToFraction(F.spread ?? pctText(cur("spread")), lo ?? 0, hi ?? 1);
-    if (f == null) return bad(`Pon un porcentaje entre ${pctText(lo ?? 0)} y ${pctText(hi ?? 1)} (hasta 4 decimales).`);
+    if (f == null) return bad(T("precios.asb.err_pct", { lo: pctText(lo ?? 0), hi: pctText(hi ?? 1) }));
     changes[K.spread] = f;
   } else if (id === "min") {
     const mn = String(F.min ?? cur("min") ?? "").trim().replace(",", "."), mx = String(F.max ?? cur("max") ?? "").trim().replace(",", ".");
-    if (!BTC_RE.test(mn) || !BTC_RE.test(mx)) return bad("Cantidades en BTC con hasta 8 decimales (p. ej. 0.001).");
-    if (!(Number(mn) > 0) || !(Number(mx) > 0)) return bad("Las cantidades tienen que ser mayores que 0.");
-    if (Number(mn) > Number(mx)) return bad("La mínima no puede ser mayor que la máxima.");
+    if (!BTC_RE.test(mn) || !BTC_RE.test(mx)) return bad(T("precios.asb.err_btc"));
+    if (!(Number(mn) > 0) || !(Number(mx) > 0)) return bad(T("precios.asb.err_cero"));
+    if (Number(mn) > Number(mx)) return bad(T("precios.asb.err_min_max"));
     changes[K.min] = mn; changes[K.max] = mx;
   } else if (id === "validity") {
     const raw = String(F.validity ?? D.validity).trim();
-    if (!toDefault && !/^\d+$/.test(raw)) return bad("Pon un número entero de segundos.");
+    if (!toDefault && !/^\d+$/.test(raw)) return bad(T("precios.asb.err_segundos"));
     changes[K.validity] = toDefault ? null : Number(raw);
   }
   const p = await pw();
   if (!p) return;
-  btn.disabled = true; msg.innerHTML = '<span class="sub">Guardando…</span>';
+  btn.disabled = true; msg.innerHTML = `<span class="sub">${t("guardando")}</span>`;
   try {
     await post("/api/config", { password: p, changes });
     rpcPw = p;
     for (const k of id === "min" ? ["min", "max"] : [id]) delete F[k];
     fresh(await (await fetch("/api/precio-fuentes", { cache: "no-store" })).json());
     render();
-    $("#m-" + id).innerHTML = `<div class="msg-ok" style="margin-top:6px">Guardado en config.toml. Se aplica al reiniciar el atomic_xmr.${restartBtn()}</div>`;
+    $("#m-" + id).innerHTML = `<div class="msg-ok" style="margin-top:6px">${t("asb.guardado")}${restartBtn()}</div>`;
   } catch (err) { btn.disabled = false; bad(err.message); }
 }
 
 async function restart(btn) {
-  if (!confirm("¿Reiniciar el atomic_xmr ahora? Estará sin servicio unos segundos. No se reinicia si hay swaps en curso.")) return;
+  if (!confirm(T("precios.reiniciar_confirmar"))) return;
   const p = await pw();
   if (!p) return;
   const out = btn.parentElement.querySelector(".rmsg") || btn.parentElement;
-  btn.disabled = true; out.innerHTML = ' <span class="sub">Reiniciando…</span>';
+  btn.disabled = true; out.innerHTML = ` <span class="sub">${t("reiniciando")}</span>`;
   try {
     const j = await post("/api/restart", { password: p });
     rpcPw = p;
@@ -378,7 +370,7 @@ async function load() {
   try {
     fresh(await (await fetch("/api/precio-fuentes", { cache: "no-store" })).json());
     render();
-  } catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
+  } catch (e) { $("#meta").textContent = T("precios.error_carga", { error: e.message }); }
 }
 load(); setInterval(load, 30000);
 </script>

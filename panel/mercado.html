@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-i18n-ready>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mercado · Panel atomic_xmr</title>
+<title data-i18n="mercado.titulo">Mercado · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -72,12 +72,12 @@
 <header>
   <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
-  <div class="meta" id="meta">Cargando…</div>
+  <div class="meta" id="meta" data-i18n="comun.cargando">Cargando…</div>
 </header>
 <main id="app">
-  <div class="tabs" role="navigation" aria-label="Mercado"><a href="#makers">Makers</a><a href="#precios">Precios</a></div>
-  <div class="pane" data-pane="makers" id="mk"><p class="empty" style="grid-column:1/-1">Cargando…</p></div>
-  <div class="pane" data-pane="precios" id="pr" hidden><p class="empty" style="grid-column:1/-1">Cargando precios…</p></div>
+  <div class="tabs" role="navigation" aria-label="Mercado" data-i18n-aria-label="mercado.tabs_aria"><a href="#makers" data-i18n="mercado.tab.makers">Makers</a><a href="#precios" data-i18n="mercado.tab.precios">Precios</a></div>
+  <div class="pane" data-pane="makers" id="mk"><p class="empty" style="grid-column:1/-1" data-i18n="comun.cargando">Cargando…</p></div>
+  <div class="pane" data-pane="precios" id="pr" hidden><p class="empty" style="grid-column:1/-1" data-i18n="mercado.pr.cargando">Cargando precios…</p></div>
 </main>
 
 <script>
@@ -107,19 +107,19 @@ function sorted(list) {
 }
 
 function card(m, i) {
-  const mk = m.markup == null ? "" : `<span class="chip ${m.markup < 0 ? "good" : m.markup > 3 ? "warn" : ""}">${m.markup > 0 ? "+" : ""}${m.markup.toFixed(2)}% sobre mercado</span>`;
+  const mk = m.markup == null ? "" : `<span class="chip ${m.markup < 0 ? "good" : m.markup > 3 ? "warn" : ""}">${esc(T("mercado.mk.sobre_mercado", { v: (m.markup > 0 ? "+" : "") + m.markup.toFixed(2) }))}</span>`;
   return `<section class="card mk${m.mine ? " mine" : ""}">
     ${ava(m.peer)}
     <div><div class="id">${esc(m.peer)}</div>
-      <div class="ad">${m.addr ? esc(m.addr) : "tu atomic_xmr (no aparece en el registro público)"}</div>
+      <div class="ad">${m.addr ? esc(m.addr) : esc(T("mercado.mk.sin_registro"))}</div>
       <div class="chips">
         <span class="chip"><b>${btc(m.price, 8)}</b> BTC/XMR</span>${mk}
         <span class="chip">${btc(m.min)} – ${btc(m.max)} BTC</span>
-        <span class="chip ${m.via === "tor" ? "tor" : ""}">${m.via === "tor" ? "Tor" : "directa"} · ${esc(m.where)}</span>
+        <span class="chip ${m.via === "tor" ? "tor" : ""}">${m.via === "tor" ? "Tor" : esc(T("mercado.mk.directa"))} · ${esc(m.where)}</span>
         ${m.version ? `<span class="chip">v${esc(m.version)}</span>` : ""}
-        ${m.age_days != null ? `<span class="chip">${m.age_days} días en el registro</span>` : ""}
-        ${m.recommended ? '<span class="chip good">recomendado</span>' : ""}
-        ${m.mine ? '<span class="chip acc">tu atomic_xmr</span>' : ""}
+        ${m.age_days != null ? `<span class="chip">${esc(T("mercado.mk.dias_registro", { n: m.age_days }))}</span>` : ""}
+        ${m.recommended ? `<span class="chip good">${esc(T("mercado.mk.recomendado"))}</span>` : ""}
+        ${m.mine ? `<span class="chip acc">${esc(T("mercado.mk.tu_atomic"))}</span>` : ""}
       </div></div>
     <div class="rank">#${i + 1}</div></section>`;
 }
@@ -128,39 +128,43 @@ function card(m, i) {
 let BP = null, BR = null, BUSY = false;
 const BF = { addr: "", amt: "" };
 const chunks = (a) => { const g = a.match(/.{1,4}/g) || []; return g.map((c, i) => i < 2 || i >= g.length - 2 ? `<b>${esc(c)}</b>` : esc(c)).join(" "); };
-const copyBtn = (v) => `<button class="btn" data-copy="${esc(v)}">Copiar</button>`;
+const copyBtn = (v) => `<button class="btn" data-copy="${esc(v)}">${esc(T("mercado.buy.copiar"))}</button>`;
+const sendLabel = (left) => left ? T("mercado.buy.enviar_s", { s: left }) : T("mercado.buy.enviar_caducado");
 
 function buyCard(d) {
   const b = d.buy || {};
   const best = (d.makers || []).filter(m => m.price && !m.mine).sort((x, y) => x.price - y.price)[0];
   let send;
-  if (!b.enabled) send = `<div class="note">El envío desde la wallet del atomic_xmr necesita las retiradas de BTC activadas (en <a href="/panel">Configuración → Panel</a>). Si no, envía el BTC desde otro monedero.</div>`;
-  else if (BR) send = `<div class="wdok"><b class="msg-ok">BTC enviado ✓</b> ${esc(BR.amount)} BTC · <span class="mono" style="overflow-wrap:anywhere">${esc(BR.txid || "")}</span>
-      <div class="note">La app empezará el swap cuando vea el depósito (normalmente con 1 confirmación). Sigue el progreso en la app; el XMR llegará a tu atomic_xmr al terminar.</div>
-      <div style="margin-top:8px"><button class="btn" data-buy="done">Cerrar</button></div></div>`;
+  if (!b.enabled) send = `<div class="note">${T("mercado.buy.sin_retiradas_html")}</div>`;
+  else if (BR) send = `<div class="wdok"><b class="msg-ok">${esc(T("mercado.buy.enviado"))}</b> ${esc(BR.amount)} BTC · <span class="mono" style="overflow-wrap:anywhere">${esc(BR.txid || "")}</span>
+      <div class="note">${esc(T("mercado.buy.enviado_nota"))}</div>
+      <div style="margin-top:8px"><button class="btn" data-buy="done">${esc(T("mercado.buy.cerrar"))}</button></div></div>`;
   else {
-    send = `<div class="row2"><input class="field mono" id="bdep" placeholder="Dirección de depósito BTC que te da la app" value="${esc(BF.addr)}" autocomplete="off" spellcheck="false"></div>
-      <div class="row2"><input class="field" id="bamt" inputmode="decimal" placeholder="Cantidad de BTC a enviar" value="${esc(BF.amt)}" autocomplete="off" style="flex:0 1 220px">
-        <button class="btn primary" data-buy="preview">Revisar envío</button><span id="bmsg"></span></div>
-      <div class="note">Sale de la wallet BTC del atomic_xmr (saldo ${esc(b.btc_balance ?? "—")} BTC), con las mismas reglas que una retirada: revisión, contraseña, ${b.allowlist_only ? "<b>solo direcciones de la libreta</b> (añade antes esta dirección en Wallets, o desactiva esa regla)" : "libreta opcional"}${b.daily_limit_btc != null ? `, límite ${b.daily_limit_btc} BTC/24 h (usado ${esc(b.used_24h_btc)})` : ""}, registro y aviso por SimpleX.</div>`;
+    const rules = [esc(T("mercado.buy.regla_revision")), b.allowlist_only ? T("mercado.buy.regla_libreta_solo_html") : esc(T("mercado.buy.regla_libreta_opcional"))];
+    if (b.daily_limit_btc != null) rules.push(esc(T("mercado.buy.regla_limite", { limite: b.daily_limit_btc, usado: b.used_24h_btc ?? "" })));
+    send = `<div class="row2"><input class="field mono" id="bdep" placeholder="${esc(T("mercado.buy.dep_ph"))}" value="${esc(BF.addr)}" autocomplete="off" spellcheck="false"></div>
+      <div class="row2"><input class="field" id="bamt" inputmode="decimal" placeholder="${esc(T("mercado.buy.amt_ph"))}" value="${esc(BF.amt)}" autocomplete="off" style="flex:0 1 220px">
+        <button class="btn primary" data-buy="preview">${esc(T("mercado.buy.revisar"))}</button><span id="bmsg"></span></div>
+      <div class="note">${T("mercado.buy.reglas_html", { saldo: esc(b.btc_balance ?? "—"), reglas: rules.join(", ") })}</div>`;
     if (BP) {
       const left = Math.max(0, Math.round((BP.until - Date.now()) / 1000));
-      send += `<div class="wdconf"><div class="note">Vas a enviar desde la wallet del atomic_xmr</div><div class="big">${esc(BP.amount)} BTC</div>
-        <div class="note" style="margin-top:6px">a la dirección de depósito de la app:</div><div class="chunks">${chunks(BP.address)}</div>
-        <div class="note">Compárala con la que muestra la app (como mínimo, los grupos resaltados). Saldo después ≈ ${esc(BP.after)} BTC. ${esc(BP.fee_note)}</div>
-        <div class="row2" style="margin-top:8px"><button class="btn primary" data-buy="send" ${left ? "" : "disabled"}>Enviar${left ? ` (${left} s)` : ": caducado"}</button>
-          <button class="btn" data-buy="cancel">Cancelar</button><span id="bmsg2"></span></div></div>`;
+      send += `<div class="wdconf"><div class="note">${esc(T("mercado.buy.vas_a_enviar"))}</div><div class="big">${esc(BP.amount)} BTC</div>
+        <div class="note" style="margin-top:6px">${esc(T("mercado.buy.a_la_direccion"))}</div><div class="chunks">${chunks(BP.address)}</div>
+        <div class="note">${esc(T("mercado.buy.comparala", { despues: BP.after }))} ${esc(BP.fee_note)}</div>
+        <div class="row2" style="margin-top:8px"><button class="btn primary" data-buy="send" ${left ? "" : "disabled"}>${esc(sendLabel(left))}</button>
+          <button class="btn" data-buy="cancel">${esc(T("mercado.buy.cancelar"))}</button><span id="bmsg2"></span></div></div>`;
     }
   }
-  return `<section class="card wide buy" id="buy"><h2>Con la app de escritorio de eigenwallet</h2>
-    <div class="note">La otra forma: el swap lo hace la <b>app de eigenwallet</b> en tu ordenador; el panel te da la dirección de tu atomic_xmr y envía el BTC a la dirección de depósito que te dé la app.</div>
+  const bestTxt = best ? T("mercado.buy.mejor_html", { peer: esc(best.peer.slice(0, 14)), precio: best.price.toFixed(8), min: best.min, max: best.max }) : "";
+  return `<section class="card wide buy" id="buy"><h2>${esc(T("mercado.buy.titulo"))}</h2>
+    <div class="note">${T("mercado.buy.intro_html")}</div>
     <ol>
-      <li><b>Elige maker.</b> Abajo tienes la lista por precio${best ? `: ahora el mejor es <span class="mono">${esc(best.peer.slice(0, 14))}…</span> a ${best.price.toFixed(8)} BTC/XMR, de ${best.min} a ${best.max} BTC` : ""}. En la app, en <b>Swap</b>, elige el mismo (o el que prefieras).</li>
-      <li><b>Destino del XMR: tu atomic_xmr.</b> En la app, pon como dirección de recepción de Monero la de tu atomic_xmr:
-        <div class="copyrow" style="margin-top:6px">${b.xmr_address ? `<div class="addrbox">${esc(b.xmr_address)}</div>${copyBtn(b.xmr_address)}` : '<span class="note">no disponible (¿RPC sin configurar?)</span>'}</div></li>
-      <li><b>Envía el BTC.</b> La app te da una dirección de depósito BTC. Envía una cantidad dentro del mínimo y el máximo del maker (la app descuenta su comisión de red):
+      <li>${T("mercado.buy.paso1_html", { mejor: bestTxt })}</li>
+      <li>${T("mercado.buy.paso2_html")}
+        <div class="copyrow" style="margin-top:6px">${b.xmr_address ? `<div class="addrbox">${esc(b.xmr_address)}</div>${copyBtn(b.xmr_address)}` : `<span class="note">${esc(T("mercado.buy.no_disponible"))}</span>`}</div></li>
+      <li>${T("mercado.buy.paso3_html")}
         ${send}</li>
-      <li><b>Espera.</b> El swap tarda de 20 a 60 minutos. Si algo falla, la app te devuelve el BTC (refund) a la dirección de cambio que le indiques: pon una de la wallet del atomic_xmr o tuya. El XMR recibido se desbloquea a los 10 bloques y tu atomic_xmr podrá venderlo.</li>
+      <li>${T("mercado.buy.paso4_html")}</li>
     </ol></section>`;
 }
 
@@ -180,19 +184,19 @@ function render() {
   const me = byPrice.findIndex(m => m.mine);
   const liq = (d.makers || []).reduce((s, m) => s + (m.max || 0), 0);
   const kp = `<div class="kpis">
-    <section class="card kpi"><h2>Makers activos</h2><div class="big">${(d.makers || []).filter(m => m.in_registry).length}</div><div class="sub">en el registro público</div></section>
-    <section class="card kpi"><h2>Mejor precio</h2><div class="big">${byPrice[0] ? btc(byPrice[0].price, 8) : "—"}</div><div class="sub">BTC por XMR${byPrice[0] && byPrice[0].markup != null ? ` · ${byPrice[0].markup > 0 ? "+" : ""}${byPrice[0].markup.toFixed(2)}%` : ""}</div></section>
-    <section class="card kpi"><h2>Mercado</h2><div class="big">${d.market ? btc(d.market, 8) : "—"}</div><div class="sub">precio de referencia de tu atomic_xmr</div></section>
-    <section class="card kpi"><h2>Tu atomic_xmr</h2><div class="big">${me >= 0 ? `#${me + 1} de ${byPrice.length}` : "—"}</div><div class="sub">${me >= 0 ? `por precio${byPrice[me].in_registry ? "" : " (no está en el registro)"}` : "sin cotización ahora"}</div></section>
-    <section class="card kpi"><h2>Liquidez</h2><div class="big">${btc(liq, 3)}</div><div class="sub">BTC: suma de los máximos</div></section>
+    <section class="card kpi"><h2>${esc(T("mercado.kpi.activos"))}</h2><div class="big">${(d.makers || []).filter(m => m.in_registry).length}</div><div class="sub">${esc(T("mercado.kpi.activos_sub"))}</div></section>
+    <section class="card kpi"><h2>${esc(T("mercado.kpi.mejor"))}</h2><div class="big">${byPrice[0] ? btc(byPrice[0].price, 8) : "—"}</div><div class="sub">${esc(T("mercado.kpi.mejor_sub"))}${byPrice[0] && byPrice[0].markup != null ? ` · ${byPrice[0].markup > 0 ? "+" : ""}${byPrice[0].markup.toFixed(2)}%` : ""}</div></section>
+    <section class="card kpi"><h2>${esc(T("mercado.kpi.mercado"))}</h2><div class="big">${d.market ? btc(d.market, 8) : "—"}</div><div class="sub">${esc(T("mercado.kpi.mercado_sub"))}</div></section>
+    <section class="card kpi"><h2>${esc(T("mercado.kpi.tu"))}</h2><div class="big">${me >= 0 ? esc(T("mercado.kpi.tu_pos", { pos: me + 1, n: byPrice.length })) : "—"}</div><div class="sub">${esc(me >= 0 ? (byPrice[me].in_registry ? T("mercado.kpi.por_precio") : T("mercado.kpi.por_precio_fuera")) : T("mercado.kpi.sin_cotizacion"))}</div></section>
+    <section class="card kpi"><h2>${esc(T("mercado.kpi.liquidez"))}</h2><div class="big">${btc(liq, 3)}</div><div class="sub">${esc(T("mercado.kpi.liquidez_sub"))}</div></section>
   </div>`;
-  const bar = `<div class="bar"><div class="seg" role="group" aria-label="Ordenar">
-      ${[["price", "Precio"], ["markup", "Markup"], ["max", "Máximo"], ["min", "Mínimo"]].map(([k, t]) => `<button data-sort="${k}" class="${SORT === k ? "on" : ""}">${t}</button>`).join("")}
-    </div><button class="btn" data-act="reload">Actualizar</button></div>`;
-  const err = d.error ? `<div class="notice" style="grid-column:1/-1">No se pudo consultar el registro: ${esc(d.error)}${d.makers.length ? " (se muestra la última lista)" : ""}</div>` : "";
-  $("#mk").innerHTML = kp + `<p class="note" style="grid-column:1/-1">Para reponer la liquidez de XMR de tu atomic_xmr comprando a otro maker, el panel lo hace solo en <a href="/swaps/comprar">Swaps → BTC → XMR</a>. Abajo, la otra forma: con la app de escritorio.</p>` + bar + err + `<div class="makers">${list.map(card).join("") || '<p class="empty">Ningún maker en el registro.</p>'}</div>`
-    + `<p class="note" style="grid-column:1/-1">Lista del registro público que usa la app de eigenwallet (<span class="mono">${esc(d.source)}</span>). La app, además, pregunta a los puntos de encuentro de la red P2P y puede ver algún maker más. Precio en BTC por cada XMR que vende el maker: cuanto más bajo, mejor para quien compra XMR. Markup frente al precio de mercado que usa tu atomic_xmr.</p>`;
-  MK_META = `Registro consultado ${d.fetched ? new Date(d.fetched * 1000).toLocaleTimeString("es-ES") : "—"} · se refresca cada 2 min`;
+  const bar = `<div class="bar"><div class="seg" role="group" aria-label="${esc(T("mercado.orden.aria"))}">
+      ${["price", "markup", "max", "min"].map(k => `<button data-sort="${k}" class="${SORT === k ? "on" : ""}">${esc(T("mercado.orden." + k))}</button>`).join("")}
+    </div><button class="btn" data-act="reload">${esc(T("mercado.actualizar"))}</button></div>`;
+  const err = d.error ? `<div class="notice" style="grid-column:1/-1">${esc(T(d.makers.length ? "mercado.err_registro_ultima" : "mercado.err_registro", { error: d.error }))}</div>` : "";
+  $("#mk").innerHTML = kp + `<p class="note" style="grid-column:1/-1">${T("mercado.reponer_html")}</p>` + bar + err + `<div class="makers">${list.map(card).join("") || `<p class="empty">${esc(T("mercado.ninguno"))}</p>`}</div>`
+    + `<p class="note" style="grid-column:1/-1">${T("mercado.pie_html", { fuente: esc(d.source) })}</p>`;
+  MK_META = T("mercado.meta", { hora: d.fetched ? I18N.time(d.fetched) : "—" });
   if (TAB === "makers") $("#meta").textContent = MK_META;
   if (!BUSY || !$("#buy")) { const old = $("#buy"); const html = buyCard(d); if (old) old.outerHTML = html; else $("#mk").insertAdjacentHTML("beforeend", html); }
 }
@@ -202,28 +206,28 @@ async function load(force) {
     const r = await fetch("/api/mercado" + (force ? "?force=1" : ""), { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     D = await r.json(); render();
-  } catch (e) { $("#meta").textContent = "Error al cargar: " + e.message; }
+  } catch (e) { $("#meta").textContent = T("mercado.error_carga", { error: e.message }); }
 }
 document.addEventListener("input", e => { if (e.target.closest?.("#buy")) { BUSY = true; BF.addr = $("#bdep")?.value ?? BF.addr; BF.amt = $("#bamt")?.value ?? BF.amt; } });
 document.addEventListener("click", async e => {
   const cp = e.target.dataset?.copy;
   if (cp) { try { await navigator.clipboard.writeText(cp); } catch { const ta = document.createElement("textarea"); ta.value = cp; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
-    const o = e.target.textContent; e.target.textContent = "Copiado ✓"; setTimeout(() => e.target.textContent = o, 1500); return; }
+    const o = e.target.textContent; e.target.textContent = T("mercado.buy.copiado"); setTimeout(() => e.target.textContent = o, 1500); return; }
   const ba = e.target.dataset?.buy;
   if (ba === "preview") {
-    if (!BF.addr.trim() || !BF.amt.trim()) return void ($("#bmsg").innerHTML = '<span class="msg-bad">Falta la dirección o la cantidad.</span>');
+    if (!BF.addr.trim() || !BF.amt.trim()) return void ($("#bmsg").innerHTML = `<span class="msg-bad">${esc(T("mercado.buy.falta"))}</span>`);
     BUSY = true;
-    const j = await buyPost({ action: "preview_btc", address: BF.addr.trim(), amount: BF.amt.trim() }, "#bmsg", "Para revisar el envío de BTC a la app (todavía no se envía nada).");
+    const j = await buyPost({ action: "preview_btc", address: BF.addr.trim(), amount: BF.amt.trim() }, "#bmsg", T("mercado.buy.why_revisar"));
     if (!j) return;
     BP = { ...j, amountIn: BF.amt.trim(), until: Date.now() + j.expires_in * 1000 }; render();
     const tick = setInterval(() => { if (!BP) return clearInterval(tick); const b = document.querySelector('[data-buy="send"]'); if (!b) return;
-      const l = Math.max(0, Math.round((BP.until - Date.now()) / 1000)); b.textContent = l ? `Enviar (${l} s)` : "Enviar: caducado"; b.disabled = !l; }, 1000);
+      const l = Math.max(0, Math.round((BP.until - Date.now()) / 1000)); b.textContent = sendLabel(l); b.disabled = !l; }, 1000);
     return;
   }
   if (ba === "send" && BP) {
-    if (!confirm(`¿Enviar ${BP.amount} BTC desde la wallet del atomic_xmr a la dirección de depósito de la app?\n${BP.address}\n\nNo se puede deshacer.`)) return;
+    if (!confirm(T("mercado.buy.confirmar", { amount: BP.amount, address: BP.address }))) return;
     e.target.disabled = true;
-    const j = await buyPost({ action: "send_btc", address: BP.address, amount: BP.amountIn, token: BP.token }, "#bmsg2", "Para ENVIAR el BTC a la app de eigenwallet.");
+    const j = await buyPost({ action: "send_btc", address: BP.address, amount: BP.amountIn, token: BP.token }, "#bmsg2", T("mercado.buy.why_enviar"));
     if (!j) { e.target.disabled = false; return; }
     BP = null; BR = j; render(); return;
   }
@@ -231,7 +235,7 @@ document.addEventListener("click", async e => {
   if (ba === "done") { BR = null; BF.addr = BF.amt = ""; BUSY = false; load(false); return; }
   const s = e.target.closest("[data-sort]");
   if (s) { SORT = s.dataset.sort; localStorage.setItem("mk_sort", SORT); render(); return; }
-  if (e.target.dataset.act === "reload") { e.target.disabled = true; e.target.textContent = "Actualizando…"; load(true); }
+  if (e.target.dataset.act === "reload") { e.target.disabled = true; e.target.textContent = T("mercado.actualizando"); load(true); }
 });
 load(); setInterval(() => { if (!BUSY) load(false); }, 120000);
 
@@ -244,7 +248,7 @@ function showTab() {
   TAB = tabOf();
   document.querySelectorAll("[data-pane]").forEach(p => { p.hidden = p.dataset.pane !== TAB; });
   document.querySelectorAll(".tabs a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + TAB));
-  $("#meta").textContent = (TAB === "precios" ? PR_META : MK_META) || "Cargando…";
+  $("#meta").textContent = (TAB === "precios" ? PR_META : MK_META) || T("comun.cargando");
   if (TAB === "precios" && !P) loadPrices();
 }
 window.addEventListener("hashchange", showTab);
@@ -252,15 +256,18 @@ window.addEventListener("hashchange", showTab);
 // ------------------------------------------------------------------- precios ---
 let P = null, PRANGE = (() => { try { return localStorage.getItem("pr_range") || "7d"; } catch { return "7d"; } })();
 let NEXT_AT = 0, CONV_SRC = "btc", CONV_TXT = "1", P_ERR = null, RETRY_AT = 0;
-const RANGES = [["24h", "24 h", "Últimas 24 horas"], ["7d", "7 d", "7 días"], ["30d", "30 d", "30 días"], ["1y", "1 año", "1 año"], ["all", "Todo", "todo el historial"]];
-const nf = (v, min, max) => v == null || !isFinite(v) ? "—" : Number(v).toLocaleString("es-ES", { minimumFractionDigits: min, maximumFractionDigits: max ?? min });
+// [clave, botón, nombre en la gráfica]
+const RANGES = ["24h", "7d", "30d", "1y", "all"].map(k => [k, T("mercado.rango." + k), T("mercado.rango_largo." + k)]);
+const nf = (v, min, max) => v == null || !isFinite(v) ? "—" : Number(v).toLocaleString(I18N.locale, { minimumFractionDigits: min, maximumFractionDigits: max ?? min });
 const eur = (v) => v == null ? "—" : nf(v, v >= 1000 ? 0 : 2);
-const big = (v) => v == null ? "—" : v >= 1e12 ? `${nf(v / 1e12, 2)} billones €` : v >= 1e9 ? `${nf(v / 1e9, 2)} mil M€` : v >= 1e6 ? `${nf(v / 1e6, 1)} M€` : `${nf(v, 0)} €`;
+const eurU = (v) => T("mercado.pr.eur", { v: eur(v) });
+const big = (v) => v == null ? "—" : v >= 1e12 ? T("mercado.pr.billones", { v: nf(v / 1e12, 2) }) : v >= 1e9 ? T("mercado.pr.mil_millones", { v: nf(v / 1e9, 2) })
+  : v >= 1e6 ? T("mercado.pr.millones", { v: nf(v / 1e6, 1) }) : T("mercado.pr.eur", { v: nf(v, 0) });
 const pct = (label, v) => v == null ? "" : `<span class="chip ${v >= 0 ? "up" : "down"}"><b>${label}</b>${v >= 0 ? "▲" : "▼"} ${nf(Math.abs(v), 2)} %</span>`;
-const month = (t) => t ? new Date(t * 1000).toLocaleDateString("es-ES", { month: "short", year: "numeric" }) : "";
+const month = (t) => t ? I18N.dateOnly(t, { month: "short", year: "numeric" }) : "";
 
 function spark(id, pts, fmt, color) {
-  if (!pts || pts.length < 2) return `<div class="spark"><p class="empty">Aún sin historial para la gráfica.</p></div>`;
+  if (!pts || pts.length < 2) return `<div class="spark"><p class="empty">${esc(T("mercado.pr.sin_historial"))}</p></div>`;
   const W = 400, H = 96, vs = pts.map(p => p[1]), lo = Math.min(...vs), hi = Math.max(...vs), t0 = pts[0][0], t1 = pts[pts.length - 1][0];
   const X = t => (t - t0) / Math.max(1, t1 - t0) * W, Y = v => 6 + (hi - v) / ((hi - lo) || 1) * (H - 12);
   const line = pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
@@ -286,23 +293,26 @@ function renderPrices() {
       <div class="chips">${pct("24 h", ch[0])}${pct("7 d", ch[1])}</div>${chart}${rows(list)}</section>`;
   const fx = v => nf(v, 8);
   const sats = r.price ? Math.round(r.price * 1e8) : null;
-  const seg = `<div class="seg" role="group" aria-label="Periodo de la gráfica">${RANGES.map(([k, t]) => `<button data-range="${k}" class="${PRANGE === k ? "on" : ""}">${t}</button>`).join("")}</div>`;
-  const err = d.error ? `<div class="notice" style="grid-column:1/-1">No se pudieron actualizar los precios: ${esc(d.error)}${b.price ? " (se muestran los últimos guardados)" : ""}</div>` : "";
-  const html = `<div class="pbar">${seg}<button class="btn" data-pr="reload">Actualizar</button></div>${err}<div class="pcards">
+  const L = (k) => esc(T("mercado.pr." + k));
+  const cap = (o) => `${esc(big(o.market_cap))}${o.rank ? ` · ${esc(T("mercado.pr.rank", { n: o.rank }))}` : ""}`;
+  const ath = (o) => o.ath ? `${esc(eurU(o.ath))} <small>(${esc(month(o.ath_date))})</small>` : "—";
+  const seg = `<div class="seg" role="group" aria-label="${esc(T("mercado.pr.periodo_aria"))}">${RANGES.map(([k, t]) => `<button data-range="${k}" class="${PRANGE === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>`;
+  const err = d.error ? `<div class="notice" style="grid-column:1/-1">${esc(T(b.price ? "mercado.pr.err_guardados" : "mercado.pr.err", { error: d.error }))}</div>` : "";
+  const html = `<div class="pbar">${seg}<button class="btn" data-pr="reload">${esc(T("mercado.actualizar"))}</button></div>${err}<div class="pcards">
     ${card("btc", "₿", "", "BTC / EUR", eur(b.price), "€", "", [b.ch24, b.ch7], spark("btc", s.btc, eur, "#f7931a"), [
-      ["Máximo 24 h", `${eur(b.high24)} €`], ["Mínimo 24 h", `${eur(b.low24)} €`],
-      ["Capitalización", `${big(b.market_cap)}${b.rank ? ` · n.º ${b.rank}` : ""}`], ["Volumen 24 h", big(b.volume)],
-      ["Máximo histórico", b.ath ? `${eur(b.ath)} € <small>(${esc(month(b.ath_date))})</small>` : "—"]])}
+      [L("max24"), esc(eurU(b.high24))], [L("min24"), esc(eurU(b.low24))],
+      [L("cap"), cap(b)], [L("vol24"), esc(big(b.volume))],
+      [L("ath"), ath(b)]])}
     ${card("xmr", "ɱ", "xmr", "XMR / EUR", eur(x.price), "€", "", [x.ch24, x.ch7], spark("xmr", s.xmr, eur, "#f26822"), [
-      ["Máximo 24 h", `${eur(x.high24)} €`], ["Mínimo 24 h", `${eur(x.low24)} €`],
-      ["Capitalización", `${big(x.market_cap)}${x.rank ? ` · n.º ${x.rank}` : ""}`], ["Volumen 24 h", big(x.volume)],
-      ["Máximo histórico", x.ath ? `${eur(x.ath)} € <small>(${esc(month(x.ath_date))})</small>` : "—"]])}
+      [L("max24"), esc(eurU(x.high24))], [L("min24"), esc(eurU(x.low24))],
+      [L("cap"), cap(x)], [L("vol24"), esc(big(x.volume))],
+      [L("ath"), ath(x)]])}
     ${card("xmrbtc", "ɱ", "xmr", "XMR / BTC", r.price ? fx(r.price) : "—", "BTC",
-      sats ? `${nf(sats, 0)} sats por XMR · ${nf(1 / r.price, 2)} XMR por BTC` : "", [r.ch24, r.ch7], spark("xmrbtc", s.xmrbtc, v => nf(v, 8) + " BTC", "#f26822"), [
-      ["Máximo 24 h", r.high24 ? `${fx(r.high24)} BTC` : "—"], ["Mínimo 24 h", r.low24 ? `${fx(r.low24)} BTC` : "—"], ["Cálculo", "XMR/EUR ÷ BTC/EUR"]])}
+      sats ? esc(T("mercado.pr.sats_por_xmr", { sats: nf(sats, 0), xmr: nf(1 / r.price, 2) })) : "", [r.ch24, r.ch7], spark("xmrbtc", s.xmrbtc, v => nf(v, 8) + " BTC", "#f26822"), [
+      [L("max24"), r.high24 ? `${fx(r.high24)} BTC` : "—"], [L("min24"), r.low24 ? `${fx(r.low24)} BTC` : "—"], [L("calculo"), "XMR/EUR ÷ BTC/EUR"]])}
   </div>
-  <section class="card wide conv"><h2>Conversor</h2><div class="grid4">
-    <label>Euros (EUR)<input class="field" data-conv="eur" inputmode="decimal" autocomplete="off"></label>
+  <section class="card wide conv"><h2>${L("conversor")}</h2><div class="grid4">
+    <label>${L("conv_eur")}<input class="field" data-conv="eur" inputmode="decimal" autocomplete="off"></label>
     <label>Bitcoin (BTC)<input class="field" data-conv="btc" inputmode="decimal" autocomplete="off"></label>
     <label>Satoshis (sats)<input class="field" data-conv="sats" inputmode="numeric" autocomplete="off"></label>
     <label>Monero (XMR)<input class="field" data-conv="xmr" inputmode="decimal" autocomplete="off"></label></div></section>
@@ -320,30 +330,33 @@ function foot() {
   const label = (RANGES.find(r => r[0] === PRANGE) || RANGES[1])[2].toLowerCase();
   const left = Math.max(0, Math.round((NEXT_AT - Date.now()) / 1000));
   const el = $("#prfoot");
-  if (el) el.textContent = `Datos de CoinGecko, pedidos ${d.route ? (d.route.startsWith("Tor") ? "por " + d.route : d.route) : "por Tor si hay"} desde el nodo cada ${d.every / 60} min (las gráficas cada ${d.charts_every / 60} min).`
-    + ` XMR/BTC se calcula dividiendo XMR/EUR entre BTC/EUR. Gráfica: ${label}.`
-    + (d.since ? ` El panel guarda el historial de precios desde el ${new Date(d.since * 1000).toLocaleDateString("es-ES")}.` : "")
-    + ` Próxima actualización en ${left} s.`;
-  PR_META = P_ERR ? `No se pudo cargar del panel: ${P_ERR} (se muestran los últimos datos)`
-    : `Precios ${d.updated ? "actualizados a las " + new Date(d.updated * 1000).toLocaleTimeString("es-ES") : "pendientes de la primera consulta"}`;
+  const route = d.route ? (d.route.startsWith("Tor") ? T("mercado.pr.ruta_por", { ruta: d.route }) : d.route) : T("mercado.pr.ruta_tor_si_hay");
+  if (el) el.textContent = T("mercado.pr.pie", { ruta: route, min: d.every / 60, graf: d.charts_every / 60 })
+    + " " + T("mercado.pr.pie_calculo", { grafica: label })
+    + (d.since ? " " + T("mercado.pr.pie_desde", { fecha: I18N.dateOnly(d.since) }) : "")
+    + " " + T("mercado.pr.pie_proxima", { s: left });
+  PR_META = P_ERR ? T("mercado.pr.meta_err", { error: P_ERR })
+    : d.updated ? T("mercado.pr.meta_ok", { hora: I18N.time(d.updated) }) : T("mercado.pr.meta_pendiente");
   if (TAB === "precios") $("#meta").textContent = PR_META;
 }
 
 // Conversor: se escribe en una casilla y las otras se recalculan con el precio actual.
 // Números como se escriben aquí: «1.234,5» o «0,5». En euros y sats, «84.123» son miles (como los muestra la página);
 // en BTC y XMR un punto solo es el decimal («0.05»). No se aceptan exponentes ni negativos.
+// En inglés (coma de miles, punto decimal) «1,234.5»; una coma sola es de miles.
 function parseNum(t, field) {
-  t = String(t || "").replace(/[\s\u00a0]/g, "");
+  t = String(t || "").replace(/[\s ]/g, "");
   if (!/^[0-9.,]+$/.test(t)) return null;
   const lastC = t.lastIndexOf(","), lastD = t.lastIndexOf(".");
   if (lastC >= 0 && lastD >= 0) t = lastC > lastD ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
-  else if (lastC >= 0) t = field === "sats" ? t.replace(/,/g, "") : t.replace(",", ".");
-  else if (lastD >= 0 && (field === "sats" || (field === "eur" && /^\d{1,3}(\.\d{3})+$/.test(t)))) t = t.replace(/\./g, "");
+  else if (lastC >= 0) t = field === "sats" || DEC === "." ? t.replace(/,/g, "") : t.replace(",", ".");
+  else if (lastD >= 0 && DEC === "," && (field === "sats" || (field === "eur" && /^\d{1,3}(\.\d{3})+$/.test(t)))) t = t.replace(/\./g, "");
   if ((t.match(/\./g) || []).length > 1) return null;
   const v = Number(t);
   return t && isFinite(v) && v >= 0 ? v : null;
 }
-const plain = (v, dec) => { if (v == null || !isFinite(v)) return ""; let s = v.toFixed(dec); if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, ""); return s.replace(".", ","); };
+const DEC = (1.5).toLocaleString(I18N.locale).includes(",") ? "," : ".";
+const plain = (v, dec) => { if (v == null || !isFinite(v)) return ""; let s = v.toFixed(dec); if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, ""); return s.replace(".", DEC); };
 function convFill() {
   const c = (P || {}).coins || {}, be = (c.btc || {}).price, xe = (c.xmr || {}).price;
   if (!be || !xe) return;
@@ -367,8 +380,8 @@ document.addEventListener("mousemove", e => {
   const p = pts.reduce((a, q) => Math.abs(q[0] - t) < Math.abs(a[0] - t) ? q : a, pts[0]);
   const xh = sp.querySelector(".xh"), x = (p[0] - pts[0][0]) / Math.max(1, pts[pts.length - 1][0] - pts[0][0]) * 400;
   xh.setAttribute("x1", x); xh.setAttribute("x2", x); xh.setAttribute("visibility", "visible");
-  const tip = sp.querySelector(".tip"), when = new Date(p[0] * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" });
-  tip.textContent = `${id === "xmrbtc" ? nf(p[1], 8) + " BTC" : eur(p[1]) + " €"} · ${when}`;
+  const tip = sp.querySelector(".tip"), when = I18N.date(p[0], { dateStyle: "short", timeStyle: "short" });
+  tip.textContent = `${id === "xmrbtc" ? nf(p[1], 8) + " BTC" : eurU(p[1])} · ${when}`;
   tip.hidden = false;
   tip.style.left = Math.min(Math.max(0, f * r.width - tip.offsetWidth / 2), r.width - tip.offsetWidth) + "px";
 });
@@ -384,14 +397,14 @@ async function loadPrices(force) {
   } catch (e) {
     P_ERR = e.message; RETRY_AT = Date.now() + 15000;
     if (P) renderPrices();   // vuelve a habilitar «Actualizar»; los datos que ya había siguen
-    PR_META = (P ? "No se pudo cargar del panel: " : "No se pudieron cargar los precios: ") + e.message + " · se reintenta en 15 s";
+    PR_META = T(P ? "mercado.pr.meta_err_reintento" : "mercado.pr.meta_err_carga", { error: e.message });
     if (TAB === "precios") $("#meta").textContent = PR_META;
   }
 }
 document.addEventListener("click", e => {
   const rg = e.target.dataset && e.target.dataset.range;
   if (rg) { PRANGE = rg; try { localStorage.setItem("pr_range", rg); } catch {} loadPrices(); return; }
-  if (e.target.dataset && e.target.dataset.pr === "reload") { e.target.disabled = true; e.target.textContent = "Actualizando…"; loadPrices(true); setTimeout(() => loadPrices(), 8000); }
+  if (e.target.dataset && e.target.dataset.pr === "reload") { e.target.disabled = true; e.target.textContent = T("mercado.actualizando"); loadPrices(true); setTimeout(() => loadPrices(), 8000); }
 });
 setInterval(() => {
   if (TAB !== "precios") return;

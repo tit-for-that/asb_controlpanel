@@ -30,13 +30,17 @@ const PAGINAS_TRADUCIDAS = {
   "/avisos/panel": "avisos-panel.html",
   "/swaps/comprar": "compra.html",
   "/login": "login.html",
+  "/mercado": "mercado.html",
+  "/precios": "precios.html",
+  "/nodo": "node.html",
 };
 // Páginas con poco texto (por defecto se exigen más de 20 textos para dar la página por pintada).
 const MIN_TEXTOS = { "/login": 6 };
 // Lo que se abre de cada página (el #hash: un swap abierto, cada pestaña…); si no está, solo la página tal cual.
 const VISTAS = { "/swaps": ["#swap=" + SWAP_OPEN], "/config": ["", "#editar", "#toml", "#backup"],
   "/panel": ["#general", "#explorador", "#web", "#https", "#backups"], "/avisos": ["#avisos", "#configuracion"],
-  "/swaps/comprar": ["#swaps", "#xmr", "#btc", "#tx", "#ajustes"] };
+  "/swaps/comprar": ["#swaps", "#xmr", "#btc", "#tx", "#ajustes"], "/mercado": ["#makers", "#precios"],
+  "/precios": ["#precios", "#config"] };
 const SHARED = ["/style.css", "/nav.js", "/charts.js", "/timeline.js", "/favicon.svg"];
 
 const flat = (tree, prefix = "", out = {}) => {

@@ -59,9 +59,17 @@ function prices(range) {
            ask: series(NOW - span, step, n, i => 0.003612 + Math.sin(i / 9) * 0.00004) };
 }
 
+// /api/precios: Estado (tarjetas) y Mercado → Precios (tarjetas de BTC, XMR y XMR/BTC, gráficas, conversor y pie).
 function precios() {
+  const pts = (base, amp) => series(NOW - 7 * 86400, 3600, 168, i => base + Math.sin(i / 11) * amp);
+  const xmr = pts(304.6, 6), btc = pts(84250, 900);
   return {
-    coins: { btc: { price: 84250 }, xmr: { price: 304.6 } },
+    range: "7d", updated: NOW - 300, charts_at: NOW - 3600, route: "Tor (127.0.0.1:9050)", error: "HTTP 429", next_in: 900,
+    since: NOW - 400 * 86400, every: 1200, charts_every: 21600,
+    series: { btc, xmr, xmrbtc: xmr.map(([t, v], i) => [t, v / btc[i][1]]) },
+    coins: { btc: { price: 84250, ch24: 1.25, ch7: -3.4, high24: 85010, low24: 83120, market_cap: 1.67e12, rank: 1, volume: 3.1e10, ath: 98500, ath_date: NOW - 300 * 86400 },
+             xmr: { price: 304.6, ch24: -0.8, ch7: 5.2, high24: 309.1, low24: 298.4, market_cap: 5.6e9, rank: 31, volume: 8.4e7, ath: 517, ath_date: NOW - 2900 * 86400 },
+             xmrbtc: { price: 0.0036154, ch24: -2.0, ch7: 8.9, high24: 0.00366, low24: 0.00356 } },
     cards: {
       now: NOW, ask_spread: 0.02,
       ref: { label: "Kraken", source: "kraken" },
@@ -73,8 +81,32 @@ function precios() {
   };
 }
 
+// /api/node: Estado y Nodo (nodo principal de confianza con su latencia, respaldo que no responde, fallos por hora).
 function node() {
-  return { primary: { last: { t: NOW - 60, ok: true, ms: 142, synced: true }, h24: { uptime: 99.6 } }, health_errors: { counts: [0, 2, 1] }, pool: false, using_backup: false };
+  const lat = series(NOW - 86400, 300, 288, i => (i % 37 === 5 ? null : 120 + Math.round(Math.sin(i / 7) * 40)));
+  return {
+    active_url: "http://node.example.org:18089", primary_url: "http://node.example.org:18089", backup_url: "http://backup.example.org:18081",
+    pool: false, using_backup: false, trusted: true, can_edit: true,
+    primary: { last: { t: NOW - 60, ok: true, ms: 142, synced: true }, h24: { uptime: 99.6, fails: 4, samples: 1440, ms_avg: 131, ms_p95: 240 }, series: lat },
+    backup: { last: { t: NOW - 60, ok: false, ms: null }, h24: { uptime: 81.2, fails: 271, samples: 1440 } },
+    health_errors: { start: NOW - 24 * 3600, counts: Array.from({ length: 24 }, (_, i) => [0, 2, 1, 0, 0, 3][i % 6]) },
+  };
+}
+
+// /api/mercado: makers del registro (uno recomendado, uno por Tor, el propio fuera del registro), error del registro con
+// la última lista y la tarjeta de comprar con la app de eigenwallet (retiradas activadas, solo libreta y límite diario).
+function mercado(lang) {
+  const mk = (peer, extra) => ({ peer, addr: `/dns4/${extra.where}/tcp/9939/p2p/${peer}`, via: "directa", price: 0.0036, min: 0.001, max: 0.05,
+    markup: 0.5, version: "3.2.1", age_days: 41, recommended: false, mine: false, in_registry: true, ...extra });
+  return {
+    makers: [mk("12D3KooWMakerOneSyntheticPeerId000000000000000000001", { where: "maker1.example.org:9939", price: 0.00358, markup: -1.1, recommended: true, age_days: 1 }),
+             mk("12D3KooWMakerTwoSyntheticPeerId000000000000000000002", { where: "abcdefghij….onion", via: "tor", price: 0.0037, markup: 3.6, max: 0.2, version: null }),
+             { peer: PEER, addr: null, via: "tor", where: lang === "en" ? "your atomic_xmr" : "tu atomic_xmr", price: 0.003612, min: 0.0005, max: 0.12, markup: 2.0,
+               version: null, age_days: null, recommended: false, mine: true, in_registry: false }],
+    market: 0.003541, fetched: NOW - 30, error: "timed out", source: "https://api.unstoppableswap.net/api/list", testnet: false,
+    buy: { enabled: true, xmr_address: "4" + "A".repeat(94), btc_balance: "0.01250000", allowlist_only: true, daily_limit_btc: 0.5,
+           used_24h_btc: "0.01000000", network: "mainnet", rpc_configured: true },
+  };
 }
 
 function rendezvous() {
@@ -230,6 +262,8 @@ function api(pathname, qs, method, lang) {
     case "/api/prices": return prices(qs.get("range") || "24h");
     case "/api/precios": return precios();
     case "/api/node": return node();
+    case "/api/mercado": return mercado(lang);
+    case "/api/precio-fuentes": return py.precio_fuentes;
     case "/api/rendezvous": return rendezvous();
     case "/api/config": return configData();
     case "/api/onion-autoprueba": return status().rpc.methods.onion_service_status.result.selftest;
