@@ -285,7 +285,8 @@ function secSwaps(c, busy) {
   const margin = (c.settings || {}).margin_pct ?? 0.5;
   if (sel && !CMAX) CMAX = (Math.ceil(sel.price * (1 + margin / 100)) / 1e8).toFixed(8);
   const bal = c.balance;
-  const canBuy = !busy && sel && c.xmr_address && bal != null && bal >= sel.min && Number(CMAX) > 0;
+  const off = !!c.asb_off, offT = off ? ` title="${esc(T("compra.off.boton"))}"` : "";
+  const canBuy = !busy && !off && sel && c.xmr_address && bal != null && bal >= sel.min && Number(CMAX) > 0;
   let h = "";
   if (job) {
     h += `<section class="card"><h2>En marcha: ${esc(job.title)}</h2>
@@ -301,7 +302,7 @@ function secSwaps(c, busy) {
   }
   if (!job && c.last && ["compra", "reanudar", "reembolso"].includes(c.last.kind)) {
     const l = c.last;
-    h += `<section class="card"><h2>Última orden: ${esc(l.title)} ${l.ok ? '<span class="msg-ok">✓</span>' : l.stopped ? "(detenida)" : '<span class="msg-bad">✗</span>'}</h2>
+    h += `<section class="card"><h2>Última orden: ${esc(l.title)} ${l.ok ? '<span class="msg-ok">✓</span>' : l.paused ? esc(T("compra.off.historial")) : l.stopped ? "(detenida)" : '<span class="msg-bad">✗</span>'}</h2>
       <div class="note">${esc(hhmm(l.started))} → ${esc(hhmm(l.ended))}${l.code != null ? ` · código ${l.code}` : " · el proceso se cortó"}${l.swap_id ? ` · swap ${esc(l.swap_id)}` : ""}</div>
       ${l.error ? `<div class="notice">${esc(l.error)}</div>` : ""}${compraLog(l.log)}</section>`;
   }
@@ -312,7 +313,7 @@ function secSwaps(c, busy) {
       : w.paused ? `<span class="pill warn">en pausa</span><span class="note">La búsqueda sigue sola cuando termine «${esc(job ? job.title : "la orden")}».</span>`
       : `<span class="pill">parada</span><span class="note">${c.sellers_at ? `Última búsqueda hace ${esc(ago(c.sellers_at))}` : "Todavía no se ha buscado"}</span>`}
       <span style="flex:1"></span>
-      <button class="btn" data-cp="buscar" ${busy ? "disabled" : ""}>${w.running ? "Buscar de nuevo" : "Buscar"}</button>${w.running ? '<button class="btn" data-cp="parar">Parar</button>' : ""}</div>
+      <button class="btn" data-cp="buscar" ${busy || off ? "disabled" : ""}${offT}>${w.running ? "Buscar de nuevo" : "Buscar"}</button>${w.running ? '<button class="btn" data-cp="parar">Parar</button>' : ""}</div>
     <div class="note" style="margin-top:6px">La búsqueda va por Tor y sigue mientras tienes abierta esta página (y 30 min más): cuanto más tiempo lleva, más makers encuentra, como la app de escritorio. Los que dejan de contestar se ven en gris.</div>
     ${w.running && (w.rendezvous || []).length ? rvTable(w.rendezvous) : ""}
     ${w.error && !w.running ? `<div class="notice">La búsqueda se cortó: ${esc(w.error)}</div>${compraLog(w.log)}` : ""}
@@ -336,13 +337,13 @@ function secSwaps(c, busy) {
       ${sel.stale ? `<div class="notice">Este maker no contesta desde hace ${esc(ago(sel.last_seen))}: puede que la compra no llegue a empezar.</div>` : ""}
       ${bal != null && bal < sel.min ? `<div class="notice">El saldo no llega al mínimo de este maker (${s8(sel.min)} BTC).</div>` : ""}`
       : '<p class="note">Elige un maker en el paso 1.</p>'}
-    <div class="row2"><button class="btn primary" data-cp="compra" ${canBuy ? "" : "disabled"}>Comprar XMR</button></div>
+    <div class="row2"><button class="btn primary" data-cp="compra" ${canBuy ? "" : "disabled"}${offT}>Comprar XMR</button></div>
     <div class="note">Gasta el saldo del monedero de compra (hasta el máximo del maker). Si el maker pide más que el máximo, la orden se queda esperando (sin gastar nada) hasta que el precio encaje o pulses «Detener». Un swap tarda de 20 a 60 min. Si el panel se reinicia o la conexión se corta a mitad, el panel lo reanuda solo.</div>
   </section>`;
   if ((c.swaps || []).length) {
     h += `<section class="card"><h2>Swaps de compra</h2><div class="ctable">${c.swaps.map(sw => `<div class="crow2 cswap${COPEN.has(sw.swap_id) ? " on" : ""}" data-cpsw="${esc(sw.swap_id)}" title="Pulsa para ver los pasos del swap">
       <span class="mono">${esc(sw.swap_id.slice(0, 8))}</span><span>${esc(sw.label || sw.state || "—")} <span class="note">${COPEN.has(sw.swap_id) ? "▾" : "▸"}</span></span><span class="note">${swapDateHtml(sw.started)}</span>
-      <span>${sw.done ? "" : `${sw.paused ? '<span class="note">detenido: no se reanuda solo</span> ' : sw.retries ? `<span class="note">${sw.retries} reintento${sw.retries > 1 ? "s" : ""}</span> ` : ""}<button class="btn" data-cp="reanudar" data-id="${esc(sw.swap_id)}" ${busy ? "disabled" : ""}>Reanudar</button>
+      <span>${sw.done ? "" : `${sw.paused ? '<span class="note">detenido: no se reanuda solo</span> ' : sw.retries ? `<span class="note">${sw.retries} reintento${sw.retries > 1 ? "s" : ""}</span> ` : ""}<button class="btn" data-cp="reanudar" data-id="${esc(sw.swap_id)}" ${busy || off ? "disabled" : ""}${offT}>Reanudar</button>
         <button class="btn" data-cp="reembolso" data-id="${esc(sw.swap_id)}" ${busy ? "disabled" : ""}>Reembolsar</button>`}</span></div>${COPEN.has(sw.swap_id) && window.Timeline
           ? `<div class="cdetail">${Timeline.html(sw.timeline)}<div class="note" style="margin-top:10px">ID <span class="mono">${esc(sw.swap_id)}</span></div></div>` : ""}`).join("")}</div>
       <div class="note">El panel reanuda solo los swaps sin terminar, salvo los que detengas${(c.settings || {}).auto_resume === false ? " (ahora desactivado en Ajustes)" : ""}. «Reembolsar» solo funciona cuando ha vencido el plazo del swap; antes, «Reanudar» lo continúa.</div></section>`;
@@ -435,7 +436,10 @@ function render(force) {
     return;
   }
   const body = { xmr: secXmr, btc: secBtc, swaps: secSwaps, tx: secTx, ajustes: secAjustes }[SEC](c, busy);
-  el.innerHTML = `<div id="cmsg"></div>` + body;
+  // atomic_xmr apagado: el atomic_btc va con él (no busca, no compra, no reanuda); el monedero y el reembolso, sí.
+  const offBox = c.asb_off ? `<section class="card asboff" role="alert"><h2>${esc(T("compra.off.titulo"))}</h2>
+    <div class="notice">${esc(T("compra.off.texto"))}</div><div class="row2"><a href="/">${esc(T("compra.off.ir"))}</a></div></section>` : "";
+  el.innerHTML = `<div id="cmsg"></div>` + offBox + body;
   $("#meta").textContent = busy ? `En marcha: ${c.job.title}` : `Comprar XMR · red ${c.network}`;
 }
 

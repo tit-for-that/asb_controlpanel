@@ -117,7 +117,7 @@ class CriticalActions(Server):
                 f.assert_called_once()
 
     def test_compra_spending_needs_it_searching_does_not(self):
-        with patch.object(app.COMPRA, "act", return_value=OK) as act:
+        with patch.object(app.COMPRA, "act", return_value=OK) as act, patch.object(app, "compra_asb_off", return_value=None):
             for a in ("compra", "retirar"):
                 self.assertEqual(self.post("/api/compra", {"action": a, "password": "mala"})[0], 401, a)
                 self.assertEqual(self.post("/api/compra", {"action": a, "password": PANEL_PW}), (200, OK))

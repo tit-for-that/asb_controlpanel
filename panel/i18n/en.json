@@ -250,7 +250,7 @@
       "title_reiniciar": "Stop and start atomic_xmr again (no restart while swaps are in progress)",
       "title_parado": "It is stopped: nothing to restart",
       "reiniciar": "Restart",
-      "confirm_detener": "Stop atomic_xmr?\n\nIt stops offering swaps and will not start again on its own (not even when the panel restarts or updates) until you press “Start”. It will not stop while swaps are in progress.",
+      "confirm_detener": "Stop atomic_xmr?\n\nIt stops offering swaps and will not start again on its own (not even when the panel restarts or updates) until you press “Start”. It will not stop while swaps are in progress. atomic_btc (XMR purchase) stops with it.",
       "confirm_reiniciar": "Restart atomic_xmr? A few seconds without service. It will not restart while swaps are in progress.",
       "msg_deteniendo": "Stopping atomic_xmr…",
       "msg_reiniciando": "Restarting atomic_xmr…",
@@ -555,7 +555,43 @@
         "directo": "Tor goes out directly, outside Nym.",
         "swap_notice": "Restart atomic_xmr when the swap finishes: Tor can get stuck after a Nym change. It restarts automatically once no swaps are unfinished.",
         "restart_fail": "Could not restart atomic_xmr after the Nym change: {error}"
-      }
+      },
+      "asb_apagado": "atomic_xmr is off",
+      "stop_compra": "atomic_btc has {n} unfinished buy swap(s) ({lista}). Stopping atomic_xmr also stops atomic_btc, and nobody follows those swaps until you start it again (then they resume on their own). If the BTC is already locked and atomic_btc is still stopped when the cancel timelock expires (30 blocks ≈ 5 h after locking, on mainnet), it won't claim the refund; and if the punish timelock also passes (144 blocks ≈ 24 h more), the maker can keep that BTC. While it is stopped you can request the refund manually in Swaps → BTC → XMR. The safe choice is to wait for them to finish.",
+      "stop_compra_sin_comprobar": "Could not check whether atomic_btc has unfinished buy swaps. Stopping atomic_xmr also stops atomic_btc: a swap with locked BTC resumes when you start it again, but if too much time passes it can miss the refund.",
+      "stop_ok_btc": "atomic_btc was stopped with it (maker search and running buy); its pending swaps resume on their own when you start it."
+    },
+    "off": {
+      "t_stopped": "atomic_xmr is not running",
+      "t_starting": "Starting…",
+      "t_unresponsive": "atomic_xmr is not responding",
+      "s_stopped": "Its process is not running (stopped since {when}): it neither offers swaps nor responds. If it crashed, check the last log line; to turn it on, use the switch.",
+      "s_starting": "The process is running (for {dur}) and doesn't answer yet: the full page comes back as soon as it responds.",
+      "s_unresponsive": "The process is still running but its RPC stopped answering (since {when}). If it doesn't recover, restart it.",
+      "ultimo_log": "Last log line:",
+      "btc_junto": "atomic_btc (XMR purchase) is stopped with it.",
+      "btc_ir": "BTC → XMR",
+      "sec_nodos": "Nodes",
+      "sec_carteras": "Wallets",
+      "el_sin": "no Electrum server in config.toml",
+      "el_onion": ".onion only",
+      "el_altura": "block {n}",
+      "comprobado": "checked {ago}",
+      "w_titulo": "All wallets",
+      "w_cartera": "Wallet",
+      "w_saldo": "Balance",
+      "w_disponible": "Available",
+      "w_dato": "Last data",
+      "w_ninguna": "No saved wallets.",
+      "w_nota": "Balances from the panel's own data (wallet copies and Electrum), not from atomic_xmr: they may lag a little.",
+      "w_btc_asb": "atomic_xmr internal wallet",
+      "w_xmr_asb": "atomic_xmr wallet",
+      "w_btc_compra": "atomic_btc wallet (Buy XMR)",
+      "w_btc_cobro": "External redeem address",
+      "w_pendiente": "+{x} pending",
+      "w_sincronizando": "syncing…",
+      "w_sin_dato": "no data",
+      "w_dato_antiguo": "old data"
     }
   },
   "swaps": {
@@ -1052,5 +1088,15 @@
   },
   "charts": {
     "sin_datos": "No data yet."
+  },
+  "compra": {
+    "off": {
+      "motivo": "atomic_xmr is off. atomic_btc goes with it: to search for makers, buy or resume swaps, start it in Status.",
+      "titulo": "atomic_xmr is off",
+      "texto": "atomic_btc goes together with atomic_xmr: while it is off, no makers are searched, nothing is bought and pending swaps don't resume (they resume on their own when you start it). You can still see the balance, receive and withdraw BTC from the buy wallet, and request a swap refund manually.",
+      "ir": "Go to Status to start it →",
+      "boton": "Not available while atomic_xmr is off",
+      "historial": "(stopped when atomic_xmr was switched off)"
+    }
   }
 }

@@ -29,6 +29,14 @@ class StopStart(unittest.TestCase):
         self.enterContext(patch.object(app.SVC, "set_running", side_effect=lambda n, r: self.calls.append((n, r))))
         self.pid = 1234
         self.enterContext(patch.object(app.SVC, "pid", side_effect=lambda n: self.pid))
+        pw = self.root / "rpc-password"
+        pw.write_text("x")
+        self.enterContext(patch.object(app, "PASSWORD_FILE", pw))
+        # El atomic_btc va con el atomic_xmr: en estas pruebas, sin compras pendientes y sin procesos de verdad.
+        self.at_risk = []
+        self.enterContext(patch.object(app.COMPRA, "at_risk", side_effect=lambda: self.at_risk))
+        self.paused = []
+        self.enterContext(patch.object(app.COMPRA, "pause_all", side_effect=lambda: self.paused.append(1) or {"watch": False, "job": None}))
 
     def test_stop_refuses_with_running_swaps_unless_forced(self):
         with patch.object(app, "active_swaps", return_value=[{"completed": False}]):
@@ -95,16 +103,23 @@ class StopStart(unittest.TestCase):
 
     def test_snapshot_of_a_held_asb_is_not_stale(self):
         self.held.write_text(json.dumps({"t": int(time.time())}))
-        down = {"configured": True, "methods": {"get_swaps": {"error": "Connection refused"}}}
         with patch.object(app.SVC, "status", side_effect=lambda n: {"active": "inactive", "sub": "dead"}), \
-                patch.object(app, "rpc_all", return_value=down), patch.object(app, "log_summary", return_value={}), \
+                patch.object(app, "asb_proc", return_value={"pid": None, "active": "inactive", "down_since": 1}), \
+                patch.object(app, "rpc_all") as rpc_all, patch.object(app, "log_summary", return_value={}), \
+                patch.object(app, "electrum_check", return_value={"url": None, "ok": None}), \
+                patch.object(app, "wallet_rows", return_value=[]), \
                 patch.object(app, "btc_redeem_cached", return_value=None):
             snap, error = app._collect_status()
             self.assertIsNone(error)
             self.assertTrue(snap["service"]["held"])
+            self.assertEqual(snap["asb_off"]["state"], "held")
             self.held.unlink()
-            _, error = app._collect_status()
-            self.assertEqual(error, "No se pudo consultar el RPC del atomic_xmr")
+            # Parado sin la marca (caído o sin arrancar): tampoco son datos antiguos, es un estado; y no se llama al RPC.
+            snap, error = app._collect_status()
+            self.assertIsNone(error)
+            self.assertEqual(snap["asb_off"]["state"], "stopped")
+            self.assertIs(snap["asb_running"], False)
+            rpc_all.assert_not_called()
 
     def test_restore_keeps_a_held_asb_stopped(self):
         events = []

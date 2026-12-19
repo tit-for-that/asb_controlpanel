@@ -60,7 +60,47 @@ def scrub(text):
     return SECRET_URL.sub(r"\1***:***@", text)
 
 
+# ¿Está el proceso del atomic_xmr en marcha? Lo dice su gestor (Supervisor, systemd o launchd), no el RPC: con el
+# atomic_xmr apagado no se llama a su RPC (no se martillea un puerto cerrado ni sale «Connection refused» en las
+# páginas). Se guarda unos segundos para no lanzar un supervisorctl por cada llamada.
+ASB_PROC_TTL = 3
+_asbproc = {"t": 0.0, "v": None, "down_since": None}
+_asbproc_lock = threading.Lock()
+
+
+def asb_proc(max_age=ASB_PROC_TTL):
+    """{"pid", "active", "error"?, "down_since"} del proceso del atomic_xmr según su gestor (en caché max_age s)."""
+    with _asbproc_lock:
+        if _asbproc["v"] is None or time.monotonic() - _asbproc["t"] >= max_age:
+            try:
+                i = SVC.info(SERVICE)
+            except Exception as e:  # noqa: BLE001
+                i = {"error": str(e), "pid": None}
+            v = {"pid": i.get("pid"), "active": i.get("active"), "started": i.get("started")}
+            if i.get("error"):
+                v["error"] = i["error"]
+            elif not v["pid"]:
+                _asbproc["down_since"] = _asbproc["down_since"] or time.time()
+            else:
+                _asbproc["down_since"] = None
+            _asbproc.update(t=time.monotonic(), v=v)
+        return {**_asbproc["v"], "down_since": _asbproc["down_since"]}
+
+
+def asb_proc_invalidate():
+    with _asbproc_lock:
+        _asbproc["v"] = None
+
+
+def asb_down():
+    """True si el gestor dice que el atomic_xmr no está en marcha. Si no se puede saber, False (se prueba el RPC)."""
+    p = asb_proc()
+    return not p.get("error") and not p.get("pid")
+
+
 def rpc_call(method, password, params=None, timeout=15):
+    if asb_down():
+        return {"error": I18N.tr("estado.srv.asb_apagado"), "down": True}
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params if params is not None else {}}).encode()
     req = urllib.request.Request(
         RPC_URL,
@@ -762,27 +802,77 @@ def service_status():
     return st
 
 
+# Cuánto tiempo apagado (sin la marca de detenido a mano) antes de parar también el atomic_btc: un reinicio del
+# atomic_xmr (Reiniciar, cambio de identidad, Nym…) dura unos segundos y no debe cortar una compra en marcha.
+COMPRA_PAUSE_AFTER = 90
+
+
+def compra_asb_off():
+    """Para el atomic_btc (compra_xmr.Compra asb_off): None si el atomic_xmr está en marcha; si no, por qué no se
+    puede comprar, reanudar ni buscar makers. Detenido a mano cuenta ya desde que se pulsa «Detener»."""
+    if asb_held() or asb_down():
+        return I18N.tr("compra.off.motivo")
+    return None
+
+
+def compra_asb_pause():
+    """¿Hay que parar lo que esté haciendo el atomic_btc? Detenido a mano, o apagado más de COMPRA_PAUSE_AFTER s."""
+    if asb_held() and asb_down():
+        return True
+    p = asb_proc()
+    return not p.get("error") and not p.get("pid") and bool(p.get("down_since")) and time.time() - p["down_since"] >= COMPRA_PAUSE_AFTER
+
+
 def asb_stop(force=False):
     """Estado → «Detener»: para el atomic_xmr con su gestor (systemd, launchd o Supervisor) y deja la marca de
-    detenido a mano. Con swaps en curso (o si no se puede comprobar) no hace nada salvo con force."""
-    if not force and SVC.pid(SERVICE):   # si ya está parado no hay a quién preguntar ni nada que cortar
+    detenido a mano; el atomic_btc se para con él (búsqueda de makers y compra o reanudación en marcha; sus swaps
+    se reanudan solos al volver a iniciarlo). Con swaps en curso del atomic_xmr o compras del atomic_btc sin
+    terminar (o si no se puede comprobar) no hace nada salvo con force."""
+    if not force:
         try:
-            sw = active_swaps()
-        except EditError as e:
-            return {"ok": False, "need_force": True, "message": I18N.tr("estado.srv.stop_sin_comprobar", error=e)}
-        if sw:
-            return {"ok": False, "need_force": True, "swaps": len(sw),
-                    "message": I18N.tr("estado.srv.stop_swaps", n=len(sw))}
+            cp = COMPRA.at_risk()
+        except Exception:  # noqa: BLE001  (sin poder leer su base de datos: se avisa igual)
+            cp = None
+        extra, msgs = {}, []
+        if SVC.pid(SERVICE):   # si ya está parado no hay a quién preguntar ni nada que cortar
+            try:
+                sw = active_swaps()
+            except EditError as e:
+                sw = None
+                msgs.append(I18N.tr("estado.srv.stop_sin_comprobar", error=e))
+            if sw:
+                extra["swaps"] = len(sw)
+                msgs.append(I18N.tr("estado.srv.stop_swaps", n=len(sw)))
+        if cp:
+            extra["compra"] = len(cp)
+            msgs.append(I18N.tr("estado.srv.stop_compra", n=len(cp), lista=", ".join(
+                f"{x['swap_id'][:8]} ({x.get('label') or x.get('state') or '?'})" for x in cp[:5])))
+        elif cp is None:
+            msgs.append(I18N.tr("estado.srv.stop_compra_sin_comprobar"))
+        if msgs:
+            return {"ok": False, "need_force": True, **extra, "message": "\n\n".join(msgs)}
     tmp = ASB_HELD_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps({"t": int(time.time())}))
     os.replace(tmp, ASB_HELD_FILE)
+    # Primero el atomic_btc (con la marca puesta ya no arranca nada nuevo), luego el atomic_xmr.
+    try:
+        paused = COMPRA.pause_all()
+    except Exception as e:  # noqa: BLE001  (el vigilante lo vuelve a intentar en 15 s)
+        print(f"atomic_btc: no se pudo parar al detener el atomic_xmr: {e}", flush=True)
+        paused = {}
     try:
         SVC.set_running(SERVICE, False)
     except RuntimeError as e:
         ASB_HELD_FILE.unlink(missing_ok=True)
+        asb_proc_invalidate()
+        COMPRA.wake.set()     # sigue en marcha: el atomic_btc vuelve a lo suyo
         raise EditError(str(e)) from None
+    asb_proc_invalidate()
     STATUS.invalidate()
-    return {"ok": True, "message": I18N.tr("estado.srv.stop_ok")}
+    msg = I18N.tr("estado.srv.stop_ok")
+    if paused.get("job") or paused.get("watch"):
+        msg += " " + I18N.tr("estado.srv.stop_ok_btc")
+    return {"ok": True, "message": msg, "atomic_btc": paused}
 
 
 def asb_start():
@@ -790,6 +880,8 @@ def asb_start():
     held = asb_held()
     ASB_HELD_FILE.unlink(missing_ok=True)   # antes de arrancar: el lanzador del paquete se para solo si la ve
     if SVC.pid(SERVICE):
+        asb_proc_invalidate()
+        COMPRA.wake.set()
         STATUS.invalidate()
         return {"ok": True, "message": I18N.tr("estado.srv.start_ya")}
     try:
@@ -798,6 +890,8 @@ def asb_start():
         if held:
             ASB_HELD_FILE.write_text(json.dumps(held))
         raise EditError(str(e)) from None
+    asb_proc_invalidate()
+    COMPRA.wake.set()          # el atomic_btc vuelve a estar disponible: reanuda ya sus swaps pendientes
     STATUS.invalidate()
     return {"ok": True, "message": I18N.tr("estado.srv.start_ok")}
 
@@ -1135,18 +1229,63 @@ def config_data():
     return out
 
 
+# Para distinguir «arrancando» (este proceso aún no ha contestado nunca por RPC) de «no responde» (contestó y ya no).
+_rpc_seen = {"pid": None, "since": None, "ok": False}
+
+
+def asb_off_state(service, proc, rpc_ok, log=None, now=None):
+    """Estado del atomic_xmr cuando su RPC no contesta (None si contesta): {"state", "since"?, "last_log"?}.
+    state: «held» (detenido a mano), «stopped» (no está en marcha: caído o sin arrancar), «starting» (el proceso
+    está en marcha pero aún no ha contestado nunca) o «unresponsive» (contestaba y ha dejado de hacerlo)."""
+    now = now or time.time()
+    pid = proc.get("pid")
+    if pid != _rpc_seen["pid"]:
+        _rpc_seen.update(pid=pid, since=now if pid else None, ok=False)
+    if rpc_ok:
+        _rpc_seen["ok"] = True
+        return None
+    running = bool(pid) or (proc.get("error") is not None and service.get("active") == "active")
+    if service.get("held") and not running:
+        return {"state": "held", "since": service["held"] if isinstance(service["held"], (int, float)) and service["held"] is not True else None}
+    if running:
+        out = {"state": "unresponsive" if _rpc_seen["ok"] else "starting", "since": _rpc_seen["since"]}
+    else:
+        out = {"state": "stopped", "since": proc.get("down_since")}
+    # La última línea útil del log (el último ERROR; si no hay, el último WARN), por si se ha caído.
+    rec = (log or {}).get("recent") or []
+    last = next((e for e in rec if e.get("level") == "ERROR"), None) or (rec[0] if rec else None)
+    if last and out["state"] != "starting":
+        out["last_log"] = {k: last.get(k) for k in ("timestamp", "level", "message", "detail", "hint")}
+    return out
+
+
 def _collect_status():
     service = service_status()
-    rpc = rpc_all()
+    proc = asb_proc(0)   # dato fresco: el interruptor de Estado lo usa para asentarse
     log = log_summary()
-    # Detenido a mano: que el RPC no conteste es lo esperado; la instantánea vale (dice «detenido»), no son datos antiguos.
-    unavailable = rpc["configured"] and not service.get("held") and not any("result" in result for result in rpc["methods"].values())
-    error = (I18N.tr("estado.srv.stale_rpc") if unavailable
-             else I18N.tr("estado.srv.stale_servicio") if service.get("error") else None)
-    return {"generated_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
-            "service": service, "rpc": rpc, "log": log, "xmr_detail": asb_xmr_detail(rpc["methods"]),
-            "btc_redeem": btc_redeem_cached(rpc["methods"].get("get_external_bitcoin_redeem_address")),
-            "tor_route": nym_tor_route()}, error
+    configured = PASSWORD_FILE.exists()
+    # Con el proceso parado no se pregunta al RPC (no hay nadie escuchando): se dice que está apagado y ya.
+    if configured and not proc.get("error") and not proc.get("pid"):
+        rpc = {"configured": True, "methods": {}, "skipped": True}
+    else:
+        rpc = rpc_all()
+    rpc_ok = any("result" in result for result in rpc["methods"].values())
+    off = asb_off_state(service, proc, rpc_ok, log) if configured else None
+    snap = {"generated_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
+            "service": service, "rpc": rpc, "log": log, "tor_route": nym_tor_route(),
+            "asb_running": None if not configured else rpc_ok, "asb_off": off}
+    if off:
+        # Apagado (o sin contestar): ni oferta ni saldos del RPC; solo lo que el panel sabe por su cuenta.
+        snap["rpc"] = {"configured": True, "methods": {}, "down": True}
+        snap["electrum_check"] = electrum_check()
+        snap["wallets"] = wallet_rows({}, refresh=False)
+        snap["xmr_detail"], snap["btc_redeem"] = None, btc_redeem_cached(None)
+        error = I18N.tr("estado.srv.stale_servicio") if service.get("error") and proc.get("error") else None
+    else:
+        snap["xmr_detail"] = asb_xmr_detail(rpc["methods"])
+        snap["btc_redeem"] = btc_redeem_cached(rpc["methods"].get("get_external_bitcoin_redeem_address"))
+        error = I18N.tr("estado.srv.stale_servicio") if service.get("error") else None
+    return snap, error
 
 
 def nym_tor_route():
@@ -1360,6 +1499,49 @@ def btc_balances(addrs, force=False):
                 _btcbal_lock.release()
         threading.Thread(target=run, daemon=True).start()
     return {a: _btcbal.get(a) for a in addrs}
+
+
+ELECTRUM_CHECK_TTL = 60
+_elcheck = {"v": None, "busy": False}
+_elcheck_lock = threading.Lock()
+
+
+def _electrum_probe(url, timeout=10):
+    """Prueba directa del panel al servidor Electrum (sin el atomic_xmr): versión y altura de la cadena."""
+    t0 = time.monotonic()
+    out = {"url": scrub(url), "at": int(time.time())}
+    try:
+        with BS.Electrum(url, timeout=timeout) as el:
+            tip = el.call("blockchain.headers.subscribe")
+        out.update(ok=True, ms=int((time.monotonic() - t0) * 1000),
+                   height=tip.get("height") if isinstance(tip, dict) else None, error=None)
+    except Exception as e:  # noqa: BLE001
+        out.update(ok=False, ms=None, height=None, error=scrub(str(e))[:200])
+    return out
+
+
+def electrum_check():
+    """Estado del servidor Electrum del atomic_xmr comprobado por el panel (Estado con el atomic_xmr apagado). Sin
+    bloquear: devuelve el último resultado y, si tiene más de 1 minuto, vuelve a probar en segundo plano.
+    → {"url", "ok", "ms", "height", "error", "at", "checking"} o {"url": None} si no hay servidor que probar."""
+    url = electrum_url()
+    if not url or (urlsplit(url if "://" in url else "tcp://" + url).hostname or "").endswith(".onion"):
+        return {"url": scrub(url) if url else None, "onion": bool(url), "ok": None}
+    with _elcheck_lock:
+        v = _elcheck["v"] if _elcheck["v"] and _elcheck["v"].get("url") == scrub(url) else None
+        if not _elcheck["busy"] and (not v or time.time() - v["at"] >= ELECTRUM_CHECK_TTL):
+            _elcheck["busy"] = True
+
+            def run():
+                try:
+                    r = _electrum_probe(url)
+                finally:
+                    with _elcheck_lock:
+                        _elcheck["busy"] = False
+                with _elcheck_lock:
+                    _elcheck["v"] = r
+            threading.Thread(target=run, daemon=True).start()
+        return {**(v or {"url": scrub(url), "ok": None}), "checking": _elcheck["busy"]}
 
 
 def xmr_sources():
@@ -3571,7 +3753,7 @@ COMPRA = CPX.Compra(HERE / "compra-xmr", HERE, network=btc_network, electrum_url
                     withdraw_enabled=lambda: PS.get()["withdraw_btc"], record=WD.record,
                     reserve=lambda key, sats: WD.reserve(key, "btc", sats), release=WD.release,
                     on_deposit=lambda a: _compra_to_book(a),
-                    log_change=_log_change, notify=_notify)
+                    log_change=_log_change, notify=_notify, asb_off=compra_asb_off, asb_pause=compra_asb_pause)
 def precios_data(qs):
     if qs.get("force", ["0"])[0] == "1":
         PRECIOS.request_refresh()   # se pide en segundo plano; la página vuelve a preguntar en unos segundos
@@ -5520,26 +5702,24 @@ def btc_redeem_balance():
     return {"address": addr, "confirmed": b.get("confirmed"), "unconfirmed": b.get("unconfirmed"), "error": b.get("error")}
 
 
-def saldo_wallets():
-    """/saldo del bot: las carteras de Wallets → Carteras (en uso o no), la dirección de cobro externa y el monedero de
-    atomic_btc (Comprar XMR). Solo etiqueta, dirección, saldo y desglose: nunca claves ni seeds. El bot puede esperar
-    unos segundos, así que los saldos BTC de más de 1 minuto se piden ahora a Electrum."""
-    rpc = {}
-    if PASSWORD_FILE.exists():
-        pw = PASSWORD_FILE.read_text().strip()
-        rpc = {m: rpc_call(m, pw) for m in ("monero_address", "monero_balance", "bitcoin_balance", "get_external_bitcoin_redeem_address")}
+def wallet_rows(rpc, refresh=True):
+    """Todas las carteras con su saldo: las de Wallets → Carteras (en uso o no), la dirección de cobro externa y el
+    monedero de atomic_btc (Comprar XMR). Solo etiqueta, dirección, saldo, desglose y hora del dato: nunca claves ni
+    seeds. refresh=True (el bot puede esperar): los saldos BTC de más de 1 minuto se piden ahora a Electrum; si no, se
+    piden en segundo plano y sale el último conocido (Estado con el atomic_xmr apagado)."""
     ext = btc_redeem_cached(rpc.get("get_external_bitcoin_redeem_address"))
-    addrs = [m["address"] for m in mined_btc() if m.get("address")] + ([ext["address"]] if ext else [])
-    stale = [a for a in addrs if time.time() - _btcbal.get(a, {}).get("at", 0) > 60]
-    if stale:
-        _btc_balances_refresh(stale)
+    if refresh:
+        addrs = [m["address"] for m in mined_btc() if m.get("address")] + ([ext["address"]] if ext else [])
+        stale = [a for a in addrs if time.time() - _btcbal.get(a, {}).get("at", 0) > 60]
+        if stale:
+            _btc_balances_refresh(stale)
     rows = all_wallets(rpc)
     if ext and not any(r.get("address") == ext["address"] for r in rows):
         b = _btcbal.get(ext["address"]) or {}
         conf, unc = b.get("confirmed"), b.get("unconfirmed")
         rows.append({"key": "btc:cobro", "kind": "btc", "label": "Dirección de cobro externa", "address": ext["address"],
                      "balance": conf + (unc or 0) if isinstance(conf, int) else None, "available": conf, "pending": unc,
-                     "error": b.get("error"), "tags": ["cobro"]})
+                     "error": b.get("error"), "at": b.get("ok_at"), "tags": ["cobro"]})
     try:
         c = COMPRA.wallet_balance()
     except Exception:  # noqa: BLE001
@@ -5550,8 +5730,18 @@ def saldo_wallets():
         rows.append({"key": "btc:atomic_btc", "kind": "btc", "label": "Monedero de atomic_btc (Comprar XMR)", "address": c.get("address"),
                      "balance": tot, "available": sp, "locked": tot - sp if sp is not None and tot > sp else None, "at": c.get("at"),
                      "tags": []})
-    keep = ("key", "kind", "label", "address", "balance", "available", "pending", "locked", "error", "tags", "syncing")
+    keep = ("key", "kind", "label", "address", "balance", "available", "pending", "locked", "error", "tags", "syncing", "at", "source")
     return [{k: r.get(k) for k in keep} for r in rows]
+
+
+def saldo_wallets():
+    """/saldo del bot: wallet_rows con los saldos de ahora."""
+    rpc = {}
+    if PASSWORD_FILE.exists():
+        pw = PASSWORD_FILE.read_text().strip()
+        rpc = {m: rpc_call(m, pw) for m in ("monero_address", "monero_balance", "bitcoin_balance", "get_external_bitcoin_redeem_address")}
+    keep = ("key", "kind", "label", "address", "balance", "available", "pending", "locked", "error", "tags", "syncing")
+    return [{k: r.get(k) for k in keep} for r in wallet_rows(rpc)]
 
 
 AVISOS = AV.Avisos(HERE, {
@@ -5853,6 +6043,8 @@ IDENTITY_CRITICAL = ("use_wallet", "use_internal_btc", "reveal", "trash", "rotat
 IDENTITY_EXCLUSIVE = ("apply", "restore", "apply_group", "use_wallet", "fix_height")
 # /api/compra: las que gastan BTC de la cartera de compra.
 COMPRA_CRITICAL = ("compra", "retirar")
+# /api/compra: las que no se pueden con el atomic_xmr apagado (compra_xmr.OFF_BLOCKED).
+COMPRA_OFF_ACTIONS = ("compra", "reanudar", "buscar", "makers")
 
 
 def _raw_changes_redeem(data):
@@ -7066,6 +7258,12 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, request_monero_cli())
             except EditError as e:
                 return self._json(400, {"error": str(e)})
+        # BTC → XMR con el atomic_xmr apagado: comprar, reanudar y buscar makers se rechazan antes de pedir la
+        # contraseña (Compra lo rechaza también por su cuenta).
+        if path == "/api/compra" and data.get("action") in COMPRA_OFF_ACTIONS:
+            why = compra_asb_off()
+            if why:
+                return self._json(409, {"error": why, "asb_off": True})
         if path == "/api/wallets/sync":  # solo vuelve a leer saldos: no cambia nada
             XP.sync_now()
             btc_balances([m["address"] for m in mined_btc()], force=True)

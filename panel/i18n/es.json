@@ -250,7 +250,7 @@
       "title_reiniciar": "Parar y volver a arrancar el atomic_xmr (no se reinicia si hay swaps en curso)",
       "title_parado": "Está parado: no hay nada que reiniciar",
       "reiniciar": "Reiniciar",
-      "confirm_detener": "¿Detener el atomic_xmr?\n\nDeja de ofrecer swaps y no vuelve a arrancar solo (ni al reiniciar el panel ni al actualizar) hasta que pulses «Iniciar». No se detiene si hay swaps en curso.",
+      "confirm_detener": "¿Detener el atomic_xmr?\n\nDeja de ofrecer swaps y no vuelve a arrancar solo (ni al reiniciar el panel ni al actualizar) hasta que pulses «Iniciar». No se detiene si hay swaps en curso. El atomic_btc (compra de XMR) se para con él.",
       "confirm_reiniciar": "¿Reiniciar el atomic_xmr? Unos segundos sin servicio. No se reinicia si hay swaps en curso.",
       "msg_deteniendo": "Deteniendo el atomic_xmr…",
       "msg_reiniciando": "Reiniciando el atomic_xmr…",
@@ -555,7 +555,43 @@
         "directo": "Tor sale directo, fuera de Nym.",
         "swap_notice": "Reinicia el atomic_xmr cuando termine el swap: Tor puede quedarse atascado tras cambiar Nym. Se reinicia solo en cuanto no haya swaps sin terminar.",
         "restart_fail": "No se pudo reiniciar el atomic_xmr tras cambiar Nym: {error}"
-      }
+      },
+      "asb_apagado": "El atomic_xmr está apagado",
+      "stop_compra": "El atomic_btc tiene {n} swap(s) de compra sin terminar ({lista}). Al detener el atomic_xmr se para también el atomic_btc y nadie sigue esos swaps hasta que lo vuelvas a iniciar (entonces se reanudan solos). Si el BTC ya está bloqueado y el atomic_btc sigue parado cuando vence el plazo de cancelación (30 bloques ≈ 5 h desde que se bloqueó, en mainnet), no pide el reembolso; y si pasa también el plazo de castigo (144 bloques ≈ 24 h más), el maker puede quedarse con ese BTC. Mientras esté parado puedes pedir el reembolso a mano en Swaps → BTC → XMR. Lo seguro es esperar a que terminen.",
+      "stop_compra_sin_comprobar": "No se pudo comprobar si el atomic_btc tiene swaps de compra sin terminar. Al detener el atomic_xmr se para también el atomic_btc: si había uno con el BTC bloqueado, se reanuda al volver a iniciarlo, pero si pasa demasiado tiempo puede perder el reembolso.",
+      "stop_ok_btc": "El atomic_btc se ha parado con él (búsqueda de makers y compra en marcha); sus swaps pendientes se reanudan solos al iniciarlo."
+    },
+    "off": {
+      "t_stopped": "El atomic_xmr no está en marcha",
+      "t_starting": "Arrancando…",
+      "t_unresponsive": "El atomic_xmr no responde",
+      "s_stopped": "Su proceso no está en marcha (parado desde {when}): ni ofrece swaps ni responde. Si se ha caído, mira la última línea del log; para encenderlo, usa el interruptor.",
+      "s_starting": "El proceso está en marcha (desde hace {dur}) y aún no contesta: la página completa vuelve en cuanto responda.",
+      "s_unresponsive": "El proceso sigue en marcha pero su RPC ha dejado de contestar (desde {when}). Si no se recupera, reinícialo.",
+      "ultimo_log": "Última línea del log:",
+      "btc_junto": "El atomic_btc (compra de XMR) está parado con él.",
+      "btc_ir": "BTC → XMR",
+      "sec_nodos": "Nodos",
+      "sec_carteras": "Carteras",
+      "el_sin": "sin servidor Electrum en config.toml",
+      "el_onion": "Solo .onion",
+      "el_altura": "bloque {n}",
+      "comprobado": "comprobado {ago}",
+      "w_titulo": "Todas las carteras",
+      "w_cartera": "Cartera",
+      "w_saldo": "Saldo",
+      "w_disponible": "Disponible",
+      "w_dato": "Último dato",
+      "w_ninguna": "No hay carteras guardadas.",
+      "w_nota": "Saldos de los datos propios del panel (copias de las carteras y Electrum), no del atomic_xmr: pueden ir algo por detrás.",
+      "w_btc_asb": "Wallet interna del atomic_xmr",
+      "w_xmr_asb": "Wallet del atomic_xmr",
+      "w_btc_compra": "Monedero de atomic_btc (Comprar XMR)",
+      "w_btc_cobro": "Dirección de cobro externa",
+      "w_pendiente": "+{x} pendiente",
+      "w_sincronizando": "sincronizando…",
+      "w_sin_dato": "sin dato",
+      "w_dato_antiguo": "dato antiguo"
     }
   },
   "swaps": {
@@ -1052,5 +1088,15 @@
   },
   "charts": {
     "sin_datos": "Sin datos todavía."
+  },
+  "compra": {
+    "off": {
+      "motivo": "El atomic_xmr está apagado. El atomic_btc va con él: para buscar makers, comprar o reanudar swaps, inícialo en Estado.",
+      "titulo": "El atomic_xmr está apagado",
+      "texto": "El atomic_btc va junto con el atomic_xmr: mientras esté apagado no se buscan makers, no se compra y los swaps pendientes no se reanudan (se reanudan solos al iniciarlo). Puedes seguir viendo el saldo, recibir y retirar BTC del monedero de compra, y pedir el reembolso de un swap a mano.",
+      "ir": "Ir a Estado para iniciarlo →",
+      "boton": "No disponible con el atomic_xmr apagado",
+      "historial": "(parada al apagar el atomic_xmr)"
+    }
   }
 }

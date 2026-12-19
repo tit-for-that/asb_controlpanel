@@ -4,6 +4,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -98,6 +99,8 @@ class CompraTest(unittest.TestCase):
     made = []
 
     node = None
+    off = None       # asb_off(): None = atomic_xmr en marcha; si no, el texto de por qué no
+    pause = False
 
     def new(self, xmr=XMR):
         c = CX.Compra(self.tmp / "compra", self.tmp / "panel", network=lambda: self.net,
@@ -105,7 +108,7 @@ class CompraTest(unittest.TestCase):
                          xmr_address=lambda: xmr, check_withdraw=lambda a, s: self.checked.append((a, s)),
                          withdraw_enabled=lambda: self.enabled, record=self.recorded.append,
                          reserve=self.reserved.__setitem__, release=lambda k: self.reserved.pop(k, None),
-                         on_deposit=self.book.append)
+                         on_deposit=self.book.append, asb_off=lambda: self.off, asb_pause=lambda: self.pause)
         self.made = self.made + [c]
         return c
 
@@ -609,6 +612,89 @@ class CompraTest(unittest.TestCase):
         import re
         body = src.read_text().split("DEFAULT_RENDEZVOUS_POINTS: &[&str] = &[", 1)[1].split("];", 1)[0]
         self.assertEqual(re.findall(r'"([^"]+)"', body), list(CX.DEFAULT_RENDEZVOUS))
+
+
+    # ------------------------------------------------- junto con el atomic_xmr ---
+    OFF = "El atomic_xmr está apagado"
+
+    def _running_buy(self):
+        os.environ["FAKE_SLEEP"] = "30"
+        self._db({"Bob": {"BtcLocked": {}}})
+        self.c.act({"action": "compra", "peer_id": PEER, "max_price": "0.0069"})
+        self.until(lambda: (self.c.state()["job"] or {}).get("swap_id"))
+
+    def test_off_blocks_buy_resume_and_search_but_not_the_wallet(self):
+        self.off = self.OFF
+        for body in ({"action": "compra", "peer_id": PEER, "max_price": "0.0069"}, {"action": "buscar"},
+                     {"action": "reanudar", "swap_id": SID}):
+            with self.assertRaises(CX.CompraError) as e:
+                self.c.act(body)
+            self.assertEqual(str(e.exception), self.OFF, body)
+        self.assertFalse(self.args.exists())                                  # la herramienta no se ha lanzado
+        self.c.act({"action": "saldo"})                                        # el monedero, sí
+        self.assertTrue(self.wait()["last"]["ok"])
+        self.c.st["addresses"] = [{"index": 0, "address": "tb1qfake000", "created_at": 1}]
+        st = self.c.state(view=True)                                           # mirar la página no arranca la búsqueda
+        self.assertEqual(st["asb_off"], self.OFF)
+        self.assertFalse(st["watch"]["running"])
+        self.assertIsNone(self.c.wproc)
+        self._db({"Bob": {"BtcLocked": {}}})
+        self.assertIsNone(self.c.resume_pending(time.time() + 9999))          # ni se reanuda solo
+        self.c.act({"action": "reembolso", "swap_id": SID})                    # el reembolso, salida de emergencia
+        self.wait()
+        self.assertIn("cancel-and-refund", self.last_args())
+        self.off = None
+        self.assertIsNone(self.c.state()["asb_off"])
+        self.c.state(view=True)
+        self.assertTrue(self.c.state()["watch"]["running"])                    # encendido: vuelve a buscar
+
+    def test_pause_all_stops_the_buy_without_marking_it_and_it_resumes_when_back_on(self):
+        self.c.st["addresses"] = [{"index": 0, "address": "tb1qfake000", "created_at": 1}]
+        self._running_buy()
+        self.assertEqual([x["swap_id"] for x in self.c.at_risk()], [SID])
+        self.c.wanted_until = time.time() + 999
+        self.off = self.OFF
+        r = self.c.pause_all()
+        self.assertEqual(r["job"], "compra")
+        st = self.c.state()
+        self.assertIsNone(st["job"])
+        self.assertTrue(st["last"]["stopped"] and st["last"]["paused"])
+        self.assertNotIn(SID, self.c.st["stopped"])                           # no queda «detenido a mano»
+        self.assertFalse(st["swaps"][0]["paused"])
+        self.assertTrue(self.c.state()["history"][-1]["paused"])
+        self.assertEqual([x["swap_id"] for x in self.c.at_risk()], [SID])     # sigue pendiente: se avisa al detener
+        self.assertIsNone(self.c.resume_pending(time.time() + 9999))          # apagado: no se reanuda
+        os.environ.pop("FAKE_SLEEP")
+        self.off = None
+        self.assertTrue(self.c.resume_pending(time.time() + 1))               # encendido: se reanuda solo, sin esperas
+        self.wait()
+        a = self.last_args()
+        self.assertEqual((a[a.index("resume")], a[a.index("--swap-id") + 1]), ("resume", SID))
+
+    def test_pause_all_leaves_wallet_orders_alone_and_kills_the_search(self):
+        os.environ["FAKE_SNAPS"] = json.dumps([[self.seller(PEER, 690000)]])
+        self.c.st["addresses"] = [{"index": 0, "address": "tb1qfake000", "created_at": 1}]
+        self.c.state(view=True)
+        self.until(lambda: self.c.wproc is not None and self.c.state()["watch"]["running"])
+        w = self.c.wproc.pid
+        self.assertEqual(self.c.pause_all(), {"watch": True, "job": None})
+        self.assertFalse(CX._pid_alive(w))
+        self.assertFalse(self.c.state()["watch"]["error"])                    # parada a propósito, no «se cortó»
+        os.environ["FAKE_SLEEP"] = "2"
+        self.c.act({"action": "retirar", "address": "tb1qj04dgrugxrpxsx6346mdxvv3t444am72cpu00j", "amount": "0.0001"})
+        self.assertEqual(self.c.pause_all()["job"], None)                     # una retirada se deja terminar
+        self.assertEqual(self.c.state()["job"]["kind"], "retirar")
+        self.assertTrue(self.wait()["last"]["ok"])
+
+    def test_supervisor_stops_atomic_btc_when_atomic_xmr_goes_down(self):
+        self._running_buy()
+        self.pause = True
+        threading.Thread(target=self.c.supervise, kwargs={"every": 3600, "check": 0.05}, daemon=True).start()
+        self.until(lambda: not self.c.state()["job"])
+        self.assertTrue(self.c.state()["last"]["paused"])
+        self.assertNotIn(SID, self.c.st["stopped"])
+        self.pause = False
+        self.off = self.OFF        # que el hilo no relance nada mientras se borra la carpeta de la prueba
 
 
 class PasswordTest(unittest.TestCase):

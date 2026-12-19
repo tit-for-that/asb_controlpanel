@@ -1,3 +1,4 @@
+import json
 import sys
 import threading
 import unittest
@@ -39,22 +40,36 @@ class StatusCacheTests(unittest.TestCase):
             release.set()
         self.assertEqual(cache.get(wait=True)["generated_at"], "second")
 
-    def test_rpc_failure_retains_the_last_timestamp_and_reports_the_error(self):
+    def test_rpc_failure_with_the_process_up_is_a_state_not_stale_data(self):
+        # Desde v1.0.75: si el RPC no contesta con el proceso en marcha, la instantánea dice «no responde» (o
+        # «arrancando») en vez de quedarse con los datos de antes y un error; solo un fallo del gestor es un error.
         log = {"recent": []}
         rpc = {"configured": True, "methods": {"peer_id": {"result": {"peer_id": "peer"}}}}
         failed = {"configured": True, "methods": {"peer_id": {"error": "timeout"}}}
         with patch.object(app, "service_status", return_value={"active": "active"}), \
+                patch.object(app, "asb_proc", return_value={"pid": 4242, "active": "active", "down_since": None}), \
+                patch.object(app, "PASSWORD_FILE", type("P", (), {"exists": lambda self: True})()), \
+                patch.object(app, "electrum_check", return_value={"url": None, "ok": None}), \
+                patch.object(app, "wallet_rows", return_value=[]), \
                 patch.object(app, "rpc_all", side_effect=[rpc, failed, rpc]), \
                 patch.object(app, "log_summary", return_value=log):
+            app._rpc_seen.update(pid=None, since=None, ok=False)
             cache = StatusCache(app._collect_status, 10)
             valid = cache.get(wait=True)
+            self.assertIs(valid["asb_running"], True)
+            self.assertIsNone(valid["asb_off"])
             cache.invalidate()
-            stale = cache.get(wait=True)
-            self.assertEqual(stale["generated_at"], valid["generated_at"])
-            self.assertEqual(stale["rpc"], rpc)
-            self.assertEqual(stale["refresh_error"], "No se pudo consultar el RPC del atomic_xmr")
+            down = cache.get(wait=True)
+            self.assertIsNone(down["refresh_error"])
+            self.assertEqual(down["asb_off"]["state"], "unresponsive")   # ya había contestado este proceso
+            self.assertEqual(down["rpc"], {"configured": True, "methods": {}, "down": True})
+            self.assertNotIn("timeout", json.dumps(down))
             cache.invalidate()
-            self.assertIsNone(cache.get(wait=True)["refresh_error"])
+            self.assertIsNone(cache.get(wait=True)["asb_off"])
+        with patch.object(app, "service_status", return_value={"error": "supervisorctl"}), \
+                patch.object(app, "asb_proc", return_value={"pid": None, "error": "supervisorctl", "down_since": None}), \
+                patch.object(app, "rpc_all", return_value=rpc), patch.object(app, "log_summary", return_value=log):
+            self.assertEqual(app._collect_status()[1], "No se pudo consultar el servicio atomic_xmr")
 
     def test_cold_cache_reports_loading_then_retries_after_an_error(self):
         ready = threading.Event()

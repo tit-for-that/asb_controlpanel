@@ -56,6 +56,10 @@ LOG_TAIL = 40               # líneas del registro que se enseñan
 PEER_RE = re.compile(r"^12D3Koo[1-9A-HJ-NP-Za-km-z]{40,52}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 LONG = ("compra", "reanudar")          # órdenes que llevan un swap en marcha
+# El atomic_btc va con el atomic_xmr: con el atomic_xmr apagado no se compra, ni se reanuda, ni se buscan makers.
+# Lo que solo toca el monedero BTC (dirección, saldo, retirar) y el reembolso de un swap (salida de emergencia, para no
+# perder el BTC bloqueado si el atomic_xmr va a estar apagado mucho tiempo) siguen permitidos.
+OFF_BLOCKED = ("compra", "reanudar", "makers")
 # Tiempo máximo de las órdenes cortas. deposit-address imprime la dirección y luego se queda colgado al cerrar
 # la cartera Monero de vigilancia (5.1.0): se corta en cuanto la ha dado.
 TIMEOUTS = {"direccion": 120, "saldo": 180, "saldos": 300, "retirar": 600}
@@ -361,10 +365,13 @@ def prune_logs(base, busy=(), shrink_ok=(), now=None):
 class Compra:
     def __init__(self, data_dir, here, *, network, electrum_urls, monero_node, xmr_address, validate_btc=None,
                  check_withdraw=None, withdraw_enabled=None, record=None, reserve=None, release=None,
-                 on_deposit=None, log_change=None, notify=None):
+                 on_deposit=None, log_change=None, notify=None, asb_off=None, asb_pause=None):
         """network, electrum_urls, monero_node y xmr_address son funciones: la config del ASB puede cambiar.
         validate_btc(addr) normaliza una dirección o lanza; check_withdraw(addr, sats) aplica las reglas de retirada
-        del panel (libreta, límite en 24 h) a lo que sale de la herramienta hacia fuera."""
+        del panel (libreta, límite en 24 h) a lo que sale de la herramienta hacia fuera.
+        asb_off() → None si el atomic_xmr está en marcha o el texto de por qué no (entonces no se compra, ni se reanuda,
+        ni se buscan makers); asb_pause() → True si lleva apagado lo bastante como para parar lo que esté en marcha
+        (el vigilante lo para; un reinicio de unos segundos no corta nada)."""
         self.dir = Path(data_dir)
         self.here = here
         self.network, self.electrum_urls, self.monero_node, self.xmr_address = network, electrum_urls, monero_node, xmr_address
@@ -377,6 +384,9 @@ class Compra:
         self.on_deposit = on_deposit or (lambda a: None)
         self.log_change = log_change or (lambda e: None)
         self.notify = notify or (lambda t: None)
+        self.asb_off = asb_off or (lambda: None)
+        self.asb_pause = asb_pause or (lambda: False)
+        self.wake = threading.Event()     # despierta al vigilante (p. ej. al volver a encender el atomic_xmr)
         self.lock = threading.RLock()
         self.proc = None
         self.st = {"job": None, "last": None, "deposit": None, "deposit_at": None, "balance_sat": None,
@@ -552,12 +562,21 @@ class Compra:
                     "job": job, "last": last, "xmr_address": self.xmr_address(), "electrum": bool(self.electrum_urls()),
                     "withdraw": bool(self.withdraw_enabled()), "order": self.st["order"],
                     "history": self.st["history"][-100:][::-1], "settings": self.settings(),
+                    "asb_off": self.asb_off(),
                     "data_dir": str(self.dir / "datos"), "monero_node": self._node()[0], "monero_login": bool(self._node()[1]),
                     "swaps": [dict(x, paused=x["swap_id"] in self.st["stopped"],
                                    retries=self.st["retries"].get(x["swap_id"], [0])[0]) for x in self.swaps()]}
 
     # ----------------------------------------------------------- órdenes ---
+    def _off_check(self, kind):
+        """CompraError si el atomic_xmr está apagado y la orden no se puede lanzar así (OFF_BLOCKED)."""
+        if kind in OFF_BLOCKED:
+            why = self.asb_off()
+            if why:
+                raise CompraError(why)
+
     def _start(self, kind, args, extra=None):
+        self._off_check(kind)
         b = self.bin()
         if not b:
             raise CompraError("Falta la herramienta atomic_btc en este nodo (ver Swaps → BTC → XMR)")
@@ -697,7 +716,7 @@ class Compra:
         err = next((e["msg"] for e in reversed(log) if e["level"] == "ERROR"), None)
         res = {"kind": j["kind"], "title": j["title"], "started": j["started"], "ended": int(time.time()), "code": code,
                "ok": code == 0, "swap_id": swap_id, "log_file": j["log_file"], "error": err if code != 0 else None,
-               "stopped": bool(j.get("stopping"))}
+               "stopped": bool(j.get("stopping")), "paused": bool(j.get("paused"))}
         k = j["kind"]
         if k == "direccion":
             a = self._address_info(j["out_file"])
@@ -741,7 +760,7 @@ class Compra:
         if k in ("compra", "reanudar", "reembolso", "retirar"):
             self.st["balance_sat"] = self.st["balance_total"] = self.st["balance_at"] = None   # ha cambiado: hay que leerlo otra vez
         in_db = bool(swap_id) and any(x["swap_id"] == swap_id for x in self.swaps(200))
-        if k in LONG and swap_id and res["stopped"] and swap_id not in self.st["stopped"]:
+        if k in LONG and swap_id and res["stopped"] and not res["paused"] and swap_id not in self.st["stopped"]:
             self.st["stopped"].append(swap_id)
         if k in LONG and in_db:
             if code == 0:
@@ -767,7 +786,7 @@ class Compra:
             self.st["last"], self.st["job"] = res, None     # las automáticas no llenan el historial
             self._save()
             return
-        self.st["history"] = (self.st["history"] + [{**{k2: res.get(k2) for k2 in ("kind", "title", "started", "ended", "ok", "stopped", "swap_id", "error")},
+        self.st["history"] = (self.st["history"] + [{**{k2: res.get(k2) for k2 in ("kind", "title", "started", "ended", "ok", "stopped", "paused", "swap_id", "error")},
                                                     **{k2: j.get(k2) for k2 in ("address", "sats", "peer_id", "max_price", "auto") if j.get(k2) is not None}}])[-100:]
         self.st["last"], self.st["job"] = res, None
         self._save()
@@ -837,7 +856,11 @@ class Compra:
         return {"ok": True, "deposit": addr}
 
     def view(self):
-        """La página está abierta: la búsqueda de makers sigue (o empieza) y, si no hay dirección, se crea una."""
+        """La página está abierta: la búsqueda de makers sigue (o empieza) y, si no hay dirección, se crea una.
+        Con el atomic_xmr apagado no se busca (ni se deja nada buscando)."""
+        if self.asb_off():
+            self._watch_kill()
+            return
         with self.lock:
             self.wanted_until = time.time() + WATCH_IDLE
             self._reap()
@@ -890,7 +913,11 @@ class Compra:
         return time.time() < self.wanted_until
 
     def watch_tick(self):
-        """Arranca la búsqueda si hace falta (página mirada hace poco, nada más en marcha) o la para si ya no se mira."""
+        """Arranca la búsqueda si hace falta (página mirada hace poco, nada más en marcha) o la para si ya no se mira
+        (o si el atomic_xmr está apagado)."""
+        if self.asb_off():
+            self._watch_kill()
+            return None
         with self.lock:
             self._reap()
             if self.wproc is not None and self.wproc.poll() is None:
@@ -905,7 +932,7 @@ class Compra:
 
     def _watch_start(self):
         b = self.bin()
-        if not b or not self.electrum_urls():
+        if not b or not self.electrum_urls() or self.asb_off():
             return None
         self._check_net()
         jobs = self.dir / "registros"
@@ -1005,6 +1032,7 @@ class Compra:
         return {"ok": True}
 
     def watch_restart(self):
+        self._off_check("makers")
         with self.lock:
             self._reap()
             if self.st["job"]:
@@ -1027,6 +1055,8 @@ class Compra:
         detenido o, si no hay ninguno, vuelve a lanzar la compra que se cortó antes de empezar el swap; siempre con
         espera tras cada intento fallido. → resultado de act o None."""
         now = now or time.time()
+        if self.asb_off():           # apagado: nada se reanuda hasta que vuelva a estar en marcha
+            return None
         wait = lambda n, last: n and now - last < RESUME_BACKOFF[min(n, len(RESUME_BACKOFF)) - 1]  # noqa: E731
         sid = order = None
         with self.lock:
@@ -1067,22 +1097,68 @@ class Compra:
                 shrink |= {w.get("out_file"), w.get("log_file")}
         return prune_logs(self.dir, busy - {None}, shrink - {None}, now)
 
-    def supervise(self, every=60):
+    def supervise(self, every=60, check=15):
+        """Cada `every` s reanuda lo pendiente y mantiene la búsqueda; cada `check` s mira si el atomic_xmr se ha
+        apagado (detenido a mano, caído o parado en Supervisor) para parar el atomic_btc con él."""
+        last = 0
         while True:
-            if time.time() - self.pruned_at >= LOG_PRUNE_EVERY:
-                try:
-                    self.prune_logs()
-                except Exception:  # noqa: BLE001  (el vigilante no se para nunca)
-                    pass
             try:
-                self.resume_pending()
+                if self.asb_pause():
+                    self.pause_all()
             except Exception:  # noqa: BLE001  (el vigilante no se para nunca)
                 pass
-            try:
-                self.watch_tick()
-            except Exception:  # noqa: BLE001
-                pass
-            time.sleep(every)
+            if time.monotonic() - last >= every or self.wake.is_set():
+                self.wake.clear()
+                last = time.monotonic()
+                if time.time() - self.pruned_at >= LOG_PRUNE_EVERY:
+                    try:
+                        self.prune_logs()
+                    except Exception:  # noqa: BLE001  (el vigilante no se para nunca)
+                        pass
+                try:
+                    self.resume_pending()
+                except Exception:  # noqa: BLE001  (el vigilante no se para nunca)
+                    pass
+                try:
+                    self.watch_tick()
+                except Exception:  # noqa: BLE001
+                    pass
+            self.wake.wait(check)
+
+    # ------------------------------------------- junto con el atomic_xmr ---
+    def at_risk(self):
+        """Swaps de compra sin terminar que el panel sigue solo (no detenidos a mano), con el de la orden en marcha:
+        [{swap_id, state, label}]. Son los que corren peligro si se apaga el atomic_btc mucho tiempo."""
+        with self.lock:
+            self._reap()
+            stopped = set(self.st["stopped"])
+            j = self.st.get("job") or {}
+        out = [{"swap_id": s["swap_id"], "state": s["state"], "label": s.get("label")}
+               for s in self.swaps(10**6) if not s["done"] and s["swap_id"] not in stopped]
+        if j.get("kind") in LONG and j.get("swap_id") and not any(x["swap_id"] == j["swap_id"] for x in out):
+            out.append({"swap_id": j["swap_id"], "state": None, "label": None})
+        return out
+
+    def pause_all(self):
+        """El atomic_xmr se apaga: para la búsqueda de makers y la compra o reanudación en marcha. A diferencia de
+        «Detener», los swaps NO quedan marcados como detenidos: al volver a encender el atomic_xmr el vigilante los
+        reanuda solo. Una compra que aún no tenía swap (no hay BTC bloqueado) se cancela. Lo que solo toca el monedero
+        (dirección, saldo, retirar) y un reembolso en marcha se dejan terminar. → {"watch": bool, "job": tipo o None}"""
+        with self.lock:
+            self.wanted_until = 0
+        watch = self._watch_kill()
+        with self.lock:
+            self._reap()
+            j = self.st["job"]
+            if not j or j.get("kind") not in LONG:
+                return {"watch": watch, "job": None}
+            j["stopping"], j["paused"] = True, True
+            self._save()
+            pid, kind = j["pid"], j["kind"]
+        self._kill(pid)
+        with self.lock:
+            self._reap()
+        return {"watch": watch, "job": kind}
 
     def act(self, data):
         a = str(data.get("action") or "")
@@ -1146,6 +1222,7 @@ class Compra:
         raise CompraError("Acción no válida")
 
     def _buy(self, data, auto=False):
+        self._off_check("compra")
         peer = str(data.get("peer_id") or "").strip()
         if not PEER_RE.match(peer):
             raise CompraError("Peer ID del maker no válido")

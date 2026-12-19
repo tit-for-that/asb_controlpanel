@@ -151,6 +151,19 @@
   .logl time { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .logl .detail { margin-top: 2px; max-height: 64px; overflow: auto; }
   @media (max-width: 560px) { .logl li { grid-template-columns: 22px 1fr; } .logl time { grid-column: 2; } }
+  /* atomic_xmr apagado */
+  .tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (max-width: 440px) { .tiles.two { grid-template-columns: 1fr; } }
+  .hero .lastlog { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; color: var(--text); }
+  .hero .lastlog .ico { width: 15px; height: 15px; align-self: center; }
+  .hero .lastlog .ERROR { color: var(--bad); } .hero .lastlog .WARN { color: var(--warn); }
+  .hero .lastlog .detail { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .hero .lastlog time { color: var(--muted); font-size: 12px; }
+  table.woff td.n, table.woff th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.woff .waddr { font-size: 11px; color: var(--muted); }
+  table.woff .sub { font-size: 11px; color: var(--muted); }
+  table.woff .coin { display: inline-block; width: 16px; height: 16px; vertical-align: -3px; }
+  table.woff .coin svg { width: 16px; height: 16px; }
   .cnt { display: inline-flex; gap: 6px; margin-left: auto; text-transform: none; letter-spacing: 0; }
 </style>
 </head>
@@ -622,15 +635,7 @@ function health(d) {
              detail: rv.err || [T(rv.paused ? "estado.tile.rv_sin_xmr" : rv.active.length ? "estado.tile.rv_con_registro" : rv.rows.length ? "estado.tile.rv_todos_off" : "estado.tile.rv_sin_puntos"),
                noff ? T("estado.tile.rv_desactivados", { n: noff }) : ""].filter(Boolean).join(" · ") });
   }
-  const p = NODE && NODE.primary, l0 = p && p.last;
-  const l = l0 && (!l0.t || l0.t >= Date.now() / 1000 - 900) ? l0 : null;   // una prueba de hace más de 15 min no vale
-  const asbErr = NODE && NODE.health_errors && Array.isArray(NODE.health_errors.counts) ? NODE.health_errors.counts.reduce((a, c) => a + c, 0) : 0;
-  const pool = NODE && NODE.pool;
-  t.push({ k: "node", icon: "db", label: T("estado.tile.nodo"), href: "/nodo",
-           level: !NODE ? "none" : pool ? (asbErr >= 5 ? "warn" : "info") : !l ? "warn" : l.ok ? (l.synced === false || asbErr >= 5 ? "warn" : "ok") : "bad",
-           value: !NODE ? T("estado.tile.consultando") : pool ? T("estado.tile.nodo_publicos") : !l ? T("estado.tile.nodo_sin_recientes") : l.ok ? (l.synced === false ? T("estado.tile.nodo_sincronizando") : `${l.ms} ms`) : T("estado.tile.no_responde"),
-           detail: [pool ? T("estado.tile.nodo_sin_propio") : p && p.h24 && p.h24.uptime != null ? T("estado.tile.nodo_disponible", { pct: p.h24.uptime }) : (NODE && NODE.using_backup ? T("estado.tile.nodo_reserva") : ""),
-                    asbErr ? T("estado.tile.nodo_fallos", { n: asbErr }) : ""].filter(Boolean).join(" · ") });
+  t.push(nodeTile());
   if (cfg) {
     // Lo que dice el atomic_xmr de su Electrum (cotización, saldo, log) manda sobre la consulta del panel a la dirección de cobro.
     const r = d.btc_redeem, ef = electrumFault(d);
@@ -666,6 +671,19 @@ function health(d) {
     }
   }
   return t;
+}
+
+// El nodo Monero, según las pruebas propias del panel (/api/node): no depende del atomic_xmr.
+function nodeTile() {
+  const p = NODE && NODE.primary, l0 = p && p.last;
+  const l = l0 && (!l0.t || l0.t >= Date.now() / 1000 - 900) ? l0 : null;   // una prueba de hace más de 15 min no vale
+  const asbErr = NODE && NODE.health_errors && Array.isArray(NODE.health_errors.counts) ? NODE.health_errors.counts.reduce((a, c) => a + c, 0) : 0;
+  const pool = NODE && NODE.pool;
+  return { k: "node", icon: "db", label: T("estado.tile.nodo"), href: "/nodo",
+           level: !NODE ? "none" : pool ? (asbErr >= 5 ? "warn" : "info") : !l ? "warn" : l.ok ? (l.synced === false || asbErr >= 5 ? "warn" : "ok") : "bad",
+           value: !NODE ? T("estado.tile.consultando") : pool ? T("estado.tile.nodo_publicos") : !l ? T("estado.tile.nodo_sin_recientes") : l.ok ? (l.synced === false ? T("estado.tile.nodo_sincronizando") : `${l.ms} ms`) : T("estado.tile.no_responde"),
+           detail: [pool ? T("estado.tile.nodo_sin_propio") : p && p.h24 && p.h24.uptime != null ? T("estado.tile.nodo_disponible", { pct: p.h24.uptime }) : (NODE && NODE.using_backup ? T("estado.tile.nodo_reserva") : ""),
+                    asbErr ? T("estado.tile.nodo_fallos", { n: asbErr }) : ""].filter(Boolean).join(" · ") };
 }
 
 function tile(x) {
@@ -990,8 +1008,78 @@ function idCard(d) {
   </div></section>`;
 }
 
+// ---- atomic_xmr apagado (o sin contestar): solo su tarjeta con el interruptor, los nodos y las carteras ----
+// /api/status trae asb_running=false y asb_off {state: held|stopped|starting|unresponsive, since, last_log}; lo que
+// depende de su RPC (oferta, saldos del maker, Tor, rendezvous, identidad, log) no se pinta: no hay a quién preguntar.
+const OFF = (k, p) => T("estado.off." + k, p);
+function offHero(d) {
+  const s = d.service || {}, o = d.asb_off || {}, st = o.state || "stopped";
+  const when = o.since ? new Date(o.since * 1000).toLocaleString(I18N.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
+  const lvl = st === "held" ? "warn" : st === "starting" ? "ok" : "bad";
+  const title = st === "held" ? T("estado.hero.detenido") : OFF("t_" + st);
+  const sub = st === "held" ? T("estado.hero.detenido_sub", { when: when ? ` (${when})` : "" })
+    : st === "starting" ? OFF("s_starting", { dur: o.since ? dur(Math.max(0, Date.now() / 1000 - o.since)) : "—" })
+    : OFF("s_" + st, { when: when || "—" });
+  const ll = o.last_log;
+  const logHtml = ll && ll.message ? `<p class="lastlog"><span class="${esc(ll.level)}">${ico(ll.level === "ERROR" ? "xcirc" : "alert")}</span>${esc(OFF("ultimo_log"))} <b>${esc(ll.message)}</b>${ll.detail ? ` <span class="detail">${esc(ll.detail)}</span>` : ""}${ll.timestamp ? ` <time datetime="${esc(ll.timestamp)}">${esc(agoTs(ll.timestamp))}</time>` : ""}</p>` : "";
+  return heroRow(`<section class="hero ${lvl} asboff" data-off="${esc(st)}"><span class="badge">${ico(st === "starting" ? "clock" : st === "held" ? "alert" : "xcirc")}</span>
+    <div style="min-width:0"><h3>${esc(title)}</h3><p>${esc(sub)}</p>${logHtml}
+      <p class="sub">${esc(OFF("btc_junto"))} <a href="/swaps/comprar">${esc(OFF("btc_ir"))}</a></p>
+      ${ASBMSG ? `<p class="sub">${esc(ASBMSG)}</p>` : ""}</div>
+    <div class="chips"><span class="chip">${ico("clock")}${esc(T("estado.hero.actualizado", { hora: new Date(d.generated_at).toLocaleTimeString(I18N.locale) }))}</span></div></section>`, s.error ? null : s);
+}
+// Electrum: lo prueba el propio panel (server.version + altura) con el servidor de config.toml.
+function electrumOffTile(d) {
+  const e = d.electrum_check || {};
+  const base = { k: "electrum", icon: "bolt", label: "Electrum (BTC)", href: "/wallets" };
+  if (!e.url) return { ...base, level: "none", value: "—", detail: OFF("el_sin") };
+  if (e.onion) return { ...base, level: "info", value: OFF("el_onion"), detail: e.url };
+  if (e.ok == null) return { ...base, level: "none", value: T("estado.tile.consultando"), detail: e.url };
+  const at = e.at ? OFF("comprobado", { ago: ago(Math.max(0, Date.now() / 1000 - e.at)) }) : "";
+  return e.ok ? { ...base, level: "ok", value: `${e.ms} ms`, detail: [e.height ? OFF("el_altura", { n: e.height }) : "", at].filter(Boolean).join(" · "), tip: e.url }
+    : { ...base, level: "bad", value: T("estado.tile.no_responde"), detail: [electrumWhy(e.error), at].filter(Boolean).join(" · "), tip: `${e.url}: ${e.error || ""}` };
+}
+const W_LABEL = { "btc:asb": "w_btc_asb", "xmr:asb": "w_xmr_asb", "btc:atomic_btc": "w_btc_compra", "btc:cobro": "w_btc_cobro" };
+function walletLabel(r) {
+  const k = W_LABEL[r.key];
+  if (!k) return r.label || r.key;
+  const extra = r.key === "xmr:asb" && String(r.label || "").includes(" · ") ? " · " + String(r.label).split(" · ").slice(1).join(" · ") : "";
+  return OFF(k) + extra;
+}
+function walletAmt(r, v) {
+  if (v == null || !isFinite(v)) return "—";
+  return r.kind === "xmr" ? fmtXmrN(v / 1e12, 6) : fmtBtc(v / 1e8);
+}
+function walletsOffCard(rows) {
+  rows = rows || [];
+  const body = !rows.length ? `<p class="empty">${esc(OFF("w_ninguna"))}</p>` : `<div class="scroll"><table class="woff"><thead><tr>
+      <th>${esc(OFF("w_cartera"))}</th><th class="n">${esc(OFF("w_saldo"))}</th><th class="n">${esc(OFF("w_disponible"))}</th><th>${esc(OFF("w_dato"))}</th></tr></thead><tbody>
+    ${rows.map(r => {
+      const when = r.at ? new Date(r.at * 1000) : null;
+      const note = r.syncing ? OFF("w_sincronizando") : r.error && r.balance == null ? OFF("w_sin_dato") : "";
+      return `<tr data-w="${esc(r.key)}"><td><span class="coin">${COIN[r.kind] || ""}</span> ${esc(walletLabel(r))}${r.address ? `<div class="waddr mono">${esc(String(r.address).slice(0, 12))}…${esc(String(r.address).slice(-6))}</div>` : ""}</td>
+        <td class="n">${esc(walletAmt(r, r.balance))}${r.pending ? `<div class="sub">${esc(OFF("w_pendiente", { x: walletAmt(r, r.pending) }))}</div>` : ""}</td>
+        <td class="n">${esc(walletAmt(r, r.available))}</td>
+        <td>${when ? `<time datetime="${esc(when.toISOString())}" title="${esc(when.toLocaleString(I18N.locale))}">${esc(ago(Math.max(0, Date.now() / 1000 - r.at)))}</time>` : "—"}${note ? `<div class="sub">${esc(note)}</div>` : ""}${r.error && r.balance != null ? `<div class="sub" title="${esc(r.error)}">${esc(OFF("w_dato_antiguo"))}</div>` : ""}</td></tr>`;
+    }).join("")}</tbody></table></div>`;
+  return `<section class="card wide"><h2>${ico("wallet")}${esc(OFF("w_titulo"))}</h2>${body}
+    <p class="sub" style="margin:8px 0 0">${esc(OFF("w_nota"))}</p><div class="foot"><a href="/wallets">${esc(T("nav.wallets"))} →</a></div></section>`;
+}
+function renderOff(d) {
+  let html = offHero(d);
+  html += `<div class="sec">${esc(OFF("sec_nodos"))}</div><div class="tiles two">${[nodeTile(), electrumOffTile(d)].map(tile).join("")}</div>`;
+  html += `<div class="sec">${esc(OFF("sec_carteras"))}</div>${walletsOffCard(d.wallets)}`;
+  return html;
+}
+
 // ---- Página ----
 function render(d) {
+  if (d.asb_off) {   // atomic_xmr apagado o sin contestar: vista reducida
+    const app = $("#app"), foc = document.activeElement && document.activeElement.closest && document.activeElement.closest(".pswitch, .pbtn");
+    app.innerHTML = renderOff(d);
+    if (foc) { const b = app.querySelector(foc.classList.contains("pbtn") ? ".pbtn" : ".pswitch"); if (b && !b.disabled) b.focus({ preventScroll: true }); }
+    return;
+  }
   const m = (d.rpc && d.rpc.methods) || {}, cfg = d.rpc && d.rpc.configured;
   let tiles = health(d);
   // Detenido a mano: lo que se pregunta al atomic_xmr no está en rojo, sencillamente no hay a quién preguntar.
@@ -1187,6 +1275,7 @@ async function load() {
     if (LASTD && (fresh || err !== STALE)) { STALE = err; render(LASTD); }
     updateStatus(data.refreshing, data.refresh_error);
     if (data.refreshing) delay = 2000;
+    else if (LASTD && LASTD.asb_off && LASTD.asb_off.state === "starting") delay = 5000;   // vuelve a la vista completa en cuanto conteste
   } catch (_) {
     const msg = T("comun.no_contacto");
     if (LASTD && STALE !== msg) { STALE = msg; render(LASTD); }
