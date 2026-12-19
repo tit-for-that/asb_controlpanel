@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-i18n-ready>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Swaps · Panel atomic_xmr</title>
+<title data-i18n="swaps.titulo">Swaps · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -77,10 +77,10 @@
 <header>
   <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script><script src="/timeline.js"></script>
-  <div class="meta" id="meta">Cargando…</div>
+  <div class="meta" id="meta" data-i18n="comun.cargando">Cargando…</div>
 </header>
-<nav class="dirtabs" aria-label="Tipo de swap"><a href="/swaps" class="on" aria-current="page">XMR → BTC <small>clientes de tu atomic_xmr</small></a><a href="/swaps/comprar">BTC → XMR <small>comprar para tu atomic_xmr</small></a></nav>
-<main><nav class="tabs" aria-label="Swaps XMR → BTC"><a href="/swaps" class="on" aria-current="page">Historial</a><a href="/swaps/estadisticas">Estadísticas</a></nav>
+<nav class="dirtabs" aria-label="Tipo de swap" data-i18n-aria-label="swaps.dirtabs.aria"><a href="/swaps" class="on" aria-current="page">XMR → BTC <small data-i18n="swaps.dirtabs.clientes">clientes de tu atomic_xmr</small></a><a href="/swaps/comprar">BTC → XMR <small data-i18n="swaps.dirtabs.comprar">comprar para tu atomic_xmr</small></a></nav>
+<main><nav class="tabs" aria-label="Swaps XMR → BTC"><a href="/swaps" class="on" aria-current="page" data-i18n="swaps.tab_historial">Historial</a><a href="/swaps/estadisticas" data-i18n="swaps.tab_estadisticas">Estadísticas</a></nav>
 <div id="app" style="display:contents"></div></main>
 
 <script>
@@ -89,26 +89,26 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 // Fecha del swap en hora local: «hoy 05:42», «ayer 23:10», «18 dic 2026, 05:42»; con segundos e ISO en el globo (nav.js).
 const fmtTime = (ts, long) => swapDateHtml(ts, long);
 
-// Clasifica el estado en: en curso / completado / reembolsado / retenido / fallido
+// Clasifica el estado en: en curso / completado / reembolsado / retenido / fallido (código; el texto, T("swaps.estado.<código>"))
 function kind(state) {
   const s = String(state || "").toLowerCase();
   if (/withheld/.test(s)) return ["retenido", "warn"];
-  if (/mercy/.test(s)) return ["depósito devuelto", "ok"];
+  if (/mercy/.test(s)) return ["devuelto", "ok"];
   if (/redeemed|done|complete/.test(s) && !/refund/.test(s)) return ["completado", "ok"];
   if (/refund|cancel/.test(s)) return ["reembolsado", "warn"];
   if (/punish|abort|fail|error/.test(s)) return ["fallido", "bad"];
-  return ["en curso", "ok"];
+  return ["en_curso", "ok"];
 }
 const pick = (o, ...keys) => { for (const k of keys) if (o[k] !== undefined && o[k] !== null) return o[k]; return undefined; };
 const stateOf = (s) => { const v = pick(s, "state", "status", "swap_state"); return typeof v === "object" ? JSON.stringify(v) : v; };
 function amount(v, unit, div) {
   if (v === undefined || v === null) return "—";
-  if (typeof v === "number") return `${(v / div).toLocaleString("es-ES", { maximumFractionDigits: unit === "BTC" ? 8 : 12 })} ${unit}`;
+  if (typeof v === "number") return `${I18N.num(v / div, { maximumFractionDigits: unit === "BTC" ? 8 : 12 })} ${unit}`;
   return esc(v);
 }
 // exchange_rate llega en satoshis por 1 XMR (p. ej. 512345 = 0.00512345 BTC por XMR).
 const rateBtc = (s) => { const v = pick(s, "exchange_rate"); return typeof v === "number" && v > 0 ? v / 1e8 : null; };
-const num = (v, d) => v.toLocaleString("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d });
+const num = (v, d) => I18N.fixed(v, d);
 const fmtRate = (r) => r == null ? "—" : `${num(r, 8)} BTC`;
 
 // Enlaces al explorador: Configuración → Panel → Exploradores de bloques.
@@ -122,13 +122,14 @@ function hashHtml(coin, kind, value, label) {
   const ex = (DATA.explorers || {})[coin] || {};
   const ok = kind === "address" ? /^[a-zA-Z0-9]{20,100}$/.test(v) : kind === "tx" ? HEX64.test(v) : false;
   const short = `<code title="${esc(v)}">${esc(mid(v))}</code>`;
-  const link = ok && ex.root && ex[kind] ? `<a href="${esc(ex.root + "/" + ex[kind] + "/" + v)}" target="_blank" rel="noopener noreferrer" title="Abrir en el explorador">↗</a>` : "";
-  return `<span class="hash">${short}<button type="button" class="icon-btn" data-copy="${esc(v)}" title="Copiar ${esc(label || "")}" aria-label="Copiar ${esc(label || "")}">⧉</button>${link}</span>`;
+  const link = ok && ex.root && ex[kind] ? `<a href="${esc(ex.root + "/" + ex[kind] + "/" + v)}" target="_blank" rel="noopener noreferrer" title="${esc(T("swaps.explorador"))}">↗</a>` : "";
+  const copy = esc(T("swaps.copiar", { que: label || "" }));
+  return `<span class="hash">${short}<button type="button" class="icon-btn" data-copy="${esc(v)}" title="${copy}" aria-label="${copy}">⧉</button>${link}</span>`;
 }
-const eur = (v) => v == null || !isFinite(v) ? "—" : v.toLocaleString("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: Math.abs(v) < 10 ? 2 : 2 });
-const pct = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toLocaleString("es-ES", { maximumFractionDigits: 2 })} %`;
+const eur = (v) => v == null || !isFinite(v) ? "—" : I18N.eur(v, { maximumFractionDigits: 2 });
+const pct = (v) => `${v >= 0 ? "+" : "−"}${I18N.num(Math.abs(v), { maximumFractionDigits: 2 })} %`;
 // «hace 3 h» / fecha completa del bloque o de cuando se vio.
-const whenTx = (sec) => sec ? `<time datetime="${new Date(sec * 1000).toISOString()}" title="${esc(new Date(sec * 1000).toLocaleString("es-ES"))}">${esc(Timeline.clock(sec, Date.now() / 1000))}</time>` : "";
+const whenTx = (sec) => sec ? `<time datetime="${new Date(sec * 1000).toISOString()}" title="${esc(I18N.date(sec * 1000))}">${esc(Timeline.clock(sec, Date.now() / 1000))}</time>` : "";
 
 let DATA = null, open = new Set(), rawOpen = new Set(), filter = "todos", sort = { key: "fecha", dir: -1 };
 // /swaps#swap=<id> (enlace desde Estadísticas): ese swap sale abierto y a la vista.
@@ -151,69 +152,70 @@ function detailHtml(s, id, st) {
   const xtx = (P.txs || []).find(t => t.kind === "xmr_lock");
   const xfee = xtx && typeof xtx.fee === "number" ? xtx.fee / 1e12 : null;
   const b8 = (v) => `<b>${num(v, 8)}</b> BTC`;
+  const D = (k, p) => esc(T("swaps.det." + k, p));
   const amounts = [
-    row("BTC del cliente", btcN == null ? "—" : `${b8(btcN)}${inEur(btcN, "btc")}`, "Lo que bloqueó el cliente"),
-    row("Comisión del cobro", feeN == null ? "—" : `${fee.toLocaleString("es-ES")} sats${inEur(feeN, "btc")}`, "La paga el atomic_xmr al cobrar el BTC"),
-    row("BTC recibido", netN == null ? "—" : `${b8(netN)}${inEur(netN, "btc")}`, "BTC del cliente menos la comisión del cobro"),
-    row("XMR enviado", xmrN == null ? "—" : `<b>${xmrN.toLocaleString("es-ES", { maximumFractionDigits: 12 })}</b> XMR${inEur(xmrN, "xmr")}`),
-    ...(xfee != null ? [row("Comisión XMR del bloqueo", `${xfee.toLocaleString("es-ES", { maximumFractionDigits: 12 })} XMR${inEur(xfee, "xmr")}`)] : []),
+    row(D("btc_cliente"), btcN == null ? "—" : `${b8(btcN)}${inEur(btcN, "btc")}`, T("swaps.det.btc_cliente_t")),
+    row(D("comision_cobro"), feeN == null ? "—" : `${I18N.num(fee)} sats${inEur(feeN, "btc")}`, T("swaps.det.comision_cobro_t")),
+    row(D("btc_recibido"), netN == null ? "—" : `${b8(netN)}${inEur(netN, "btc")}`, T("swaps.det.btc_recibido_t")),
+    row(D("xmr_enviado"), xmrN == null ? "—" : `<b>${I18N.num(xmrN, { maximumFractionDigits: 12 })}</b> XMR${inEur(xmrN, "xmr")}`),
+    ...(xfee != null ? [row(D("comision_xmr"), `${I18N.num(xfee, { maximumFractionDigits: 12 })} XMR${inEur(xfee, "xmr")}`)] : []),
   ];
   const eff = rateBtc(s);
-  amounts.push(row("Precio del swap", eff == null ? "—" : `<b>${num(eff, 8)}</b> BTC/XMR`, "BTC del cliente ÷ XMR enviado"));
+  amounts.push(row(D("precio_swap"), eff == null ? "—" : `<b>${num(eff, 8)}</b> BTC/XMR`, T("swaps.det.precio_swap_t")));
   if (pr) {
     const mkt = pr.xmr_eur / pr.btc_eur;
-    amounts.push(row("Mercado en ese momento", `${num(mkt, 8)} BTC/XMR${eff != null ? `<span class="eur">${pct((eff / mkt - 1) * 100)} el swap frente al mercado</span>` : ""}`,
-      "XMR/EUR ÷ BTC/EUR de Estado → Precios"));
+    amounts.push(row(D("mercado"), `${num(mkt, 8)} BTC/XMR${eff != null ? `<span class="eur">${D("frente_mercado", { pct: pct((eff / mkt - 1) * 100) })}</span>` : ""}`,
+      T("swaps.det.mercado_t")));
     amounts.push(row("1 BTC · 1 XMR", `${eur(pr.btc_eur)} · ${eur(pr.xmr_eur)}<span class="eur">${pr.approx
-      ? `<span class="sd-tag warn" title="Del historial de precios del panel: el punto más cercano al inicio del swap">≈ aproximado</span> a ${esc(Timeline.dur(pr.gap || 0))} del swap`
-      : `precio guardado al ver el swap (${esc(new Date(pr.at * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }))})`}</span>`));
+      ? `<span class="sd-tag warn" title="${D("aprox_t")}">${D("aprox")}</span> ${D("aprox_a", { dur: Timeline.dur(pr.gap || 0) })}`
+      : D("guardado", { fecha: I18N.date(pr.at * 1000, { dateStyle: "short", timeStyle: "short" }) })}</span>`));
   } else {
-    amounts.push(row("Precio en €", `<span class="sd-tag">sin datos</span>`, "No hay precio guardado ni historial de precios cerca de la fecha del swap"));
+    amounts.push(row(D("precio_eur"), `<span class="sd-tag">${esc(T("comun.sin_datos"))}</span>`, T("swaps.det.precio_eur_t")));
   }
   if (now && (netN != null || xmrN != null)) {
-    amounts.push(row("Valor hoy", `${netN != null ? `${eur(netN * now.btc_eur)} <small class="sub">BTC</small>` : ""}${netN != null && xmrN != null ? " · " : ""}${xmrN != null ? `${eur(xmrN * now.xmr_eur)} <small class="sub">XMR</small>` : ""}`,
-      "BTC recibido y XMR enviado al precio de ahora"));
+    amounts.push(row(D("valor_hoy"), `${netN != null ? `${eur(netN * now.btc_eur)} <small class="sub">BTC</small>` : ""}${netN != null && xmrN != null ? " · " : ""}${xmrN != null ? `${eur(xmrN * now.xmr_eur)} <small class="sub">XMR</small>` : ""}`,
+      T("swaps.det.valor_hoy_t")));
   }
 
   const txs = (P.txs || []).map(t => {
-    const badge = t.status === "pending" ? `<span class="sd-tag" title="Aún no se ha visto en la red">sin ver aún</span>`
-      : t.status === "unknown" && t.conf == null ? `<span class="sd-tag" title="El panel aún no la ha buscado en la cadena">buscando…</span>`
+    const badge = t.status === "pending" ? `<span class="sd-tag" title="${D("sin_ver_t")}">${D("sin_ver")}</span>`
+      : t.status === "unknown" && t.conf == null ? `<span class="sd-tag" title="${D("buscando_t")}">${D("buscando")}</span>`
       : Timeline.conf({ n: t.conf, need: t.need, coin: t.coin });
-    const meta = [t.height ? `bloque ${t.height.toLocaleString("es-ES")}` : t.status === "mempool" ? "en el mempool" : "",
+    const meta = [t.height ? D("bloque", { h: I18N.num(t.height) }) : t.status === "mempool" ? D("en_mempool") : "",
                   t.time ? whenTx(t.time) : ""].filter(Boolean).join(" · ");
     return `<div class="sd-tx"><div class="sd-tx-top"><span class="sd-tx-name">${esc(t.label)} <small>${t.coin.toUpperCase()}</small></span>${badge}</div>
-      <div class="sd-tx-meta">${hashHtml(t.coin, "tx", t.txid, "hash de la tx")}<span>${meta}</span></div>${t.note ? `<div class="sd-note">${esc(t.note)}</div>` : ""}</div>`;
-  }).join("") || `<p class="sd-note">Aún no hay transacciones de este swap.</p>`;
-  const chainWarn = DATA.chain_error ? `<div class="sd-note">Confirmaciones BTC: ${esc(DATA.chain_error)}</div>` : "";
+      <div class="sd-tx-meta">${hashHtml(t.coin, "tx", t.txid, T("swaps.det.hash_tx"))}<span>${meta}</span></div>${t.note ? `<div class="sd-note">${esc(t.note)}</div>` : ""}</div>`;
+  }).join("") || `<p class="sd-note">${D("sin_txs")}</p>`;
+  const chainWarn = DATA.chain_error ? `<div class="sd-note">${D("conf_btc_error", { error: DATA.chain_error })}</div>` : "";
   // Solo si el swap ya pasó por el envío del XMR (en un reembolso antes del bloqueo no hay ninguna).
   const xmrSent = /xmr lock transaction sent|xmr is locked|transfer proof sent|encrypted signature|redeem|punish/i.test(st || "");
   const noXmr = !xmrSent || (P.txs || []).some(t => t.kind === "xmr_lock")
-    ? "" : `<div class="sd-note">Sin tx XMR de bloqueo: la base de datos del atomic_xmr no la tiene${DATA.warning ? ` (${esc(DATA.warning)})` : ""}.</div>`;
+    ? "" : `<div class="sd-note">${D(DATA.warning ? "sin_xmr_lock_aviso" : "sin_xmr_lock", { aviso: DATA.warning || "" })}</div>`;
 
   const peer = pick(s, "peer_id");
-  const client = [row("Peer del cliente", peer ? hashHtml("", "peer", peer, "peer ID") : "—"),
-                  row("Dirección de cobro (tuya)", hashHtml("btc", "address", pick(s, "btc_redeem_address"), "dirección")),
-                  row("ID del swap", hashHtml("", "id", id, "ID del swap"))];
+  const client = [row(D("peer"), peer ? hashHtml("", "peer", peer, T("swaps.det.peer_id")) : "—"),
+                  row(D("dir_cobro"), hashHtml("btc", "address", pick(s, "btc_redeem_address"), T("swaps.det.direccion"))),
+                  row(D("id_swap"), hashHtml("", "id", id, T("swaps.det.id_swap")))];
   const tlx = P.timeline || {};
-  const times = [row("Inicio", fmtTime(pick(s, "start_date"), true)),
-                 ...(tlx.ended ? [row("Fin", whenTx(tlx.ended))] : []),
-                 ...(tlx.started && (tlx.ended || tlx.outcome === "En curso") ? [row(tlx.ended ? "Duración" : "Lleva", esc(Timeline.dur((tlx.ended || Date.now() / 1000) - tlx.started)))] : []),
-                 row("Estado (atomic_xmr)", `<code>${esc(st || "—")}</code>`)];
-  return `<div class="sd">${sec("Cantidades y precio", amounts.join(""))}${sec("Transacciones", txs + noXmr + chainWarn)}
-    ${sec("Cliente / Peer", client.join(""))}${sec("Tiempos", times.join(""))}</div>`;
+  const times = [row(D("inicio"), fmtTime(pick(s, "start_date"), true)),
+                 ...(tlx.ended ? [row(D("fin"), whenTx(tlx.ended))] : []),
+                 ...(tlx.started && (tlx.ended || tlx.outcome_code === "en_curso") ? [row(D(tlx.ended ? "duracion" : "lleva"), esc(Timeline.dur((tlx.ended || Date.now() / 1000) - tlx.started)))] : []),
+                 row(D("estado_asb"), `<code>${esc(st || "—")}</code>`)];
+  return `<div class="sd">${sec(D("sec_cantidades"), amounts.join(""))}${sec(D("sec_txs"), txs + noXmr + chainWarn)}
+    ${sec(D("sec_cliente"), client.join(""))}${sec(D("sec_tiempos"), times.join(""))}</div>`;
 }
 
 function render() {
   const d = DATA;
   let html = "";
-  if (!d.configured) { $("#app").innerHTML = `<section class="card wide"><div class="notice">RPC sin configurar.</div></section>`; return; }
-  if (d.error) { $("#app").innerHTML = `<section class="card wide"><span class="pill bad">error</span><div class="detail">${esc(d.error)}</div></section>`; return; }
+  if (!d.configured) { $("#app").innerHTML = `<section class="card wide"><div class="notice">${esc(T("swaps.rpc_sin_configurar"))}</div></section>`; return; }
+  if (d.error) { $("#app").innerHTML = `<section class="card wide"><span class="pill bad">${esc(T("swaps.error"))}</span><div class="detail">${esc(d.error)}</div></section>`; return; }
   const swaps = d.swaps.slice();   // ya vienen ordenados por fecha (el panel los ordena por la fecha real)
   const counts = {};
   swaps.forEach(s => { const k = kind(stateOf(s))[0]; counts[k] = (counts[k] || 0) + 1; });
-  const tile = (t, v) => `<section class="card"><h2>${t}</h2><div class="big">${v}</div></section>`;
-  html += `<div class="kpis">${tile("Total", swaps.length)}${tile("En curso", counts["en curso"] || 0)}${tile("Completados", counts["completado"] || 0)}
-    ${tile("Reembolsados", counts["reembolsado"] || 0)}${tile("Depósito retenido", counts["retenido"] || 0)}</div>`;
+  const tile = (t, v) => `<section class="card"><h2>${esc(T("swaps.kpi." + t))}</h2><div class="big">${v}</div></section>`;
+  html += `<div class="kpis">${tile("total", swaps.length)}${tile("en_curso", counts["en_curso"] || 0)}${tile("completados", counts["completado"] || 0)}
+    ${tile("reembolsados", counts["reembolsado"] || 0)}${tile("retenido", counts["retenido"] || 0)}</div>`;
 
   // Estadísticas de los swaps completados: lo que de verdad se cambió.
   const done = swaps.filter(s => kind(stateOf(s))[0] === "completado");
@@ -223,14 +225,14 @@ function render() {
   const rates = done.map(s => [rateBtc(s), s]).filter(([r]) => r != null);
   const best = rates.reduce((a, x) => (!a || x[0] > a[0] ? x : a), null), worst = rates.reduce((a, x) => (!a || x[0] < a[0] ? x : a), null);
   const when = (x) => x ? `<div class="sub">${fmtTime(pick(x[1], "start_date"))}</div>` : "";
-  const stat = (t, v, sub = "") => `<section class="card"><h2>${t}</h2><div class="big">${v}</div>${sub}</section>`;
+  const stat = (t, v, sub = "") => `<section class="card"><h2>${esc(T("swaps.stat." + t))}</h2><div class="big">${v}</div>${sub}</section>`;
   if (done.length) {
     html += `<div class="kpis stats">
-      ${stat("BTC cobrados", `${num((btcS - feeS) / 1e8, 8)} <small>BTC</small>`, `<div class="sub">en ${done.length} swap${done.length === 1 ? "" : "s"} completado${done.length === 1 ? "" : "s"}, ya sin ${feeS.toLocaleString("es-ES")} sats de comisión de cobro</div>`)}
-      ${stat("XMR entregados", `${num(xmrP / 1e12, 4)} <small>XMR</small>`)}
-      ${stat("Precio medio", xmrP ? `${num(btcS / 1e8 / (xmrP / 1e12), 8)} <small>BTC/XMR</small>` : "—", '<div class="sub">BTC de los swaps ÷ XMR entregados</div>')}
-      ${stat("Mejor precio", best ? `${num(best[0], 8)} <small>BTC/XMR</small>` : "—", when(best))}
-      ${stat("Peor precio", worst ? `${num(worst[0], 8)} <small>BTC/XMR</small>` : "—", when(worst))}</div>`;
+      ${stat("btc_cobrados", `${num((btcS - feeS) / 1e8, 8)} <small>BTC</small>`, `<div class="sub">${esc(T("swaps.stat.btc_cobrados_sub", { n: done.length, fee: I18N.num(feeS) }))}</div>`)}
+      ${stat("xmr_entregados", `${num(xmrP / 1e12, 4)} <small>XMR</small>`)}
+      ${stat("precio_medio", xmrP ? `${num(btcS / 1e8 / (xmrP / 1e12), 8)} <small>BTC/XMR</small>` : "—", `<div class="sub">${esc(T("swaps.stat.precio_medio_sub"))}</div>`)}
+      ${stat("mejor_precio", best ? `${num(best[0], 8)} <small>BTC/XMR</small>` : "—", when(best))}
+      ${stat("peor_precio", worst ? `${num(worst[0], 8)} <small>BTC/XMR</small>` : "—", when(worst))}</div>`;
   }
 
   const shown = swaps.filter(s => filter === "todos" || kind(stateOf(s))[0] === filter);
@@ -238,37 +240,37 @@ function render() {
     const val = SORTS[sort.key];
     shown.sort((a, b) => { const x = val(a), y = val(b); return x == null ? 1 : y == null ? -1 : (x - y) * sort.dir; });
   }
-  const th = (k, t) => `<th class="sortable" data-sort="${k}" aria-sort="${sort.key === k ? (sort.dir > 0 ? "ascending" : "descending") : "none"}" title="Ordenar por ${t.toLowerCase()}">${t}${sort.key === k ? (sort.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
-  const filt = ["todos", "en curso", "completado", "reembolsado", "retenido", "fallido"]
-    .map(f => `<button class="btn${f === filter ? " primary" : ""}" data-filter="${f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("");
+  const th = (k, t) => `<th class="sortable" data-sort="${k}" aria-sort="${sort.key === k ? (sort.dir > 0 ? "ascending" : "descending") : "none"}" title="${esc(T("swaps.ordenar_por", { col: I18N.lang === "es" ? t.toLowerCase() : /^[A-Z]{2}/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1) }))}">${esc(t)}${sort.key === k ? (sort.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
+  const filt = ["todos", "en_curso", "completado", "reembolsado", "retenido", "fallido"]
+    .map(f => `<button class="btn${f === filter ? " primary" : ""}" data-filter="${f}">${esc(T("swaps.filtro." + f))}</button>`).join("");
 
   let table;
-  if (!swaps.length) table = '<p class="empty">Todavía no hay swaps. Aparecerán aquí en cuanto un cliente haga el primero.</p>';
-  else if (!shown.length) table = '<p class="empty">Ningún swap con ese estado.</p>';
-  else table = `<div class="scroll"><table><thead><tr>${th("fecha", "Fecha")}<th>ID</th>${th("btc", "BTC")}${th("xmr", "XMR")}${th("precio", "Precio (1 XMR)")}<th>Estado</th></tr></thead><tbody>
+  if (!swaps.length) table = `<p class="empty">${esc(T("swaps.vacio"))}</p>`;
+  else if (!shown.length) table = `<p class="empty">${esc(T("swaps.vacio_filtro"))}</p>`;
+  else table = `<div class="scroll"><table><thead><tr>${th("fecha", T("swaps.col.fecha"))}<th>${esc(T("swaps.col.id"))}</th>${th("btc", "BTC")}${th("xmr", "XMR")}${th("precio", T("swaps.col.precio"))}<th>${esc(T("swaps.col.estado"))}</th></tr></thead><tbody>
     ${shown.map(s => {
       const id = String(pick(s, "swap_id", "id") || "");
       const st = stateOf(s), [k, c] = kind(st);
       const row = `<tr class="swap" data-id="${esc(id)}"><td style="white-space:nowrap">${fmtTime(pick(s, "start_date"))}</td>
         <td class="mono">${esc(id.slice(0, 8))}…</td><td class="mono">${amount(pick(s, "btc_amount"), "BTC", 1e8)}</td>
         <td class="mono">${amount(pick(s, "xmr_amount"), "XMR", 1e12)}</td><td class="mono price">${fmtRate(rateBtc(s))}</td>
-        <td><span class="pill ${c}">${esc(k)}</span> <span class="sub">${esc(st || "")}</span></td></tr>`;
+        <td><span class="pill ${c}">${esc(T("swaps.estado." + k))}</span> <span class="sub">${esc(st || "")}</span></td></tr>`;
       if (!open.has(id)) return row;
       const P = s._panel || {};
       const fields = detailHtml(s, id, st);
       const tl = window.Timeline ? Timeline.html(P.timeline) : "";
       const raw = Object.entries(s).filter(([key]) => key !== "_panel" && key !== "state_history").map(([key, v]) => `<div><span>${esc(key)}</span><code>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</code></div>`).join("");
-      const mercy = k === "retenido" ? `<div class="mercy"><b>Depósito anti-spam retenido.</b>
-          <button class="btn primary" data-mercy="${esc(id)}">Devolver depósito</button><span id="m-${esc(id)}"></span></div>` : "";
-      return row + `<tr class="detail"><td colspan="6"><div class="swap-detail">${tl ? `<div><h3>Pasos del swap</h3>${tl}</div>` : ""}<div><h3>Datos</h3>${fields}</div></div>
-        <details class="raw" data-raw="${esc(id)}"${rawOpen.has(id) ? " open" : ""}><summary>Todos los datos que da el atomic_xmr</summary><div class="grid-detail">${raw}</div></details>${mercy}</td></tr>`;
-    }).join("")}</tbody></table></div><p class="sub">Pulsa en un swap para ver todos sus datos.</p>`;
+      const mercy = k === "retenido" ? `<div class="mercy"><b>${esc(T("swaps.mercy.retenido"))}</b>
+          <button class="btn primary" data-mercy="${esc(id)}">${esc(T("swaps.mercy.devolver"))}</button><span id="m-${esc(id)}"></span></div>` : "";
+      return row + `<tr class="detail"><td colspan="6"><div class="swap-detail">${tl ? `<div><h3>${esc(T("swaps.pasos"))}</h3>${tl}</div>` : ""}<div><h3>${esc(T("swaps.datos"))}</h3>${fields}</div></div>
+        <details class="raw" data-raw="${esc(id)}"${rawOpen.has(id) ? " open" : ""}><summary>${esc(T("swaps.raw"))}</summary><div class="grid-detail">${raw}</div></details>${mercy}</td></tr>`;
+    }).join("")}</tbody></table></div><p class="sub">${esc(T("swaps.pulsa"))}</p>`;
 
-  html += `<section class="card wide"><h2>Historial de swaps</h2><div class="filters">${filt}</div>${table}</section>`;
+  html += `<section class="card wide"><h2>${esc(T("swaps.historial"))}</h2><div class="filters">${filt}</div>${table}</section>`;
   $("#app").innerHTML = html;
-  const src = { rpc: "del atomic_xmr", "asb-db": "de la base de datos del atomic_xmr (el atomic_xmr no responde)" }[d.source] || "";
-  $("#meta").textContent = (d.updated ? `Datos guardados en el panel · recogidos ${src} a las ${new Date(d.updated * 1000).toLocaleTimeString("es-ES")}`
-    : "Datos guardados en el panel") + (d.warning ? ` · aviso: ${d.warning}` : "") + " · se refresca cada 20 s (10 s con un swap en curso abierto)";
+  const src = { rpc: T("swaps.meta.src_rpc"), "asb-db": T("swaps.meta.src_db") }[d.source] || "";
+  $("#meta").textContent = (d.updated ? T("swaps.meta.recogidos", { src, hora: I18N.time(d.updated * 1000) })
+    : T("swaps.meta.guardados")) + (d.warning ? T("swaps.meta.aviso", { aviso: d.warning }) : "") + T("swaps.meta.refresco");
 }
 
 document.addEventListener("click", async (e) => {
@@ -287,12 +289,12 @@ document.addEventListener("click", async (e) => {
   const m = e.target.dataset.mercy;
   if (m) {
     const out = $("#m-" + CSS.escape(m));
-    if (!confirm(`¿Devolver el depósito anti-spam del swap ${m.slice(0, 8)}…?\n\nEl BTC retenido se libera para el cliente. No se puede deshacer.`)) return;
-    e.target.disabled = true; out.textContent = "Enviando…";
+    if (!confirm(T("swaps.mercy.confirmar", { id: m.slice(0, 8) }))) return;
+    e.target.disabled = true; out.textContent = T("swaps.mercy.enviando");
     try {
       const r = await fetch("/api/grant-mercy", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ swap_id: m }) });
       const j = await r.json(); if (!r.ok) throw new Error(j.error);
-      out.innerHTML = '<span class="msg-ok">Depósito devuelto ✓</span>'; setTimeout(load, 2000);
+      out.innerHTML = `<span class="msg-ok">${esc(T("swaps.mercy.hecho"))}</span>`; setTimeout(load, 2000);
     } catch (err) { out.innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; e.target.disabled = false; }
     return;
   }
@@ -310,7 +312,7 @@ async function load() {
       focusId = null;
     }
   }
-  catch (e) { $("#meta").textContent = "No se pudo cargar: " + e.message; }
+  catch (e) { $("#meta").textContent = T("swaps.no_cargar", { error: e.message }); }
 }
 // Recuerda qué «Todos los datos» están abiertos, para que el refresco de cada 20 s no los cierre.
 document.addEventListener("toggle", (e) => {

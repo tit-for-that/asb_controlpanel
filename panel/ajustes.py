@@ -2,6 +2,7 @@
 
 - login: pedir la contraseña para entrar al panel.
 - xmr_sync: sincronizar en segundo plano las carteras Monero (saldo en Wallets), con el nodo del ASB.
+- lang: idioma del panel web (código de panel/i18n/<código>.json; por defecto «es»). Los avisos SimpleX no cambian.
 - withdraw_btc / withdraw_xmr: retiradas desde el panel. Sin valor guardado se usa PANEL_WITHDRAW;
   con PANEL_WITHDRAW=0 en el servicio quedan bloqueadas y la página no puede activarlas.
 """
@@ -19,6 +20,7 @@ from pathlib import Path
 SYMBOLS = "!#%+-.:=?@^_~"
 _TRUE = ("1", "true", "si", "sí", "yes")
 _FALSE = ("0", "false", "no")
+LANG_RE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
 
 
 def env_withdraw():
@@ -43,7 +45,8 @@ class Settings:
         d, env = self._raw(), env_withdraw()
         out = {"login": d.get("login") is not False,
                "xmr_sync": d.get("xmr_sync") is not False,
-               "withdraw_locked": env is False}
+               "withdraw_locked": env is False,
+               "lang": d.get("lang") if isinstance(d.get("lang"), str) and LANG_RE.match(d.get("lang")) else "es"}
         for k in ("withdraw_btc", "withdraw_xmr"):
             v = d.get(k)
             out[k] = False if env is False else (v if isinstance(v, bool) else env is True)
@@ -55,6 +58,8 @@ class Settings:
             for k in ("login", "xmr_sync", "withdraw_btc", "withdraw_xmr"):
                 if k in changes and isinstance(changes[k], bool):
                     d[k] = changes[k]
+            if isinstance(changes.get("lang"), str) and LANG_RE.match(changes["lang"]):
+                d["lang"] = changes["lang"]
             tmp = self.file.with_suffix(".tmp")
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w") as f:

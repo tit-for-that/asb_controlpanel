@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const src = fs.readFileSync(path.join(__dirname, "../panel/nav.js"), "utf8");
 const part = src.slice(src.indexOf("// monero-wallet-cli: aviso común"), src.indexOf("// Paginación numerada"));
 const ctx = vm.createContext({});
-vm.runInContext(part, ctx);
+vm.runInContext(src.match(/^const navT = .*$/m)[0] + "\n" + part, ctx);
 
 test("installed: no notice", () => {
   assert.equal(ctx.moneroCliAction({ found: true, auto: true }), "");
@@ -74,7 +74,7 @@ const card = cardSrc.slice(0, cardSrc.indexOf("\n}\n") + 3);
 const idCtx = vm.createContext({});
 // tipH: los globos de ayuda (la explicación de dónde se guardan las carteras va en el de «Monero»).
 vm.runInContext(idHtml.match(/const esc = .*\n/)[0] + "const mark = a => a;\n" + idHtml.slice(idHtml.indexOf("let TIPN = 0;"), idHtml.indexOf("// ---", idHtml.indexOf("const tipH = ")))
-  + part + card + "this.walletsCard = walletsCard;", idCtx);
+  + src.match(/^const navT = .*$/m)[0] + "\n" + part + card + "this.walletsCard = walletsCard;", idCtx);
 const xmrRow = (x, extra = {}) => idCtx.walletsCard({ xmr: [{ id: "AXMR", label: "AXMR", address: "4AXMR", mined: true, ...x }],
   btc: [], monero_cli: true, dir: "/w", ...extra });
 

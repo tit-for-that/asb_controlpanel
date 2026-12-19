@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-i18n-ready>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -158,7 +158,7 @@
 <header>
   <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script><script src="/charts.js"></script>
-  <div class="meta" id="meta" role="status">Cargando…</div>
+  <div class="meta" id="meta" role="status" data-i18n="comun.cargando">Cargando…</div>
 </header>
 <main id="app"></main>
 
@@ -170,13 +170,13 @@ const priceWhy = (err) => {
   const e = String(err || "");
   if (!/latest rate/.test(e)) return e;
   let m;
-  const why = (m = e.match(/is (\d+) s old, more than [\w.]+ = (\d+)/)) ? `el precio tiene ${Math.round(m[1] / 60)} min y acepta como mucho ${Math.round(m[2] / 60)} min`
-    : /cannot (open|read)/.test(e) ? "no puede abrir coingecko-price.json"
-    : /in the future/.test(e) ? "la fecha del precio está en el futuro (¿reloj del sistema?)"
-    : /invalid JSON/.test(e) ? "coingecko-price.json no es JSON válido"
-    : /out of range|larger than/.test(e) ? "coingecko-price.json trae un precio imposible"
+  const why = (m = e.match(/is (\d+) s old, more than [\w.]+ = (\d+)/)) ? T("estado.precio_why.viejo", { min: Math.round(m[1] / 60), max: Math.round(m[2] / 60) })
+    : /cannot (open|read)/.test(e) ? T("estado.precio_why.no_abre")
+    : /in the future/.test(e) ? T("estado.precio_why.futuro")
+    : /invalid JSON/.test(e) ? T("estado.precio_why.json")
+    : /out of range|larger than/.test(e) ? T("estado.precio_why.imposible")
     : "";
-  return "el atomic_xmr no ha podido leer el precio del panel" + (why ? `: ${why}` : "") + ` (${e})`;
+  return T("estado.precio_why.no_lee") + (why ? `: ${why}` : "") + ` (${e})`;
 };
 // Fallos del lado Bitcoin del atomic_xmr (su Electrum): sin él no cotiza, pero no es un fallo de la oferta.
 // No cuenta «Proposed swap fee rate … outside local limits» (eso es un cliente que rechaza la comisión).
@@ -185,15 +185,15 @@ const isElectrumErr = (err) => { const e = String(err || ""); return ELECTRUM_RE
 // La causa, en corto y en castellano (el texto entero va en el globo).
 const electrumWhy = (err) => {
   const e = String(err || "");
-  return /name resolution|name or service not known|nodename nor servname|getaddrinfo/i.test(e) ? "DNS no resuelve"
-    : /timed out|timeout|deadline/i.test(e) ? "tiempo agotado"
-    : /broken pipe/i.test(e) ? "conexión cortada (Broken pipe)"
-    : /connection refused/i.test(e) ? "conexión rechazada"
-    : /connection reset|eof|closed/i.test(e) ? "conexión cortada"
-    : /certificate|tls|ssl/i.test(e) ? "error TLS"
-    : /header notifications/i.test(e) ? "no avisa de bloques nuevos"
-    : /fee rate|relay fee/i.test(e) ? "no da la comisión de red"
-    : "no responde";
+  return T("estado.electrum_why." + (/name resolution|name or service not known|nodename nor servname|getaddrinfo/i.test(e) ? "dns"
+    : /timed out|timeout|deadline/i.test(e) ? "timeout"
+    : /broken pipe/i.test(e) ? "broken_pipe"
+    : /connection refused/i.test(e) ? "rechazada"
+    : /connection reset|eof|closed/i.test(e) ? "cortada"
+    : /certificate|tls|ssl/i.test(e) ? "tls"
+    : /header notifications/i.test(e) ? "bloques"
+    : /fee rate|relay fee/i.test(e) ? "comision"
+    : "no_responde"));
 };
 // ¿Falla el Electrum del atomic_xmr? Su error en get_current_quote o bitcoin_balance, o (si no cotiza en vivo) uno del log
 // de los últimos 10 min. Una cotización en vivo correcta pasa su comprobación de la wallet BTC: entonces no falla.
@@ -221,10 +221,10 @@ function quoteWhy(err, ef) {
   if (isElectrumErr(e)) return { electrum: true };
   // «timed out» a secas (o «<urlopen error timed out>»): es la llamada del panel al RPC, no un error del atomic_xmr (esos vienen en JSON)
   if (/timed out/i.test(e) && !/^\s*\{/.test(e) && e.length < 80)
-    return ef ? { electrum: true } : { text: "el atomic_xmr tarda en responder" };
+    return ef ? { electrum: true } : { text: T("estado.oferta.tarda") };
   return { text: priceWhy(e) };
 }
-const fmtTime = (ts) => { if (!ts) return "—"; const d = new Date(ts); return isNaN(d) ? esc(ts) : d.toLocaleString("es-ES"); };
+const fmtTime = (ts) => { if (!ts) return "—"; const d = new Date(ts); return isNaN(d) ? esc(ts) : d.toLocaleString(I18N.locale); };
 
 // ---- Iconos (trazos propios, 24×24, del color del texto) ----
 const P = {
@@ -257,14 +257,14 @@ const COIN = {
 };
 
 function val(r) {
-  if (!r) return { err: "sin datos" };
+  if (!r) return { err: T("comun.sin_datos") };
   if (r.error) return { err: r.error };
   return { v: r.result };
 }
 function show(v) {
   if (v === null || v === undefined) return '<span class="empty">—</span>';
   if (typeof v !== "object") return esc(v);
-  if (Array.isArray(v)) return v.length ? v.map(show).join("<br>") : '<span class="empty">vacío</span>';
+  if (Array.isArray(v)) return v.length ? v.map(show).join("<br>") : `<span class="empty">${esc(T("comun.vacio"))}</span>`;
   const keys = Object.keys(v);
   if (keys.length === 1) return show(v[keys[0]]);
   return "<dl>" + keys.map(k => `<dt>${esc(k)}</dt><dd>${show(v[k])}</dd>`).join("") + "</dl>";
@@ -275,16 +275,13 @@ const btcOf = (v) => typeof v === "number" ? v / 1e8 : (m => m ? Number(m[1]) : 
 const trim = (s) => s.replace(/\.?0+$/, "") || "0";
 const fmtBtc = (x, d = 8) => x == null || !isFinite(x) ? "—" : trim(x.toFixed(d)) + " BTC";
 const fmtXmrN = (x, d = 6) => x == null || !isFinite(x) ? "—" : trim(x.toFixed(d)) + " XMR";
-const fmtEur = (x) => x == null || !isFinite(x) ? "" : x.toLocaleString("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: x < 100 ? 2 : 0 });
+const fmtEur = (x) => x == null || !isFinite(x) ? "" : x.toLocaleString(I18N.locale, { style: "currency", currency: "EUR", maximumFractionDigits: x < 100 ? 2 : 0 });
 const balOf = (r) => { const x = val(r); if (x.err) return { err: x.err }; const o = typeof x.v === "object" && x.v !== null ? x.v : { balance: x.v };
   const blk = Number(o.blocks_to_unlock), tun = Number(o.time_to_unlock);
   return { bal: Number(o.balance), unl: o.unlocked_balance != null ? Number(o.unlocked_balance) : null,
            blk: isFinite(blk) && blk > 0 ? blk : null, tun: isFinite(tun) && tun > 0 ? tun : null }; };
-function ago(sec) {
-  if (sec == null || !isFinite(sec)) return "";
-  const m = Math.max(0, Math.floor(sec / 60));
-  return m < 1 ? "hace menos de 1 min" : m < 120 ? `hace ${m} min` : m < 2880 ? `hace ${Math.floor(m / 60)} h` : `hace ${Math.floor(m / 1440)} días`;
-}
+// «hace 5 min» / «5 min ago» (ver I18N.ago).
+const ago = (sec) => I18N.ago(sec);
 const agoTs = (ts) => { const t = new Date(ts).getTime(); return isFinite(t) ? ago((Date.now() - t) / 1000) : ""; };
 function dur(sec) {
   if (sec == null || !isFinite(sec) || sec < 0) return "—";
@@ -294,7 +291,7 @@ function dur(sec) {
 
 // ---- Tor: un resumen claro; el error técnico de arti queda plegado ----
 function torInfo(on) {
-  if (on.err) return { level: "bad", label: "Error", short: on.err, text: on.err };
+  if (on.err) return { level: "bad", label: T("comun.error"), short: on.err, text: on.err };
   const v = on.v || {}, inc = v.incoming, latest = inc?.latest || {};
   // «working»: el panel ha visto entrar conexiones por el .onion hace poco. arti dice «Bootstrapping» cada vez
   // que renueva su publicación aunque los clientes sigan llegando: eso no es un fallo.
@@ -303,27 +300,26 @@ function torInfo(on) {
   const accepted = latest.accepted?.t;
   const failed = latest.failed;
   const quote = latest.quote?.t;
-  const when = t => t ? new Date(t * 1000).toLocaleTimeString("es-ES") + " · " + ago(Date.now() / 1000 - t) : "sin registro";
+  const when = t => t ? new Date(t * 1000).toLocaleTimeString(I18N.locale) + " · " + ago(Date.now() / 1000 - t) : T("estado.tor.sin_registro");
   // Un fallo entrante suelto (un cliente que abandona a medio saludo) es normal en Tor: solo informa.
   // El amarillo lo decide el panel con los fallos repetidos de los últimos 10 min (inc.fail_alarm).
   const alarm = inc?.fail_alarm || "";
   // Prueba propia (cada 30 min o con «Probar ahora»): el panel llama por Tor a su .onion:<puerto P2P>.
   const st = selftestOf(v), stWarn = !!st?.warn;
   const text = [
-    ...(stWarn ? [`El .onion no responde a una prueba propia: ${st.streak} fallos seguidos.`] : []),
-    ...(alarm ? [`Fallos entrantes repetidos: ${alarm}.`] : []),
-    `Última conexión aceptada por Tor: ${when(accepted)}.`,
-    `Último fallo entrante: ${when(failed?.t)}${failed?.reason ? " (" + failed.reason + ")" : ""}.`,
-    `Última petición P2P de cotización recibida: ${when(quote)}.`,
+    ...(stWarn ? [T("estado.tor.st_fallos", { n: st.streak })] : []),
+    ...(alarm ? [T("estado.tor.alarma", { alarm })] : []),
+    T("estado.tor.ultima_aceptada", { when: when(accepted) }),
+    T("estado.tor.ultimo_fallo", { when: when(failed?.t), reason: failed?.reason ? " (" + failed.reason + ")" : "" }),
+    T("estado.tor.ultima_cotizacion", { when: when(quote) }),
   ];
-  if (working && v.state !== "Running") text.push(`arti informa «${v.state}» (renueva su publicación), pero siguen entrando conexiones.`);
-  if (inc?.rtt_med != null) text.push(`Ping mediano: ${inc.rtt_med.toLocaleString("es-ES")} s.`);
-  if (inc?.cpu?.busy) text.push("Carga de CPU elevada.");
-  const warnWhy = stWarn ? "una llamada del propio panel por Tor a tu .onion falla una y otra vez"
-    : alarm ? "el .onion recibe conexiones que fallan una y otra vez" : "";
+  if (working && v.state !== "Running") text.push(T("estado.tor.arti_renueva", { state: v.state }));
+  if (inc?.rtt_med != null) text.push(T("estado.tor.ping", { s: inc.rtt_med.toLocaleString(I18N.locale) }));
+  if (inc?.cpu?.busy) text.push(T("estado.tor.cpu"));
+  const warnWhy = stWarn ? T("estado.tor.what_st") : alarm ? T("estado.tor.what_alarma") : "";
   return { level: (stWarn || alarm) && level === "ok" ? "warn" : level, what: level === "ok" ? warnWhy : "",
-           label: stWarn ? "El .onion no responde a una prueba propia" : alarm ? "Fallos entrantes repetidos" : v.state === "Running" || working ? "En marcha" : v.state || "Sin datos",
-           short: accepted ? "Última entrada " + when(accepted) : "Sin entrada registrada",
+           label: stWarn ? T("estado.tor.label_st") : alarm ? T("estado.tor.label_alarma") : v.state === "Running" || working ? T("estado.en_marcha") : v.state || T("estado.sin_datos"),
+           short: accepted ? T("estado.tor.ultima_entrada", { when: when(accepted) }) : T("estado.tor.sin_entrada"),
            text: text.join("\n"), problem: v.problem || "" };
 }
 
@@ -336,16 +332,17 @@ function selftestOf(v) {
   return b.running || (b.last?.t || 0) >= (a.last?.t || 0) ? b : a;
 }
 function selftestText(st, when) {
-  when = when || (t => t ? new Date(t * 1000).toLocaleTimeString("es-ES") + " · " + ago(Date.now() / 1000 - t) : "");
-  if (!st) return "Prueba propia por Tor: sin datos todavía (se hace cada 30 min o con «Probar ahora»).";
-  if (st.running) return "Prueba propia por Tor: probando…";
+  when = when || (t => t ? new Date(t * 1000).toLocaleTimeString(I18N.locale) + " · " + ago(Date.now() / 1000 - t) : "");
+  if (!st) return T("estado.st.sin_datos");
+  if (st.running) return T("estado.st.probando");
   const l = st.last;
-  if (!l) return "Prueba propia por Tor: aún no se ha hecho (se repite cada 30 min).";
-  const s = (x) => x == null ? "?" : Number(x).toLocaleString("es-ES", { maximumFractionDigits: 1 });
-  if (l.ok === true) return `✓ Prueba propia por Tor (puerto ${l.port}): responde en ${s(l.total_s)} s (Tor ${s(l.connect_s)} s, primer byte ${s(l.first_byte_s)} s) · ${when(l.t)}.`;
-  if (l.ok === false) return `✗ Prueba propia por Tor (puerto ${l.port}): no responde (${l.reason || l.error}) · ${when(l.t)}${st.streak > 1 ? ` · ${st.streak} fallos seguidos` : ""}.`;
+  if (!l) return T("estado.st.aun_no");
+  const s = (x) => x == null ? "?" : Number(x).toLocaleString(I18N.locale, { maximumFractionDigits: 1 });
+  if (l.ok === true) return T("estado.st.ok", { port: l.port, total: s(l.total_s), connect: s(l.connect_s), first: s(l.first_byte_s), when: when(l.t) });
+  if (l.ok === false) return T("estado.st.fallo", { port: l.port, reason: l.reason || l.error, when: when(l.t),
+    streak: st.streak > 1 ? T("estado.st.seguidos", { n: st.streak }) : "" });
   // Sin probar (p. ej. sin Tor del panel): el detalle dice por qué y qué hacer; el motivo corto solo si no hay detalle.
-  return `– Prueba propia por Tor: no se pudo hacer · ${when(l.t)}. ${selftestWhy(l)}`;
+  return T("estado.st.no_hecha", { when: when(l.t), why: selftestWhy(l) });
 }
 function selftestWhy(l) {
   const why = l.detail && l.detail !== l.reason ? l.detail : (l.reason || l.error || "");
@@ -358,13 +355,13 @@ function selftestHtml(st) {
   return `<div class="stline" style="margin-top:8px;display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
     <span class="sub" style="${col}flex:1 1 260px;min-width:0">${esc(selftestText(st))}</span>
     <button type="button" class="btn sm" data-selftest="1" ${st?.running ? "disabled" : ""}
-      title="El panel llama por Tor a tu .onion, al puerto P2P, y hace el saludo libp2p (multistream + /noise), como un cliente">Probar ahora</button></div>`;
+      title="${esc(T("estado.st.boton_title"))}">${esc(T("estado.st.boton"))}</button></div>`;
 }
 async function selftestNow() {
   try {
     const r = await fetch("/api/onion-autoprueba", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: "{}" });
-    const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
-    if (!r.ok) { if (r.status !== 401 || !j.login) alert(j.error || "Error"); return; }
+    const j = await r.json().catch(() => ({ error: T("comun.respuesta_no_valida") }));
+    if (!r.ok) { if (r.status !== 401 || !j.login) alert(j.error || T("comun.error")); return; }
     STX = { ...j, running: true };
     rerender();
     for (let i = 0; i < 40; i++) {
@@ -373,7 +370,7 @@ async function selftestNow() {
       rerender();
       if (!STX.running) break;
     }
-  } catch (e) { alert("No se pudo contactar con el panel"); }
+  } catch (e) { alert(T("comun.no_contacto")); }
 }
 
 // Con Nym activado: si el Tor del atomic_xmr sale directo o por Nym, y el reinicio pendiente tras cambiar Nym.
@@ -382,7 +379,7 @@ function torRoute(d) {
   if (!r) return null;
   const notice = r.restart && r.restart.notice;
   return { warn: !r.direct || !!notice, text: r.text || "",
-           short: notice ? "reinicio pendiente tras cambiar Nym" : r.direct ? "Tor sale directo (fuera de Nym)" : "Tor pasa por Nym" };
+           short: T(notice ? "estado.ruta.reinicio" : r.direct ? "estado.ruta.directo" : "estado.ruta.nym") };
 }
 function torRouteHtml(d) {
   const r = torRoute(d);
@@ -397,7 +394,7 @@ function parseAddr(a) {
 }
 // Agrupa las direcciones por nodo (mismo peer ID): cada nodo tiene una dirección web y otra .onion.
 // RVX (/api/rendezvous): los nodos de config.toml, cuáles están desactivados y la última comprobación de cada uno.
-const hhmm = (t) => new Date(t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+const hhmm = (t) => new Date(t * 1000).toLocaleTimeString(I18N.locale, { hour: "2-digit", minute: "2-digit" });
 function rendezvousRows(r) {
   const x = val(r);
   if (x.err) return { err: x.err, rows: [], active: [], ok: 0 };
@@ -428,35 +425,36 @@ function rendezvousRows(r) {
              vias: [...new Set(a.map(x => x.via))],
              points: all.map((x, i) => ({ address: x, ...a[i], cur: addrs.includes(x) })), con, reg: reg && !off && !paused, off, paused, admin: !!ad, check: ad && ad.check, checking: ad && ad.checking,
              apply: !ad ? "" : !known ? (off ? "old" : "") : asbOff === off ? (off ? "done" : "") : "pending",
-             st: off ? ["desactivado", "none"] : paused ? ["En pausa: sin XMR para ofrecer", "warn"] : reg ? ["registrado", "ok"] : con ? ["conectado, sin registrar", "warn"] : ["sin conexión", "bad"],
+             st: off ? [T("estado.rv.st_desactivado"), "none"] : paused ? [T("estado.rv.st_pausa"), "warn"] : reg ? [T("estado.rv.st_registrado"), "ok"]
+               : con ? [T("estado.rv.st_conectado"), "warn"] : [T("estado.rv.st_sin_conexion"), "bad"],
              title: all.join("\n") };
   }).sort((p, q) => p.off - q.off || q.reg - p.reg);
   const active = rows.filter(r => !r.off);
   return { rows, active, ok: active.filter(r => r.reg).length, paused: active.length > 0 && active.every(r => r.paused) };
 }
 function rvCheckText(r) {
-  if (r.checking) return "comprobando…";
+  if (r.checking) return T("estado.rv.comprobando");
   const c = r.check;
-  if (!c) return "sin comprobar todavía";
-  const st = c.ok === true ? "responde" : c.ok === false ? "no responde" : "no se pudo comprobar";
-  return `última comprobación ${hhmm(c.t)}: ${st}`;
+  if (!c) return T("estado.rv.sin_comprobar");
+  const st = T(c.ok === true ? "estado.rv.responde" : c.ok === false ? "estado.rv.no_responde" : "estado.rv.no_comprobar");
+  return T("estado.rv.ultima", { hora: hhmm(c.t), st });
 }
 function rvCheckTitle(r) {
   const c = r.check;
-  return c && c.results ? c.results.map(x => `${x.address}\n  ${x.ok === true ? "responde" : x.ok === false ? "no responde" : "sin comprobar"} (${x.detail})`).join("\n") : "";
+  return c && c.results ? c.results.map(x => `${x.address}\n  ${T(x.ok === true ? "estado.rv.responde" : x.ok === false ? "estado.rv.no_responde" : "estado.rv.sin_comprobar_corto")} (${x.detail})`).join("\n") : "";
 }
 function rvRow(r) {
   const btn = !r.admin ? "" : r.off
-    ? `<button type="button" class="btn sm" data-rv="enable" data-peer="${esc(r.peer)}" data-name="${esc(r.name)}">Activar</button>`
-    : `<button type="button" class="btn sm" data-rv="disable" data-peer="${esc(r.peer)}" data-name="${esc(r.name)}">Desactivar</button>`;
-  const apply = r.apply === "done" ? '<span class="sub">aplicado</span>'
-    : r.apply === "pending" ? `<span class="sub">${r.off ? "desactivando…" : "activando…"}</span>`
-    : r.apply === "old" ? '<span class="sub rvold">necesita la versión nueva del atomic_xmr</span>' : "";
-  const sub = r.paused ? '<div class="sub rvchk">se vuelve a registrar solo cuando haya XMR para ofrecer</div>'
-    : r.off ? `<div class="sub rvchk" title="${esc(rvCheckTitle(r))}">${esc(rvCheckText(r))}${r.checking ? "" : ` · <a href="#" data-rv="check" data-peer="${esc(r.peer)}">Comprobar ahora</a>`}</div>` : "";
+    ? `<button type="button" class="btn sm" data-rv="enable" data-peer="${esc(r.peer)}" data-name="${esc(r.name)}">${esc(T("estado.rv.activar"))}</button>`
+    : `<button type="button" class="btn sm" data-rv="disable" data-peer="${esc(r.peer)}" data-name="${esc(r.name)}">${esc(T("estado.rv.desactivar"))}</button>`;
+  const apply = r.apply === "done" ? `<span class="sub">${esc(T("estado.rv.aplicado"))}</span>`
+    : r.apply === "pending" ? `<span class="sub">${esc(T(r.off ? "estado.rv.desactivando" : "estado.rv.activando"))}</span>`
+    : r.apply === "old" ? `<span class="sub rvold">${esc(T("estado.rv.necesita_version"))}</span>` : "";
+  const sub = r.paused ? `<div class="sub rvchk">${esc(T("estado.rv.reregistra"))}</div>`
+    : r.off ? `<div class="sub rvchk" title="${esc(rvCheckTitle(r))}">${esc(rvCheckText(r))}${r.checking ? "" : ` · <a href="#" data-rv="check" data-peer="${esc(r.peer)}">${esc(T("estado.rv.comprobar_ahora"))}</a>`}</div>` : "";
   // Todas las direcciones del nodo (web y .onion): el registro es del nodo (peer ID), no de cada dirección.
   const pts = (r.points || []).length < 2 ? "" : `<div class="sub rvpts">${r.points.map(p =>
-    `<span title="${esc(p.address)}">${esc(p.host)} <span class="tag">${esc(p.via)}</span>${!r.off && !r.paused && p.cur && r.con ? " conectado por aquí" : ""}</span>`).join("<br>")}</div>`;
+    `<span title="${esc(p.address)}">${esc(p.host)} <span class="tag">${esc(p.via)}</span>${!r.off && !r.paused && p.cur && r.con ? " " + esc(T("estado.rv.conectado_aqui")) : ""}</span>`).join("<br>")}</div>`;
   return `<tr class="${r.off ? "rvoff" : ""}" title="${esc(r.title)}"><td class="mono host">${esc(r.name)}${pts}${sub}</td>
     <td class="vias">${r.vias.map(v => `<span class="tag">${esc(v)}</span>`).join(" ")}</td>
     <td><span class="pill ${r.st[1]}">${esc(r.st[0])}</span>${apply ? `<div>${apply}</div>` : ""}</td><td class="rvb">${btn}</td></tr>`;
@@ -465,38 +463,38 @@ function rvRow(r) {
 function rvBackCard() {
   const back = ((RVX && RVX.nodes) || []).filter(n => n.disabled && n.check && n.check.back);
   return back.map(n => `<section class="card wide zerobal rvback" role="status"><span class="badge">${ico("nodes")}</span><div style="min-width:0">
-    <h3>El rendezvous ${esc(n.name)} vuelve a responder; puedes activarlo</h3>
-    <p class="sub">Lo desactivaste y no respondía. En la comprobación de las ${esc(hhmm(n.check.back))} ya contesta.</p>
-    <div class="rvacts"><button type="button" class="btn primary" data-rv="enable" data-peer="${esc(n.peer_id)}" data-name="${esc(n.name)}">Activar</button>
-      <button type="button" class="btn" data-rv="dismiss" data-peer="${esc(n.peer_id)}">Ocultar</button></div></div></section>`).join("");
+    <h3>${esc(T("estado.rv.back_titulo", { name: n.name }))}</h3>
+    <p class="sub">${esc(T("estado.rv.back_sub", { hora: hhmm(n.check.back) }))}</p>
+    <div class="rvacts"><button type="button" class="btn primary" data-rv="enable" data-peer="${esc(n.peer_id)}" data-name="${esc(n.name)}">${esc(T("estado.rv.activar"))}</button>
+      <button type="button" class="btn" data-rv="dismiss" data-peer="${esc(n.peer_id)}">${esc(T("estado.rv.ocultar"))}</button></div></div></section>`).join("");
 }
 async function rvAction(act, peer, name) {
-  if (act === "disable" && !confirm(`¿Desactivar el rendezvous ${name}?\n\nEl atomic_xmr deja de registrarse en él y cierra la conexión, sin reiniciarse. Se sigue comprobando cada hora y te avisamos si vuelve a responder.`)) return;
+  if (act === "disable" && !confirm(T("estado.rv.confirm_desactivar", { name }))) return;
   const body = { action: act, peer_id: peer };
   try {
     const r = await fetch("/api/rendezvous", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
-    const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
-    if (!r.ok) { if (r.status !== 401 || !j.login) alert(j.error || "Error"); return; }
+    const j = await r.json().catch(() => ({ error: T("comun.respuesta_no_valida") }));
+    if (!r.ok) { if (r.status !== 401 || !j.login) alert(j.error || T("comun.error")); return; }
     RVX = j;
     rerender();
     loadRv(4000);
-  } catch (e) { alert("No se pudo contactar con el panel"); }
+  } catch (e) { alert(T("comun.no_contacto")); }
 }
 // Estado → «Reescanear cartera del atomic_xmr» (pide la contraseña del panel): sale cuando su cartera lleva varias
 // sincronizaciones de la copia del panel sin contar algo que la copia ya ve.
 let XMRSCANMSG = "";
 async function xmrRescan() {
-  if (!confirm("¿Reescanear la cartera del atomic_xmr?\n\nVuelve a leer la cadena desde la altura de inicio de su cartera (unos minutos). No mueve fondos. Con swaps en curso no reescanea: solo le pide que se ponga al día.")) return;
-  XMRSCANMSG = "Reescaneando… (hasta 2 min)"; rerender();
+  if (!confirm(T("estado.xmr.confirm_rescan"))) return;
+  XMRSCANMSG = T("estado.xmr.reescaneando"); rerender();
   try {
     const r = await fetch("/api/asb/xmr-rescan", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: "{}" });
-    const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
+    const j = await r.json().catch(() => ({ error: T("comun.respuesta_no_valida") }));
     XMRSCANMSG = "";
-    if (!r.ok) { rerender(); if (r.status !== 401 || !j.login) alert(j.error || "Error"); return; }
+    if (!r.ok) { rerender(); if (r.status !== 401 || !j.login) alert(j.error || T("comun.error")); return; }
     XMRSCANMSG = j.message || "";
     try { const data = await readJSON("/api/status"); if (data.generated_at) LASTD = data; } catch (_) {}
     rerender();
-  } catch (e) { XMRSCANMSG = ""; rerender(); alert("No se pudo contactar con el panel"); }
+  } catch (e) { XMRSCANMSG = ""; rerender(); alert(T("comun.no_contacto")); }
 }
 // Estado → interruptor del atomic_xmr (Iniciar/Detener) y pulsador «Reiniciar» (basta con la sesión del panel).
 // «Reiniciar» usa /api/restart, como en Configuración: no reinicia si hay swaps en curso.
@@ -512,18 +510,19 @@ const PS_RESTART = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66
 // El interruptor (encendido = atomic_xmr en marcha), su nombre y estado, y el pulsador «Reiniciar» (apagado si está parado).
 function asbControls(s) {
   const p = ASBPEND, run = s.active === "active", on = p && p.act === "restart" ? true : run;
-  const st = p ? { stop: "Deteniendo…", start: "Iniciando…", restart: "Reiniciando…" }[p.act] : run ? "En marcha" : s.held ? "Detenido a mano" : "Parado";
+  const st = esc(p ? T({ stop: "estado.asb.deteniendo", start: "estado.asb.iniciando", restart: "estado.asb.reiniciando" }[p.act])
+    : run ? T("estado.en_marcha") : s.held ? T("estado.asb.detenido_mano") : T("estado.asb.parado"));
   const from = ASBFROM && Date.now() - ASBFROM.t < 800 ? ` from-${ASBFROM.k}` : "";
   const sw = `<button type="button" class="pswitch${p && p.act !== "restart" ? " pending" : ""}${from}" role="switch" aria-checked="${on}" aria-labelledby="asbname" aria-describedby="asbstate"`
     + (p ? ` aria-disabled="true" aria-busy="true"` : ` data-asb="${on ? "stop" : "start"}"`)
-    + ` title="${on ? "Detener: parar el atomic_xmr hasta que lo vuelvas a iniciar" : "Iniciar el atomic_xmr"}">${PS_SOCK(PS_POWER)}</button>`;
+    + ` title="${esc(T(on ? "estado.asb.title_detener" : "estado.asb.title_iniciar"))}">${PS_SOCK(PS_POWER)}</button>`;
   // Pendiente: aria-disabled (no disabled) para que no pierda el foco del teclado al repintarse.
-  const rs = `<button type="button" class="pbtn${p && p.act === "restart" ? " busy" : ""}" aria-label="Reiniciar atomic_xmr"`
+  const rs = `<button type="button" class="pbtn${p && p.act === "restart" ? " busy" : ""}" aria-label="${esc(T("estado.asb.aria_reiniciar"))}"`
     + (p ? ` aria-disabled="true"${p.act === "restart" ? ' aria-busy="true"' : ""}` : run ? ` data-asb="restart"` : " disabled")
-    + ` title="${run ? "Parar y volver a arrancar el atomic_xmr (no se reinicia si hay swaps en curso)" : "Está parado: no hay nada que reiniciar"}">${PS_SOCK(PS_RESTART)}</button>`;
+    + ` title="${esc(T(run ? "estado.asb.title_reiniciar" : "estado.asb.title_parado"))}">${PS_SOCK(PS_RESTART)}</button>`;
   // Cada control con su texto debajo: «atomic_xmr» y el estado bajo el interruptor, «Reiniciar» bajo el pulsador.
   return `<div class="asbctl"><div class="psgrp">${sw}<span class="asblbl"><b id="asbname">atomic_xmr</b><small id="asbstate" class="${p ? "busy" : run ? "on" : ""}">${st}</small></span></div>`
-    + `<div class="psgrp">${rs}<span class="pscap-txt" aria-hidden="true">Reiniciar</span></div></div>`;
+    + `<div class="psgrp">${rs}<span class="pscap-txt" aria-hidden="true">${esc(T("estado.asb.reiniciar"))}</span></div></div>`;
 }
 // La tarjeta principal y, a su derecha (debajo en pantallas estrechas), los dos controles del atomic_xmr en su propio bloque.
 function heroRow(card, s) {
@@ -531,29 +530,29 @@ function heroRow(card, s) {
 }
 async function asbAction(act, force = false) {
   if (ASBPEND) return;   // ya hay una en marcha
-  if (act === "stop" && !force && !confirm("¿Detener el atomic_xmr?\n\nDeja de ofrecer swaps y no vuelve a arrancar solo (ni al reiniciar el panel ni al actualizar) hasta que pulses «Iniciar». No se detiene si hay swaps en curso.")) return;
-  if (act === "restart" && !confirm("¿Reiniciar el atomic_xmr? Unos segundos sin servicio. No se reinicia si hay swaps en curso.")) return;
+  if (act === "stop" && !force && !confirm(T("estado.asb.confirm_detener"))) return;
+  if (act === "restart" && !confirm(T("estado.asb.confirm_reiniciar"))) return;
   ASBPEND = { act, t0: Date.now() / 1000 }; asbFrom("down");
-  asbMsg(act === "stop" ? "Deteniendo el atomic_xmr…" : act === "restart" ? "Reiniciando el atomic_xmr…" : "Iniciando el atomic_xmr…");
+  asbMsg(T(act === "stop" ? "estado.asb.msg_deteniendo" : act === "restart" ? "estado.asb.msg_reiniciando" : "estado.asb.msg_iniciando"));
   try {
     const r = act === "restart"
       ? await fetch("/api/restart", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: "{}" })
       : await fetch(`/api/asb/${act}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify({ force }) });
-    const j = await r.json().catch(() => ({ error: "Respuesta no válida" }));
+    const j = await r.json().catch(() => ({ error: T("comun.respuesta_no_valida") }));
     if (!r.ok) {
       asbBack();
       if (r.status === 401 && j.login) { asbMsg(""); return; }
-      if (act === "restart") { asbMsg(`No se reinició: ${j.error || "Error"}`); return; }   // p. ej. hay swaps en curso
-      asbMsg(""); alert(j.error || "Error"); return;
+      if (act === "restart") { asbMsg(T("estado.asb.no_reinicio", { error: j.error || T("comun.error") })); return; }   // p. ej. hay swaps en curso
+      asbMsg(""); alert(j.error || T("comun.error")); return;
     }
     if (j.need_force) {
       asbBack(); asbMsg("");
-      if (confirm(`${j.message}\n\n¿Detener el atomic_xmr de todas formas?`)) return asbAction("stop", true);
+      if (confirm(T("estado.asb.confirm_force", { message: j.message }))) return asbAction("stop", true);
       return;
     }
     asbMsg(j.message || "");
     asbSettle(act, ASBPEND.t0);   // sin esperar: se asienta cuando /api/status lo confirme
-  } catch (e) { asbBack(); asbMsg(""); alert("No se pudo contactar con el panel"); }
+  } catch (e) { asbBack(); asbMsg(""); alert(T("comun.no_contacto")); }
 }
 // Pregunta /api/status hasta que el servicio esté como se pidió (máx. ~1 min); si no, vuelve al estado real y lo dice.
 async function asbSettle(act, t0) {
@@ -570,7 +569,7 @@ async function asbSettle(act, t0) {
     if (ok) { asbBack(); rerender(); return; }
   }
   asbBack();
-  asbMsg(`No se ha podido confirmar que ${act === "stop" ? "se haya detenido" : act === "start" ? "haya arrancado" : "se haya reiniciado"}: mira la tarjeta del servicio y el log.`);
+  asbMsg(T(act === "stop" ? "estado.asb.no_confirma_stop" : act === "start" ? "estado.asb.no_confirma_start" : "estado.asb.no_confirma_restart"));
 }
 // Cada 15 s (cada 4 s mientras se comprueba un nodo); el estado del atomic_xmr llega con /api/status.
 let rvTimer = null;
@@ -598,16 +597,16 @@ function health(d) {
   const up = stOk && s.started ? Date.now() / 1000 - s.started : null;   // parado: systemd guarda la hora del último arranque
   const nr = Number(s.restarts) || 0;
   const mem = /^(\d+) kB$/.exec(String(s.memory || ""));
-  t.push({ k: "asb", icon: "server", label: "Servicio atomic_xmr", href: "/logs", level: s.error ? "bad" : stOk ? "ok" : s.held ? "warn" : "bad",
-           value: s.error ? "Sin datos" : stOk ? "En marcha" : s.held ? "Detenido a mano" : `${s.active || "?"} / ${s.sub || "?"}`,
-           detail: s.error ? s.error : s.held ? "no arranca solo: pulsa «Iniciar»" : [up != null ? "lleva " + dur(up) : "", nr ? `${nr} reinicios` : "", mem ? `${Math.round(mem[1] / 1024)} MB` : ""].filter(Boolean).join(" · ") });
+  t.push({ k: "asb", icon: "server", label: T("estado.tile.asb"), href: "/logs", level: s.error ? "bad" : stOk ? "ok" : s.held ? "warn" : "bad",
+           value: s.error ? T("estado.sin_datos") : stOk ? T("estado.en_marcha") : s.held ? T("estado.asb.detenido_mano") : `${s.active || "?"} / ${s.sub || "?"}`,
+           detail: s.error ? s.error : s.held ? T("estado.tile.asb_held") : [up != null ? T("estado.tile.lleva", { dur: dur(up) }) : "", nr ? T("estado.tile.reinicios", { n: nr }) : "", mem ? `${Math.round(mem[1] / 1024)} MB` : ""].filter(Boolean).join(" · ") });
   if (cfg) {
     const live = val(m.get_current_quote), lq = !live.err && live.v && typeof live.v === "object" && live.v.price != null ? live.v : null;
     const zero = lq && (Number(lq.max_quantity) === 0 || /^0(\.0+)? /.test(String(lq.max_quantity)));
     const qw = live.err ? quoteWhy(live.err, electrumFault(d)) : null;   // Electrum: el error va a su tarjeta, aquí solo el motivo
-    t.push({ k: "quote", icon: "tag", label: "Oferta", href: "/mercado", level: live.err ? "bad" : !lq ? "warn" : zero ? "warn" : "ok",
-             value: qw && qw.electrum ? "Sin cotización" : live.err ? "Sin precio" : !lq ? "Sin datos" : zero ? "Sin XMR libre" : "Cotizando",
-             detail: qw ? (qw.electrum ? "mientras Electrum no responda" : qw.text) : lq ? `1 XMR = ${fmtBtc(btcOf(lq.price), 6)}` : "",
+    t.push({ k: "quote", icon: "tag", label: T("estado.tile.oferta"), href: "/mercado", level: live.err ? "bad" : !lq ? "warn" : zero ? "warn" : "ok",
+             value: qw && qw.electrum ? T("estado.tile.sin_cotizacion") : live.err ? T("estado.tile.sin_precio") : !lq ? T("estado.sin_datos") : zero ? T("estado.tile.sin_xmr_libre") : T("estado.tile.cotizando"),
+             detail: qw ? (qw.electrum ? T("estado.tile.mientras_electrum") : qw.text) : lq ? `1 XMR = ${fmtBtc(btcOf(lq.price), 6)}` : "",
              by: qw && qw.electrum ? "electrum" : "" });
     const tor = torInfo(val(m.onion_service_status));
     const tr = torRoute(d);
@@ -618,29 +617,30 @@ function health(d) {
     // Solo cuenta como fallo un nodo activo y no en pausa que no está registrado: la pausa sin XMR y los desactivados a mano no son fallos.
     const due = rv.active.filter(r => !r.paused), dueOk = due.filter(r => r.reg).length;
     t.push({ k: "rv", icon: "nodes", label: "Rendezvous", href: "/red", level: rv.err ? "bad" : !rv.rows.length ? "warn" : !due.length ? "info" : dueOk === due.length ? "ok" : dueOk ? "warn" : "bad",
-             what: !rv.err && !rv.rows.length ? "no hay puntos de encuentro" : "",
-             value: rv.err ? "Error" : rv.paused ? "En pausa" : due.length ? `${dueOk} de ${due.length}` : "Ninguno",
-             detail: rv.err || [rv.paused ? "sin XMR para ofrecer" : rv.active.length ? "nodos con registro" : rv.rows.length ? "todos desactivados" : "sin puntos de encuentro", noff ? `${noff} desactivado${noff > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") });
+             what: !rv.err && !rv.rows.length ? T("estado.tile.rv_ninguno_what") : "",
+             value: rv.err ? T("comun.error") : rv.paused ? T("estado.tile.rv_pausa") : due.length ? T("estado.tile.rv_de", { ok: dueOk, n: due.length }) : T("estado.tile.rv_ninguno"),
+             detail: rv.err || [T(rv.paused ? "estado.tile.rv_sin_xmr" : rv.active.length ? "estado.tile.rv_con_registro" : rv.rows.length ? "estado.tile.rv_todos_off" : "estado.tile.rv_sin_puntos"),
+               noff ? T("estado.tile.rv_desactivados", { n: noff }) : ""].filter(Boolean).join(" · ") });
   }
   const p = NODE && NODE.primary, l0 = p && p.last;
   const l = l0 && (!l0.t || l0.t >= Date.now() / 1000 - 900) ? l0 : null;   // una prueba de hace más de 15 min no vale
   const asbErr = NODE && NODE.health_errors && Array.isArray(NODE.health_errors.counts) ? NODE.health_errors.counts.reduce((a, c) => a + c, 0) : 0;
   const pool = NODE && NODE.pool;
-  t.push({ k: "node", icon: "db", label: "Nodo Monero", href: "/nodo",
+  t.push({ k: "node", icon: "db", label: T("estado.tile.nodo"), href: "/nodo",
            level: !NODE ? "none" : pool ? (asbErr >= 5 ? "warn" : "info") : !l ? "warn" : l.ok ? (l.synced === false || asbErr >= 5 ? "warn" : "ok") : "bad",
-           value: !NODE ? "Consultando…" : pool ? "Nodos públicos" : !l ? "Sin datos recientes" : l.ok ? (l.synced === false ? "Sincronizando" : `${l.ms} ms`) : "No responde",
-           detail: [pool ? "sin nodo propio configurado" : p && p.h24 && p.h24.uptime != null ? `disponible ${p.h24.uptime} % en 24 h` : (NODE && NODE.using_backup ? "usando el de reserva" : ""),
-                    asbErr ? `${asbErr} ${asbErr === 1 ? "fallo" : "fallos"} del atomic_xmr en 24 h` : ""].filter(Boolean).join(" · ") });
+           value: !NODE ? T("estado.tile.consultando") : pool ? T("estado.tile.nodo_publicos") : !l ? T("estado.tile.nodo_sin_recientes") : l.ok ? (l.synced === false ? T("estado.tile.nodo_sincronizando") : `${l.ms} ms`) : T("estado.tile.no_responde"),
+           detail: [pool ? T("estado.tile.nodo_sin_propio") : p && p.h24 && p.h24.uptime != null ? T("estado.tile.nodo_disponible", { pct: p.h24.uptime }) : (NODE && NODE.using_backup ? T("estado.tile.nodo_reserva") : ""),
+                    asbErr ? T("estado.tile.nodo_fallos", { n: asbErr }) : ""].filter(Boolean).join(" · ") });
   if (cfg) {
     // Lo que dice el atomic_xmr de su Electrum (cotización, saldo, log) manda sobre la consulta del panel a la dirección de cobro.
     const r = d.btc_redeem, ef = electrumFault(d);
-    if (ef && ef.asb) t.push({ k: "electrum", icon: "bolt", label: "Electrum (BTC)", href: "/wallets", level: "bad", value: "Sin conexión", detail: ef.why, tip: ef.text });
+    if (ef && ef.asb) t.push({ k: "electrum", icon: "bolt", label: "Electrum (BTC)", href: "/wallets", level: "bad", value: T("estado.tile.sin_conexion"), detail: ef.why, tip: ef.text });
     else if (r) t.push({ k: "electrum", icon: "bolt", label: "Electrum (BTC)", href: "/wallets", level: r.confirmed == null ? (r.error ? "bad" : "none") : r.error ? "warn" : "ok",
-                    value: r.confirmed == null ? (r.error ? "Sin conexión" : "Consultando…") : r.error ? "Dato antiguo" : "Conectado",
-                    detail: r.error ? electrumWhy(r.error) : "saldo de la dirección de cobro", tip: r.error || "" });
+                    value: r.confirmed == null ? (r.error ? T("estado.tile.sin_conexion") : T("estado.tile.consultando")) : r.error ? T("estado.tile.dato_antiguo") : T("estado.tile.conectado"),
+                    detail: r.error ? electrumWhy(r.error) : T("estado.tile.el_saldo_cobro"), tip: r.error || "" });
     // Si por él no cotiza, en rojo aunque el panel tenga un saldo anterior
     const qt = t.find(x => x.k === "quote"), et = t.find(x => x.k === "electrum");
-    if (qt && qt.by === "electrum" && et) Object.assign(et, { level: "bad", value: "Sin conexión" });
+    if (qt && qt.by === "electrum" && et) Object.assign(et, { level: "bad", value: T("estado.tile.sin_conexion") });
     // Servidores de electrum_rpc_urls que fallan una y otra vez (log del atomic_xmr): cada intento puede retrasar
     // la cotización hasta 15 s, así que conviene quitarlos de la lista.
     const bs = (d.log && d.log.electrum_servers) || [];
@@ -648,20 +648,21 @@ function health(d) {
       let et = t.find(x => x.k === "electrum");
       if (!et) t.push(et = { k: "electrum", icon: "bolt", label: "Electrum (BTC)", href: "/wallets", level: "ok", value: "", detail: "", tip: "" });
       const host = (u) => String(u).replace(/^[a-z]+:\/\//, "");
-      const what = bs.map(x => `${host(x.url)} (${x.why}, ${x.failures} fallos en 30 min)`).join("; ");
-      if (et.level !== "bad") Object.assign(et, { level: "warn", value: bs.length === 1 ? "Un servidor falla" : `${bs.length} servidores fallan` });
-      if (et.level !== "bad") et.detail = `quita de electrum_rpc_urls: ${bs.map(x => host(x.url)).join(", ")}`;
-      et.tip = `Fallan una y otra vez: ${what}. Quítalos en Configuración → Editar configuración (bitcoin.electrum_rpc_urls)${et.tip ? `. ${et.tip}` : ""}`;
-      if (et.level === "warn") et.what = `Electrum: ${bs.length === 1 ? "un servidor de la lista falla" : "varios servidores de la lista fallan"} (${bs.map(x => host(x.url)).join(", ")})`;
+      const what = bs.map(x => T("estado.tile.el_srv_fallos", { url: host(x.url), why: x.why, n: x.failures })).join("; ");
+      const list = bs.map(x => host(x.url)).join(", ");
+      if (et.level !== "bad") Object.assign(et, { level: "warn", value: T("estado.tile.el_srv_fallan", { n: bs.length }) });
+      if (et.level !== "bad") et.detail = T("estado.tile.el_quita", { list });
+      et.tip = T("estado.tile.el_tip", { what }) + (et.tip ? `. ${et.tip}` : "");
+      if (et.level === "warn") et.what = T("estado.tile.el_what", { n: bs.length, list });
     }
     const ac = val(m.active_connections), n = ac.err ? null : Number(typeof ac.v === "object" && ac.v ? ac.v.connections ?? Object.values(ac.v)[0] : ac.v);
-    t.push({ k: "conn", icon: "plug", label: "Conexiones", href: "/red", level: "info", value: n == null || !isFinite(n) ? "—" : String(n), detail: "pares conectados ahora" });
+    t.push({ k: "conn", icon: "plug", label: T("estado.tile.conexiones"), href: "/red", level: "info", value: n == null || !isFinite(n) ? "—" : String(n), detail: T("estado.tile.pares") });
     const sw = swapList(m.get_swaps);
     if (sw) {
       // get_swaps trae «completed»; el texto del estado solo si falta (y solo el estado: «completed» lo contiene la clave).
       const act = sw.filter(x => typeof x.completed === "boolean" ? !x.completed : !FINISHED.test(String(x.state || ""))).length;
-      t.push({ k: "swaps", icon: "swap", label: "Swaps", href: "/swaps", level: "info", value: act ? `${act} en curso` : String(sw.length),
-               detail: act ? `${sw.length} en total` : "en total, ninguno en curso" });
+      t.push({ k: "swaps", icon: "swap", label: "Swaps", href: "/swaps", level: "info", value: act ? T("estado.tile.swaps_en_curso", { n: act }) : String(sw.length),
+               detail: act ? T("estado.tile.swaps_total", { n: sw.length }) : T("estado.tile.swaps_ninguno"), act });
     }
   }
   return t;
@@ -674,53 +675,53 @@ function tile(x) {
 
 function hero(tiles, d) {
   if (STALE) {
-    const when = new Date(d.generated_at).toLocaleTimeString("es-ES");
+    const when = new Date(d.generated_at).toLocaleTimeString(I18N.locale);
     return `<section class="hero bad"><span class="badge">${ico("xcirc")}</span>
-      <div style="min-width:0"><h3>${esc(STALE)}</h3><p>${esc(`Las tarjetas muestran los últimos datos (de las ${when}) y pueden no estar al día. Si el atomic_xmr se ha parado, mira el servicio y el log.`)}</p></div>
-      <div class="chips"><span class="chip">${ico("clock")}datos de las ${esc(when)}</span></div></section>`;
+      <div style="min-width:0"><h3>${esc(STALE)}</h3><p>${esc(T("estado.hero.stale", { hora: when }))}</p></div>
+      <div class="chips"><span class="chip">${ico("clock")}${esc(T("estado.hero.datos_de", { hora: when }))}</span></div></section>`;
   }
   const s = d.service || {};
   if (s.held && s.active !== "active") {
-    const when = typeof s.held === "number" ? new Date(s.held * 1000).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
+    const when = typeof s.held === "number" ? new Date(s.held * 1000).toLocaleString(I18N.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
     return heroRow(`<section class="hero warn asbheld"><span class="badge">${ico("alert")}</span>
-      <div style="min-width:0"><h3>atomic_xmr detenido</h3><p>${esc(`Lo detuviste a mano desde el panel${when ? ` (${when})` : ""}. No ofrece swaps ni vuelve a arrancar solo (tampoco al reiniciar el panel o al actualizar) hasta que lo inicies.`)}</p>
+      <div style="min-width:0"><h3>${esc(T("estado.hero.detenido"))}</h3><p>${esc(T("estado.hero.detenido_sub", { when: when ? ` (${when})` : "" }))}</p>
         ${ASBMSG ? `<p class="sub">${esc(ASBMSG)}</p>` : ""}</div>
-      <div class="chips"><span class="chip">${ico("clock")}actualizado ${new Date(d.generated_at).toLocaleTimeString("es-ES")}</span></div></section>`, s);
+      <div class="chips"><span class="chip">${ico("clock")}${esc(T("estado.hero.actualizado", { hora: new Date(d.generated_at).toLocaleTimeString(I18N.locale) }))}</span></div></section>`, s);
   }
   const cfg = d.rpc && d.rpc.configured;
   const z = cfg ? xmrShort(d) : null;
   const bad = tiles.filter(t => t.level === "bad"), warn = tiles.filter(t => t.level === "warn" && t.k !== "swaps");
   const lvl = bad.length ? "bad" : warn.length || !cfg ? "warn" : "ok";
   // Qué pasa, dicho en corto (si no, el nombre de la tarjeta).
-  const WHAT = { asb: { bad: "el servicio atomic_xmr no está en marcha" }, quote: { bad: "el atomic_xmr no tiene precio para cotizar", warn: "el atomic_xmr no tiene XMR libre para ofrecer" },
-                 tor: { bad: "no se llega al atomic_xmr por Tor", warn: "hay avisos en el servicio Tor" }, rv: { bad: "sin registro en los puntos de encuentro", warn: "falta registro en algún punto de encuentro" },
-                 node: { bad: "el nodo Monero no responde", warn: "el nodo Monero da avisos" }, electrum: { bad: "Electrum no responde", warn: "el saldo BTC no está al día" } };
-  if (z) WHAT.quote.warn = z.kind === "zero" ? "el atomic_xmr tiene el saldo XMR a 0 y no puede ofrecer swaps" : "el XMR del atomic_xmr está bloqueado y no puede ofrecerlo";
+  const W = (k) => T("estado.hero.what." + k);
+  const WHAT = { asb: { bad: W("asb_bad") }, quote: { bad: W("quote_bad"), warn: W("quote_warn") },
+                 tor: { bad: W("tor_bad"), warn: W("tor_warn") }, rv: { bad: W("rv_bad"), warn: W("rv_warn") },
+                 node: { bad: W("node_bad"), warn: W("node_warn") }, electrum: { bad: W("electrum_bad"), warn: W("electrum_warn") } };
+  if (z) WHAT.quote.warn = W(z.kind === "zero" ? "quote_zero" : "quote_locked");
   // Sin cotización por Electrum: se dice una vez, con Electrum como causa (no «sin precio» más «Electrum no responde»).
   const byEl = tiles.some(t => t.k === "quote" && t.by === "electrum" && t.level === "bad");
   const el = tiles.find(t => t.k === "electrum");
-  if (byEl) WHAT.electrum.bad = `Electrum (BTC) no responde${el && el.detail ? ` (${el.detail})` : ""}: el atomic_xmr no puede cotizar`;
+  if (byEl) WHAT.electrum.bad = T("estado.hero.what.electrum_cotiza", { detail: el && el.detail ? ` (${el.detail})` : "" });
   const names = (l) => l.filter(t => !(byEl && t.k === "quote" && el && el.level === "bad"))
-    .map(t => t.k === "quote" && t.by === "electrum" ? "el atomic_xmr no cotiza mientras Electrum (BTC) no responda" : t.what || (WHAT[t.k] || {})[t.level] || t.label).join("; ");
+    .map(t => t.k === "quote" && t.by === "electrum" ? W("quote_electrum") : t.what || (WHAT[t.k] || {})[t.level] || t.label).join("; ");
   const told = z && warn.some(t => t.k === "quote");   // el título ya lo dice
   const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
-  const title = bad.length ? cap(names(bad)) : warn.length ? `Funciona, pero ${names(warn)}` : cfg ? "Todo en orden" : "Servicio en marcha";
+  const title = bad.length ? cap(names(bad)) : warn.length ? T("estado.hero.funciona_pero", { lista: names(warn) }) : T(cfg ? "estado.hero.todo_ok" : "estado.hero.servicio_marcha");
   const only = told && !bad.length && warn.length === 1;   // el XMR es lo único: sobra la frase genérica
-  const sub = only ? "" : bad.length ? (warn.length ? `Además: ${names(warn)}. ` : "") + "Pulsa en las tarjetas en rojo para ver el detalle."
-    : warn.length ? "El atomic_xmr sigue dando servicio. Las tarjetas en amarillo dicen qué mirar."
-    : cfg ? "El atomic_xmr está en marcha. El detalle de las conexiones entrantes está en Servicio Tor." : "Sin el RPC no se puede comprobar la oferta, Tor ni los rendezvous.";
+  const sub = only ? "" : bad.length ? (warn.length ? T("estado.hero.ademas", { lista: names(warn) }) : "") + T("estado.hero.sub_bad")
+    : T(warn.length ? "estado.hero.sub_warn" : cfg ? "estado.hero.sub_ok" : "estado.hero.sub_sin_rpc");
   const c = (d.log && d.log.counts_in_window) || { WARN: 0, ERROR: 0 };
   const q = d.rpc && d.rpc.methods && val(d.rpc.methods.get_current_quote);
   const swaps = tiles.find(t => t.k === "swaps");
   const chips = [
-    swaps && /en curso/.test(swaps.value) ? `<span class="chip">${ico("swap")}${esc(swaps.value)}</span>` : "",
-    c.ERROR ? `<span class="chip" style="color:var(--bad)">${ico("xcirc")}${c.ERROR} errores en el log</span>` : "",
-    c.WARN ? `<span class="chip" style="color:var(--warn)">${ico("alert")}${c.WARN} avisos en el log</span>` : "",
-    `<span class="chip">${ico("clock")}actualizado ${new Date(d.generated_at).toLocaleTimeString("es-ES")}</span>`,
+    swaps && swaps.act ? `<span class="chip">${ico("swap")}${esc(swaps.value)}</span>` : "",
+    c.ERROR ? `<span class="chip" style="color:var(--bad)">${ico("xcirc")}${esc(T("estado.hero.errores_log", { n: c.ERROR }))}</span>` : "",
+    c.WARN ? `<span class="chip" style="color:var(--warn)">${ico("alert")}${esc(T("estado.hero.avisos_log", { n: c.WARN }))}</span>` : "",
+    `<span class="chip">${ico("clock")}${esc(T("estado.hero.actualizado", { hora: new Date(d.generated_at).toLocaleTimeString(I18N.locale) }))}</span>`,
   ].join("");
   return heroRow(`<section class="hero ${lvl}"><span class="badge">${ico(lvl === "ok" ? "check" : lvl === "warn" ? "alert" : "xcirc")}</span>
     <div style="min-width:0"><h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ""}${ASBMSG ? `<p class="sub">${esc(ASBMSG)}</p>` : ""}
-      ${z ? (told ? "" : `<p><b>${z.kind === "zero" ? "Además, el saldo XMR está a 0." : "Además, el XMR está bloqueado."}</b></p>`) + xmrShortHtml(z) : ""}</div><div class="chips">${chips}</div></section>`, s.error ? null : s);
+      ${z ? (told ? "" : `<p><b>${esc(T(z.kind === "zero" ? "estado.hero.ademas_cero" : "estado.hero.ademas_bloqueado"))}</b></p>`) + xmrShortHtml(z) : ""}</div><div class="chips">${chips}</div></section>`, s.error ? null : s);
 }
 
 // ---- Dinero: oferta y saldos ----
@@ -729,13 +730,13 @@ function marketNow() {
   return pts && pts.length ? pts[pts.length - 1][1] : null;
 }
 // ef: electrumFault(d). Si no cotiza por Electrum, aquí solo una línea neutra; el error lo cuenta la tarjeta Electrum (BTC).
-const EL_LINE = 'Sin cotización mientras Electrum no responda. <a href="/wallets" title="La tarjeta Electrum (BTC) de arriba dice qué falla">Electrum (BTC) →</a>';
+const EL_LINE = T("estado.oferta.el_line_html");
 // «Tu oferta»: cuántos XMR da el atomic_xmr por 1 BTC con el precio que ofrece (BTC por 1 XMR, ya con ask_spread):
 // «12,3457 XMR», con 4 decimales; "" sin precio.
 function xmrPerBtc(price) {
   const p = Number(price);
   if (!(p > 0) || !isFinite(p)) return "";
-  return (1 / p).toLocaleString("es-ES", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + " XMR";
+  return (1 / p).toLocaleString(I18N.locale, { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + " XMR";
 }
 function offerCard(q, lq, live, ef) {
   const price = lq ? btcOf(lq.price) : btcOf(q && q.ask_price);
@@ -745,24 +746,26 @@ function offerCard(q, lq, live, ef) {
   const old = q && (Date.now() - new Date(q.timestamp).getTime()) > 15 * 60000;
   const be = EUR.btc;
   const qw = live.err ? quoteWhy(live.err, ef) : null;
+  const O = (k, p) => esc(T("estado.oferta." + k, p));
+  const toMarket = `<a href="/mercado">${esc(T("nav.mercado"))} →</a>`;
   if (live.err && !price && qw.electrum) return `<section class="card offer">
-      <h2>${ico("tag")}Tu oferta</h2><span class="pill warn">sin cotización</span><div class="detail" style="margin-top:8px">${EL_LINE}</div>
-      <div class="grow"></div>${offerTimes()}<div class="foot">El atomic_xmr vuelve a cotizar en cuanto le responda su Electrum. <a href="/mercado">Mercado →</a></div></section>`;
+      <h2>${ico("tag")}${O("titulo")}</h2><span class="pill warn">${O("pill_sin_cotizacion")}</span><div class="detail" style="margin-top:8px">${EL_LINE}</div>
+      <div class="grow"></div>${offerTimes()}<div class="foot">${O("foot_electrum")} ${toMarket}</div></section>`;
   if (live.err && !price) return `<section class="card offer">
-      <h2>${ico("tag")}Tu oferta</h2><span class="pill bad">sin precio</span><div class="detail" style="margin-top:8px">${esc(qw.text)}</div>
-      <div class="grow"></div>${offerTimes()}<div class="foot">El atomic_xmr no puede cotizar sin el precio que le escribe el panel. <a href="/precios">Fuentes de precio →</a></div></section>`;
-  return `<section class="card offer"><h2>${ico("tag")}Tu oferta <span class="sub" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500">${lq ? "en vivo" : q ? "del log, " + esc(agoTs(q.timestamp)) : ""}</span></h2>
-    <div class="price"><span class="big">${fmtBtc(price)}</span><span class="sub">por 1 XMR</span>
-      ${margin != null ? `<span class="margin ${margin < 0 ? "bad" : margin > 3 ? "warn" : "ok"}" title="Frente al precio de mercado que registra el atomic_xmr">${margin > 0 ? "+" : ""}${margin.toFixed(2)} % sobre mercado</span>` : ""}</div>
-    ${be && price ? `<div class="eur">≈ ${fmtEur(price * be)} por XMR</div>` : ""}
-    ${xmrPerBtc(price) ? `<div class="eur" title="Lo que da el atomic_xmr por 1 BTC con el precio que ofrece (mercado con maker.ask_spread aplicado): 1 ÷ ${esc(fmtBtc(price))}">${xmrPerBtc(price)} por 1 BTC</div>` : ""}
-    ${qw ? `<div class="notice" style="margin:10px 0 0">${qw.electrum ? EL_LINE : `Ahora no cotiza: ${esc(qw.text)}${/latest rate/.test(live.err) ? ' <a href="/precios">Estado → Precios</a>' : ""}`}</div>` : ""}
+      <h2>${ico("tag")}${O("titulo")}</h2><span class="pill bad">${O("pill_sin_precio")}</span><div class="detail" style="margin-top:8px">${esc(qw.text)}</div>
+      <div class="grow"></div>${offerTimes()}<div class="foot">${O("foot_sin_precio")} <a href="/precios">${O("fuentes")}</a></div></section>`;
+  return `<section class="card offer"><h2>${ico("tag")}${O("titulo")} <span class="sub" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500">${lq ? O("en_vivo") : q ? O("del_log", { ago: agoTs(q.timestamp) }) : ""}</span></h2>
+    <div class="price"><span class="big">${fmtBtc(price)}</span><span class="sub">${O("por_xmr")}</span>
+      ${margin != null ? `<span class="margin ${margin < 0 ? "bad" : margin > 3 ? "warn" : "ok"}" title="${O("margen_title")}">${O("margen", { pct: (margin > 0 ? "+" : "") + margin.toFixed(2) })}</span>` : ""}</div>
+    ${be && price ? `<div class="eur">${O("eur_por_xmr", { eur: fmtEur(price * be) })}</div>` : ""}
+    ${xmrPerBtc(price) ? `<div class="eur" title="${O("xmr_por_btc_title", { price: fmtBtc(price) })}">${O("xmr_por_btc", { xmr: xmrPerBtc(price) })}</div>` : ""}
+    ${qw ? `<div class="notice" style="margin:10px 0 0">${qw.electrum ? EL_LINE : `${O("no_cotiza", { why: qw.text })}${/latest rate/.test(live.err) ? " " + T("estado.oferta.link_precios_html") : ""}`}</div>` : ""}
     <div class="kv3">
-      <div><div class="k">Mínimo</div><div class="v">${minBtc != null ? fmtBtc(minBtc) : "—"}</div></div>
-      <div><div class="k">Máximo</div><div class="v">${fmtBtc(maxBtc)}</div></div>
-      <div><div class="k">XMR libre</div><div class="v">${q && q.unreserved_xmr_balance ? (x => x != null && isFinite(x) ? fmtXmrN(x, 4) : esc(q.unreserved_xmr_balance))(Number(String(q.unreserved_xmr_balance).split(" ")[0])) : "—"}</div></div>
+      <div><div class="k">${O("minimo")}</div><div class="v">${minBtc != null ? fmtBtc(minBtc) : "—"}</div></div>
+      <div><div class="k">${O("maximo")}</div><div class="v">${fmtBtc(maxBtc)}</div></div>
+      <div><div class="k">${O("xmr_libre")}</div><div class="v">${q && q.unreserved_xmr_balance ? (x => x != null && isFinite(x) ? fmtXmrN(x, 4) : esc(q.unreserved_xmr_balance))(Number(String(q.unreserved_xmr_balance).split(" ")[0])) : "—"}</div></div>
     </div>
-    <div class="grow"></div>${offerTimes()}<div class="foot">${q ? `<span>${ico("clock")} XMR libre según el log, ${esc(agoTs(q.timestamp))}${old ? " (el atomic_xmr solo lo apunta cuando un cliente pide precio)" : ""}</span>` : ""}<a href="/mercado">Mercado →</a></div></section>`;
+    <div class="grow"></div>${offerTimes()}<div class="foot">${q ? `<span>${ico("clock")} ${O("libre_log", { ago: agoTs(q.timestamp) })}${old ? O("libre_log_old") : ""}</span>` : ""}${toMarket}</div></section>`;
 }
 
 // «Tu oferta», abajo: de cuándo es el precio que lee el atomic_xmr, cada cuánto se pide su fuente y cuánto falta
@@ -775,40 +778,43 @@ function fmtEvery(s) {
   return [h ? `${h} h` : "", m ? `${m} min` : "", x || !s ? `${x} s` : ""].filter(Boolean).join(" ");
 }
 function nextTxt(at) {
-  if (!at) return "pendiente";
+  if (!at) return T("estado.oferta.pendiente");
   const left = Math.ceil(at - srvNow());
-  return left <= 0 ? "pendiente" : "en " + fmtEvery(left);
+  return left <= 0 ? T("estado.oferta.pendiente") : T("estado.oferta.en", { t: fmtEvery(left) });
 }
-const fmtWhen = (t) => new Date(t * 1000).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const fmtWhen = (t) => new Date(t * 1000).toLocaleString(I18N.locale, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const agoAt = (t) => ago(srvNow() - t);
 function offerTimes() {
   const o = CARDS && CARDS.offer;
   if (!o || !o.observed_at) return "";
   const old = srvNow() - o.observed_at > o.validity;
-  const tip = [`Fecha del precio de ${o.label} que lee el atomic_xmr en coingecko-price.json (observed_at): es la que mira para darlo por válido, como mucho ${fmtEvery(o.validity)}.`,
-    "La cotización en vivo no trae fecha propia: el atomic_xmr la calcula con este precio cada vez que un cliente la pide.",
-    o.published_at ? `Escrito en el archivo: ${fmtWhen(o.published_at)}.` : "",
-    o.fetched_at ? `Última consulta a ${o.label}: ${fmtWhen(o.fetched_at)}.` : ""].filter(Boolean).join("\n");
+  const O = (k, p) => T("estado.oferta." + k, p);
+  const tip = [O("tip_fecha", { label: o.label, max: fmtEvery(o.validity) }), O("tip_vivo"),
+    o.published_at ? O("tip_escrito", { when: fmtWhen(o.published_at) }) : "",
+    o.fetched_at ? O("tip_consulta", { label: o.label, when: fmtWhen(o.fetched_at) }) : ""].filter(Boolean).join("\n");
   return `<div class="otimes">
-    <div><span class="k">Oferta publicada</span><span class="v${old ? " bad" : ""}" title="${esc(tip)}">${esc(fmtWhen(o.observed_at))} · <span data-ago="${o.observed_at}">${esc(agoAt(o.observed_at))}</span>${old ? " · caducado" : ""}</span></div>
-    <div><span class="k">Se actualiza cada</span><span class="v" title="${esc(`Intervalo de ${o.label} en Estado → Precios`)}">${esc(fmtEvery(o.every))} · ${esc(o.label)}</span></div>
-    <div><span class="k">Próxima actualización</span><span class="v" data-next="${o.next_at || 0}" title="${esc(`Próxima consulta a ${o.label}`)}">${esc(nextTxt(o.next_at))}</span></div></div>`;
+    <div><span class="k">${esc(O("publicada"))}</span><span class="v${old ? " bad" : ""}" title="${esc(tip)}">${esc(fmtWhen(o.observed_at))} · <span data-ago="${o.observed_at}">${esc(agoAt(o.observed_at))}</span>${old ? " · " + esc(O("caducado")) : ""}</span></div>
+    <div><span class="k">${esc(O("cada"))}</span><span class="v" title="${esc(O("cada_title", { label: o.label }))}">${esc(fmtEvery(o.every))} · ${esc(o.label)}</span></div>
+    <div><span class="k">${esc(O("proxima"))}</span><span class="v" data-next="${o.next_at || 0}" title="${esc(O("proxima_title", { label: o.label }))}">${esc(nextTxt(o.next_at))}</span></div></div>`;
 }
 // Cada segundo: la cuenta atrás y el «hace …», sin repintar la página. Si se pasa la hora, se vuelven a pedir los precios.
 function tickTimes() {
   let due = false;
-  document.querySelectorAll("[data-next]").forEach(e => { const t = nextTxt(Number(e.dataset.next)); if (e.textContent !== t) e.textContent = t; if (t === "pendiente") due = true; });
+  const pend = T("estado.oferta.pendiente");
+  document.querySelectorAll("[data-next]").forEach(e => { const t = nextTxt(Number(e.dataset.next)); if (e.textContent !== t) e.textContent = t; if (t === pend) due = true; });
   document.querySelectorAll("[data-ago]").forEach(e => { const t = agoAt(Number(e.dataset.ago)); if (e.textContent !== t) e.textContent = t; });
   if (due && Date.now() - cardsAt > 15000) loadCards().then(rerender, () => {});
 }
 
 // Precios de las fuentes activadas en Estado → Precios (los que ya recogió el panel: /api/precios → cards).
-const fmtEurP = (x) => x == null || !isFinite(x) ? "" : x.toLocaleString("es-ES", { minimumFractionDigits: x >= 1000 ? 0 : 2, maximumFractionDigits: x >= 1000 ? 0 : 2 }) + " €";
-const fmtBtcP = (s) => { const x = Number(s); return s == null || !isFinite(x) ? "" : x.toPrecision(5).replace(".", ",") + " BTC"; };
+const fmtEurP = (x) => x == null || !isFinite(x) ? "" : T("estado.src.eur", { x: x.toLocaleString(I18N.locale, { minimumFractionDigits: x >= 1000 ? 0 : 2, maximumFractionDigits: x >= 1000 ? 0 : 2 }) });
+// Separador decimal del idioma («,» / «.»), para los números que se escriben con toPrecision/toFixed.
+const decSep = () => (1.5).toLocaleString(I18N.locale).charAt(1);
+const fmtBtcP = (s) => { const x = Number(s); return s == null || !isFinite(x) ? "" : x.toPrecision(5).replace(".", decSep()) + " BTC"; };
 function srcTip(r, extra) {
-  const t = [r.label + (r.age != null ? ": " + ago(r.age) : ": sin datos")];
-  if (r.stale) t.push(`precio viejo (más de ${Math.round(r.stale_after / 60)} min)`);
-  if (r.error) t.push("último intento: " + r.error);
+  const t = [r.label + ": " + (r.age != null ? ago(r.age) : T("comun.sin_datos"))];
+  if (r.stale) t.push(T("estado.src.viejo", { min: Math.round(r.stale_after / 60) }));
+  if (r.error) t.push(T("estado.src.ultimo_intento", { error: r.error }));
   return t.concat(extra || []).join(" · ");
 }
 function srcRows(coin) {
@@ -820,22 +826,22 @@ function srcRows(coin) {
     const conv = coin === "xmr" && r.eur != null && !r.eur_direct;
     const extra = [];
     if (r.note) extra.push(r.note);
-    if (conv && ref) extra.push(`€ calculado con el BTC/EUR de ${ref.label}`);
-    if (coin === "xmr" && r.chosen) extra.push("es el precio que usa ahora el atomic_xmr");
-    if (coin === "btc" && ref && ref.source === r.id && rows.length > 1) extra.push("referencia para los € calculados");
-    const v = none ? `<span class="nd">sin datos</span>`
+    if (conv && ref) extra.push(T("estado.src.calculado", { label: ref.label }));
+    if (coin === "xmr" && r.chosen) extra.push(T("estado.src.elegido"));
+    if (coin === "btc" && ref && ref.source === r.id && rows.length > 1) extra.push(T("estado.src.referencia"));
+    const v = none ? `<span class="nd">${esc(T("comun.sin_datos"))}</span>`
       : coin === "xmr" ? (r.eur != null ? `<span>${conv ? "≈ " : ""}${fmtEurP(r.eur)}</span>` : "") + `<span class="b">${r.eur != null ? "· " : ""}${fmtBtcP(r.btc)}</span>`
       : `<span>${fmtEurP(r.eur)}</span>`;
     const cls = [coin === "xmr" && r.chosen ? "on" : "", r.stale && !none ? "old" : ""].filter(Boolean).join(" ");
     const tip = esc(srcTip(r, extra));   // en las dos celdas: el <li> no tiene caja (display: contents)
     return `<li${cls ? ` class="${cls}"` : ""}><span class="n" title="${tip}">${esc(r.label)}</span><span class="v" title="${tip}">${v}</span></li>`;
   }).join("");
-  return `<div class="srcp"><div class="pk">Precio de 1 ${coin.toUpperCase()}</div><ul>${li}</ul></div>`;
+  return `<div class="srcp"><div class="pk">${esc(T("estado.src.precio_de", { coin: coin.toUpperCase() }))}</div><ul>${li}</ul></div>`;
 }
 
 // «Saldo Bitcoin»: cuántos XMR da 1 BTC según cada fuente (la inversa de su BTC por XMR) y, con la comisión, lo que
 // da el atomic_xmr: la cotización en vivo si responde; si no, la calculada con maker.ask_spread como swap-feed.
-const fmtXmrPer = (x) => x == null || !isFinite(x) ? "" : x.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " XMR";
+const fmtXmrPer = (x) => x == null || !isFinite(x) ? "" : x.toLocaleString(I18N.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " XMR";
 function invRows(lq) {
   const c = CARDS, rows = c && c.xmr;
   if (!rows || !rows.length) return "";
@@ -843,25 +849,26 @@ function invRows(lq) {
     const x = Number(r.btc), none = r.btc == null || !(x > 0);
     const extra = [];
     if (r.note) extra.push(r.note);
-    if (r.chosen) extra.push("es el precio que usa ahora el atomic_xmr");
+    if (r.chosen) extra.push(T("estado.src.elegido"));
     if (!none) extra.push(`1 XMR = ${fmtBtcP(r.btc)}`);
     const cls = [r.chosen ? "on" : "", r.stale && !none ? "old" : ""].filter(Boolean).join(" ");
     const tip = esc(srcTip(r, extra));
-    return `<li${cls ? ` class="${cls}"` : ""}><span class="n" title="${tip}">${esc(r.label)}</span><span class="v" title="${tip}">${none ? `<span class="nd">sin datos</span>` : `<span>${fmtXmrPer(1 / x)}</span>`}</span></li>`;
+    return `<li${cls ? ` class="${cls}"` : ""}><span class="n" title="${tip}">${esc(r.label)}</span><span class="v" title="${tip}">${none ? `<span class="nd">${esc(T("comun.sin_datos"))}</span>` : `<span>${fmtXmrPer(1 / x)}</span>`}</span></li>`;
   }).join("");
   const ch = rows.find(r => r.chosen && Number(r.btc) > 0);
   let of = "";
   if (lq && lq.price > 0) {
     const pct = ch ? (lq.price / (Number(ch.btc) * 1e8) - 1) * 100 : null;
-    of = `<div class="of" title="Cotización en vivo del atomic_xmr: ${esc(fmtBtc(lq.price / 1e8))} por 1 XMR"><span class="n">Tu oferta${pct != null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(2).replace(".", ",")} %)` : ""}, en vivo</span><span class="v">1 BTC = ${fmtXmrPer(1e8 / lq.price)}</span></div>`;
+    of = `<div class="of" title="${esc(T("estado.src.vivo_title", { price: fmtBtc(lq.price / 1e8) }))}"><span class="n">${esc(T("estado.src.oferta_vivo", { pct: pct != null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(2).replace(".", decSep())} %)` : "" }))}</span><span class="v">1 BTC = ${fmtXmrPer(1e8 / lq.price)}</span></div>`;
   } else if (ch && c.ask_spread != null && isFinite(Number(c.ask_spread))) {
     const sats = Math.round(Number(ch.btc) * 1e8), sp = Number(c.ask_spread);
     const offer = sats + Math.floor(sats * sp);   // como swap-feed Rate::ask(): truncado a satoshis
-    if (offer > 0) of = `<div class="of" title="Calculada con ${esc(ch.label)} y maker.ask_spread = ${esc(c.ask_spread)}: ${esc(fmtBtc(offer / 1e8))} por 1 XMR"><span class="n">Tu oferta (comisión ${sp >= 0 ? "+" : ""}${(sp * 100).toFixed(2).replace(".", ",")} %)</span><span class="v">1 BTC = ${fmtXmrPer(1e8 / offer)}</span></div>`;
+    if (offer > 0) of = `<div class="of" title="${esc(T("estado.src.calc_title", { label: ch.label, spread: c.ask_spread, price: fmtBtc(offer / 1e8) }))}"><span class="n">${esc(T("estado.src.oferta_comision", { pct: (sp >= 0 ? "+" : "") + (sp * 100).toFixed(2).replace(".", decSep()) }))}</span><span class="v">1 BTC = ${fmtXmrPer(1e8 / offer)}</span></div>`;
   }
-  return `<div class="srcp"><div class="pk">1 BTC en XMR</div><ul>${li}</ul>${of}</div>`;
+  return `<div class="srcp"><div class="pk">${esc(T("estado.src.btc_en_xmr"))}</div><ul>${li}</ul>${of}</div>`;
 }
 
+const TO_WALLETS = () => `<a href="/wallets">${esc(T("nav.wallets"))} →</a>`;
 function btcCard(r, internal, lq) {
   const f = (v) => trim((Number(v) / 1e8).toFixed(8));
   const ib = balOf(internal);
@@ -869,14 +876,14 @@ function btcCard(r, internal, lq) {
   if (r) {
     const a = String(r.address || "");
     big = r.confirmed == null ? null : Number(r.confirmed) / 1e8;
-    extra = (r.unconfirmed ? `<div class="sub">${r.unconfirmed > 0 ? "+" : "−"} ${f(Math.abs(r.unconfirmed))} BTC sin confirmar${r.unconfirmed < 0 ? " (saliendo)" : ""}</div>` : "")
-      + (r.error ? `<div class="sub" style="margin-top:4px"><span class="pill warn">dato antiguo</span> <span title="${esc(r.error)}">Electrum: ${esc(electrumWhy(r.error))}</span></div>` : "")
-      + srcRows("btc") + invRows(lq) + `<div class="grow"></div><div class="foot"><span title="${esc(a)}">${ico("wallet")} cobro ${esc(a.slice(0, 6))}…${esc(a.slice(-4))}</span>${!ib.err && isFinite(ib.bal) ? `<span>interna ${f(ib.bal)} BTC</span>` : ""}<a href="/wallets">Wallets →</a></div>`;
+    extra = (r.unconfirmed ? `<div class="sub">${esc(T(r.unconfirmed < 0 ? "estado.btc.sin_confirmar_sale" : "estado.btc.sin_confirmar", { x: `${r.unconfirmed > 0 ? "+" : "−"} ${f(Math.abs(r.unconfirmed))}` }))}</div>` : "")
+      + (r.error ? `<div class="sub" style="margin-top:4px"><span class="pill warn">${esc(T("estado.btc.dato_antiguo"))}</span> <span title="${esc(r.error)}">Electrum: ${esc(electrumWhy(r.error))}</span></div>` : "")
+      + srcRows("btc") + invRows(lq) + `<div class="grow"></div><div class="foot"><span title="${esc(a)}">${ico("wallet")} ${esc(T("estado.btc.cobro", { addr: a.slice(0, 6) + "…" + a.slice(-4) }))}</span>${!ib.err && isFinite(ib.bal) ? `<span>${esc(T("estado.btc.interna", { x: f(ib.bal) }))}</span>` : ""}${TO_WALLETS()}</div>`;
   } else {
     big = ib.err ? null : ib.bal / 1e8;
-    extra = ib.err ? `<div class="detail">${esc(ib.err)}</div>` : srcRows("btc") + invRows(lq) + `<div class="grow"></div><div class="foot"><span>wallet interna del atomic_xmr</span><a href="/wallets">Wallets →</a></div>`;
+    extra = ib.err ? `<div class="detail">${esc(ib.err)}</div>` : srcRows("btc") + invRows(lq) + `<div class="grow"></div><div class="foot"><span>${esc(T("estado.btc.wallet_interna"))}</span>${TO_WALLETS()}</div>`;
   }
-  return `<section class="card"><h2>${ico("wallet")}Saldo Bitcoin</h2>
+  return `<section class="card"><h2>${ico("wallet")}${esc(T("estado.btc.titulo"))}</h2>
     <div class="amt">${COIN.btc}<div><div class="big">${big == null ? "—" : fmtBtc(big)}</div>${big != null && EUR.btc ? `<div class="eur">≈ ${fmtEur(big * EUR.btc)}</div>` : ""}</div></div>${extra}</section>`;
 }
 
@@ -894,28 +901,30 @@ function xmrBal(r, det) {
 function xmrPendingHtml(det) {
   if (!det) return "";
   const x = (v) => fmtXmrN(v / 1e12), inc = det.incoming || [];
-  const rows = inc.map(t => `<div class="sub">+${x(t.amount)} · ${t.conf != null ? `${t.conf}/10 conf.` : "confirmándose"}${t.unlock_at ? ` · desbloqueo ~${hhmm(t.unlock_at)}` : ""}</div>`);
-  if (det.pool) rows.push(`<div class="sub">+${x(det.pool)} · pendiente en mempool (0 conf.): se desbloquea unos 20 min después de confirmarse</div>`);
-  const lk = det.locked ? `<div class="sub" style="margin-top:4px">bloqueado ${x(det.locked)}${det.last_unlock_at ? ` · desbloqueo ~${hhmm(det.last_unlock_at)}${det.last_unlock_blocks ? ` / faltan ${det.last_unlock_blocks} conf.` : ""}` : ""}</div>` : "";
+  const X = (k, p) => esc(T("estado.xmr." + k, p));
+  const rows = inc.map(t => `<div class="sub">+${x(t.amount)} · ${t.conf != null ? X("conf", { n: t.conf }) : X("confirmandose")}${t.unlock_at ? " · " + X("desbloqueo", { hora: hhmm(t.unlock_at) }) : ""}</div>`);
+  if (det.pool) rows.push(`<div class="sub">+${x(det.pool)} · ${X("mempool")}</div>`);
+  const lk = det.locked ? `<div class="sub" style="margin-top:4px">${X("bloqueado", { x: x(det.locked) })}${det.last_unlock_at ? " · " + X("desbloqueo", { hora: hhmm(det.last_unlock_at) }) + (det.last_unlock_blocks ? " / " + X("faltan", { n: det.last_unlock_blocks }) : "") : ""}</div>` : "";
   const st = det.asb_stuck;
-  const miss = st ? `<div class="sub" style="margin-top:4px"><span class="pill bad">no avanza</span> la cartera del atomic_xmr sigue sin contar ${x(st.missing)} que la copia del panel ve desde ${ago(Math.max(0, Math.floor(Date.now() / 1000) - st.since))} (${st.cycles} sincronizaciones). Ya se le ha pedido que se ponga al día; si sigue igual, reescanéala.
-      <div style="margin-top:6px"><button type="button" class="btn" data-xmrscan="1">Reescanear cartera del atomic_xmr</button>${XMRSCANMSG ? ` <span class="sub">${esc(XMRSCANMSG)}</span>` : ""}</div></div>`
-    : det.asb_missing > 0 ? `<div class="sub" style="margin-top:4px"><span class="pill warn">al día en breve</span> la cartera del atomic_xmr aún no cuenta ${x(det.asb_missing)} que ya ve la copia del panel</div>` : "";
-  const old = det.age > 600 && (rows.length || lk) ? `<div class="sub">(desglose de la copia del panel, ${ago(det.age)})</div>` : "";
+  const miss = st ? `<div class="sub" style="margin-top:4px"><span class="pill bad">${X("no_avanza")}</span> ${X("stuck", { x: x(st.missing), ago: ago(Math.max(0, Math.floor(Date.now() / 1000) - st.since)), n: st.cycles })}
+      <div style="margin-top:6px"><button type="button" class="btn" data-xmrscan="1">${X("reescanear")}</button>${XMRSCANMSG ? ` <span class="sub">${esc(XMRSCANMSG)}</span>` : ""}</div></div>`
+    : det.asb_missing > 0 ? `<div class="sub" style="margin-top:4px"><span class="pill warn">${X("al_dia_breve")}</span> ${X("missing", { x: x(det.asb_missing) })}</div>` : "";
+  const old = det.age > 600 && (rows.length || lk) ? `<div class="sub">${X("desglose", { ago: ago(det.age) })}</div>` : "";
   return lk + rows.join("") + miss + old;
 }
 function xmrCard(r, det) {
   const b = xmrBal(r, det);
-  if (b.err) return `<section class="card"><h2>${ico("wallet")}Saldo Monero</h2><div class="amt">${COIN.xmr}<div class="big">—</div></div><div class="detail">${esc(b.err)}</div></section>`;
+  const X = (k, p) => esc(T("estado.xmr." + k, p));
+  if (b.err) return `<section class="card"><h2>${ico("wallet")}${X("titulo")}</h2><div class="amt">${COIN.xmr}<div class="big">—</div></div><div class="detail">${esc(b.err)}</div></section>`;
   const tot = b.bal / 1e12, unl = b.unl != null ? b.unl / 1e12 : null, pct = unl != null && tot > 0 ? Math.min(100, unl / tot * 100) : null;
   const pend = xmrPendingHtml(det);
-  const rest = pend ? "" : " · el resto en unos 20 min (10 confirmaciones)";
+  const rest = pend ? "" : X("resto");
   const busy = det && (det.locked || det.pool || (det.incoming || []).length);
-  return `<section class="card"><h2>${ico("wallet")}Saldo Monero</h2>
+  return `<section class="card"><h2>${ico("wallet")}${X("titulo")}</h2>
     <div class="amt">${COIN.xmr}<div><div class="big">${fmtXmrN(tot)}</div>${EUR.xmr ? `<div class="eur">≈ ${fmtEur(tot * EUR.xmr)}</div>` : ""}</div></div>
-    ${pct != null && pct < 100 ? `<div class="bar" title="Desbloqueado"><i style="width:${pct.toFixed(1)}%"></i></div><div class="sub" style="margin-top:4px">desbloqueado ${fmtXmrN(unl)}${rest}</div>` : ""}
+    ${pct != null && pct < 100 ? `<div class="bar" title="${X("bar_title")}"><i style="width:${pct.toFixed(1)}%"></i></div><div class="sub" style="margin-top:4px">${X("desbloqueado", { x: fmtXmrN(unl) })}${rest}</div>` : ""}
     ${pend}
-    ${srcRows("xmr")}<div class="grow"></div><div class="foot"><span>${unl != null && pct === 100 && !busy ? "todo desbloqueado" : "wallet del atomic_xmr"}</span><a href="/wallets">Wallets →</a></div></section>`;
+    ${srcRows("xmr")}<div class="grow"></div><div class="foot"><span>${X(unl != null && pct === 100 && !busy ? "todo_desbloqueado" : "wallet")}</span>${TO_WALLETS()}</div></section>`;
 }
 
 // Por qué el atomic_xmr no tiene XMR que ofrecer, según su propio saldo:
@@ -938,20 +947,21 @@ function xmrShort(d) {
 // Lo que dice la tarjeta principal: una línea corta con qué hacer.
 function xmrShortHtml(z) {
   if (z.kind === "locked") {
-    const hm = z.until && z.until.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-    if (z.pool) return `<p class="sub">El XMR aún está en el mempool (sin confirmar): se desbloquea unos 20 min (10 confirmaciones) después de entrar en un bloque; luego el atomic_xmr lo ofrece solo.</p>`;
-    const when = hm && z.blk ? `hasta las ${hm} / ${z.blk} confirmaciones` : hm ? `hasta las ${hm}` : z.blk ? `${z.blk} confirmaciones más` : "unos 20 min (10 confirmaciones) desde que llegó";
-    return `<p class="sub">XMR bloqueado ${esc(when)}; luego el atomic_xmr vuelve a ofrecerlo solo.</p>`;
+    const hm = z.until && z.until.toLocaleTimeString(I18N.locale, { hour: "2-digit", minute: "2-digit" });
+    if (z.pool) return `<p class="sub">${esc(T("estado.short.mempool"))}</p>`;
+    const when = hm && z.blk ? T("estado.short.hasta_conf", { hora: hm, n: z.blk }) : hm ? T("estado.short.hasta", { hora: hm })
+      : z.blk ? T("estado.short.conf_mas", { n: z.blk }) : T("estado.short.unos_20");
+    return `<p class="sub">${esc(T("estado.short.bloqueado", { when }))}</p>`;
   }
   // La dirección no se repite aquí: está en la tarjeta de identidad, justo encima.
-  return `<p class="sub">Envía Monero a la dirección XMR de arriba; se puede usar unos 20 min (10 confirmaciones) después.</p>`;
+  return `<p class="sub">${esc(T("estado.short.envia"))}</p>`;
 }
 // Aviso suelto de saldo a 0: solo cuando la tarjeta principal no lo cuenta (datos antiguos).
 function zeroXmrCard(d) {
   const z = xmrShort(d);
   if (!z || z.kind !== "zero") return "";
   return `<section class="card wide zerobal" role="alert"><span class="badge">${ico("alert")}</span><div style="min-width:0">
-    <h3>Saldo XMR a 0: el atomic_xmr no puede ofrecer swaps hasta que recibas XMR</h3>${xmrShortHtml(z)}</div></section>`;
+    <h3>${esc(T("estado.short.cero_titulo"))}</h3>${xmrShortHtml(z)}</div></section>`;
 }
 
 // ---- Identidad: arriba del todo, una tarjeta compacta ----
@@ -961,7 +971,7 @@ function idRow(icon, label, value, opts = {}) {
   const shown = opts.href ? `<a class="idv mono" href="${esc(opts.href)}" target="_blank" rel="noopener noreferrer" title="${esc(value)}">${esc(opts.show || value)}</a>`
     : `<span class="idv mono" title="${esc(value)}">${esc(value)}</span>`;
   return `<div class="idr">${lab}${shown}
-    <button type="button" class="idc" data-copy="${esc(value)}" title="Copiar ${esc(opts.full || label)}" aria-label="Copiar ${esc(opts.full || label)}">${ico("copy")}</button></div>`;
+    <button type="button" class="idc" data-copy="${esc(value)}" title="${esc(T("estado.id.copiar", { x: opts.full || label }))}" aria-label="${esc(T("estado.id.copiar", { x: opts.full || label }))}">${ico("copy")}</button></div>`;
 }
 function idCard(d) {
   const m = d.rpc.methods || {};
@@ -974,9 +984,9 @@ function idCard(d) {
   const onion = oh ? `http://${oh}.onion` : null;
   return `<section class="card wide idcard"><div class="idg">
     ${idRow("key", "Peer ID", peer, { err: pid.err })}
-    ${idRow("onion", "Onion", onion, { full: "enlace .onion", href: onion, show: oh && oh + ".onion", err: ma.err || "sin .onion anunciada" })}
-    ${idRow(COIN.xmr, "XMR", xmr, { err: addr.err, full: "dirección XMR del atomic_xmr" })}
-    ${idRow(COIN.btc, "BTC", btc, { err: "sin dirección externa", full: "dirección BTC de cobro" })}
+    ${idRow("onion", "Onion", onion, { full: T("estado.id.onion_full"), href: onion, show: oh && oh + ".onion", err: ma.err || T("estado.id.sin_onion") })}
+    ${idRow(COIN.xmr, "XMR", xmr, { err: addr.err, full: T("estado.id.xmr_full") })}
+    ${idRow(COIN.btc, "BTC", btc, { err: T("estado.id.sin_btc"), full: T("estado.id.btc_full") })}
   </div></section>`;
 }
 
@@ -986,10 +996,9 @@ function render(d) {
   let tiles = health(d);
   // Detenido a mano: lo que se pregunta al atomic_xmr no está en rojo, sencillamente no hay a quién preguntar.
   if (d.service && d.service.held && d.service.active !== "active")
-    tiles = tiles.map(t => ["quote", "tor", "rv", "conn", "swaps"].includes(t.k) ? { ...t, level: "none", value: "—", detail: "atomic_xmr detenido" } : t);
+    tiles = tiles.map(t => ["quote", "tor", "rv", "conn", "swaps"].includes(t.k) ? { ...t, level: "none", value: "—", detail: T("estado.hero.detenido") } : t);
   let html = "";
-  if (!cfg) html += `<section class="card wide"><div class="notice" style="margin:0"><b>RPC sin configurar.</b> Falta el archivo interno <code>panel/rpc-password</code>
-      con el que el panel habla con el atomic_xmr: vuelve a ejecutar <code>install.sh</code> para ver saldos, swaps y conexiones.</div></section>`;
+  if (!cfg) html += `<section class="card wide"><div class="notice" style="margin:0">${T("estado.sin_rpc_html")}</div></section>`;
   if (cfg) html += idCard(d);
   if (cfg && STALE) html += zeroXmrCard(d);   // si no, lo dice la tarjeta principal
   if (cfg) html += rvBackCard();
@@ -999,42 +1008,42 @@ function render(d) {
   if (cfg) {
     const q = d.log.last_quote, live = val(m.get_current_quote);
     const lq = !live.err && live.v && typeof live.v === "object" && live.v.price != null ? live.v : null;
-    html += `<div class="sec">Oferta y saldos</div><div class="money">${offerCard(q, lq, live, electrumFault(d))}${btcCard(d.btc_redeem || null, m.bitcoin_balance, lq)}${xmrCard(m.monero_balance, d.xmr_detail)}</div>`;
+    html += `<div class="sec">${esc(T("estado.sec.oferta"))}</div><div class="money">${offerCard(q, lq, live, electrumFault(d))}${btcCard(d.btc_redeem || null, m.bitcoin_balance, lq)}${xmrCard(m.monero_balance, d.xmr_detail)}</div>`;
   }
 
-  html += `<div class="sec">Precio</div><section class="card wide"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-      <h2 style="margin:0">${ico("chart")}1 XMR en BTC: tu precio frente al mercado</h2>
-      <div class="seg">${["24h", "7d"].map(r => `<button data-range="${r}" class="${r === RANGE ? "on" : ""}">${r === "24h" ? "24 h" : "7 días"}</button>`).join("")}</div></div>
-    <div class="legend"><span><i style="background:var(--s1)"></i>Mercado (media de los exchanges que registra el atomic_xmr)</span><span><i style="background:var(--s2)"></i>Tu precio (quote)</span></div>
+  html += `<div class="sec">${esc(T("estado.sec.precio"))}</div><section class="card wide"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <h2 style="margin:0">${ico("chart")}${esc(T("estado.grafico.titulo"))}</h2>
+      <div class="seg">${["24h", "7d"].map(r => `<button data-range="${r}" class="${r === RANGE ? "on" : ""}">${esc(T(r === "24h" ? "estado.grafico.r24h" : "estado.grafico.r7d"))}</button>`).join("")}</div></div>
+    <div class="legend"><span><i style="background:var(--s1)"></i>${esc(T("estado.grafico.ley_mercado"))}</span><span><i style="background:var(--s2)"></i>${esc(T("estado.grafico.ley_tu"))}</span></div>
     <div id="pchart">${PRICES ? "" : `<p class="empty">${esc(PRICES_MSG)}</p>`}</div></section>`;
 
   if (cfg) {
     const tor = torInfo(val(m.onion_service_status));
     const rv = rendezvousRows(m.registration_status);
-    html += `<div class="sec">Red</div><div class="duo">
-      <section class="card"><h2>${ico("onion")}Servicio Tor</h2><span class="pill ${tor.level}">${esc(tor.label)}</span>
+    html += `<div class="sec">${esc(T("nav.red"))}</div><div class="duo">
+      <section class="card"><h2>${ico("onion")}${esc(T("estado.tor.titulo"))}</h2><span class="pill ${tor.level}">${esc(tor.label)}</span>
         ${selftestHtml(selftestOf(val(m.onion_service_status).v))}
         ${tor.text ? `<p class="sub" style="margin:8px 0 0;white-space:pre-line">${esc(tor.text)}</p>` : ""}
         ${torRouteHtml(d)}
-        ${tor.problem ? `<details data-k="tor"><summary>Detalle técnico</summary><div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(tor.problem)}</div></details>` : ""}
-        <div class="foot"><a href="/red">Red →</a></div></section>
-      <section class="card"><h2>${ico("nodes")}Rendezvous${rv.paused ? '<span class="sub cnt">en pausa: sin XMR para ofrecer</span>' : rv.active.length ? `<span class="sub cnt">registrado en ${rv.ok} de ${rv.active.length}</span>` : ""}</h2>
-        ${rv.err ? `<span class="pill bad">error</span><div class="detail">${esc(rv.err)}</div>` : !rv.rows.length ? '<p class="empty">Sin nodos rendezvous.</p>'
-          : `<div class="scroll"><table><thead><tr><th>Nodo</th><th class="vias">Vías</th><th>Estado</th><th></th></tr></thead><tbody>
+        ${tor.problem ? `<details data-k="tor"><summary>${esc(T("estado.tor.detalle"))}</summary><div class="detail" style="max-height:180px;overflow:auto;font-size:11px">${esc(tor.problem)}</div></details>` : ""}
+        <div class="foot"><a href="/red">${esc(T("nav.red"))} →</a></div></section>
+      <section class="card"><h2>${ico("nodes")}Rendezvous${rv.paused ? `<span class="sub cnt">${esc(T("estado.rv.cnt_pausa"))}</span>` : rv.active.length ? `<span class="sub cnt">${esc(T("estado.rv.cnt_registrado", { ok: rv.ok, n: rv.active.length }))}</span>` : ""}</h2>
+        ${rv.err ? `<span class="pill bad">${esc(T("estado.rv.pill_error"))}</span><div class="detail">${esc(rv.err)}</div>` : !rv.rows.length ? `<p class="empty">${esc(T("estado.rv.sin_nodos"))}</p>`
+          : `<div class="scroll"><table><thead><tr><th>${esc(T("estado.rv.th_nodo"))}</th><th class="vias">${esc(T("estado.rv.th_vias"))}</th><th>${esc(T("estado.rv.th_estado"))}</th><th></th></tr></thead><tbody>
             ${rv.rows.map(rvRow).join("")}</tbody></table></div>
             ${RVX && RVX.error ? `<div class="notice" style="margin-top:8px">${esc(RVX.error)}</div>` : ""}
-            ${rv.rows.some(r => r.paused) ? '<div class="notice" style="margin-top:8px">El atomic_xmr no tiene XMR libre para ofrecer, así que se ha dado de baja de los puntos de encuentro. Se vuelve a registrar solo, sin reiniciar, en cuanto tenga XMR disponible. Los nodos desactivados a mano siguen desactivados.</div>' : ""}
-            <p class="sub" style="margin:8px 0 0">Cada nodo tiene una dirección web y otra .onion con la misma identidad: el atomic_xmr se registra una vez en el nodo, por la vía que conecte, y usa la otra si esa falla. Desactivar no reinicia el atomic_xmr ni quita el nodo de config.toml. Los desactivados se comprueban cada hora.</p>`}</section></div>`;
+            ${rv.rows.some(r => r.paused) ? `<div class="notice" style="margin-top:8px">${esc(T("estado.rv.pausa_notice"))}</div>` : ""}
+            <p class="sub" style="margin:8px 0 0">${esc(T("estado.rv.nota"))}</p>`}</section></div>`;
   }
 
   const c = d.log.counts_in_window, rec = d.log.recent || [];
-  html += `<div class="sec">Log</div><section class="card wide"><h2>${ico("alert")}Avisos recientes del log
+  html += `<div class="sec">${esc(T("estado.log.sec"))}</div><section class="card wide"><h2>${ico("alert")}${esc(T("estado.log.titulo"))}
       <span class="cnt"><span class="pill warn">${c.WARN} WARN</span><span class="pill bad">${c.ERROR} ERROR</span></span></h2>
     ${rec.length ? `<ul class="logl">${rec.slice(0, 8).map(e => `<li><span class="${esc(e.level)}">${ico(e.level === "ERROR" ? "xcirc" : "alert")}</span>
-        <div style="min-width:0">${esc(e.message)}${e.count > 1 ? ` <span class="rep" title="${esc(`${e.count} veces desde ${fmtTime(e.first)}`)}">×${e.count}, última ${esc(new Date(e.timestamp).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }))}</span>` : ""}${e.hint ? `<div class="hint">${esc(e.hint)}</div>` : ""}${e.detail ? `<div class="detail">${esc(e.detail)}</div>` : ""}</div>
+        <div style="min-width:0">${esc(e.message)}${e.count > 1 ? ` <span class="rep" title="${esc(T("estado.log.veces", { n: e.count, when: fmtTime(e.first) }))}">${esc(T("estado.log.rep", { n: e.count, hora: new Date(e.timestamp).toLocaleTimeString(I18N.locale, { hour: "2-digit", minute: "2-digit" }) }))}</span>` : ""}${e.hint ? `<div class="hint">${esc(e.hint)}</div>` : ""}${e.detail ? `<div class="detail">${esc(e.detail)}</div>` : ""}</div>
         <time datetime="${esc(e.timestamp)}" title="${esc(fmtTime(e.timestamp))}">${esc(agoTs(e.timestamp) || fmtTime(e.timestamp))}</time></li>`).join("")}</ul>
-      <div class="foot"><span>en la parte final del log</span><a href="/logs">Ver todos en Logs →</a></div>`
-      : `<p class="empty">${ico("check")} Sin avisos.</p>`}</section>`;
+      <div class="foot"><span>${esc(T("estado.log.parte_final"))}</span><a href="/logs">${esc(T("estado.log.ver_todos"))}</a></div>`
+      : `<p class="empty">${ico("check")} ${esc(T("estado.log.sin_avisos"))}</p>`}</section>`;
 
   // Se rehace cada pocos segundos: se conservan los desplegables abiertos y su scroll.
   const app = $("#app");
@@ -1049,7 +1058,7 @@ function render(d) {
 }
 
 let RVX = null;   // /api/rendezvous
-let RANGE = "24h", PRICES = null, NODE = null, LASTD = null, EUR = {}, CARDS = null, STALE = null, PRICES_MSG = "Cargando gráfico…";
+let RANGE = "24h", PRICES = null, NODE = null, LASTD = null, EUR = {}, CARDS = null, STALE = null, PRICES_MSG = T("estado.grafico.cargando");
 let SKEW = 0, cardsAt = 0;   // hora del panel − hora del navegador (ms); cuándo se pidieron los precios por última vez
 let pricesLoading = false;
 const rerender = () => { if (LASTD) render(LASTD); };
@@ -1060,14 +1069,14 @@ function drawPrices() {
   const f8 = (v) => Number(v).toFixed(5);
   Charts.lineChart(el, {
     height: 240,
-    series: [{ name: "Mercado", color: "var(--s1)", points: PRICES.market }, { name: "Tu precio", color: "var(--s2)", points: PRICES.ask }],
+    series: [{ name: T("estado.grafico.mercado"), color: "var(--s1)", points: PRICES.market }, { name: T("estado.grafico.tu_precio"), color: "var(--s2)", points: PRICES.ask }],
     yFmt: (v, tip) => tip ? Number(v).toFixed(8) + " BTC" : f8(v),
     tipExtra: (t) => {
       const near = (pts) => pts.length ? pts.reduce((b, p) => Math.abs(p[0] - t) < Math.abs(b[0] - t) ? p : b) : null;
       const a = near(PRICES.ask), m = near(PRICES.market);
-      return a && m ? `<div class="tt" style="margin-top:4px">margen: ${((a[1] / m[1] - 1) * 100).toFixed(1)} %</div>` : "";
+      return a && m ? `<div class="tt" style="margin-top:4px">${esc(T("estado.grafico.margen", { pct: ((a[1] / m[1] - 1) * 100).toFixed(1) }))}</div>` : "";
     },
-    empty: "Sin datos de precio en este periodo.",
+    empty: T("estado.grafico.vacio"),
   });
 }
 
@@ -1095,7 +1104,7 @@ async function loadPrices() {
       if (first && LASTD) rerender(); else drawPrices();   // el margen de la oferta usa el último precio de mercado
     }
   } catch (_) {
-    if (range === RANGE && !PRICES) { PRICES_MSG = "No se pudo cargar el gráfico."; if ($("#pchart")) $("#pchart").textContent = PRICES_MSG; }
+    if (range === RANGE && !PRICES) { PRICES_MSG = T("estado.grafico.error"); if ($("#pchart")) $("#pchart").textContent = PRICES_MSG; }
   } finally {
     pricesLoading = false;
     if (range !== RANGE) loadPrices();
@@ -1148,7 +1157,7 @@ document.addEventListener("click", (e) => {
   const range = e.target.dataset?.range;
   if (!range || range === RANGE) return;
   RANGE = range;
-  PRICES = null; PRICES_MSG = "Cargando gráfico…";
+  PRICES = null; PRICES_MSG = T("estado.grafico.cargando");
   document.querySelectorAll("[data-range]").forEach(b => b.classList.toggle("on", b.dataset.range === range));
   $("#pchart").textContent = PRICES_MSG;
   loadPrices();
@@ -1158,12 +1167,12 @@ window.addEventListener("resize", drawPrices);
 function updateStatus(refreshing, error) {
   const parts = [];
   if (LASTD) {
-    parts.push(`Datos del ${new Date(LASTD.generated_at).toLocaleString("es-ES")}`);
-    if (error) parts.push("Mostrando los últimos datos disponibles");
+    parts.push(T("estado.meta.datos_del", { fecha: new Date(LASTD.generated_at).toLocaleString(I18N.locale) }));
+    if (error) parts.push(T("estado.meta.ultimos"));
   }
   if (error) parts.push(error);
-  if (refreshing) parts.push("Actualizando…");
-  const message = parts.join(" · ") || "Cargando…";
+  if (refreshing) parts.push(T("estado.meta.actualizando"));
+  const message = parts.join(" · ") || T("comun.cargando");
   const meta = $("#meta");
   if (meta.textContent !== message) meta.textContent = message;
 }
@@ -1179,7 +1188,7 @@ async function load() {
     updateStatus(data.refreshing, data.refresh_error);
     if (data.refreshing) delay = 2000;
   } catch (_) {
-    const msg = "No se pudo contactar con el panel";
+    const msg = T("comun.no_contacto");
     if (LASTD && STALE !== msg) { STALE = msg; render(LASTD); }
     updateStatus(false, msg);
   } finally {

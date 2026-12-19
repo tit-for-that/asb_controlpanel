@@ -3,6 +3,17 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { loadI18n } = require("./i18n_env.cjs");
+// El script de la página usa T() e I18N (los pone /i18n.js antes que él): se cargan en español en cada contexto
+// (con el «window» falso aparte, para que i18n.js los deje en el global del contexto).
+const createContext = (o = {}) => {
+  const w = o.window;
+  delete o.window;
+  const c = vm.createContext(o);
+  loadI18n(c, "es");
+  if (w) c.window = w;
+  return c;
+};
 
 const html = fs.readFileSync(path.join(__dirname, "../panel/index.html"), "utf8");
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1]
@@ -11,7 +22,7 @@ const script = html.match(/<script>([\s\S]*?)<\/script>/)[1]
 test("the dashboard keeps its snapshot and schedules each poll after the previous one", async () => {
   const timers = new Map(), pending = [], rendered = [];
   const meta = { textContent: "" };
-  const ctx = vm.createContext({
+  const ctx = createContext({
     AbortController,
     document: {
       addEventListener() {},
@@ -78,7 +89,7 @@ test("the dashboard keeps its snapshot and schedules each poll after the previou
 });
 
 test("the offer card shows the live quote and how old the log quote is; the no-XMR notice is left to the main card", () => {
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const ts = new Date(Date.now() - 42 * 60000).toISOString();
   const q = { ask_price: "0.00651234 BTC", unreserved_xmr_balance: "1.5 XMR", max_bitcoin_for_monero: "0.0097 BTC", timestamp: ts };
@@ -98,7 +109,7 @@ test("the offer card shows the live quote and how old the log quote is; the no-X
 
 test("a zero XMR balance is told once, in a compact main card; the deposit address stays only in the identity card", () => {
   const app = { innerHTML: "", querySelectorAll: () => [] };
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const addr = "4AdUndXHHZ6cfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2684Rge";
   const A = "12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw", B = "12D3KooWMc39w7bZz4RLmJKuUiK9YkbKoEHACZWcL71XNns5dPuD";
@@ -182,7 +193,7 @@ test("a zero XMR balance is told once, in a compact main card; the deposit addre
 
 test("the main card has the atomic_xmr switch on while running and, once stopped by hand, says so with it off", () => {
   const app = { innerHTML: "", querySelectorAll: () => [] };
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const base = (service, methods) => ({ generated_at: new Date().toISOString(), service,
     log: { counts_in_window: { WARN: 0, ERROR: 0 }, recent: [], last_quote: null }, rpc: { configured: true, methods } });
@@ -235,7 +246,7 @@ test("Reiniciar asks first, posts /api/restart with X-Panel and shows the result
   const app = { innerHTML: "", querySelectorAll: () => [] };
   const calls = [], confirms = [], alerts = [];
   let answer = false, reply;
-  const ctx = vm.createContext({
+  const ctx = createContext({
     document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} },
     confirm: (m) => { confirms.push(m); return answer; }, alert: (m) => alerts.push(m),
     setTimeout: () => 0, clearTimeout() {},
@@ -273,7 +284,7 @@ test("the switch stays pending until /api/status confirms, and snaps back when r
   const app = { innerHTML: "", querySelectorAll: () => [] };
   const calls = [], timers = [];
   let answers = [], reply, svc = { active: "active", sub: "running" };
-  const ctx = vm.createContext({
+  const ctx = createContext({
     AbortController,
     document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} },
     confirm: () => answers.shift(), alert() {},
@@ -313,7 +324,7 @@ test("the switch stays pending until /api/status confirms, and snaps back when r
 });
 
 test("rendezvous rows: disabled nodes are greyed with their last check, apply state and buttons", () => {
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const A = "12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw", B = "12D3KooWMc39w7bZz4RLmJKuUiK9YkbKoEHACZWcL71XNns5dPuD";
   const wa = `/dns4/discovery.eigenwallet.org/tcp/443/wss/p2p/${A}`, oa = `/onion3/3xl2zfur4tpebogsrgn3l7l2illzkhwi3755jplmycmn4q77nxsrl6qd:8888/p2p/${A}`;
@@ -390,7 +401,7 @@ test("rendezvous rows: disabled nodes are greyed with their last check, apply st
 });
 
 test("rendezvous rows: auto-pause without XMR shows «En pausa» instead of «registrado»", () => {
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const A = "12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw", B = "12D3KooWMc39w7bZz4RLmJKuUiK9YkbKoEHACZWcL71XNns5dPuD";
   const wa = `/dns4/discovery.eigenwallet.org/tcp/443/wss/p2p/${A}`, wb = `/dns4/rendezvous.atomicworld.fun/tcp/443/wss/p2p/${B}`;
@@ -444,7 +455,7 @@ test("rendezvous rows: auto-pause without XMR shows «En pausa» instead of «re
 });
 
 test("the balance cards list the price of each enabled source, mark the one in use and dim old or missing ones", () => {
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const when = (age, stale = false) => ({ at: 1, age, stale, stale_after: 2400 });
   ctx.cards = {
@@ -503,7 +514,7 @@ test("the balance cards list the price of each enabled source, mark the one in u
 
 test("Tu oferta: when the price was published, how often its source is asked and a live countdown to the next ask", () => {
   const nodes = [];
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}), querySelectorAll: (sel) => nodes.filter(n => sel === "[data-next]" ? n.dataset.next != null : n.dataset.ago != null) },
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => ({}), querySelectorAll: (sel) => nodes.filter(n => sel === "[data-next]" ? n.dataset.next != null : n.dataset.ago != null) },
                                  window: { addEventListener() {} }, Date, AbortController, setTimeout: () => 0, clearTimeout() {} });
   vm.runInContext(script, ctx);
   const now = Math.floor(Date.now() / 1000);
@@ -549,7 +560,7 @@ test("Tu oferta: when the price was published, how often its source is asked and
 });
 
 test("Saldo Bitcoin: 1 BTC in XMR per enabled source, the one in use marked, and the offer with the spread", () => {
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const when = (age, stale = false) => ({ at: 1, age, stale, stale_after: 2400 });
   ctx.cards = { ref: null, chosen: "kraken", ask_spread: "0.02", btc: [], xmr: [
@@ -593,7 +604,7 @@ const detail = (over = {}) => {
 };
 
 test("Saldo Monero: two locked deposits and one in the mempool are all counted and listed", () => {
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}), getElementById: () => null }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => ({}), getElementById: () => null }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   ctx.bal = { result: { balance: FIX.balance.balance } };
   ctx.det = detail();
@@ -614,7 +625,7 @@ test("Saldo Monero: two locked deposits and one in the mempool are all counted a
 
 test("hero: with nothing unlocked it says until when (next unlock) or that the XMR is still in the mempool", () => {
   const app = { innerHTML: "", querySelectorAll: () => [] };
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const snap = (det) => ({ generated_at: new Date().toISOString(), service: { active: "active", sub: "running" },
     log: { counts_in_window: { WARN: 0, ERROR: 0 }, recent: [], last_quote: null }, xmr_detail: det,
@@ -641,7 +652,7 @@ test("Wallets: the Monero card and the Carteras row show every pending entry", (
   const src = w.match(/<script>([\s\S]*?)<\/script>/)[1];
   const pick = (name) => src.slice(src.indexOf(`function ${name}(`), src.indexOf("\n}\n", src.indexOf(`function ${name}(`)) + 2);
   const head = src.slice(0, src.indexOf("function copyBtn"));
-  const ctx = vm.createContext({ document: { querySelector: () => null } });
+  const ctx = createContext({ document: { querySelector: () => null } });
   vm.runInContext(head + pick("xmrPending"), ctx);
   ctx.det = detail();
   const html = vm.runInContext("xmrPending(det)", ctx);
@@ -659,7 +670,7 @@ test("Wallets → Movimientos: XMR entries show N/10 conf., 0/10 · mempool or �
   const src = w.match(/<script>([\s\S]*?)<\/script>/)[1];
   const pick = (name) => src.slice(src.indexOf(`function ${name}(`), src.indexOf("\n}\n", src.indexOf(`function ${name}(`)) + 2);
   const head = src.slice(0, src.indexOf("function copyBtn"));
-  const ctx = vm.createContext({ document: { querySelector: () => null } });
+  const ctx = createContext({ document: { querySelector: () => null } });
   vm.runInContext(head + pick("movConf"), ctx);
   const c = (t) => vm.runInContext(`movConf(${JSON.stringify(t)})`, ctx);
   assert.match(c({ direction: "in", status: "ok", conf: 7, blocks_left: 3, unlock_at: 1800000000 }), /7\/10 conf\.<\/span> <span class="sub">desbloqueo ~\d\d:\d\d/);
@@ -673,7 +684,7 @@ test("Wallets → Movimientos: XMR entries show N/10 conf., 0/10 · mempool or �
 });
 
 test("a wallet that stays behind the panel's copy shows «no avanza» and the rescan button; a short lag does not", () => {
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const now = Math.floor(Date.now() / 1000);
   const base = { copy_balance: 405e12, unlocked: 0, locked: 405e12, incoming: [], age: 0, synced: now, asb_missing: 5e12 };
@@ -691,7 +702,7 @@ test("a wallet that stays behind the panel's copy shows «no avanza» and the re
 
 test("Electrum failures go to the Electrum tile and the hero; «Tu oferta» only says it does not quote meanwhile", () => {
   const app = { innerHTML: "", querySelectorAll: () => [] };
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => app, getElementById: () => null }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const DNS = '{"code":-32603,"message":"Failed to compute quote: Bitcoin wallet health check failed: Bitcoin wallet failed to reach the Electrum backend: All Electrum nodes failed: tcp://electrum.example:50001: IOError: [Errno -3] Temporary failure in name resolution"}';
   const snap = (quote, { redeem = null, recent = [], bal = { result: { balance: 0 } } } = {}) => ({
@@ -754,7 +765,7 @@ test("Electrum failures go to the Electrum tile and the hero; «Tu oferta» only
 });
 
 test("Electrum servers that keep failing in the atomic_xmr log are flagged on the Electrum tile with a hint to remove them", () => {
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}), getElementById: () => null }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => ({}), getElementById: () => null }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const snap = (servers, redeem = null) => ({
     generated_at: new Date().toISOString(), service: { active: "active", sub: "running" },
@@ -782,7 +793,7 @@ test("Electrum servers that keep failing in the atomic_xmr log are flagged on th
 });
 
 test("Tor distinguishes recent inbound failures from historical connections and local quotes", () => {
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const now = Math.floor(Date.now() / 1000);
   ctx.on = {v: {state: "Running", reachable: true, incoming: {count: 1, latest: {
@@ -810,7 +821,7 @@ test("Tor distinguishes recent inbound failures from historical connections and 
 });
 
 test("Tor: la prueba propia del .onion sale en la tarjeta y dos fallos seguidos la ponen en amarillo", () => {
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   const now = Math.floor(Date.now() / 1000);
   const inc = {latest: {accepted: {t: now - 60}}};
@@ -850,7 +861,7 @@ test("Tor: la prueba propia del .onion sale en la tarjeta y dos fallos seguidos 
 });
 
 test("Tor con Nym: la tarjeta dice si pasa por Nym y el reinicio pendiente", () => {
-  const ctx = vm.createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
+  const ctx = createContext({ document: { addEventListener() {}, querySelector: () => ({}) }, window: { addEventListener() {} } });
   vm.runInContext(script, ctx);
   assert.equal(vm.runInContext("torRoute({})", ctx), null);
   ctx.d = { tor_route: { direct: true, text: "Tor sale directo, fuera de Nym." } };

@@ -2,6 +2,8 @@
 import threading
 import time
 
+import i18n
+
 
 class StatusCache:
     def __init__(self, collect, max_age):
@@ -32,7 +34,7 @@ class StatusCache:
         try:
             snapshot, error = self.collect()
         except Exception:
-            error = "No se pudo actualizar el estado del atomic_xmr"
+            error = i18n.tr("estado.srv.stale_actualizar")
         with self.condition:
             if snapshot is not None and (not error or self.snapshot is None):
                 self.snapshot = snapshot

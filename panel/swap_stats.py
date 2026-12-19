@@ -18,6 +18,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
+import i18n
 import pasos as PASOS
 import swap_detalle as SD
 
@@ -33,7 +34,7 @@ _DATE = re.compile(r"^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*$")
 
 
 class BadRange(ValueError):
-    pass
+    """Periodo o fecha no válidos. El mensaje ya va en el idioma del panel (i18n: stats.srv.*); va a la web."""
 
 
 # ------------------------------------------------------------- resultado ---
@@ -150,7 +151,7 @@ def _day_start(y, m, d, tz):
     try:
         return calendar.timegm((y, m, d, 0, 0, 0, 0, 0, 0)) - tz * 60
     except (ValueError, OverflowError):
-        raise BadRange("fecha no válida") from None
+        raise BadRange(i18n.tr("stats.srv.fecha", "fecha no válida")) from None
 
 
 def _when(v, tz, end=False):
@@ -160,12 +161,12 @@ def _when(v, tz, end=False):
     if m:
         y, mo, d = (int(x) for x in m.groups())
         if not (1 <= mo <= 12 and 1 <= d <= 31):
-            raise BadRange("fecha no válida")
+            raise BadRange(i18n.tr("stats.srv.fecha", "fecha no válida"))
         t = _day_start(y, mo, d, tz)
         return t + 86400 if end else t
     if re.fullmatch(r"\d{9,11}", v):
         return int(v)
-    raise BadRange("fecha no válida: usa AAAA-MM-DD")
+    raise BadRange(i18n.tr("stats.srv.fecha_formato", "fecha no válida: usa AAAA-MM-DD"))
 
 
 def parse_range(qs, rows, now=None):
@@ -188,7 +189,7 @@ def parse_range(qs, rows, now=None):
             ts = [r["t"] for r in rows if r["t"]]
             desde = min(ts) if ts else hasta - PRESETS["30d"]
         if desde >= hasta:
-            raise BadRange("«desde» tiene que ser antes que «hasta»")
+            raise BadRange(i18n.tr("stats.srv.orden", "«desde» tiene que ser antes que «hasta»"))
     elif p == "todo":
         ts = [r["t"] for r in rows if r["t"]]
         hasta = now
@@ -196,7 +197,7 @@ def parse_range(qs, rows, now=None):
     elif p in PRESETS:
         hasta, desde = now, now - PRESETS[p]
     else:
-        raise BadRange("periodo no válido")
+        raise BadRange(i18n.tr("stats.srv.periodo", "periodo no válido"))
     span = hasta - desde
     g = one("g", "auto")
     if g not in GROUPS:

@@ -19,6 +19,8 @@ import socket
 import time
 from pathlib import Path
 
+import i18n
+
 PROGRAM = "tor"                              # programa de Supervisor (deploy/supervisord.conf)
 PACKAGE_PORT = 9052                          # deploy/torrc
 TOR_BIN = Path("/usr/bin/tor")
@@ -88,24 +90,22 @@ def last_log(n=4000):
 def problem(proxy, program_state=None):
     """Por qué no hay Tor del panel y qué hacer, en una frase. program_state: () -> estado del programa tor de
     Supervisor («active», «fatal», «backoff», «stopped»…), solo se consulta en el paquete."""
+    tr = i18n.tr
     if not proxy:
-        return "ASB_PANEL_TOR está desactivado: el panel no tiene Tor (los precios van directos y no hay prueba propia)."
+        return tr("estado.srv.tor_panel.desactivado")
     where = f"{proxy[0]}:{proxy[1]}"
     if not own(proxy):
         if package():
-            return f"No responde el SOCKS de ASB_PANEL_TOR ({where}): arráncalo o quita ASB_PANEL_TOR para usar el Tor del panel."
-        return (f"No hay Tor en {where}: instala tor (sudo apt install tor) o indica otro SOCKS con la variable "
-                f"ASB_PANEL_TOR del servicio asb-panel.")
+            return tr("estado.srv.tor_panel.socks_ajeno", where=where)
+        return tr("estado.srv.tor_panel.sin_tor", where=where)
     if not installed():
         j = job()
         if j.get("phase") in ("queued", "running"):
-            return "El Tor del panel se está instalando (lo hace el actualizador): arranca solo en cuanto esté."
+            return tr("estado.srv.tor_panel.instalando")
         why = f" ({j['message']})" if j.get("phase") == "error" and j.get("message") else ""
         if docker():
-            return ("El Tor del panel no está en esta imagen de Docker: vuelve a construirla con el Dockerfile de "
-                    "esta versión, que lo trae.")
-        return (f"El Tor del panel no está instalado{why}: actualiza el panel (Configuración → Actualizaciones) o, "
-                f"como root en el LXC, ejecuta «{UPDATE_CMD}».")
+            return tr("estado.srv.tor_panel.docker")
+        return tr("estado.srv.tor_panel.no_instalado", why=why, cmd=UPDATE_CMD)
     state = ""
     if program_state:
         try:
@@ -113,11 +113,10 @@ def problem(proxy, program_state=None):
         except Exception:  # noqa: BLE001
             state = ""
     tail = last_log()
-    tail = f" Último mensaje de tor: «{tail}»." if tail else ""
+    tail = tr("estado.srv.tor_panel.ultimo", msg=tail) if tail else ""
     if state and state != "active":
-        return (f"El Tor del panel no arranca (programa «tor» de Supervisor: {state}).{tail} Mira «supervisorctl -c "
-                f"/opt/atomic-market/deploy/supervisord.conf tail tor».")
-    return f"El Tor del panel está en marcha pero no escucha en {where} (¿arrancando?).{tail}"
+        return tr("estado.srv.tor_panel.no_arranca", state=state, tail=tail)
+    return tr("estado.srv.tor_panel.no_escucha", where=where, tail=tail)
 
 
 def listening(proxy, timeout=2):

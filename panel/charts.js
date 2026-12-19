@@ -2,6 +2,9 @@
 // calor. Colores de serie: --s1 (azul) y --s2 (naranja), definidos en style.css por modo claro/oscuro.
 (function () {
   const NS = "http://www.w3.org/2000/svg";
+  // Idioma (i18n.js): textos de «charts.*» y fechas con el locale del panel. Sin i18n.js (pruebas antiguas), español.
+  const loc = () => (window.I18N && window.I18N.locale) || "es-ES";
+  const tr = (key, def) => (window.I18N && typeof window.T === "function" && window.I18N.has(key) ? window.T(key) : def);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
   function niceTicks(min, max, n = 4) {
@@ -23,9 +26,9 @@
 
   function fmtT(t, step) {
     const d = new Date(t * 1000);
-    if (step >= 2592000) return d.toLocaleDateString("es-ES", { month: "short", year: "2-digit" });
-    if (step >= 86400) return d.toLocaleDateString("es-ES", { day: "numeric", month: "short" });
-    return d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+    if (step >= 2592000) return d.toLocaleDateString(loc(), { month: "short", year: "2-digit" });
+    if (step >= 86400) return d.toLocaleDateString(loc(), { day: "numeric", month: "short" });
+    return d.toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit" });
   }
 
   function frame(el, height) {
@@ -46,7 +49,7 @@
   function lineChart(el, opt) {
     const { svg, tip, W, H } = frame(el, opt.height);
     const series = opt.series.filter(s => s.points.length);
-    if (!series.length) { el.innerHTML = `<p class="empty">${esc(opt.empty || "Sin datos todavía.")}</p>`; return; }
+    if (!series.length) { el.innerHTML = `<p class="empty">${esc(opt.empty || tr("charts.sin_datos", "Sin datos todavía."))}</p>`; return; }
     const m = { l: 74, r: series.length > 1 ? 92 : 16, t: 10, b: 26 };
     const all = series.flatMap(s => s.points);
     const ts = all.map(p => p[0]), vs = all.map(p => p[1]).filter(v => v !== null);
@@ -93,7 +96,7 @@
       xh.setAttribute("x1", X(ref[0])); xh.setAttribute("x2", X(ref[0])); xh.setAttribute("visibility", "visible");
       const rows = series.map(s => { const p = opt.exact ? s.points.find(q => q[0] === ref[0]) || [ref[0], null] : nearest(s.points, ref[0]);
         return `<div><i style="background:${s.color}"></i>${esc(s.name)} <b>${p[1] === null ? (s.nullText || "—") : esc(yf(p[1], true))}</b></div>`; }).join("");
-      tip.innerHTML = `<div class="tt">${esc(opt.tFmt ? opt.tFmt(ref[0]) : new Date(ref[0] * 1000).toLocaleString("es-ES"))}</div>${rows}${opt.tipExtra ? opt.tipExtra(ref[0]) : ""}`;
+      tip.innerHTML = `<div class="tt">${esc(opt.tFmt ? opt.tFmt(ref[0]) : new Date(ref[0] * 1000).toLocaleString(loc()))}</div>${rows}${opt.tipExtra ? opt.tipExtra(ref[0]) : ""}`;
       tip.hidden = false;
       const px = X(ref[0]) / W * r.width;
       tip.style.left = Math.min(Math.max(0, px + 12), r.width - tip.offsetWidth) + "px"; tip.style.top = "8px";
@@ -179,5 +182,5 @@
     svg.addEventListener("mouseleave", () => { tip.hidden = true; });
   }
 
-  window.Charts = { lineChart, barChart, heatmap, niceTicks };
+  window.Charts = { lineChart, barChart, heatmap, niceTicks, fmtT };
 })();

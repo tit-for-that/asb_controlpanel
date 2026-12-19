@@ -14,6 +14,7 @@ import calendar
 import re
 
 import avisos as AV
+import i18n
 
 _TS = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{1,2}):(\d{1,2})(\.\d+)?\s*"
                  r"(Z|[+-]\d{1,2}(?::?\d{2})?(?::\d{2})?)?", re.I)
@@ -50,13 +51,14 @@ class Side:
     """Un sentido de swap: el camino normal (en orden), los pasos que se ven en él, los internos de unos segundos
     y los que salen mal del todo."""
 
-    def __init__(self, happy, quiet, bad, label):
+    def __init__(self, happy, quiet, bad, label, key=None):
         self.happy = list(happy)
         self.pos = {s: i for i, s in enumerate(self.happy)}
         self.quiet = set(quiet)
         self.expected = [s for s in self.happy if s not in self.quiet]
         self.bad = set(bad)
         self._label = label
+        self._key = key or (lambda _s: None)
 
     def tone(self, state):
         if state in self.pos:
@@ -64,28 +66,45 @@ class Side:
         return "bad" if state in self.bad else "warn"
 
     def label(self, state):
+        """→ (texto, explicación) en el idioma del panel (web). Las claves en español (pasos.*) son exactamente los
+        textos de fábrica, así que en español sale lo mismo que antes; un estado sin clave sale tal cual."""
         text = self._label(state) or str(state or "estado desconocido")
+        key = self._key(state) if text != "estado desconocido" else "pasos.estado_desconocido"
+        if key:
+            text = i18n.tr(key, default=text)
         main, _, hint = text.partition(": ")
         return main[:1].upper() + main[1:], hint
 
 
-def outcome(state, completed, happy_end):
-    """Cómo acabó (o que sigue en curso) → (texto, tono)."""
+OUTCOMES = {"en_curso": "En curso", "castigado": "Castigado", "abortado": "Abortado", "deposito_retenido": "Depósito retenido",
+            "deposito_devuelto": "Depósito devuelto", "deposito_recuperado": "Depósito recuperado",
+            "reembolsado": "Reembolsado", "completado": "Completado", "terminado": "Terminado"}
+
+
+def outcome_code(state, completed, happy_end):
+    """Cómo acabó (o que sigue en curso) → (código, tono). Código: una clave de OUTCOMES (pasos.outcome.<código>)."""
     s = re.sub(r"(?<!^)(?=[A-Z])", " ", str(state or "")).lower()
     if not completed:
-        return "En curso", "ok"
-    for rx, text, tone in ((r"punish", "Castigado", "bad"), (r"abort", "Abortado", "bad"),
-                           (r"withh", "Depósito retenido", "warn"), (r"mercy", "Depósito devuelto", "warn"),
-                           (r"reclaim", "Depósito recuperado", "warn"), (r"refund|cancel", "Reembolsado", "warn")):
+        return "en_curso", "ok"
+    for rx, code, tone in ((r"punish", "castigado", "bad"), (r"abort", "abortado", "bad"),
+                           (r"withh", "deposito_retenido", "warn"), (r"mercy", "deposito_devuelto", "warn"),
+                           (r"reclaim", "deposito_recuperado", "warn"), (r"refund|cancel", "reembolsado", "warn")):
         if re.search(rx, s):
-            return text, tone
-    return ("Completado", "ok") if state == happy_end else ("Terminado", "ok")
+            return code, tone
+    return ("completado", "ok") if state == happy_end else ("terminado", "ok")
+
+
+def outcome(state, completed, happy_end):
+    """Cómo acabó (o que sigue en curso) → (texto en el idioma del panel, tono)."""
+    code, tone = outcome_code(state, completed, happy_end)
+    return i18n.tr(f"pasos.outcome.{code}", default=OUTCOMES[code]), tone
 
 
 def build(side, history, state, completed, notes=None):
     """history: [{"state", "at"}] en orden (de la base de datos del swap o de lo que fue viendo el panel); state: el
     estado de ahora; completed: si ya terminó. notes: {estado: texto} que se añade a ese paso (confirmaciones…).
-    → {"steps": [...], "outcome", "tone", "started", "ended"}"""
+    → {"steps": [...], "outcome", "outcome_code", "tone", "started", "ended"} (outcome: el texto en el idioma del
+    panel; outcome_code: el de OUTCOMES, para el navegador)"""
     notes = notes or {}
     h = []
     for e in history or []:
@@ -113,22 +132,47 @@ def build(side, history, state, completed, notes=None):
             if side.pos[st] > reached:
                 label, _hint = side.label(st)
                 steps.append({"state": st, "label": label, "hint": "", "at": None, "status": "future", "tone": "ok", "note": None})
-    text, tone = outcome(h[-1]["state"] if h else state, completed, side.happy[-1])
+    code, tone = outcome_code(h[-1]["state"] if h else state, completed, side.happy[-1])
+    text = i18n.tr(f"pasos.outcome.{code}", default=OUTCOMES[code])
     if not completed and off:
         tone = "bad" if steps and steps[-1]["tone"] == "bad" else "warn"
     times = [s["at"] for s in steps if s["at"] is not None]
-    return {"steps": steps, "outcome": text, "tone": tone, "started": times[0] if times else None,
+    return {"steps": steps, "outcome": text, "outcome_code": code, "tone": tone, "started": times[0] if times else None,
             "ended": times[-1] if completed and times else None}
 
 
 # --------------------------------------------------------- XMR → BTC (Alice) ---
+def slug(state):
+    """«btc is locked» → «btc_is_locked» (la clave pasos.alice.<slug> de cada estado de avisos.STATE_TEXTS)."""
+    return re.sub(r"[^a-z0-9]+", "_", str(state or "").lower()).strip("_")
+
+
+# Los textos de los estados que no están en avisos.STATE_TEXTS (avisos.STATE_LABELS) que no son ya uno de ellos.
+ALICE_OTROS = {"reembolso anticipado al cliente": "pasos.alice_otros.reembolso_anticipado"}
+
+
+def alice_key(state):
+    """Clave de pasos.* del texto de un estado de Alice para la web (mismo texto en español que avisos.state_label,
+    que sigue siendo el de los avisos de SimpleX), o None si no tiene (un estado desconocido sale tal cual)."""
+    low = str(state or "").strip().lower()
+    if low in AV.STATE_TEXTS:
+        return f"pasos.alice.{slug(low)}"
+    for rx, label in AV.STATE_LABELS:
+        if re.search(rx, low):
+            if label in ALICE_OTROS:
+                return ALICE_OTROS[label]
+            same = next((st for st, txt in AV.STATE_TEXTS.items() if txt == label), None)
+            return f"pasos.alice.{slug(same)}" if same else None
+    return None
+
+
 ALICE = Side(
     happy=["started", "bitcoin lock transaction in mempool", "btc is locked", "xmr is ready to lock",
            "xmr lock transaction constructed", "xmr lock transaction sent", "xmr is locked", "xmr lock transfer proof sent",
            "encrypted signature is learned", "bitcoin redeem transaction published", "btc is redeemed"],
     quiet=AV.QUIET_STATES | {"started"},
     bad={"btc is punishable", "btc is punished", "safely aborted"},
-    label=AV.state_label)
+    label=AV.state_label, key=alice_key)
 
 
 def alice(history, state, completed, notes=None):
@@ -163,7 +207,8 @@ BOB = Side(
     quiet={"SwapSetupCompleted", "BtcLockReadyToPublish", "XmrLockTransactionSeen", "EncSigReadyToBeSent",
            "XmrRedeemConstructed", "XmrRedeemPublished"},
     bad={"BtcPunished", "SafelyAborted"},
-    label=lambda s: BOB_LABELS.get(s) or re.sub(r"(?<!^)(?=[A-Z])", " ", str(s or "")).lower())
+    label=lambda s: BOB_LABELS.get(s) or re.sub(r"(?<!^)(?=[A-Z])", " ", str(s or "")).lower(),
+    key=lambda s: f"pasos.bob.{s}" if s in BOB_LABELS else None)
 
 
 def bob(history, state, completed):

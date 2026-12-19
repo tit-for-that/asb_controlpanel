@@ -27,6 +27,7 @@ import time
 from pathlib import Path
 
 import avisos_textos as AT
+import i18n
 import precios as PR
 
 FILE_NAME = "rendezvous-desactivados.json"
@@ -67,7 +68,7 @@ def parse_target(address):
     if len(p) >= 2 and p[0] == "onion3":
         host, _, port = p[1].partition(":")
         if not port.isdigit():
-            raise RendezvousError(f"Dirección .onion sin puerto: {address}")
+            raise RendezvousError(i18n.tr("estado.srv.rv.onion_sin_puerto", address=address))
         return host + ".onion", int(port), "onion"
     if len(p) >= 4 and p[0] in ("dns", "dns4", "dns6", "ip4", "ip6") and p[2] == "tcp" and p[3].isdigit():
         host, port, rest = p[1], int(p[3]), p[4:]
@@ -77,7 +78,7 @@ def parse_target(address):
             return host, port, "ws"
         # Sin WebSocket el atomic_xmr llama por Tor a los nombres (AddressConversion::DnsOnly) y directo a las IP
         return host, port, "tor-tcp" if p[0].startswith("dns") else "direct-tcp"
-    raise RendezvousError(f"Tipo de dirección no soportado: {address}")
+    raise RendezvousError(i18n.tr("estado.srv.rv.tipo", address=address))
 
 
 def ws_handshake(sock, host):
@@ -92,7 +93,7 @@ def ws_handshake(sock, host):
         buf += c
     line = buf.split(b"\r\n", 1)[0].decode(errors="replace")
     if not line.startswith("HTTP/1.1 101"):
-        raise RendezvousError(f"el servidor no acepta WebSocket ({line[:60] or 'sin respuesta'})")
+        raise RendezvousError(i18n.tr("estado.srv.rv.no_ws", line=line[:60] or i18n.tr("estado.srv.rv.sin_respuesta")))
 
 
 TOR_DOWN = "Tor del panel no disponible"
@@ -167,10 +168,10 @@ class Rendezvous:
         except FileNotFoundError:
             return []
         except (OSError, ValueError) as e:
-            raise RendezvousError(f"No se pudo leer {self.file.name}: {e}") from None
+            raise RendezvousError(i18n.tr("estado.srv.rv.no_leer", file=self.file.name, error=e)) from None
         lst = data.get("disabled") if isinstance(data, dict) else None
         if not isinstance(lst, list):
-            raise RendezvousError(f"{self.file.name} no tiene la lista «disabled»")
+            raise RendezvousError(i18n.tr("estado.srv.rv.sin_lista", file=self.file.name))
         return [str(p) for p in lst]
 
     def _write_disabled(self, peers):
@@ -189,7 +190,7 @@ class Rendezvous:
         peer = str(peer or "").strip()
         nodes = self.nodes()
         if peer not in nodes:
-            raise RendezvousError("Ese nodo no está en network.rendezvous_point de config.toml")
+            raise RendezvousError(i18n.tr("estado.srv.rv.no_nodo"))
         with self.lock:
             cur = set(self.disabled())
             new = cur - {peer} if enabled else cur | {peer}
@@ -267,9 +268,9 @@ class Rendezvous:
     def check_now(self, peer):
         peer = str(peer or "").strip()
         if peer not in self.nodes():
-            raise RendezvousError("Ese nodo no está en network.rendezvous_point de config.toml")
+            raise RendezvousError(i18n.tr("estado.srv.rv.no_nodo"))
         if peer not in self.disabled():
-            raise RendezvousError("Solo se comprueban desde el panel los nodos desactivados")
+            raise RendezvousError(i18n.tr("estado.srv.rv.solo_desactivados"))
         self.check_async(peer)
         return self.state()
 

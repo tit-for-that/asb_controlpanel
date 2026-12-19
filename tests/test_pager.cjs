@@ -7,7 +7,7 @@ const vm = require("node:vm");
 // Solo las funciones de paginación de nav.js (el resto necesita el DOM).
 const src = fs.readFileSync(path.join(__dirname, "../panel/nav.js"), "utf8");
 const ctx = vm.createContext({});
-vm.runInContext(src.slice(src.indexOf("// Paginación numerada")), ctx);
+vm.runInContext(src.match(/^const navT = .*$/m)[0] + "\n" + src.slice(src.indexOf("// Paginación numerada")), ctx);
 const win = (p, n) => ctx.pagerWindow(p, n).map(x => x == null ? "…" : x + 1).join(" ");
 
 test("window of 5 pages around the current one, plus first and last", () => {

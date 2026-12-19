@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-i18n-ready>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Estadísticas de swaps · Panel atomic_xmr</title>
+<title data-i18n="stats.titulo">Estadísticas de swaps · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -71,22 +71,22 @@
 <header>
   <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script><script src="/timeline.js"></script><script src="/charts.js"></script>
-  <div class="meta" id="meta">Cargando…</div>
+  <div class="meta" id="meta" data-i18n="comun.cargando">Cargando…</div>
 </header>
-<nav class="dirtabs" aria-label="Tipo de swap"><a href="/swaps" class="on">XMR → BTC <small>clientes de tu atomic_xmr</small></a><a href="/swaps/comprar">BTC → XMR <small>comprar para tu atomic_xmr</small></a></nav>
+<nav class="dirtabs" aria-label="Tipo de swap" data-i18n-aria-label="stats.dir.aria"><a href="/swaps" class="on">XMR → BTC <small data-i18n="stats.dir.clientes">clientes de tu atomic_xmr</small></a><a href="/swaps/comprar">BTC → XMR <small data-i18n="stats.dir.comprar">comprar para tu atomic_xmr</small></a></nav>
 <main id="main">
-  <nav class="tabs" aria-label="Swaps XMR → BTC"><a href="/swaps">Historial</a><a href="/swaps/estadisticas" class="on" aria-current="page">Estadísticas</a></nav>
-  <div class="st-bar" role="group" aria-label="Periodo">
-    <div class="seg" id="presets" role="group" aria-label="Periodo">
-      <button type="button" data-p="24h">24 h</button><button type="button" data-p="7d">7 días</button><button type="button" data-p="30d">30 días</button><button type="button" data-p="90d">90 días</button><button type="button" data-p="1y">1 año</button><button type="button" data-p="todo">Todo</button><button type="button" data-p="custom">Personalizado</button>
+  <nav class="tabs" aria-label="Swaps XMR → BTC" data-i18n-aria-label="stats.tabs.aria"><a href="/swaps" data-i18n="stats.tabs.historial">Historial</a><a href="/swaps/estadisticas" class="on" aria-current="page" data-i18n="stats.tabs.estadisticas">Estadísticas</a></nav>
+  <div class="st-bar" role="group" aria-label="Periodo" data-i18n-aria-label="stats.periodo.aria">
+    <div class="seg" id="presets" role="group" aria-label="Periodo" data-i18n-aria-label="stats.periodo.aria">
+      <button type="button" data-p="24h" data-i18n="stats.periodo.p24h">24 h</button><button type="button" data-p="7d" data-i18n="stats.periodo.p7d">7 días</button><button type="button" data-p="30d" data-i18n="stats.periodo.p30d">30 días</button><button type="button" data-p="90d" data-i18n="stats.periodo.p90d">90 días</button><button type="button" data-p="1y" data-i18n="stats.periodo.p1y">1 año</button><button type="button" data-p="todo" data-i18n="stats.periodo.todo">Todo</button><button type="button" data-p="custom" data-i18n="stats.periodo.custom">Personalizado</button>
     </div>
     <form class="st-custom" id="custom" hidden>
-      <label for="desde">Desde</label><input class="field" type="date" id="desde" required>
-      <label for="hasta">Hasta</label><input class="field" type="date" id="hasta" required>
-      <button class="btn" type="submit">Aplicar</button>
+      <label for="desde" data-i18n="stats.periodo.desde">Desde</label><input class="field" type="date" id="desde" required>
+      <label for="hasta" data-i18n="stats.periodo.hasta">Hasta</label><input class="field" type="date" id="hasta" required>
+      <button class="btn" type="submit" data-i18n="stats.periodo.aplicar">Aplicar</button>
     </form>
-    <div class="st-group"><label for="g">Agrupar</label>
-      <select class="field" id="g"><option value="auto">Automático</option><option value="hora">Por hora</option><option value="dia">Por día</option><option value="semana">Por semana</option><option value="mes">Por mes</option></select></div>
+    <div class="st-group"><label for="g" data-i18n="stats.periodo.agrupar">Agrupar</label>
+      <select class="field" id="g"><option value="auto" data-i18n="stats.periodo.auto">Automático</option><option value="hora" data-i18n="stats.periodo.por_hora">Por hora</option><option value="dia" data-i18n="stats.periodo.por_dia">Por día</option><option value="semana" data-i18n="stats.periodo.por_semana">Por semana</option><option value="mes" data-i18n="stats.periodo.por_mes">Por mes</option></select></div>
   </div>
   <div class="st-range" id="range"></div>
   <div id="app" style="display:contents"></div>
@@ -95,28 +95,30 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const ES = "es-ES";
-const nf = (v, min, max = min) => Number(v).toLocaleString(ES, { minimumFractionDigits: min, maximumFractionDigits: max });
-const eur = (v, d = 2) => v == null || !isFinite(v) ? "—" : Number(v).toLocaleString(ES, { style: "currency", currency: "EUR", minimumFractionDigits: d, maximumFractionDigits: d });
+// Números y fechas con el formato del idioma del panel (i18n.js): es 1.234,56 · en 1,234.56.
+const nf = (v, min, max = min) => Number(v).toLocaleString(I18N.locale, { minimumFractionDigits: min, maximumFractionDigits: max });
+const eur = (v, d = 2) => v == null || !isFinite(v) ? "—" : I18N.eur(v, { minimumFractionDigits: d, maximumFractionDigits: d });
 const xmrS = (pico, d = 4) => pico == null ? "—" : nf(pico / 1e12, d);
 const btcS = (sats, d = 8) => sats == null ? "—" : nf(sats / 1e8, d);
 const rateS = (r) => r == null ? "—" : nf(r, 8);
 const durS = (s) => s == null ? "—" : Timeline.dur(s);
 const mid = (v, a = 8, b = 6) => { v = String(v || ""); return v.length > a + b + 1 ? `${v.slice(0, a)}…${v.slice(-b)}` : v; };
-const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-const DOW = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
+const MES = Array.from({ length: 12 }, (_, i) => I18N.month(i));   // meses cortos del idioma
+const DOW = T("stats.dias_cortos");                                 // lunes primero
+const pct = (v) => T("stats.delta.pct", { v });                     // «2,5 %» / «2.5%»
+const sgn = (v) => (v >= 0 ? "+" : "−");
 
 // Resultados (el mismo orden en todos los gráficos; tono de estado del panel + leyenda y etiqueta en el tooltip).
 const OUT = {
-  completado: { label: "Completado", color: "var(--ok)", pill: "ok" },
-  reembolso: { label: "Reembolsado", color: "var(--warn)", pill: "warn" },
-  castigo: { label: "Castigado", color: "var(--bad)", pill: "bad" },
-  abortado: { label: "Abortado", color: "var(--muted)", pill: "muted" },
-  en_curso: { label: "En curso", color: "var(--s1)", pill: "live" },
+  completado: { label: T("stats.out.completado"), color: "var(--ok)", pill: "ok" },
+  reembolso: { label: T("stats.out.reembolso"), color: "var(--warn)", pill: "warn" },
+  castigo: { label: T("stats.out.castigo"), color: "var(--bad)", pill: "bad" },
+  abortado: { label: T("stats.out.abortado"), color: "var(--muted)", pill: "muted" },
+  en_curso: { label: T("stats.out.en_curso"), color: "var(--s1)", pill: "live" },
 };
 const OUT_KEYS = Object.keys(OUT);
-const PRESET_LABEL = { "24h": "las últimas 24 h", "7d": "los últimos 7 días", "30d": "los últimos 30 días", "90d": "los últimos 90 días", "1y": "el último año", todo: "todo el historial", custom: "el rango elegido" };
-const GROUP_LABEL = { hora: "hora", dia: "día", semana: "semana", mes: "mes" };
+const PRESET_LABEL = Object.fromEntries(["24h", "7d", "30d", "90d", "1y", "todo", "custom"].map(p => [p, T("stats.rango." + p)]));
+const GROUP_LABEL = Object.fromEntries(["hora", "dia", "semana", "mes"].map(g => [g, T("stats.grupo." + g)]));
 
 // ------------------------------------------------------------------- estado y URL ---
 // ?p=30d (24h, 7d, 30d, 90d, 1y, todo) · ?p=custom&desde=2026-11-01&hasta=2026-11-30 · &g=dia (si no, automático)
@@ -150,21 +152,24 @@ function paintBar() {
 }
 
 // --------------------------------------------------------------------- fechas ---
-const fDay = (t) => { const d = new Date(t * 1000); return `${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()}`; };
-const fDT = (t) => { const d = new Date(t * 1000); return `${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const p2 = (n) => String(n).padStart(2, "0");
+const fDay = (t) => { const d = new Date(t * 1000); return T("stats.fecha.dia", { d: d.getDate(), mes: MES[d.getMonth()], y: d.getFullYear() }); };
+const fDT = (t) => { const d = new Date(t * 1000);
+  return T("stats.fecha.dia_hora", { d: d.getDate(), mes: MES[d.getMonth()], y: d.getFullYear(), hh: p2(d.getHours()), mm: p2(d.getMinutes()) }); };
 // Etiqueta de un tramo (tooltip) y su marca corta en el eje.
 function bucketLabel(t, g, next) {
-  const d = new Date(t * 1000), hh = String(d.getHours()).padStart(2, "0");
-  if (g === "hora") return `${d.getDate()} ${MES[d.getMonth()]}, ${hh}:00–${String((d.getHours() + 1) % 24).padStart(2, "0")}:00`;
-  if (g === "dia") return `${DOW[(d.getDay() + 6) % 7]} ${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()}`;
-  if (g === "semana") { const e = new Date(((next || t + 7 * 86400) - 1) * 1000); return `Semana del ${d.getDate()} ${MES[d.getMonth()]} al ${e.getDate()} ${MES[e.getMonth()]} ${e.getFullYear()}`; }
-  return `${MES[d.getMonth()]} ${d.getFullYear()}`;
+  const d = new Date(t * 1000), mes = MES[d.getMonth()];
+  if (g === "hora") return T("stats.fecha.tramo_hora", { d: d.getDate(), mes, h1: p2(d.getHours()), h2: p2((d.getHours() + 1) % 24) });
+  if (g === "dia") return T("stats.fecha.tramo_dia", { dow: DOW[(d.getDay() + 6) % 7], d: d.getDate(), mes, y: d.getFullYear() });
+  if (g === "semana") { const e = new Date(((next || t + 7 * 86400) - 1) * 1000);
+    return T("stats.fecha.tramo_semana", { d1: d.getDate(), mes1: mes, d2: e.getDate(), mes2: MES[e.getMonth()], y: e.getFullYear() }); }
+  return T("stats.fecha.tramo_mes", { mes, y: d.getFullYear() });
 }
 function bucketTick(t, g) {
   const d = new Date(t * 1000);
-  if (g === "hora") return d.getHours() === 0 ? `${d.getDate()} ${MES[d.getMonth()]}` : `${String(d.getHours()).padStart(2, "0")}:00`;
-  if (g === "mes") return `${MES[d.getMonth()]} ${String(d.getFullYear()).slice(2)}`;
-  return `${d.getDate()} ${MES[d.getMonth()]}`;
+  if (g === "hora") return d.getHours() === 0 ? T("stats.fecha.tick_dia", { d: d.getDate(), mes: MES[d.getMonth()] }) : `${p2(d.getHours())}:00`;
+  if (g === "mes") return T("stats.fecha.tick_mes", { mes: MES[d.getMonth()], yy: String(d.getFullYear()).slice(2) });
+  return T("stats.fecha.tick_dia", { d: d.getDate(), mes: MES[d.getMonth()] });
 }
 
 // ---------------------------------------------------------------------- KPIs ---
@@ -172,34 +177,35 @@ function bucketTick(t, g) {
 function delta(cur, prev, { better = 1, points = false } = {}) {
   if (prev === undefined) return "";
   if (cur == null) return "";
-  if (prev == null) return `<span class="delta na">sin dato del periodo anterior</span>`;
+  if (prev == null) return `<span class="delta na">${esc(T("stats.delta.sin_prev"))}</span>`;
   const diff = points ? cur - prev : prev === 0 ? (cur === 0 ? 0 : null) : (cur - prev) / Math.abs(prev) * 100;
-  if (diff == null) return `<span class="delta ${better >= 0 ? "up" : "down"}">▲ nuevo <span>(antes 0)</span></span>`;
-  if (Math.abs(diff) < 0.05) return `<span class="delta flat">= igual que el periodo anterior</span>`;
+  if (diff == null) return `<span class="delta ${better >= 0 ? "up" : "down"}">${esc(T("stats.delta.nuevo"))} <span>${esc(T("stats.delta.antes_0"))}</span></span>`;
+  if (Math.abs(diff) < 0.05) return `<span class="delta flat">${esc(T("stats.delta.igual"))}</span>`;
   const up = diff > 0, good = better === 0 ? null : (up ? better > 0 : better < 0);
-  const txt = `${up ? "▲" : "▼"} ${up ? "+" : "−"}${nf(Math.abs(diff), Math.abs(diff) < 10 ? 1 : 0)}${points ? " p.p." : " %"}`;
-  return `<span class="delta ${good == null ? "flat" : good ? "up" : "down"}" title="Frente al periodo anterior">${txt} <span>vs. anterior</span></span>`;
+  const txt = `${up ? "▲" : "▼"} ${T(points ? "stats.delta.pp" : "stats.delta.pct", { v: (up ? "+" : "−") + nf(Math.abs(diff), Math.abs(diff) < 10 ? 1 : 0) })}`;
+  return `<span class="delta ${good == null ? "flat" : good ? "up" : "down"}" title="${esc(T("stats.delta.title"))}">${esc(txt)} <span>${esc(T("stats.delta.vs"))}</span></span>`;
 }
 function kpiTiles(k, p) {
   const P = (key) => p ? p[key] : undefined;
-  const ap = k.approx ? ` <span class="approx-tag" title="Algún swap usa el precio del historial más cercano a su inicio, no el guardado al verlo">≈</span>` : "";
+  const K = (key, params) => T("stats.kpi." + key, params);
+  const ap = k.approx ? ` <span class="approx-tag" title="${esc(K("approx_title"))}">≈</span>` : "";
   const t = (title, value, sub, d, hint) => `<section class="card"${hint ? ` title="${esc(hint)}"` : ""}><h2>${title}</h2><div class="big">${value}</div>${d || ""}${sub ? `<div class="sub">${sub}</div>` : ""}</section>`;
-  const missing = k.eur_missing ? `${k.eur_missing} swap${k.eur_missing === 1 ? "" : "s"} sin precio en €` : "";
+  const missing = k.eur_missing ? esc(K("sin_precio", { n: k.eur_missing })) : "";
   return `<div class="st-kpis">
-    ${t("Swaps completados", nf(k.n_completado, 0), `${nf(k.total, 0)} en total · ${nf(k.n_en_curso, 0)} en curso`, delta(k.n_completado, P("n_completado")))}
-    ${t("XMR vendido", `${xmrS(k.xmr, 4)} <small>XMR</small>`, "", delta(k.xmr, P("xmr")), "XMR enviado a los clientes en los swaps completados")}
-    ${t("BTC recibido", `${btcS(k.btc_net, 8)} <small>BTC</small>`, k.fee ? `sin ${nf(k.fee, 0)} sats de comisión de cobro` : "", delta(k.btc_net, P("btc_net")), "BTC de los clientes menos la comisión del cobro")}
-    ${t("Volumen en €" + ap, eur(k.eur, 0), missing || "XMR vendido al precio del momento", delta(k.eur, P("eur")))}
-    ${t("Beneficio estimado" + ap, k.profit == null ? "—" : eur(k.profit), k.spread == null ? "" : `${k.spread >= 0 ? "+" : "−"}${nf(Math.abs(k.spread), 2)} % sobre el mercado`, delta(k.profit, P("profit")),
-        "BTC recibido en € menos XMR vendido en €, ambos al precio del momento de cada swap (sin la comisión XMR del bloqueo)")}
-    ${t("Tasa de éxito", k.success == null ? "—" : `${nf(k.success, 1)} <small>%</small>`, k.finished ? `${k.n_completado} de ${k.finished} terminados · ${k.n_reembolso} reemb. · ${k.n_castigo} castig. · ${k.n_abortado} abort.` : "ningún swap terminado",
-        delta(k.success, P("success"), { points: true }), "Completados frente a los terminados (completados, reembolsados, castigados y abortados)")}
-    ${t("Duración media", durS(k.dur_mean), k.dur_median == null ? "" : `mediana ${durS(k.dur_median)}`, delta(k.dur_mean, P("dur_mean"), { better: -1 }), "Desde que empieza hasta que se cobra el BTC (swaps completados)")}
-    ${t("Clientes únicos", nf(k.clients, 0), "por peer ID", delta(k.clients, P("clients")))}
-    ${t("Swap medio", k.avg_xmr == null ? "—" : `${nf(k.avg_xmr / 1e12, 4)} <small>XMR</small>`, k.avg_eur == null ? "" : `≈ ${eur(k.avg_eur)}`, delta(k.avg_xmr, P("avg_xmr"), { better: 0 }))}
-    ${t("Precio medio", k.rate == null ? "—" : `${nf(k.rate, 8)} <small>BTC/XMR</small>`, "BTC de los swaps ÷ XMR vendido", delta(k.rate, P("rate"), { better: 0 }))}
-    ${t("Precio medio en XMR", k.xmr_per_btc == null ? "—" : `${nf(k.xmr_per_btc, 4)} <small>XMR/BTC</small>`, "XMR por 1 BTC: XMR vendido ÷ BTC de los swaps", delta(k.xmr_per_btc, P("xmr_per_btc"), { better: 0 }),
-        "Ponderado por volumen: todo el XMR vendido ÷ todo el BTC pagado por los clientes en los swaps completados del periodo (no la media de los precios de cada swap). Es el inverso del precio medio en BTC/XMR.")}
+    ${t(esc(K("completados")), nf(k.n_completado, 0), esc(K("completados_sub", { total: nf(k.total, 0), curso: nf(k.n_en_curso, 0) })), delta(k.n_completado, P("n_completado")))}
+    ${t(esc(K("xmr")), `${xmrS(k.xmr, 4)} <small>XMR</small>`, "", delta(k.xmr, P("xmr")), K("xmr_hint"))}
+    ${t(esc(K("btc")), `${btcS(k.btc_net, 8)} <small>BTC</small>`, k.fee ? esc(K("btc_sub", { sats: nf(k.fee, 0) })) : "", delta(k.btc_net, P("btc_net")), K("btc_hint"))}
+    ${t(esc(K("eur")) + ap, eur(k.eur, 0), missing || esc(K("eur_sub")), delta(k.eur, P("eur")))}
+    ${t(esc(K("beneficio")) + ap, k.profit == null ? "—" : eur(k.profit), k.spread == null ? "" : esc(K("sobre_mercado", { v: sgn(k.spread) + nf(Math.abs(k.spread), 2) })), delta(k.profit, P("profit")),
+        K("beneficio_hint"))}
+    ${t(esc(K("exito")), k.success == null ? "—" : `${nf(k.success, 1)} <small>%</small>`, k.finished ? esc(K("exito_sub", { ok: k.n_completado, fin: k.finished, r: k.n_reembolso, c: k.n_castigo, a: k.n_abortado })) : esc(K("exito_ninguno")),
+        delta(k.success, P("success"), { points: true }), K("exito_hint"))}
+    ${t(esc(K("dur")), durS(k.dur_mean), k.dur_median == null ? "" : esc(K("mediana", { v: durS(k.dur_median) })), delta(k.dur_mean, P("dur_mean"), { better: -1 }), K("dur_hint"))}
+    ${t(esc(K("clientes")), nf(k.clients, 0), esc(K("clientes_sub")), delta(k.clients, P("clients")))}
+    ${t(esc(K("medio")), k.avg_xmr == null ? "—" : `${nf(k.avg_xmr / 1e12, 4)} <small>XMR</small>`, k.avg_eur == null ? "" : `≈ ${eur(k.avg_eur)}`, delta(k.avg_xmr, P("avg_xmr"), { better: 0 }))}
+    ${t(esc(K("precio")), k.rate == null ? "—" : `${nf(k.rate, 8)} <small>BTC/XMR</small>`, esc(K("precio_sub")), delta(k.rate, P("rate"), { better: 0 }))}
+    ${t(esc(K("precio_xmr")), k.xmr_per_btc == null ? "—" : `${nf(k.xmr_per_btc, 4)} <small>XMR/BTC</small>`, esc(K("precio_xmr_sub")), delta(k.xmr_per_btc, P("xmr_per_btc"), { better: 0 }),
+        K("precio_xmr_hint"))}
   </div>`;
 }
 
@@ -207,19 +213,21 @@ function kpiTiles(k, p) {
 let D = null, VOL = "xmr", PRICE = "btc", TABLE_N = 25;
 const empty = (msg) => `<div class="st-empty">${esc(msg)}</div>`;
 const legend = (items) => `<div class="legend">${items.map(([name, color, cls]) => `<span><i class="${cls || "sq"}" style="background:${color};border-color:${color}"></i>${esc(name)}</span>`).join("")}</div>`;
+// Textos de los gráficos (stats.graf.*), ya escapados para meter en HTML.
+const G = (key, params) => esc(T("stats.graf." + key, params));
 const card = (id, title, body, opts = {}) => `<section class="card${opts.wide ? " wide" : ""}" aria-labelledby="h-${id}"><div class="st-head"><h2 id="h-${id}">${title}</h2>${opts.right || ""}</div>${body}${opts.note ? `<div class="st-note">${opts.note}</div>` : ""}</section>`;
 const tipRow = (color, name, value) => `<div class="row"><span><i style="background:${color}"></i>${esc(name)}</span><b>${value}</b></div>`;
 
 const VOLS = {
   xmr: { name: "XMR", v: b => b.xmr / 1e12, f: (v, full) => nf(v, full ? 4 : 0, full ? 4 : 2) + (full ? " XMR" : "") },
-  eur: { name: "€", v: b => b.eur || 0, f: (v, full) => full ? eur(v) : Number(v).toLocaleString(ES, { maximumFractionDigits: 0 }) + " €" },
+  eur: { name: "€", v: b => b.eur || 0, f: (v, full) => full ? eur(v) : T("stats.graf.vol_eur_corto", { v: I18N.num(v, { maximumFractionDigits: 0 }) }) },
   btc: { name: "BTC", v: b => b.btc / 1e8, f: (v, full) => nf(v, full ? 8 : 0, full ? 8 : 4) + (full ? " BTC" : "") },
 };
 
 // Precio del gráfico de swaps vs. mercado: BTC por 1 XMR (como lo da el atomic_xmr) o XMR por 1 BTC (el inverso).
 const PRICES = {
-  btc: { name: "BTC por 1 XMR", v: r => r, f: (v, full) => full ? nf(v, 8) + " BTC" : nf(v, 5) },
-  xmr: { name: "XMR por 1 BTC", v: r => r ? 1 / r : null, f: (v, full) => full ? nf(v, 4) + " XMR" : nf(v, 0, 2) },
+  btc: { name: T("stats.graf.unidad_btc"), v: r => r, f: (v, full) => full ? nf(v, 8) + " BTC" : nf(v, 5) },
+  xmr: { name: T("stats.graf.unidad_xmr"), v: r => r ? 1 / r : null, f: (v, full) => full ? nf(v, 4) + " XMR" : nf(v, 0, 2) },
 };
 // Decimales justos para los rangos de un histograma con este paso (0,0025 → 4; 0,5 → 1; 10 → 0).
 function stepDec(step) {
@@ -229,11 +237,11 @@ function stepDec(step) {
 // Histograma de tamaños (XMR o BTC): rangos legibles con los decimales del paso.
 function sizeChart(el, bins, unit) {
   if (!el) return;
-  if (!bins || !bins.length) { el.innerHTML = empty("Ningún swap completado en este periodo."); return; }
+  if (!bins || !bins.length) { el.innerHTML = empty(T("stats.graf.vacio_completado")); return; }
   const dec = stepDec(bins[0].hi - bins[0].lo), tdec = unit === "XMR" ? Math.max(dec, 4) : dec;
   Charts.barChart(el, { height: 200, color: "var(--s1)", yFmt: v => Number.isInteger(v) ? String(v) : "",
     bars: bins.map(b => ({ value: b.n, tick: `${nf(b.lo, 0, dec)}–${nf(b.hi, 0, dec)}`, b })),
-    tip: ({ b }) => `<div class="tt">De ${esc(nf(b.lo, 0, tdec))} a ${esc(nf(b.hi, 0, tdec))} ${unit}</div><b>${b.n}</b> swap${b.n === 1 ? "" : "s"}` });
+    tip: ({ b }) => `<div class="tt">${esc(T("stats.graf.size_tip", { lo: nf(b.lo, 0, tdec), hi: nf(b.hi, 0, tdec), unidad: unit }))}</div>${T("stats.graf.n_swaps_html", { n: b.n })}` });
 }
 
 function drawCharts() {
@@ -244,43 +252,43 @@ function drawCharts() {
   // Volumen por tramo
   const vol = $("#c-vol");
   if (vol) {
-    if (!anyDone) vol.innerHTML = empty(anySwap ? "Ningún swap completado en este periodo." : "Sin swaps en este periodo.");
+    if (!anyDone) vol.innerHTML = empty(T(anySwap ? "stats.graf.vacio_completado" : "stats.graf.vacio"));
     else {
       const V = VOLS[VOL];
       Charts.barChart(vol, { height: 220, color: "var(--s1)", yFmt: V.f,
         bars: S.map((b, i) => ({ value: V.v(b), tick: bucketTick(b.t, g), b, i })),
-        tip: ({ b, i }) => `<div class="tt">${esc(bucketLabel(b.t, g, next(i)))}</div>${tipRow("var(--s1)", "XMR vendido", esc(nf(b.xmr / 1e12, 4)) + " XMR")}
-          ${tipRow("var(--s1)", "BTC del cliente", esc(nf(b.btc / 1e8, 8)) + " BTC")}${tipRow("var(--s1)", "En €", (b.eur != null ? (b.approx ? "≈ " : "") + esc(eur(b.eur)) : "—"))}
-          <div class="sub">${b.n.completado} swap${b.n.completado === 1 ? "" : "s"} completado${b.n.completado === 1 ? "" : "s"}</div>` });
+        tip: ({ b, i }) => `<div class="tt">${esc(bucketLabel(b.t, g, next(i)))}</div>${tipRow("var(--s1)", T("stats.graf.tip_xmr"), esc(nf(b.xmr / 1e12, 4)) + " XMR")}
+          ${tipRow("var(--s1)", T("stats.graf.tip_btc"), esc(nf(b.btc / 1e8, 8)) + " BTC")}${tipRow("var(--s1)", T("stats.graf.tip_eur"), (b.eur != null ? (b.approx ? "≈ " : "") + esc(eur(b.eur)) : "—"))}
+          <div class="sub">${esc(T("stats.graf.tip_completados", { n: b.n.completado }))}</div>` });
     }
   }
   // Swaps por resultado (apilados)
   const res = $("#c-res");
   if (res) {
-    if (!anySwap) res.innerHTML = empty("Sin swaps en este periodo.");
+    if (!anySwap) res.innerHTML = empty(T("stats.graf.vacio"));
     else Charts.barChart(res, { height: 220, yFmt: v => Number.isInteger(v) ? String(v) : "", yMin: 1,
       bars: S.map((b, i) => ({ stack: OUT_KEYS.map(key => ({ value: b.n[key], color: OUT[key].color, name: OUT[key].label })), tick: bucketTick(b.t, g), b, i })),
       tip: ({ b, i }) => { const tot = OUT_KEYS.reduce((a, key) => a + b.n[key], 0);
-        return `<div class="tt">${esc(bucketLabel(b.t, g, next(i)))}</div>${OUT_KEYS.slice().reverse().filter(key => b.n[key]).map(key => tipRow(OUT[key].color, OUT[key].label, b.n[key])).join("") || '<div class="sub">sin swaps</div>'}
-          ${tot ? `<div class="sub" style="margin-top:4px">${tot} en total</div>` : ""}`; } });
+        return `<div class="tt">${esc(bucketLabel(b.t, g, next(i)))}</div>${OUT_KEYS.slice().reverse().filter(key => b.n[key]).map(key => tipRow(OUT[key].color, OUT[key].label, b.n[key])).join("") || `<div class="sub">${esc(T("stats.graf.sin_swaps"))}</div>`}
+          ${tot ? `<div class="sub" style="margin-top:4px">${esc(T("stats.graf.en_total", { n: tot }))}</div>` : ""}`; } });
   }
   // Precio del swap frente al mercado
   const pr = $("#c-price");
   if (pr) {
     const mk = (D.market || []).filter(p => p[1] != null);
     const sw = S.filter(b => b.rate != null).map(b => [b.t, b.rate]);
-    if (!mk.length && !sw.length) pr.innerHTML = empty(anyDone ? "No hay precios de mercado guardados para este periodo." : "Sin swaps completados ni precios de mercado en este periodo.");
+    if (!mk.length && !sw.length) pr.innerHTML = empty(T(anyDone ? "stats.graf.vacio_mercado" : "stats.graf.vacio_precio"));
     else {
       const t0 = S.length ? S[0].t : undefined, t1 = S.length ? S[S.length - 1].t : undefined;
       const byT = new Map(S.map((b, i) => [b.t, i]));
       const PU = PRICES[PRICE];
       Charts.lineChart(pr, { height: 240, t0, t1, exact: true,
-        series: [{ name: "Swaps", color: "var(--s1)", points: S.map(b => [b.t, PU.v(b.rate)]), dots: true, line: sw.length > 1, nullText: "—" },
-                 { name: "Mercado", color: "var(--s2)", points: (D.market || []).map(p => [p[0], PU.v(p[1])]), dash: "5 4", nullText: "—" }],
+        series: [{ name: T("stats.graf.serie_swaps"), color: "var(--s1)", points: S.map(b => [b.t, PU.v(b.rate)]), dots: true, line: sw.length > 1, nullText: "—" },
+                 { name: T("stats.graf.serie_mercado"), color: "var(--s2)", points: (D.market || []).map(p => [p[0], PU.v(p[1])]), dash: "5 4", nullText: "—" }],
         yFmt: PU.f,
         tFmt: (t) => bucketLabel(t, g, next(byT.get(t))),
         tipExtra: (t) => { const b = S[byT.get(t)]; if (!b || b.rate == null || b.market_swaps == null) return "";
-          const s = (b.rate / b.market_swaps - 1) * 100; return `<div class="sub" style="margin-top:4px">${s >= 0 ? "+" : "−"}${nf(Math.abs(s), 2)} % frente al mercado de esos swaps</div>`; } });
+          const s = (b.rate / b.market_swaps - 1) * 100; return `<div class="sub" style="margin-top:4px">${esc(T("stats.graf.tip_frente", { v: sgn(s) + nf(Math.abs(s), 2) }))}</div>`; } });
     }
   }
   // Tamaños: en XMR (lo enviado) y en BTC (lo que pagó el cliente)
@@ -291,99 +299,101 @@ function drawCharts() {
   if (du) {
     const fin = ["completado", "reembolso", "castigo", "abortado"];
     const any = D.durations.some(b => fin.some(key => b.n[key]));
-    const lab = (b) => b.hi == null ? `más de ${durS(b.lo)}` : b.lo === 0 ? `menos de ${durS(b.hi)}` : `${durS(b.lo)} – ${durS(b.hi)}`;
+    const lab = (b) => b.hi == null ? T("stats.graf.dur_mas", { v: durS(b.lo) }) : b.lo === 0 ? T("stats.graf.dur_menos", { v: durS(b.hi) }) : `${durS(b.lo)} – ${durS(b.hi)}`;
     const tk = (b) => b.hi == null ? `>${durS(b.lo).replace(" 00 min", "")}` : `<${durS(b.hi).replace(" 00 min", "")}`;
-    if (!any) du.innerHTML = empty("Ningún swap terminado con su duración en este periodo.");
+    if (!any) du.innerHTML = empty(T("stats.graf.vacio_dur"));
     else Charts.barChart(du, { height: 200, yFmt: v => Number.isInteger(v) ? String(v) : "", yMin: 1,
       bars: D.durations.map(b => ({ stack: fin.map(key => ({ value: b.n[key], color: OUT[key].color })), tick: tk(b), b })),
-      tip: ({ b }) => `<div class="tt">${esc(lab(b))}</div>${fin.filter(key => b.n[key]).map(key => tipRow(OUT[key].color, OUT[key].label, b.n[key])).join("") || '<div class="sub">ninguno</div>'}` });
+      tip: ({ b }) => `<div class="tt">${esc(lab(b))}</div>${fin.filter(key => b.n[key]).map(key => tipRow(OUT[key].color, OUT[key].label, b.n[key])).join("") || `<div class="sub">${esc(T("stats.graf.ninguno"))}</div>`}` });
   }
   // Actividad: día de la semana × hora
   const hm = $("#c-heat");
   if (hm) {
-    if (!anySwap) hm.innerHTML = empty("Sin swaps en este periodo.");
+    if (!anySwap) hm.innerHTML = empty(T("stats.graf.vacio"));
     else Charts.heatmap(hm, { rows: DOW, cols: Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0")), values: D.heatmap, color: "var(--s1)",
       colEvery: window.innerWidth < 600 ? 6 : 3,
-      tip: (i, j, v) => `<div class="tt">${DOW[i]} · ${String(j).padStart(2, "0")}:00–${String((j + 1) % 24).padStart(2, "0")}:00</div><b>${v}</b> swap${v === 1 ? "" : "s"}` });
+      tip: (i, j, v) => `<div class="tt">${esc(DOW[i])} · ${p2(j)}:00–${p2((j + 1) % 24)}:00</div>${T("stats.graf.n_swaps_html", { n: v })}` });
   }
 }
 
 // ------------------------------------------------------------------- tablas ---
-const peerHtml = (p) => p ? `<span class="peer"><code title="${esc(p)}">${esc(mid(p))}</code><button type="button" class="icon-btn" data-copy="${esc(p)}" title="Copiar peer ID" aria-label="Copiar peer ID">⧉</button></span>` : "—";
+const peerHtml = (p) => p ? `<span class="peer"><code title="${esc(p)}">${esc(mid(p))}</code><button type="button" class="icon-btn" data-copy="${esc(p)}" title="${esc(T("stats.tabla.copiar"))}" aria-label="${esc(T("stats.tabla.copiar"))}">⧉</button></span>` : "—";
+const TB = (key, params) => T("stats.tabla." + key, params);
 const pill = (o) => `<span class="pill ${OUT[o].pill}">${esc(OUT[o].label)}</span>`;
 function topTable(top) {
-  if (!top.length) return empty("Sin clientes en este periodo.");
+  if (!top.length) return empty(T("stats.tabla.sin_clientes"));
   const max = Math.max(...top.map(c => c.xmr), 1);
-  return `<div class="scroll"><table><thead><tr><th class="rank">#</th><th>Cliente (peer ID)</th><th class="num">XMR comprado</th><th class="num">En €</th><th class="num">Swaps</th><th class="num">Último</th></tr></thead><tbody>
+  return `<div class="scroll"><table><thead><tr><th class="rank">#</th><th>${esc(TB("cliente_peer"))}</th><th class="num">${esc(TB("xmr_comprado"))}</th><th class="num">${esc(TB("en_eur"))}</th><th class="num">${esc(TB("swaps"))}</th><th class="num">${esc(TB("ultimo"))}</th></tr></thead><tbody>
     ${top.map((c, i) => `<tr><td class="rank">${i + 1}</td><td>${peerHtml(c.peer)}</td>
       <td class="num bar-in" style="--w:${(c.xmr / max * 100).toFixed(1)}%"><span>${xmrS(c.xmr, 4)}</span></td>
       <td class="num">${c.eur == null ? "—" : (c.approx ? "≈ " : "") + esc(eur(c.eur))}</td>
-      <td class="num" title="${c.done} completado${c.done === 1 ? "" : "s"} de ${c.n}">${c.done} / ${c.n}</td><td class="num">${esc(fDay(c.last))}</td></tr>`).join("")}</tbody></table></div>`;
+      <td class="num" title="${esc(TB("done_title", { n: c.done, total: c.n }))}">${c.done} / ${c.n}</td><td class="num">${esc(fDay(c.last))}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function swapsTable() {
   const rows = D.swaps || [];
-  if (!rows.length) return empty("Sin swaps en este periodo.");
+  if (!rows.length) return empty(T("stats.graf.vacio"));
   const shown = rows.slice(0, TABLE_N);
-  const spread = (s) => s == null ? "—" : `${s >= 0 ? "+" : "−"}${nf(Math.abs(s), 2)} %`;
-  return `<div class="scroll"><table><thead><tr><th>Fecha</th><th>Swap</th><th>Resultado</th><th class="num">XMR</th><th class="num">BTC</th><th class="num">Precio (BTC/XMR)</th><th class="num">vs. mercado</th><th class="num">En €</th><th class="num">Duración</th><th>Cliente</th></tr></thead><tbody>
+  const spread = (s) => s == null ? "—" : pct(sgn(s) + nf(Math.abs(s), 2));
+  return `<div class="scroll"><table><thead><tr><th>${esc(TB("fecha"))}</th><th>${esc(TB("swap"))}</th><th>${esc(TB("resultado"))}</th><th class="num">XMR</th><th class="num">BTC</th><th class="num">${esc(TB("precio"))}</th><th class="num">${esc(TB("vs_mercado"))}</th><th class="num">${esc(TB("en_eur"))}</th><th class="num">${esc(TB("duracion"))}</th><th>${esc(TB("cliente"))}</th></tr></thead><tbody>
     ${shown.map(r => `<tr><td class="nw">${swapDateHtml(r.t)}</td>
-      <td class="nw"><a class="mono" href="/swaps#swap=${encodeURIComponent(r.swap_id)}" title="Ver el detalle del swap ${esc(r.swap_id)}">${esc(r.swap_id.slice(0, 8))}…</a></td>
+      <td class="nw"><a class="mono" href="/swaps#swap=${encodeURIComponent(r.swap_id)}" title="${esc(TB("ver_detalle", { id: r.swap_id }))}">${esc(r.swap_id.slice(0, 8))}…</a></td>
       <td class="nw">${pill(r.outcome)}</td><td class="num">${xmrS(r.xmr, 4)}</td><td class="num">${btcS(r.btc, 8)}</td><td class="num">${rateS(r.rate)}</td>
       <td class="num">${spread(r.spread)}</td><td class="num">${r.eur == null ? "—" : (r.approx ? "≈ " : "") + esc(eur(r.eur))}</td>
       <td class="num">${durS(r.dur)}</td><td>${peerHtml(r.peer)}</td></tr>`).join("")}</tbody></table></div>
-    <div class="more"><span class="sub">${shown.length} de ${D.swaps_total} swap${D.swaps_total === 1 ? "" : "s"} del periodo${D.swaps_total > rows.length ? ` (se muestran los ${rows.length} más recientes)` : ""}</span>
-      ${rows.length > shown.length ? `<button type="button" class="btn" data-more>Mostrar ${Math.min(50, rows.length - shown.length)} más</button>` : ""}</div>`;
+    <div class="more"><span class="sub">${esc(TB("mostrando", { shown: shown.length, n: D.swaps_total }))}${D.swaps_total > rows.length ? esc(TB("recientes", { n: rows.length })) : ""}</span>
+      ${rows.length > shown.length ? `<button type="button" class="btn" data-more>${esc(TB("mas", { n: Math.min(50, rows.length - shown.length) }))}</button>` : ""}</div>`;
 }
 
 // -------------------------------------------------------------------- página ---
 function render() {
   const d = D;
-  if (d.error) { $("#app").innerHTML = `<section class="card wide"><span class="pill bad">error</span><div class="detail" style="margin-top:8px">${esc(d.error)}</div></section>`; $("#range").textContent = ""; return; }
+  if (d.error) { $("#app").innerHTML = `<section class="card wide"><span class="pill bad">${esc(T("stats.error"))}</span><div class="detail" style="margin-top:8px">${esc(d.error)}</div></section>`; $("#range").textContent = ""; return; }
   const r = d.range, k = d.kpis;
-  const span = `<b>${esc(fDT(r.desde))}</b> → <b>${esc(fDT(r.hasta))}</b>`;
-  $("#range").innerHTML = `${esc(PRESET_LABEL[r.p] || "")}: ${span} · agrupado por ${GROUP_LABEL[r.group]}${Q.g !== "auto" && Q.g !== r.group ? ` (por ${GROUP_LABEL[Q.g]} saldrían demasiados tramos)` : ""}`
-    + (r.prev ? ` · comparado con ${esc(fDay(r.prev[0]))} → ${esc(fDay(r.prev[1]))}` : " · sin comparación (es todo el historial)");
+  $("#range").innerHTML = T("stats.rango.linea_html", { periodo: esc(PRESET_LABEL[r.p] || ""), desde: `<b>${esc(fDT(r.desde))}</b>`,
+      hasta: `<b>${esc(fDT(r.hasta))}</b>`, grupo: esc(GROUP_LABEL[r.group]) })
+    + (Q.g !== "auto" && Q.g !== r.group ? esc(T("stats.rango.demasiados", { grupo: GROUP_LABEL[Q.g] })) : "")
+    + esc(r.prev ? T("stats.rango.comparado", { desde: fDay(r.prev[0]), hasta: fDay(r.prev[1]) }) : T("stats.rango.sin_comparacion"));
   let html = kpiTiles(k, d.prev);
   if (!k.total) {
-    html += `<section class="card wide"><div class="st-empty"><b>No hubo swaps en este periodo</b>${d.all_swaps
-      ? `El panel tiene guardados ${d.all_swaps} swap${d.all_swaps === 1 ? "" : "s"}${d.first ? `, el primero del ${esc(fDay(d.first))}` : ""}.<br><button type="button" class="btn" data-p="todo">Ver todo el historial</button>`
-      : "Todavía no hay swaps guardados: las estadísticas aparecerán en cuanto un cliente haga el primero."}</div></section>`;
+    html += `<section class="card wide"><div class="st-empty"><b>${esc(T("stats.vacio.titulo"))}</b>${d.all_swaps
+      ? `${esc(T("stats.vacio.guardados", { n: d.all_swaps }))}${d.first ? esc(T("stats.vacio.primero", { fecha: fDay(d.first) })) : ""}.<br><button type="button" class="btn" data-p="todo">${esc(T("stats.vacio.ver_todo"))}</button>`
+      : esc(T("stats.vacio.ninguno"))}</div></section>`;
   }
-  const volSeg = `<div class="seg" role="group" aria-label="Unidad del volumen">${Object.entries(VOLS).map(([key, v]) => `<button type="button" data-vol="${key}" class="${VOL === key ? "on" : ""}" aria-pressed="${VOL === key}">${v.name}</button>`).join("")}</div>`;
-  const priceSeg = `<div class="seg" role="group" aria-label="Unidad del precio">${Object.entries(PRICES).map(([key, v]) => `<button type="button" data-price="${key}" class="${PRICE === key ? "on" : ""}" aria-pressed="${PRICE === key}">${v.name}</button>`).join("")}</div>`;
+  const volSeg = `<div class="seg" role="group" aria-label="${esc(T("stats.graf.vol_aria"))}">${Object.entries(VOLS).map(([key, v]) => `<button type="button" data-vol="${key}" class="${VOL === key ? "on" : ""}" aria-pressed="${VOL === key}">${esc(v.name)}</button>`).join("")}</div>`;
+  const priceSeg = `<div class="seg" role="group" aria-label="${esc(T("stats.graf.precio_aria"))}">${Object.entries(PRICES).map(([key, v]) => `<button type="button" data-price="${key}" class="${PRICE === key ? "on" : ""}" aria-pressed="${PRICE === key}">${esc(v.name)}</button>`).join("")}</div>`;
   const outLegend = legend(OUT_KEYS.map(key => [OUT[key].label, OUT[key].color]));
   html += `<div class="st-grid">
-    ${card("vol", "Volumen por " + GROUP_LABEL[r.group], `<div class="chart" id="c-vol"></div>`, { wide: true, right: volSeg,
-      note: VOL === "eur" ? "XMR vendido al precio del momento de cada swap; «≈» en el tooltip si alguno es aproximado." : "Solo los swaps completados." })}
-    ${card("res", "Swaps por resultado", `${outLegend}<div class="chart" id="c-res"></div>`)}
-    ${card("price", "Precio del swap frente al mercado", `${legend([[`Precio de los swaps (${PRICES[PRICE].name})`, "var(--s1)", "dot"], [PRICE === "xmr" ? "Mercado (BTC/EUR ÷ XMR/EUR)" : "Mercado (XMR/EUR ÷ BTC/EUR)", "var(--s2)", "dash"]])}<div class="chart" id="c-price"></div>`,
-      { right: priceSeg, note: (k.spread == null ? "" : `De media, los swaps del periodo fueron un ${nf(Math.abs(k.spread), 2)} % ${k.spread >= 0 ? "por encima" : "por debajo"} del mercado del momento.`)
-        + (PRICE === "xmr" ? `${k.spread == null ? "" : " "}En XMR por 1 BTC, si los swaps quedan por debajo del mercado es que el cliente pagó más BTC por cada XMR que el mercado.` : "") })}
-    ${card("size", "Tamaño de los swaps (XMR)", `<div class="chart" id="c-size"></div>`, { note: "Swaps completados por XMR enviado." })}
-    ${card("size-btc", "Tamaño de los swaps (BTC)", `<div class="chart" id="c-size-btc"></div>`, { note: "Swaps completados por BTC pagado por el cliente." })}
-    ${card("dur", "Duración de los swaps", `${legend(["completado", "reembolso", "castigo", "abortado"].map(key => [OUT[key].label, OUT[key].color]))}<div class="chart" id="c-dur"></div>`,
-      { wide: true, note: k.dur_median == null ? "" : `Completados: media ${durS(k.dur_mean)}, mediana ${durS(k.dur_median)}.` })}
-    ${card("heat", "Actividad por día y hora", `<div class="chart" id="c-heat"></div>`, { wide: true, note: "Swaps empezados en cada hora (hora local de este navegador); más oscuro, más swaps." })}
-    ${card("top", "Top clientes por volumen", topTable(d.top), { wide: true, note: "Por XMR comprado en swaps completados. Un mismo cliente puede usar varios peer ID." })}
-    ${card("tbl", "Swaps del periodo", `<div id="tbl">${swapsTable()}</div>`, { wide: true, note: "Pulsa en el ID para abrir su detalle en el historial." })}
+    ${card("vol", G("vol_titulo", { grupo: GROUP_LABEL[r.group] }), `<div class="chart" id="c-vol"></div>`, { wide: true, right: volSeg,
+      note: G(VOL === "eur" ? "vol_nota_eur" : "vol_nota") })}
+    ${card("res", G("res_titulo"), `${outLegend}<div class="chart" id="c-res"></div>`)}
+    ${card("price", G("precio_titulo"), `${legend([[T("stats.graf.leg_swaps", { unidad: PRICES[PRICE].name }), "var(--s1)", "dot"], [T(PRICE === "xmr" ? "stats.graf.leg_mercado_xmr" : "stats.graf.leg_mercado_btc"), "var(--s2)", "dash"]])}<div class="chart" id="c-price"></div>`,
+      { right: priceSeg, note: (k.spread == null ? "" : G(k.spread >= 0 ? "nota_encima" : "nota_debajo", { v: nf(Math.abs(k.spread), 2) }))
+        + (PRICE === "xmr" ? `${k.spread == null ? "" : " "}${G("nota_xmr")}` : "") })}
+    ${card("size", G("size_titulo_xmr"), `<div class="chart" id="c-size"></div>`, { note: G("size_nota_xmr") })}
+    ${card("size-btc", G("size_titulo_btc"), `<div class="chart" id="c-size-btc"></div>`, { note: G("size_nota_btc") })}
+    ${card("dur", G("dur_titulo"), `${legend(["completado", "reembolso", "castigo", "abortado"].map(key => [OUT[key].label, OUT[key].color]))}<div class="chart" id="c-dur"></div>`,
+      { wide: true, note: k.dur_median == null ? "" : G("dur_nota", { media: durS(k.dur_mean), mediana: durS(k.dur_median) }) })}
+    ${card("heat", G("heat_titulo"), `<div class="chart" id="c-heat"></div>`, { wide: true, note: G("heat_nota") })}
+    ${card("top", G("top_titulo"), topTable(d.top), { wide: true, note: G("top_nota") })}
+    ${card("tbl", G("tbl_titulo"), `<div id="tbl">${swapsTable()}</div>`, { wide: true, note: G("tbl_nota") })}
   </div>`;
   $("#app").innerHTML = html;
   drawCharts();
   const pn = d.price_now;
-  $("#meta").textContent = `Datos guardados en el panel (${d.all_swaps} swap${d.all_swaps === 1 ? "" : "s"} en total)`
-    + (pn ? ` · ahora 1 XMR = ${eur(pn.xmr_eur)} · 1 BTC = ${eur(pn.btc_eur, 0)}` : "") + ` · actualizado a las ${new Date().toLocaleTimeString(ES)}`;
+  $("#meta").textContent = T("stats.meta.datos", { n: d.all_swaps })
+    + (pn ? T("stats.meta.ahora", { xmr: eur(pn.xmr_eur), btc: eur(pn.btc_eur, 0) }) : "") + T("stats.meta.actualizado", { hora: I18N.time(Date.now()) });
 }
 
 let seq = 0;
 async function load() {
   const my = ++seq;
-  $("#meta").textContent = "Cargando…";
+  $("#meta").textContent = T("comun.cargando");
   try {
     const r = await fetch(apiUrl(), { cache: "no-store" });
     const d = await r.json();
     if (my !== seq) return;
     D = d; render();
-  } catch (e) { if (my === seq) $("#meta").textContent = "No se pudo cargar: " + e.message; }
+  } catch (e) { if (my === seq) $("#meta").textContent = T("stats.meta.error_carga", { msg: e.message }); }
 }
 function setPeriod(p) {
   Q.p = p;
@@ -422,7 +432,7 @@ $("#custom").addEventListener("submit", (e) => {
   e.preventDefault();
   const a = $("#desde").value, b = $("#hasta").value;
   if (!a || !b) return;
-  if (a > b) { $("#hasta").setCustomValidity("«Hasta» tiene que ser igual o posterior a «Desde»"); $("#hasta").reportValidity(); return; }
+  if (a > b) { $("#hasta").setCustomValidity(T("stats.periodo.err_orden")); $("#hasta").reportValidity(); return; }
   $("#hasta").setCustomValidity("");
   Q.p = "custom"; Q.desde = a; Q.hasta = b; syncUrl(); load();
 });

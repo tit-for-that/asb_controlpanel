@@ -177,10 +177,10 @@ def tor_fail_alarm(ok, fails):
     ok / fails: entradas aceptadas / fallidas por el .onion en los últimos TOR_FAIL_WINDOW s."""
     mins = TOR_FAIL_WINDOW // 60
     if fails >= TOR_FAIL_MIN and not ok:
-        return f"{fails} fallos entrantes en {mins} min y ninguna conexión aceptada"
+        return I18N.tr("estado.srv.tor_alarma_ninguna", fails=fails, mins=mins)
     n = ok + fails
     if n >= TOR_FAIL_RATIO_MIN and fails >= TOR_FAIL_RATIO * n:
-        return f"{fails} de {n} conexiones entrantes fallaron en {mins} min"
+        return I18N.tr("estado.srv.tor_alarma_ratio", fails=fails, total=n, mins=mins)
     return None
 
 
@@ -769,13 +769,10 @@ def asb_stop(force=False):
         try:
             sw = active_swaps()
         except EditError as e:
-            return {"ok": False, "need_force": True, "message": f"{e}. Si lo detienes igualmente y había un swap a medias, "
-                    "seguirá cuando lo inicies, pero si tarda demasiado el cliente puede reembolsarse o perder el plazo."}
+            return {"ok": False, "need_force": True, "message": I18N.tr("estado.srv.stop_sin_comprobar", error=e)}
         if sw:
             return {"ok": False, "need_force": True, "swaps": len(sw),
-                    "message": f"Hay {len(sw)} swap(s) en curso. Si detienes el atomic_xmr ahora no puede seguir con ellos: "
-                               "si pasa el plazo del bloqueo, el swap acaba en reembolso o, si no responde a tiempo, puede perder "
-                               "lo bloqueado. Lo seguro es esperar a que terminen."}
+                    "message": I18N.tr("estado.srv.stop_swaps", n=len(sw))}
     tmp = ASB_HELD_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps({"t": int(time.time())}))
     os.replace(tmp, ASB_HELD_FILE)
@@ -785,8 +782,7 @@ def asb_stop(force=False):
         ASB_HELD_FILE.unlink(missing_ok=True)
         raise EditError(str(e)) from None
     STATUS.invalidate()
-    return {"ok": True, "message": "atomic_xmr detenido. No vuelve a arrancar hasta que pulses «Iniciar» "
-                                   "(el panel, el actualizador y las restauraciones lo respetan)."}
+    return {"ok": True, "message": I18N.tr("estado.srv.stop_ok")}
 
 
 def asb_start():
@@ -795,7 +791,7 @@ def asb_start():
     ASB_HELD_FILE.unlink(missing_ok=True)   # antes de arrancar: el lanzador del paquete se para solo si la ve
     if SVC.pid(SERVICE):
         STATUS.invalidate()
-        return {"ok": True, "message": "El atomic_xmr ya estaba en marcha."}
+        return {"ok": True, "message": I18N.tr("estado.srv.start_ya")}
     try:
         SVC.set_running(SERVICE, True)
     except RuntimeError as e:
@@ -803,7 +799,7 @@ def asb_start():
             ASB_HELD_FILE.write_text(json.dumps(held))
         raise EditError(str(e)) from None
     STATUS.invalidate()
-    return {"ok": True, "message": "atomic_xmr arrancando: tarda unos segundos en volver a cotizar."}
+    return {"ok": True, "message": I18N.tr("estado.srv.start_ok")}
 
 
 def tail_lines(path, max_bytes=600_000):
@@ -869,25 +865,15 @@ FEE_PROPOSAL_RE = re.compile(r"Proposed swap fee rate (\d+) sat/kvB is outside l
 def log_hint(text):
     """Explicación en castellano de avisos del log que se repiten y tienen arreglo conocido (o None)."""
     if "reserve proof" in (text or "") and "Zero balance" in text:
-        return ("La wallet XMR del atomic_xmr no tiene saldo desbloqueado: está vacía, o todo su XMR está bloqueado "
-                "(p. ej. el cambio de un envío reciente, unos 10 bloques ≈ 20 min). Sin saldo desbloqueado no puede "
-                "generar la prueba de reserva ni ofrecer swaps. No es un fallo del nodo Monero. Si está vacía, deposita "
-                "XMR en su dirección (Estado o Wallets); si está bloqueado, se arregla solo. Desde la v1.0.47 el "
-                "atomic_xmr ya no lo da como error: lo avisa una vez y espera a que se desbloquee.")
+        return I18N.tr("estado.srv.hint.zero_balance")
     m = FEE_PROPOSAL_RE.search(text or "")
     if not m:
         return None
     rate, lo, hi = (int(x) / 1000 for x in m.groups())
-    num = lambda v: f"{v:.3f}".rstrip("0").rstrip(".").replace(".", ",")
-    head = (f"El cliente rechazó el swap por la comisión de red BTC: el atomic_xmr propuso {num(rate)} sat/vB "
-            f"y el cliente solo acepta entre {num(lo)} y {num(hi)} sat/vB (de ¼ a 3 veces lo que estima él).")
-    if rate < lo:
-        return head + (" Tu Electrum estima una comisión más baja que la del cliente. Sube "
-                       "maker.btc_swap_fee_rate_floor_sat_per_vb (comisión mínima propuesta, de 1 a 3 sat/vB; "
-                       "3 por defecto) o maker.btc_swap_fee_rate_multiplier en Configuración → Editar configuración.")
-    return head + (" Tu comisión es más alta de lo que acepta el cliente. Baja "
-                   "maker.btc_swap_fee_rate_multiplier o maker.btc_swap_fee_rate_floor_sat_per_vb en "
-                   "Configuración → Editar configuración.")
+    comma = I18N.current() == "es"   # 2,5 sat/vB en español; 2.5 en inglés
+    num = lambda v: f"{v:.3f}".rstrip("0").rstrip(".").replace(".", "," if comma else ".")
+    head = I18N.tr("estado.srv.hint.fee_head", rate=num(rate), lo=num(lo), hi=num(hi))
+    return head + I18N.tr("estado.srv.hint.fee_low" if rate < lo else "estado.srv.hint.fee_high")
 
 
 # Avisos por servidor del Electrum del atomic_xmr (llevan server_url): fallos y la vuelta a responder.
@@ -901,18 +887,20 @@ def electrum_server_why(text):
     """El motivo de un fallo de un servidor Electrum concreto, en corto."""
     e = (text or "").lower()
     if "unknownissuer" in e or "certificate" in e or "invalidcertificate" in e:
-        return "su certificado TLS no es de confianza"
-    if "lento" in e:
-        return "tarda demasiado en responder"
-    if "timed out" in e or "timeout" in e or "wouldblock" in e or "resource temporarily unavailable" in e:
-        return "no responde a tiempo"
-    if "name resolution" in e or "name or service not known" in e or "dns" in e:
-        return "no se resuelve su nombre"
-    if "refused" in e:
-        return "rechaza la conexión"
-    if "reset" in e or "broken pipe" in e or "eof" in e:
-        return "corta la conexión"
-    return "falla al conectar"
+        why = "tls"
+    elif "lento" in e:
+        why = "lento"
+    elif "timed out" in e or "timeout" in e or "wouldblock" in e or "resource temporarily unavailable" in e:
+        why = "timeout"
+    elif "name resolution" in e or "name or service not known" in e or "dns" in e:
+        why = "dns"
+    elif "refused" in e:
+        why = "refused"
+    elif "reset" in e or "broken pipe" in e or "eof" in e:
+        why = "reset"
+    else:
+        why = "otro"
+    return I18N.tr("estado.srv.electrum." + why)
 
 
 def electrum_server_health(entries, urls, now):
@@ -1153,8 +1141,8 @@ def _collect_status():
     log = log_summary()
     # Detenido a mano: que el RPC no conteste es lo esperado; la instantánea vale (dice «detenido»), no son datos antiguos.
     unavailable = rpc["configured"] and not service.get("held") and not any("result" in result for result in rpc["methods"].values())
-    error = ("No se pudo consultar el RPC del atomic_xmr" if unavailable
-             else "No se pudo consultar el servicio atomic_xmr" if service.get("error") else None)
+    error = (I18N.tr("estado.srv.stale_rpc") if unavailable
+             else I18N.tr("estado.srv.stale_servicio") if service.get("error") else None)
     return {"generated_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
             "service": service, "rpc": rpc, "log": log, "xmr_detail": asb_xmr_detail(rpc["methods"]),
             "btc_redeem": btc_redeem_cached(rpc["methods"].get("get_external_bitcoin_redeem_address")),
@@ -1548,24 +1536,23 @@ def xmr_rescan_action():
     """Estado → «Reescanear cartera del atomic_xmr»: que vuelva a leer la cadena desde la altura de inicio de su
     cartera. Con swaps en curso el atomic_xmr no reescanea; entonces solo despierta su refresco."""
     if not PASSWORD_FILE.exists():
-        raise EditError("El atomic_xmr no tiene configurado el acceso RPC")
+        raise EditError(I18N.tr("estado.srv.rescan.sin_rpc"))
     pw = PASSWORD_FILE.read_text().strip()
     r = rpc_call("refresh_monero_wallet", pw, {"rescan": True}, timeout=120)
-    note = "Reescaneada desde su altura de inicio."
+    note = I18N.tr("estado.srv.rescan.hecho")
     if "error" in r and "swaps are in progress" in r["error"]:
         r = rpc_call("refresh_monero_wallet", pw, {"rescan": False}, timeout=120)
-        note = "Hay swaps en curso: no se reescanea; se ha despertado su refresco."
+        note = I18N.tr("estado.srv.rescan.swaps")
     if "error" in r:
         if "Method not found" in r["error"] or "-32601" in r["error"]:
-            raise EditError("El atomic_xmr instalado no tiene esta función (llega en v1.0.45). Reinícialo desde Estado: "
-                            "al arrancar vuelve a sincronizar su cartera.")
-        raise EditError("El atomic_xmr no pudo reescanear su cartera: " + r["error"][:300])
+            raise EditError(I18N.tr("estado.srv.rescan.sin_funcion"))
+        raise EditError(I18N.tr("estado.srv.rescan.error", error=r["error"][:300]))
     res = r.get("result") or {}
     XP.sync_asb()
     STATUS.invalidate()
     lag = (res.get("daemon_height") or 0) - (res.get("wallet_height") or 0)
-    msg = f"{note} Saldo del atomic_xmr: {res.get('balance', 0) / 1e12:.12g} XMR"
-    msg += f" (su cartera va {lag} bloques por detrás del nodo; sigue en segundo plano)." if lag > 0 else " (al día con el nodo)."
+    msg = I18N.tr("estado.srv.rescan.saldo", note=note, xmr=f"{res.get('balance', 0) / 1e12:.12g}")
+    msg += I18N.tr("estado.srv.rescan.detras", n=lag) if lag > 0 else I18N.tr("estado.srv.rescan.al_dia")
     return {"ok": True, "message": msg, "status": res}
 
 
@@ -2561,15 +2548,15 @@ def set_redeem_address(address):
 def restart_asb(force=False):
     """Reinicia el ASB parando su proceso: systemd (Restart=always) lo vuelve a lanzar."""
     if asb_held() and not SVC.pid(SERVICE):
-        return {"ok": True, "message": "El atomic_xmr está detenido a mano: los cambios se aplican cuando lo inicies desde Estado."}
+        return {"ok": True, "message": I18N.tr("estado.srv.restart_held")}
     if not force:
         restart_check_only()
     pid = SVC.pid(SERVICE)
     if not pid:
-        raise EditError("El servicio atomic_xmr no está en marcha")
+        raise EditError(I18N.tr("estado.srv.restart_parado"))
     os.kill(pid, 15)
     STATUS.invalidate()
-    return {"ok": True, "message": f"atomic_xmr parado; {SVC.NAME} lo vuelve a arrancar en unos 10 segundos."}
+    return {"ok": True, "message": I18N.tr("estado.srv.restart_ok", manager=SVC.NAME)}
 
 
 # ------------------------------------------------------------ índice de log ---
@@ -2943,15 +2930,15 @@ def switch_node(target, s, msg, trusted=None):
 
 def active_swaps():
     if not PASSWORD_FILE.exists():
-        raise EditError("No se pudo comprobar si hay swaps en curso: falta la contraseña RPC")
+        raise EditError(I18N.tr("estado.srv.swaps_check", error=I18N.tr("estado.srv.swaps_check_sin_pw")))
     swaps = rpc_call("get_swaps", PASSWORD_FILE.read_text().strip())
     if "error" in swaps:
-        raise EditError("No se pudo comprobar si hay swaps en curso: " + swaps["error"])
+        raise EditError(I18N.tr("estado.srv.swaps_check", error=swaps["error"]))
     rows = swaps.get("result")
     if not isinstance(rows, list) or any(
         not isinstance(row, dict) or type(row.get("completed")) is not bool for row in rows
     ):
-        raise EditError("No se pudo comprobar si hay swaps en curso: respuesta RPC inválida")
+        raise EditError(I18N.tr("estado.srv.swaps_check", error=I18N.tr("estado.srv.swaps_check_invalida")))
     return [row for row in rows if not row["completed"]]
 
 
@@ -2960,7 +2947,7 @@ def restart_check_only():
         return  # detenido a mano: no hay atomic_xmr que cortar (sus swaps siguen al iniciarlo)
     a = active_swaps()
     if a:
-        raise EditError(f"Hay {len(a)} swap(s) que podrían estar en curso. No se cambia nada.")
+        raise EditError(I18N.tr("estado.srv.restart_swaps", n=len(a)))
 
 
 # ------------------------------------------------------------------ swaps ---
@@ -3016,8 +3003,22 @@ def swaps_data():
     return {"configured": True, "swaps": swaps, "xmr_lock_txids": xtx, "explorers": EXPLORERS.get(),
             "price_now": {"btc_eur": now_price["btc"][1], "xmr_eur": now_price["xmr"][1],
                           "at": min(now_price["btc"][0], now_price["xmr"][0])} if all(now_price.values()) else None,
-            "btc_tip": tip or None, "chain_error": _datos.get("chain_error"),
-            "updated": _datos["swaps_at"], "source": _datos["swaps_source"], "warning": _datos["swaps_error"]}
+            "btc_tip": tip or None, "chain_error": _swaps_msg(_datos.get("chain_error")),
+            "updated": _datos["swaps_at"], "source": _datos["swaps_source"], "warning": _swaps_msg(_datos["swaps_error"])}
+
+
+def _swaps_msg(v):
+    """Aviso de la recogida de swaps para la web, en el idioma del panel al pedirlo: la recogida (en segundo plano)
+    guarda (clave, detalle) — ("electrum", error), ("sin_electrum", None), ("asb_db", error) — o un texto tal cual
+    (el error del RPC del atomic_xmr)."""
+    if not isinstance(v, tuple):
+        return v
+    key, detail = v
+    if key == "electrum":
+        return I18N.tr("swaps.back.chain_electrum", "Electrum: {why}", why=electrum_why(detail))
+    if key == "sin_electrum":
+        return I18N.tr("swaps.back.chain_sin_electrum", "El atomic_xmr no tiene servidor Electrum configurado")
+    return I18N.tr("swaps.back.asb_db_error", "No se pudo leer la base de datos del asb: {error}", error=detail)
 
 
 def swaps_estadisticas(qs, now=None):
@@ -3079,7 +3080,10 @@ def swap_timeline(s, txs=None):
             continue
         step["conf"] = {"n": t["conf"], "need": t["need"], "coin": t["coin"], "txid": t["txid"]}
         if isinstance(t["conf"], int) and t["conf"] > 0:
-            step["label"] = NOT_CONFIRMED.sub("", step["label"])   # «BTC del cliente visto en la red, sin confirmar»
+            # «BTC del cliente visto en la red, sin confirmar» (en el idioma del panel: pasos.sin_confirmar)
+            suffix = I18N.tr("pasos.sin_confirmar", ", sin confirmar")
+            label = step["label"]
+            step["label"] = label[:-len(suffix)] if suffix and label.endswith(suffix) else NOT_CONFIRMED.sub("", label)
     return tl
 
 
@@ -3109,7 +3113,9 @@ def xmr_lock_confirmations(txid, need=None):
 
 BTC_TX_LABELS = {"lock": "Bloqueo BTC del cliente", "redeem": "Cobro BTC (redeem)", "cancel": "Cancelación BTC",
                  "refund": "Reembolso BTC al cliente", "early_refund": "Reembolso anticipado BTC al cliente",
-                 "punish": "Castigo BTC (punish)", "amnesty": "Depósito anti-spam"}
+                 "punish": "Castigo BTC (punish)", "amnesty": "Depósito anti-spam",
+                 "partial_refund": "Reembolso parcial BTC al cliente", "withhold": "Retención del depósito anti-spam",
+                 "mercy": "Devolución del depósito anti-spam", "xmr_lock": "Bloqueo XMR (tuyo)"}
 
 
 def swap_txs(s, chain, tip, xmr_need):
@@ -3129,12 +3135,12 @@ def swap_txs(s, chain, tip, xmr_need):
         h = e.get("height")
         status = "pending" if e.get("missing") else "unknown" if "height" not in e else "seen" if h else "mempool"
         c = SD.confs(h, tip) if status in ("seen", "mempool") else None
-        label = BTC_TX_LABELS[kind]
+        lk = kind
         if kind == "refund" and "partially" in st:
-            label = "Reembolso parcial BTC al cliente"
+            lk = "partial_refund"
         if kind == "amnesty":
-            label = ("Retención del depósito anti-spam" if "withh" in st else "Devolución del depósito anti-spam"
-                     if "mercy" in st else label)
+            lk = "withhold" if "withh" in st else "mercy" if "mercy" in st else kind
+        label = I18N.tr(f"swaps.back.tx.{lk}", BTC_TX_LABELS[lk])   # en el idioma del panel (swaps.back.tx.*)
         out.append({"kind": kind, "coin": "btc", "label": label, "txid": e["txid"], "height": h, "time": e.get("time"),
                     "conf": c, "need": SD.BTC_NEED, "status": status, "note": note})
 
@@ -3145,25 +3151,27 @@ def swap_txs(s, chain, tip, xmr_need):
         info = DATOS.tx_info("xmr", xt) or {}
         conf = xmr_lock_confirmations(xt, xmr_need)
         sent = P.get("xmr_lock_sent") is not False
-        out.append({"kind": "xmr_lock", "coin": "xmr", "label": "Bloqueo XMR (tuyo)", "txid": xt, "height": info.get("height"),
+        out.append({"kind": "xmr_lock", "coin": "xmr", "label": I18N.tr("swaps.back.tx.xmr_lock", BTC_TX_LABELS["xmr_lock"]), "txid": xt, "height": info.get("height"),
                     "time": info.get("time"), "fee": info.get("fee"), "conf": conf[0] if conf else (0 if sent and info and not info.get("height") else None),
                     "need": xmr_need, "status": "seen" if info.get("height") else "mempool" if info else "unknown" if sent else "pending",
-                    "note": "" if sent else "construida: puede que no llegara a publicarse"})
+                    "note": "" if sent else I18N.tr("swaps.back.nota.construida", "construida: puede que no llegara a publicarse")})
     for kind in ("redeem", "early_refund", "cancel", "refund", "punish", "amnesty"):
         btc(kind, by.get(kind))
     if "redeem" not in by and s.get("btc_redeem_txid") and re.search(r"redeem", st):
-        btc("redeem", {"txid": s["btc_redeem_txid"], "missing": True}, "publicada por el atomic_xmr: aún no la da Electrum")
+        btc("redeem", {"txid": s["btc_redeem_txid"], "missing": True},
+            I18N.tr("swaps.back.nota.redeem_sin_electrum", "publicada por el atomic_xmr: aún no la da Electrum"))
     if "punish" not in by and s.get("btc_punish_txid") and re.search(r"punish", st):
-        btc("punish", {"txid": s["btc_punish_txid"], "missing": True}, "aún no la da Electrum")
+        btc("punish", {"txid": s["btc_punish_txid"], "missing": True},
+            I18N.tr("swaps.back.nota.sin_electrum", "aún no la da Electrum"))
     return out
 
 
 def grant_mercy(swap_id):
     if not re.match(r"^[0-9a-fA-F-]{8,64}$", swap_id or ""):
-        raise EditError("ID de swap no válido")
+        raise EditError(I18N.tr("swaps.back.mercy_id", "ID de swap no válido"))
     r = rpc_call("grant_mercy", PASSWORD_FILE.read_text().strip(), [swap_id])
     if "error" in r:
-        raise EditError("El atomic_xmr rechazó la devolución: " + r["error"])
+        raise EditError(I18N.tr("swaps.back.mercy_rechazada", "El atomic_xmr rechazó la devolución: {error}", error=str(r["error"])))
     with open(HERE / "backups" / "cambios.log", "a") as f:
         f.write(json.dumps({"fecha": time.strftime("%Y%m%d-%H%M%S"), "grant_mercy": swap_id}) + "\n")
     return {"ok": True, "result": r.get("result")}
@@ -3262,6 +3270,8 @@ WD = RT.Rules(HERE)
 import ajustes as AJ  # noqa: E402
 import exploradores as EX  # noqa: E402
 PS = AJ.Settings(HERE)
+import i18n as I18N  # noqa: E402  (idiomas del panel web: panel/i18n/*.json; ver panel/i18n/README.md)
+I18N.setup(HERE / "i18n", lambda: PS.get()["lang"])
 EXPLORERS = EX.Explorers(HERE / "exploradores.json", lambda: {"btc": btc_network(), "xmr": xmr_network()})
 import xmr_retiro as XR  # noqa: E402
 import pasos as PASOS  # noqa: E402
@@ -3313,7 +3323,7 @@ def collect_swaps():
         db_swaps, xtx = RC.asb_db_swaps(swap_db())
         db_ok = True
     except Exception as e:  # noqa: BLE001
-        err = err or f"No se pudo leer la base de datos del asb: {scrub(str(e))[:200]}"
+        err = err or ("asb_db", scrub(str(e))[:200])   # el texto, en el idioma del panel al pedirlo (_swaps_msg)
     if rpc_swaps is not None:
         known = {str(s.get("swap_id")) for s in rpc_swaps if isinstance(s, dict)}
         hist = {s["swap_id"]: s["state_history"] for s in db_swaps if s.get("state_history")}
@@ -3617,14 +3627,14 @@ def collect_swap_chain():
         return False
     url = electrum_url()
     if not url:
-        _datos["chain_error"] = "El atomic_xmr no tiene servidor Electrum configurado"
+        _datos["chain_error"] = ("sin_electrum", None)   # el texto, al pedirlo (_swaps_msg)
         return True
     try:
         with BS.Electrum(url) as el:
             SD.collect(DATOS, swaps, el, RC.BtcHistory(el, DATOS.raw_get, DATOS.raw_put))
         _datos["chain_error"] = None
     except Exception as e:  # noqa: BLE001
-        _datos["chain_error"] = f"Electrum: {electrum_why(e)}"
+        _datos["chain_error"] = ("electrum", str(e))   # se enseña solo la causa en corto (electrum_why), al pedirlo
     return True
 
 
@@ -5661,7 +5671,7 @@ SELFTEST = AP.SelfTest(HERE / "autoprueba-onion.json", own_onion_target,
 def rendezvous_action(data):
     a, peer = data.get("action"), str(data.get("peer_id") or "").strip()
     if a not in ("enable", "disable"):
-        raise EditError("Acción no válida")
+        raise EditError(I18N.tr("estado.srv.rv.accion"))
     try:
         r = RENDEZVOUS.set_enabled(peer, a == "enable")
     except RV.RendezvousError as e:
@@ -6045,6 +6055,12 @@ def ajustes_action(data):
                 XP.sync_now()
             _notify(AT.render("ajustes_relajados" if relaxed else "ajustes", cambios=txt))
         return {"ok": True, **ajustes_data()}
+    if a == "lang":
+        code = data.get("lang")
+        if not I18N.catalog().valid(code):
+            raise EditError(I18N.tr("comun.err.idioma", "Idioma no disponible: {code}", code=str(code)[:20]))
+        STATUS.invalidate()   # los textos del estado que genera el servidor, ya en el idioma nuevo
+        return {"ok": True, **PS.set({"lang": code})}
     if a == "panel_password":
         return change_panel_password(str(data.get("current") or ""), str(data.get("new") or ""), str(data.get("new2") or ""))
     if a == "rotate_asb":
@@ -6281,7 +6297,7 @@ def blocked(ip):
     return len(lst) >= 5
 
 
-PUBLIC = {"/login", "/style.css", "/favicon.ico", "/favicon.svg", "/ca.crt"}
+PUBLIC = {"/login", "/style.css", "/favicon.ico", "/favicon.svg", "/ca.crt", "/i18n.js"}
 PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html", "/panel": "panel.html", "/wallets": "wallets.html",
          "/swaps": "swaps.html", "/nodo": "node.html", "/logs": "logs.html", "/login": "login.html",
          "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html",
@@ -6289,6 +6305,29 @@ PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html
          "/red": "conexiones.html", "/mercado": "mercado.html", "/swaps/comprar": "compra.html",
          "/swaps/estadisticas": "swaps-estadisticas.html",
          "/precios": "precios.html"}
+# Idiomas: cada página lleva /i18n.js lo primero (T(), formatos y el diccionario del idioma elegido). Las páginas ya
+# traducidas llevan <html lang="es" data-i18n-ready>: se les pone el lang del idioma elegido; las demás siguen en
+# español (y con lang="es"), aunque el menú sí cambie.
+_I18N_TAG = '<script src="/i18n.js"></script>'
+
+
+def page_html(file):
+    html = file.read_text(encoding="utf-8")
+    if _I18N_TAG not in html:
+        html = html.replace("<head>", "<head>\n" + _I18N_TAG, 1)
+    if 'data-i18n-ready' in html:
+        html = html.replace('<html lang="es" data-i18n-ready>', f'<html lang="{I18N.current()}" data-i18n-ready>', 1)
+    return html.encode()
+
+
+def i18n_js():
+    cat = I18N.catalog()
+    meta = cat.meta()
+    setup = {"lang": meta["code"], "locale": meta["locale"], "langs": cat.languages(), "dict": cat.merged()}
+    return ((HERE / "i18n.js").read_text(encoding="utf-8") + "\nI18N.setup(" + json.dumps(setup, ensure_ascii=False)
+            .replace("</", "<\\/") + ");\nI18N.boot();\n").encode()
+
+
 # Direcciones antiguas: Estado → Conexiones es ahora Red (/red).
 MOVED = {"/conexiones": "/red"}
 
@@ -6843,7 +6882,9 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         if path in MOVED:
             return self._send(302, b"", "text/plain", {"Location": MOVED[path]})
         if path in PAGES:
-            return self._send(200, (HERE / PAGES[path]).read_bytes(), "text/html; charset=utf-8")
+            return self._send(200, page_html(HERE / PAGES[path]), "text/html; charset=utf-8")
+        if path == "/i18n.js":
+            return self._send(200, i18n_js(), "text/javascript; charset=utf-8")
         if path in ("/style.css", "/nav.js", "/charts.js", "/timeline.js"):
             ct = "text/css" if path.endswith(".css") else "text/javascript"
             return self._send(200, (HERE / path[1:]).read_bytes(), ct + "; charset=utf-8")

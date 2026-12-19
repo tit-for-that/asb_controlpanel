@@ -63,6 +63,14 @@
   header { align-items: center; }
   .meta { flex-basis: 100%; order: 3; }
   nav a.logout { margin-left: 8px; border: 1px solid var(--line); }
+  /* Selector de idioma (nav.js → langSelectHtml) */
+  .langsel { display: flex; align-items: center; margin-left: 8px; }
+  .langsel select { font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid var(--line);
+                    border-radius: 6px; padding: 5px 6px; cursor: pointer; max-width: 9em; }
+  .langsel select:hover, .langsel select:focus-visible { color: var(--text); background: var(--card); }
+  .langsel select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .langsel option { color: var(--text); background: var(--card); }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   /* Grupos con menú desplegable */
   .ng { position: relative; display: flex; align-items: center; }
   .ng.active > .ng-main { color: var(--text); background: var(--card); box-shadow: inset 0 -2px 0 var(--accent); }

@@ -5,11 +5,22 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { loadI18n } = require("./i18n_env.cjs");
+// El script de la página usa T() e I18N (los pone /i18n.js antes que él): se cargan en español en cada contexto
+// (con el «window» falso aparte, para que i18n.js los deje en el global del contexto).
+const createContext = (o = {}) => {
+  const w = o.window;
+  delete o.window;
+  const c = vm.createContext(o);
+  loadI18n(c, "es");
+  if (w) c.window = w;
+  return c;
+};
 
 const html = fs.readFileSync(path.join(__dirname, "../panel/index.html"), "utf8");
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1]
   .replace(/\nloadRv\(\);\nload\(\);\nloadDetails\(\);\nsetInterval\(tickTimes, 1000\);\s*$/, "");
-const ctx = vm.createContext({ AbortController, document: { addEventListener() {}, querySelector: () => ({}) },
+const ctx = createContext({ AbortController, document: { addEventListener() {}, querySelector: () => ({}) },
   window: { addEventListener() {} }, fetch: () => new Promise(() => {}), setTimeout: () => 0, clearTimeout() {} });
 vm.runInContext(script, ctx);
 

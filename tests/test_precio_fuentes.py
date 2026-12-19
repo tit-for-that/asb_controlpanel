@@ -321,7 +321,7 @@ class ActionTest(unittest.TestCase):
 
     def test_page_is_in_estado(self):
         root = Path(__file__).resolve().parents[1] / "panel"
-        self.assertIn('["/precios", "Precios"]', (root / "nav.js").read_text())
+        self.assertIn('["/precios", n("precios", "Precios")]', (root / "nav.js").read_text())
         import panel as app
         self.assertEqual(app.PAGES["/precios"], "precios.html")
         self.assertTrue((root / "precios.html").exists())

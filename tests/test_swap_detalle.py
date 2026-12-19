@@ -144,7 +144,8 @@ class AsbDatabaseRealStates(unittest.TestCase):
              patch.object(app.DATOS, "save_swaps", return_value=[]), patch.dict(app.os.environ, {"ASB_SWAP_DB": str(self.db / "no")}), \
              patch.dict(app._datos, {"swaps_error": None}):
             app.collect_swaps()
-            self.assertIn("base de datos del asb", app._datos["swaps_error"])
+            # la recogida guarda (clave, detalle); el texto sale en el idioma del panel al pedir /api/swaps
+            self.assertIn("base de datos del asb", app._swaps_msg(app._datos["swaps_error"]))
 
 
 # ------------------------------------------------------------- cadena BTC ---

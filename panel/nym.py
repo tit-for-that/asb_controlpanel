@@ -48,6 +48,8 @@ import unicodedata
 import urllib.error
 import urllib.request
 
+import i18n
+
 HERE = Path(__file__).resolve().parent
 NYMVPNC = os.environ.get("NYM_VPNC", "/usr/local/bin/nym-vpnc")
 STATE = Path(os.environ.get("NYM_STATE", "/var/lib/atomic-market-nym"))
@@ -652,21 +654,31 @@ def tor_route(s=None, rep=None, procs=None):
     procs = asb_procs() if procs is None else procs
     r = restart_public()
     out = {"direct": False, "restart": r}
+    tr = i18n.tr
     if not asb_want(s):
-        out["text"] = "Tor pasa por Nym: «atomic_xmr fuera de Nym» está desactivado en Red → Nym."
+        out["text"] = tr("estado.srv.ruta.off")
     elif rep.get("errors"):
-        out["text"] = "Tor pasa por Nym: " + "; ".join(map(str, rep["errors"]))[:300]
+        out["text"] = tr("estado.srv.ruta.errores", errores="; ".join(map(str, rep["errors"]))[:300])
     elif rep.get("nym_split") is False:
-        out["text"] = "Tor pasa por Nym: nym-vpnd no tiene su túnel dividido en este equipo."
+        out["text"] = tr("estado.srv.ruta.sin_split")
     elif procs and not all(d for _, d in procs):
-        out["text"] = "Tor pasa por Nym: el atomic_xmr aún no está en su cgroup asb-direct (aplicando…)."
+        out["text"] = tr("estado.srv.ruta.cgroup")
     elif not rep.get("applied") or (rep.get("table") is not None and not rep.get("table")):
-        out["text"] = "Tor pasa por Nym: falta la marca de nftables (aplicando…)."
+        out["text"] = tr("estado.srv.ruta.marca")
     else:
-        out.update(direct=True, text="Tor sale directo, fuera de Nym.")
+        out.update(direct=True, text=tr("estado.srv.ruta.directo"))
     if r and r.get("notice"):
-        out["text"] += " " + r["notice"]
+        out["text"] += " " + notice_text(r["notice"])
     return out
+
+
+def notice_text(notice):
+    """El aviso de reinicio pendiente en el idioma del panel web (se guarda en español)."""
+    if notice == SWAP_NOTICE:
+        return i18n.tr("estado.srv.ruta.swap_notice")
+    if notice.startswith(RESTART_FAIL):
+        return i18n.tr("estado.srv.ruta.restart_fail", error=notice[len(RESTART_FAIL):])
+    return notice
 
 
 # ------------------------------------------------- reinicio tras cambiar Nym ---
@@ -683,6 +695,7 @@ _watch = {"key": None}
 restart_hook = None      # panel.py: () -> (código, mensaje); código: ok | held | down | swaps | error
 SWAP_NOTICE = ("Reinicia el atomic_xmr cuando termine el swap: Tor puede quedarse atascado tras cambiar Nym. "
                "Se reinicia solo en cuanto no haya swaps sin terminar.")
+RESTART_FAIL = "No se pudo reiniciar el atomic_xmr tras cambiar Nym: "
 
 
 def want_restart(reason, auto=False, now=None):
@@ -772,7 +785,7 @@ def restart_tick(st=None, now=None):
         _restart["result"] = {"t": int(now), "code": code, "message": msg}
         return code
     if code == "error":
-        _restart["notice"] = "No se pudo reiniciar el atomic_xmr tras cambiar Nym: " + str(msg)[:200]
+        _restart["notice"] = RESTART_FAIL + str(msg)[:200]
         _restart["result"] = {"t": int(now), "code": code, "message": str(msg)[:300]}
         _restart["since"] = now  # se reintenta pasado RESTART_SETTLE
         return code

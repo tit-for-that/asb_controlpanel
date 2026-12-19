@@ -21,6 +21,7 @@ from collections import deque
 from pathlib import Path
 
 import avisos_textos as AT
+import i18n
 import precios as PR
 
 MS = b"/multistream/1.0.0\n"
@@ -312,13 +313,27 @@ class SelfTest:
             time.sleep(60)
 
     def summary(self):
+        """Para el panel web (Estado, Red): el motivo en el idioma del panel (los avisos de SimpleX van aparte,
+        con REASONS en español)."""
         with self.cond:
             st = self.state
             last = st.get("last")
-            return {"last": {**last, "reason": REASONS.get(last.get("error")) or SKIPS.get(last.get("error"))} if last else None,
+            if last:
+                code = last.get("error")
+                last = {**last, "reason": reason_text(code)}
+                if code in SKIPS and last.get("detail") == SKIPS[code]:
+                    last["detail"] = reason_text(code)
+            return {"last": last,
                     "streak": st["streak"], "warn": st["streak"] >= WARN_STREAK, "running": self.running,
                     "every": EVERY, "history": [{k: h.get(k) for k in ("t", "ok", "total_s", "error", "source")}
                                                 for h in st["history"][:10]]}
+
+
+def reason_text(code):
+    """Motivo de un fallo o de una prueba no hecha, en el idioma del panel web (None si no es un código conocido)."""
+    if code not in REASONS and code not in SKIPS:
+        return None
+    return i18n.tr("estado.srv.selftest." + code, default=REASONS.get(code) or SKIPS.get(code))
 
 
 def fmt_s(v, comma=True):

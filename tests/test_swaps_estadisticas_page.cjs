@@ -5,12 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { loadI18n } = require("./i18n_env.cjs");
 
 process.env.TZ = "Europe/Madrid";
 const html = fs.readFileSync(path.join(__dirname, "../panel/swaps-estadisticas.html"), "utf8");
 const script = html.match(/<script>\n([\s\S]*?)<\/script>/)[1];
 
-function page(search) {
+function page(search, lang = "es") {
   const els = {}, replaced = [], calls = [];
   const el = (id) => els[id] || (els[id] = { id, hidden: false, value: "", innerHTML: "", textContent: "", classList: { toggle() {} },
     setAttribute() {}, addEventListener() {}, focus() {}, setCustomValidity() {}, reportValidity() {} });
@@ -19,11 +20,12 @@ function page(search) {
     location: { search, pathname: "/swaps/estadisticas" },
     history: { replaceState: (_s, _t, url) => replaced.push(url) },
     document: { querySelector: (s) => el(s), querySelectorAll: () => [], addEventListener() {}, hidden: false },
-    window: { addEventListener() {}, innerWidth: 1400 },
     fetch: (url) => { calls.push(url); return new Promise(() => {}); },
     setInterval() {}, setTimeout() {}, clearTimeout() {},
     Timeline: { dur: (s) => `${Math.round(s / 60)} min` }, Charts: {}, swapDateHtml: (t) => String(t),
   });
+  loadI18n(ctx, lang);                                  // T() e I18N, como los mete el servidor en <head>
+  ctx.window = { addEventListener() {}, innerWidth: 1400 };
   vm.runInContext(script, ctx);
   return { ctx, els, replaced, calls };
 }

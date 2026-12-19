@@ -4,10 +4,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { loadI18n } = require("./i18n_env.cjs");
 
-const ctx = { Date, Math, String, Number };
+const ctx = { Date, Math, String, Number, Intl, console };
 ctx.window = ctx;
 vm.createContext(ctx);
+loadI18n(ctx, "es");   // timeline.js usa T() / I18N (los carga el servidor antes en todas las páginas)
 vm.runInContext(fs.readFileSync(path.join(__dirname, "../panel/timeline.js"), "utf8"), ctx);
 const T = ctx.Timeline;
 
@@ -22,7 +24,7 @@ test("conf: en vivo, hecho y desconocido", () => {
 });
 
 test("el paso enseña sus confirmaciones junto al nombre", () => {
-  const tl = { outcome: "En curso", tone: "ok", started: 100, ended: null, steps: [
+  const tl = { outcome: "En curso", outcome_code: "en_curso", tone: "ok", started: 100, ended: null, steps: [
     { state: "bitcoin lock transaction in mempool", label: "BTC del cliente visto en la red", status: "done", tone: "ok", at: 100,
       conf: { n: 4, need: 10, coin: "btc" } },
     { state: "btc is locked", label: "BTC del cliente confirmado", status: "current", tone: "ok", at: 200 }] };

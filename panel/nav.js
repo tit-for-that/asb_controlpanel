@@ -3,7 +3,10 @@
 // sin cero delante), ISO o segundos desde 1970; sin zona se toman como UTC (como pasos.epoch en el servidor).
 // parseSwapDate → milisegundos o null. swapDate → {text: «hoy 05:42» | «ayer 23:10» | «18 dic 2026, 05:42»,
 // title: «2026-12-18T05:42:13+01:00» (hora local con segundos), ms} o null; `now` (ms) solo para las pruebas.
+// Los textos van por T() (i18n.js): «hoy 05:42» / «today 05:42», meses cortos del idioma elegido.
 const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const navMonth = (i) => (typeof I18N !== "undefined" && I18N.month ? I18N.month(i) : MESES_CORTOS[i]);
+const navT = (k, p, def) => (typeof T === "function" ? T(k, p, { def }) : String(def).replace(/\{(\w+)\}/g, (m, x) => (p && x in p ? p[x] : m)));
 function parseSwapDate(v) {
   if (v == null || v === "" || typeof v === "boolean") return null;
   if (typeof v === "number") return v > 0 ? (v < 1e11 ? v * 1000 : v) : null;
@@ -30,11 +33,12 @@ function swapDate(v, now) {
   const hm = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
   const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((day(n) - day(d)) / 86400000);   // días de calendario (Math.round: cambios de hora)
-  const text = diff === 0 ? `hoy ${hm}` : diff === 1 ? `ayer ${hm}` : `${d.getDate()} ${MESES_CORTOS[d.getMonth()]} ${d.getFullYear()}, ${hm}`;
+  const text = diff === 0 ? navT("comun.hoy", { hora: hm }, "hoy {hora}") : diff === 1 ? navT("comun.ayer", { hora: hm }, "ayer {hora}")
+    : `${d.getDate()} ${navMonth(d.getMonth())} ${d.getFullYear()}, ${hm}`;
   const o = -d.getTimezoneOffset(), oa = Math.abs(o);
   const title = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${hm}:${p2(d.getSeconds())}`
     + (o === 0 ? "Z" : `${o > 0 ? "+" : "-"}${p2(Math.floor(oa / 60))}:${p2(oa % 60)}`);
-  return { text, title, ms, long: `${d.getDate()} ${MESES_CORTOS[d.getMonth()]} ${d.getFullYear()}, ${hm}:${p2(d.getSeconds())}` };
+  return { text, title, ms, long: `${d.getDate()} ${navMonth(d.getMonth())} ${d.getFullYear()}, ${hm}:${p2(d.getSeconds())}` };
 }
 // <time> listo para la tabla: texto corto, ISO con segundos en el globo y data-ms para ordenar.
 function swapDateHtml(v, long) {
@@ -51,9 +55,9 @@ function swapDateHtml(v, long) {
 // página no suenan los viejos: solo los que llegaron hace menos de 90 s y ninguna pestaña había hecho sonar
 // (localStorage «am-avisos-sonado»). Los navegadores no dejan sonar hasta que se pulsa algo en la página: el primer
 // clic o tecla activa el audio; si antes llega un aviso, la campana lo dice.
-const BELL_HTML = `<div class="bell"><button type="button" class="bell-btn" aria-haspopup="true" aria-expanded="false" aria-label="Avisos del panel" title="Avisos del panel">
+const BELL_HTML = () => `<div class="bell"><button type="button" class="bell-btn" aria-haspopup="true" aria-expanded="false" aria-label="${navT("nav.campana.titulo", null, "Avisos del panel")}" title="${navT("nav.campana.titulo", null, "Avisos del panel")}">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-  <span class="nb" hidden aria-hidden="true"></span></button><div class="bell-hint" hidden></div><div class="bell-menu" hidden role="dialog" aria-label="Últimos avisos"></div></div>`;
+  <span class="nb" hidden aria-hidden="true"></span></button><div class="bell-hint" hidden></div><div class="bell-menu" hidden role="dialog" aria-label="${navT("nav.campana.ultimos", null, "Últimos avisos")}"></div></div>`;
 
 // Sonidos hechos con WebAudio (sin archivos). tone: campana | doble | suave; volume: 0–100.
 const PanelSound = (() => {
@@ -124,12 +128,12 @@ function panelBell(bell) {
   const paint = () => {
     nb.hidden = !unread;
     nb.textContent = unread > 99 ? "99+" : String(unread);
-    btn.setAttribute("aria-label", unread ? `Avisos del panel: ${unread} sin leer` : "Avisos del panel");
-    btn.title = unread ? `${unread} aviso${unread === 1 ? "" : "s"} sin leer` : "Avisos del panel";
+    btn.setAttribute("aria-label", unread ? navT("nav.campana.sin_leer_aria", { n: unread }, "Avisos del panel: {n} sin leer") : navT("nav.campana.titulo", null, "Avisos del panel"));
+    btn.title = unread ? navT("nav.campana.sin_leer", { n: unread }, `${unread} aviso${unread === 1 ? "" : "s"} sin leer`) : navT("nav.campana.titulo", null, "Avisos del panel");
   };
   const showHint = (on) => {
     hint.hidden = !on;
-    if (on) hint.textContent = "🔇 Pulsa en cualquier sitio de la página para activar el sonido de los avisos";
+    if (on) hint.textContent = navT("nav.campana.pulsa_sonido", null, "🔇 Pulsa en cualquier sitio de la página para activar el sonido de los avisos");
   };
   const ring = () => { bell.classList.remove("ring"); void bell.offsetWidth; bell.classList.add("ring"); };
   const announce = (items) => {
@@ -172,13 +176,13 @@ function panelBell(bell) {
     }).catch(() => {}).finally(() => { busy = false; schedule(); });
   };
   const item = (i) => `<button type="button" class="bell-item${i.read ? "" : " unread"}" data-aviso="${i.id}"><i aria-hidden="true"></i>
-    <span><span class="bt">${esc(bellWhen(i.t, now))}${i.label ? " · " + esc(i.label) : ""}${i.test ? " · prueba" : ""}</span><span class="bx">${esc(i.text)}</span></span></button>`;
+    <span><span class="bt">${esc(bellWhen(i.t, now))}${i.label ? " · " + esc(i.label) : ""}${i.test ? " · " + esc(navT("nav.campana.prueba", null, "prueba")) : ""}</span><span class="bx">${esc(i.text)}</span></span></button>`;
   const drawMenu = () => {
     const items = list || [];
-    menu.innerHTML = `<div class="bell-head"><b>Avisos</b><button type="button" data-bell="all" ${unread ? "" : "disabled"}>Marcar todo como leído</button></div>
-      ${!sound.on ? "" : PanelSound.ready() ? "" : '<div class="bell-foot" style="border-bottom:1px solid var(--line)">🔇 El sonido se activa al pulsar en la página.</div>'}
-      <div class="bell-list">${items.length ? items.map(item).join("") : '<div class="bell-empty">Todavía no hay avisos.</div>'}</div>
-      <div class="bell-foot"><span>Últimos ${items.length} de 50</span><a href="/avisos/panel">Ajustes de los avisos</a></div>`;
+    menu.innerHTML = `<div class="bell-head"><b>${esc(navT("nav.campana.avisos", null, "Avisos"))}</b><button type="button" data-bell="all" ${unread ? "" : "disabled"}>${esc(navT("nav.campana.marcar_leido", null, "Marcar todo como leído"))}</button></div>
+      ${!sound.on ? "" : PanelSound.ready() ? "" : `<div class="bell-foot" style="border-bottom:1px solid var(--line)">${esc(navT("nav.campana.sonido_pulsar", null, "🔇 El sonido se activa al pulsar en la página."))}</div>`}
+      <div class="bell-list">${items.length ? items.map(item).join("") : `<div class="bell-empty">${esc(navT("nav.campana.vacio", null, "Todavía no hay avisos."))}</div>`}</div>
+      <div class="bell-foot"><span>${esc(navT("nav.campana.ultimos_de", { n: items.length }, "Últimos {n} de 50"))}</span><a href="/avisos/panel">${esc(navT("nav.campana.ajustes", null, "Ajustes de los avisos"))}</a></div>`;
   };
   const openMenu = (refresh) => {
     if (!refresh) { menu.hidden = false; btn.setAttribute("aria-expanded", "true"); bell.classList.add("open"); drawMenu(); }
@@ -212,15 +216,28 @@ function panelBell(bell) {
   load(true);
 }
 
+// Selector de idioma del menú: <select> compacto con el nombre de cada idioma (Español, English…). Se guarda en el
+// servidor (Configuración del panel, va en los backups) y se recarga la página.
+function langSelectHtml() {
+  const I = typeof I18N !== "undefined" ? I18N : null;
+  if (!I || !I.langs || I.langs.length < 2) return "";
+  const e = (t) => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const lbl = navT("nav.idioma", null, "Idioma");
+  return `<label class="langsel" title="${e(lbl)}"><span class="sr-only">${e(lbl)}</span><select data-lang-select aria-label="${e(lbl)}">`
+    + I.langs.map(l => `<option value="${e(l.code)}" lang="${e(l.code)}"${l.code === I.lang ? " selected" : ""}>${e(l.name)}</option>`).join("")
+    + "</select></label>";
+}
+
 (function () {
   // Grupos: la página principal de cada uno es el enlace; la flecha abre el resto. Sin items, enlace suelto.
+  const n = (k, def) => navT("nav." + k, null, def);
   const groups = [
-    { main: ["/", "Estado"], items: [["/nodo", "Nodo"], ["/precios", "Precios"], ["/identidad", "Identidad"]] },
-    { main: ["/swaps", "Swaps"], items: [["/swaps", "XMR → BTC"], ["/swaps/estadisticas", "Estadísticas XMR → BTC"], ["/swaps/comprar", "BTC → XMR"]] },
-    { main: ["/mercado", "Mercado"], items: [] },
-    { main: ["/wallets", "Wallets"], items: [] },
-    { main: ["/red", "Red"], items: [] },  // Conexiones, Logs, Onion website, Información: pestañas dentro de /red
-    { main: ["/config", "Configuración"], items: [["/panel", "Panel"], ["/avisos", "Avisos SimpleX"], ["/avisos/panel", "Avisos del panel"], ["/updates", "Updates"], ["/logs", "Logs"]] },
+    { main: ["/", n("estado", "Estado")], items: [["/nodo", n("nodo", "Nodo")], ["/precios", n("precios", "Precios")], ["/identidad", n("identidad", "Identidad")]] },
+    { main: ["/swaps", n("swaps", "Swaps")], items: [["/swaps", n("swaps_xmr_btc", "XMR → BTC")], ["/swaps/estadisticas", n("swaps_stats", "Estadísticas XMR → BTC")], ["/swaps/comprar", n("swaps_btc_xmr", "BTC → XMR")]] },
+    { main: ["/mercado", n("mercado", "Mercado")], items: [] },
+    { main: ["/wallets", n("wallets", "Wallets")], items: [] },
+    { main: ["/red", n("red", "Red")], items: [] },  // Conexiones, Logs, Onion website, Información: pestañas dentro de /red
+    { main: ["/config", n("config", "Configuración")], items: [["/panel", n("panel", "Panel")], ["/avisos", n("avisos_simplex", "Avisos SimpleX")], ["/avisos/panel", n("avisos_panel", "Avisos del panel")], ["/updates", n("updates", "Updates")], ["/logs", n("logs", "Logs")]] },
   ];
   const here = location.pathname.replace(/\.html$/, "").replace(/\/index$/, "/") || "/";
   const nav = document.getElementById("nav");
@@ -230,9 +247,9 @@ function panelBell(bell) {
       const on = [g.main, ...g.items].some(([h]) => h === here || (h !== "/" && here.startsWith(h + "/")));
       if (!g.items.length) return `<div class="ng${on ? " active" : ""}">${link(g.main, "ng-main")}</div>`;
       return `<div class="ng${on ? " active" : ""}">
-        ${link(g.main, "ng-main")}<button type="button" class="ng-tog" aria-expanded="false" aria-controls="ngm${i}" aria-label="Más páginas de ${g.main[1]}">▾</button>
+        ${link(g.main, "ng-main")}<button type="button" class="ng-tog" aria-expanded="false" aria-controls="ngm${i}" aria-label="${navT("nav.mas_paginas", { grupo: g.main[1] }, "Más páginas de {grupo}")}">▾</button>
         <div class="ng-menu" id="ngm${i}">${g.items.map(it => link(it, "")).join("")}</div></div>`;
-    }).join("") + (here === "/login" ? "" : BELL_HTML) + '<a href="/logout" class="logout" title="Cerrar sesión">Salir</a>';
+    }).join("") + (here === "/login" ? "" : langSelectHtml() + BELL_HTML()) + `<a href="/logout" class="logout" title="${n("cerrar_sesion", "Cerrar sesión")}">${n("salir", "Salir")}</a>`;
     const close = except => nav.querySelectorAll(".ng.open").forEach(g => {
       if (g !== except) { g.classList.remove("open"); g.querySelector(".ng-tog").setAttribute("aria-expanded", "false"); }
     });
@@ -252,15 +269,21 @@ function panelBell(bell) {
       if (g) { close(); g.querySelector(".ng-tog").focus(); }
     });
     nav.addEventListener("focusout", e => { if (!nav.contains(e.relatedTarget)) close(); });
+    nav.addEventListener("change", e => {
+      const sel = e.target.closest && e.target.closest("[data-lang-select]");
+      if (!sel || typeof I18N === "undefined") return;
+      sel.disabled = true;
+      I18N.choose(sel.value).catch(err => { sel.disabled = false; sel.value = I18N.lang; alert(navT("nav.idioma_error", { error: err.message }, "No se pudo cambiar el idioma: {error}")); });
+    });
   }
   // Marca "Updates ●" (y el grupo Configuración) si hay versión nueva de Atomic Market (la comprobación está en caché en el servidor).
   if (nav && location.pathname !== "/login") {
     fetch("/api/updates", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(d => {
       const a = nav.querySelector('a[href="/updates"]'), m = nav.querySelector('a[href="/config"]');
       if (d && d.update_available && a) {
-        const dot = ' <span style="color:var(--warn)" aria-label="versión nueva">●</span>';
-        a.innerHTML = "Updates" + dot; a.title = "Versión nueva: " + d.latest.tag;
-        if (m) { m.innerHTML = "Configuración" + dot; m.title = a.title; }
+        const dot = ` <span style="color:var(--warn)" aria-label="${n("version_nueva", "versión nueva")}">●</span>`;
+        a.innerHTML = n("updates", "Updates") + dot; a.title = navT("nav.version_nueva_tag", { tag: d.latest.tag }, "Versión nueva: {tag}");
+        if (m) { m.innerHTML = n("config", "Configuración") + dot; m.title = a.title; }
       }
     }).catch(() => {});
   }
@@ -284,7 +307,7 @@ function panelBell(bell) {
         }
         nb.textContent = b.text;
         sa.title = b.label;
-        sa.setAttribute("aria-label", "Swaps: " + b.label);
+        sa.setAttribute("aria-label", navT("nav.swaps_aria", { label: b.label }, "Swaps: {label}"));
       } else {
         nb.textContent = "";
         sa.removeAttribute("title");
@@ -324,19 +347,19 @@ function panelBell(bell) {
       dlg.id = "pwdlg";
       dlg.style.cssText = "border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);padding:22px;width:min(380px,92vw)";
       dlg.innerHTML = `<form id="pwform" method="post" action="#">
-        <h2 style="margin:0 0 4px">Confirma la contraseña del panel</h2>
+        <h2 style="margin:0 0 4px">${navT("nav.pw.titulo", null, "Confirma la contraseña del panel")}</h2>
         <div class="sub" id="pwwhy"></div>
-        <div class="sub" id="pwbad" style="color:var(--bad);margin-top:6px" hidden>Contraseña incorrecta.</div>
+        <div class="sub" id="pwbad" style="color:var(--bad);margin-top:6px" hidden>${navT("nav.pw.incorrecta", null, "Contraseña incorrecta.")}</div>
         <input type="text" name="username" value="panel-asb" autocomplete="username" readonly tabindex="-1" aria-hidden="true"
           style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
-        <input type="password" name="password" id="pwconfirm" autocomplete="current-password" required placeholder="Contraseña del panel"
+        <input type="password" name="password" id="pwconfirm" autocomplete="current-password" required placeholder="${navT("nav.pw.placeholder", null, "Contraseña del panel")}"
           style="font:inherit;width:100%;box-sizing:border-box;padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);margin:14px 0 10px">
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
-          <button type="button" class="btn" id="pwcancel">Cancelar</button><button type="submit" class="btn primary">Aceptar</button></div></form>`;
+          <button type="button" class="btn" id="pwcancel">${navT("nav.pw.cancelar", null, "Cancelar")}</button><button type="submit" class="btn primary">${navT("nav.pw.aceptar", null, "Aceptar")}</button></div></form>`;
       document.body.appendChild(dlg);
     }
     const form = dlg.querySelector("#pwform"), pw = dlg.querySelector("#pwconfirm");
-    dlg.querySelector("#pwwhy").textContent = "La misma con la que entras al panel." + (why ? " " + why : "");
+    dlg.querySelector("#pwwhy").textContent = navT("nav.pw.misma", null, "La misma con la que entras al panel.") + (why ? " " + why : "");
     dlg.querySelector("#pwbad").hidden = !wrong;
     pw.value = "";
     const done = (v) => { form.onsubmit = null; dlg.querySelector("#pwcancel").onclick = null; dlg.onclose = null; if (dlg.open) dlg.close(); resolve(v); };
@@ -365,7 +388,7 @@ function panelBell(bell) {
       try { j = await r.clone().json(); } catch (_) {}
       if (j.login) { location.href = "/login"; break; }
       if (!j.need_password || !sent || typeof sent !== "object") break;
-      const pw = await askDialog("Esta acción la pide siempre.", !!j.wrong);
+      const pw = await askDialog(navT("nav.pw.siempre", null, "Esta acción la pide siempre."), !!j.wrong);
       if (!pw) break;
       r = await orig(args[0], { ...init, body: JSON.stringify({ ...sent, password: pw }) });
     }
@@ -379,9 +402,9 @@ function swapsBadge(d) {
   const n = v => (Number.isInteger(v) && v > 0 ? v : 0);
   const maker = n(d && d.maker), compra = n(d && d.compra), total = maker + compra;
   if (!total) return null;
-  let label = total === 1 ? "1 swap en curso" : `${total} swaps en curso`;
-  if (maker && compra) label += ` (${maker} como maker · ${compra} ${compra === 1 ? "compra" : "compras"})`;
-  else if (compra) label += compra === 1 ? " (compra)" : " (compras)";
+  let label = navT("nav.swaps_en_curso", { n: total }, total === 1 ? "1 swap en curso" : "{n} swaps en curso");
+  if (maker && compra) label += " (" + navT("nav.swaps_como_maker", { maker, compras: navT("nav.compras", { n: compra }, compra === 1 ? "{n} compra" : "{n} compras") }, "{maker} como maker · {compras}") + ")";
+  else if (compra) label += compra === 1 ? navT("nav.solo_compra", null, " (compra)") : navT("nav.solo_compras", null, " (compras)");
   return { text: total > 9 ? "9+" : String(total), label };
 }
 
@@ -396,14 +419,14 @@ function moneroCliAction(s) {
   let body;
   if (s.auto) {
     body = j.phase === "queued" || j.phase === "running"
-      ? `<span class="pill warn">instalando</span> ${esc(j.message || "Instalando monero-wallet-cli…")}`
-      : `<button type="button" class="btn primary" data-monero-cli="install">Instalar monero-wallet-cli</button>
-         <span class="sub">Paquete oficial de getmonero.org, con su firma y su SHA-256 comprobados (unos 85 MB).</span>`
-        + (j.phase === "error" ? ` <span class="msg-bad">Último intento: ${esc(j.message)}</span>` : "");
+      ? `<span class="pill warn">${esc(navT("nav.mcli.instalando", null, "instalando"))}</span> ${esc(j.message || navT("nav.mcli.instalando_msg", null, "Instalando monero-wallet-cli…"))}`
+      : `<button type="button" class="btn primary" data-monero-cli="install">${esc(navT("nav.mcli.instalar", null, "Instalar monero-wallet-cli"))}</button>
+         <span class="sub">${esc(navT("nav.mcli.oficial", null, "Paquete oficial de getmonero.org, con su firma y su SHA-256 comprobados (unos 85 MB)."))}</span>`
+        + (j.phase === "error" ? ` <span class="msg-bad">${esc(navT("nav.mcli.ultimo", { msg: j.message }, "Último intento: {msg}"))}</span>` : "");
   } else if (s.docker) {
-    body = "La imagen Docker lo instala al construirse: vuelve a construirla con conexión a internet.";
+    body = esc(navT("nav.mcli.docker", null, "La imagen Docker lo instala al construirse: vuelve a construirla con conexión a internet."));
   } else {
-    body = "Instálalo con <code>scripts/instalar-monero-cli.sh</code> (no hace falta reiniciar el panel).";
+    body = navT("nav.mcli.script_html", null, "Instálalo con <code>scripts/instalar-monero-cli.sh</code> (no hace falta reiniciar el panel).");
   }
   return `<span class="mcli-act">${body}</span>`;
 }
@@ -432,7 +455,7 @@ if (typeof document !== "undefined") {
     try {
       const r = await fetch("/api/monero-cli", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: "{}" });
       const j = await r.json();
-      if (!r.ok) throw new Error(j.error || "No se pudo pedir la instalación");
+      if (!r.ok) throw new Error(j.error || navT("nav.mcli.no_pedir", null, "No se pudo pedir la instalación"));
       await moneroCliFollow(j.setup || {});
     } catch (err) {
       b.disabled = false;
@@ -465,12 +488,12 @@ function pagerHtml(page, pages, opts = {}) {
   const attr = opts.attr || "page", nf = n => String(n + 1);
   page = Math.min(Math.max(0, page | 0), pages - 1);
   const btn = (p, text, label, dis) => `<button type="button" data-${attr}="${p}" aria-label="${label}"${dis ? " disabled" : ""}>${text}</button>`;
-  return `<nav class="pager" aria-label="${opts.label || "Páginas"}">`
-    + btn(page - 1, "« anterior", "Página anterior", page === 0)
+  return `<nav class="pager" aria-label="${opts.label || navT("nav.pager.paginas", null, "Páginas")}">`
+    + btn(page - 1, navT("nav.pager.anterior", null, "« anterior"), navT("nav.pager.pag_anterior", null, "Página anterior"), page === 0)
     + pagerWindow(page, pages).map(p => p == null ? '<span class="gap" aria-hidden="true">…</span>'
-      : p === page ? `<button type="button" class="on" data-${attr}="${p}" aria-current="page" aria-label="Página ${nf(p)}, actual">${nf(p)}</button>`
-      : btn(p, nf(p), "Página " + nf(p)))
+      : p === page ? `<button type="button" class="on" data-${attr}="${p}" aria-current="page" aria-label="${navT("nav.pager.pagina_actual", { n: nf(p) }, "Página {n}, actual")}">${nf(p)}</button>`
+      : btn(p, nf(p), navT("nav.pager.pagina", { n: nf(p) }, "Página {n}")))
     .join("")
-    + btn(page + 1, "siguiente »", "Página siguiente", page === pages - 1)
+    + btn(page + 1, navT("nav.pager.siguiente", null, "siguiente »"), navT("nav.pager.pag_siguiente", null, "Página siguiente"), page === pages - 1)
     + (opts.note ? `<span class="pager-note">${opts.note}</span>` : "") + "</nav>";
 }
