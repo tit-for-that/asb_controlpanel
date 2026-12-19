@@ -5545,7 +5545,7 @@ def updates_data(force=False):
                         raise
                 tag = release["tag_name"]
                 if not ver_tuple(tag) or release["prerelease"] or release["draft"]:
-                    raise ValueError("GitHub no indica una versión estable.")
+                    raise ValueError(I18N.tr("updates.srv.no_estable"))
                 ready = any(a["name"] == "atomic-market-amd64.tar.gz" and
                             re.fullmatch(r"sha256:[a-f0-9]{64}", a.get("digest") or "")
                             for a in release.get("assets", []))
@@ -5570,7 +5570,7 @@ def updates_data(force=False):
         job = json.loads(status_file.read_text())
         if job.get("phase") in ("downloading", "applying") and time.time() - status_file.stat().st_mtime > 960:
             job = {**{k: job[k] for k in ("step", "percent") if k in job},  # el paso en el que se quedó
-                   "phase": "error", "message": "La actualización se interrumpió. Vuelve a comprobar la versión."}
+                   "phase": "error", "message": I18N.tr("updates.msg.err_interrumpida")}
     except (OSError, ValueError):
         pass
     if not isinstance(job, dict):
@@ -5580,7 +5580,7 @@ def updates_data(force=False):
         if newer or not current or ver_tuple(job.get("tag")) != current:
             job = {}
         else:
-            job = {**job, "message": f"Actualización a {job['tag']} instalada."}
+            job = {**job, "message": I18N.tr("updates.msg.instalada", tag=job["tag"])}
     elif job.get("phase") == "error" and job.get("tag") and latest.get("tag") and job["tag"] != latest["tag"]:
         job = {}   # un error de una versión anterior a la que se ofrece ahora
     if request.exists():
@@ -5592,7 +5592,7 @@ def updates_data(force=False):
             asked = None
         if time.time() - last < 60 and (not status_file.exists() or last > status_file.stat().st_mtime) and asked:
             job = {"phase": "queued", "step": "queued", "percent": 0, "tag": request.read_text()[:64].strip(),
-                   "message": "Actualización solicitada: esperando al actualizador…"}
+                   "message": I18N.tr("updates.msg.esperando")}
     native = os.access(request, os.W_OK)
     return {**cache, "installed": installed, "update_available": newer, "native": native,
             "docker": Path("/.dockerenv").exists(), "job": job, "releases_page": RELEASES_PAGE,
@@ -5604,11 +5604,11 @@ def request_update(tag):
     with _update_lock:
         state = updates_data(force=True)
         if not state["can_update"] or tag != state["latest"]["tag"]:
-            raise EditError("La actualización no está disponible. Vuelve a comprobar la versión.")
+            raise EditError(I18N.tr("updates.srv.no_disponible"))
         restart_check_only()
         keep_sessions_for_update()
         (UPDATE_STATE / "request").write_text(tag + "\n")
-    return {"message": "Actualización solicitada."}
+    return {"message": I18N.tr("updates.srv.solicitada")}
 
 
 # Las sesiones viven en memoria: al reiniciarse el panel durante una actualización se perderían y la página Updates
@@ -5789,13 +5789,13 @@ def avisos_panel_action(data):
             return {"ok": True, "marked": PANEL_AVISOS.mark_read(ids if isinstance(ids, list) else None)}
         if a == "test":
             PANEL_AVISOS.push(AT.render("prueba"), test=True)
-            return {"ok": True, "message": "Aviso de prueba añadido a la campana"}
+            return {"ok": True, "message": I18N.tr("avisos.srv.prueba_campana")}
         if a == "clear":
             PANEL_AVISOS.clear()
             return {"ok": True}
     except (TypeError, ValueError) as e:
         raise EditError(str(e))
-    raise EditError("Acción no válida")
+    raise EditError(I18N.tr("comun.err.accion"))
 
 
 # ------------------------------------------------------------- rendezvous ---
@@ -5895,12 +5895,12 @@ def simplex_setup():
         if not isinstance(job, dict):
             job = {}
         elif job.get("phase") == "running" and time.time() - report.stat().st_mtime > 1200:
-            job = dict(job, phase="error", message="La instalación se interrumpió. Vuelve a intentarlo.")
+            job = dict(job, phase="error", message=I18N.tr("avisos.srv.interrumpida"))
     except (OSError, ValueError):
         pass
     if auto and not found and time.time() - _sxi["asked"] < 90 and job.get("t", 0) < int(_sxi["asked"]) \
             and job.get("phase") != "running":
-        job = {"phase": "queued", "message": "Instalación solicitada…"}
+        job = {"phase": "queued", "message": I18N.tr("avisos.srv.solicitada")}
     job = {k: job[k] for k in ("phase", "message", "version", "t") if k in job}
     return {"package": package, "found": found, "auto": auto, "job": job}
 
@@ -5909,19 +5909,19 @@ def request_simplex():
     """Pide al actualizador (root) que instale simplex-chat (versión y SHA-256 fijados). Basta con la sesión."""
     s = simplex_setup()
     if s["found"]:
-        return {"ok": True, "message": "simplex-chat ya está instalado.", "setup": s}
+        return {"ok": True, "message": I18N.tr("avisos.srv.ya_instalado"), "setup": s}
     if not s["auto"]:
-        raise EditError("Aquí el panel no puede instalar el bot de SimpleX.")
+        raise EditError(I18N.tr("avisos.srv.no_puede"))
     if s["job"].get("phase") in ("queued", "running"):
-        return {"ok": True, "message": "La instalación del bot ya está en marcha.", "setup": s}
+        return {"ok": True, "message": I18N.tr("avisos.srv.en_marcha"), "setup": s}
     if NYM.update_busy(time.time(), UPDATE_STATE):
-        raise EditError("Hay una actualización en curso: vuelve a intentarlo cuando termine.")
+        raise EditError(I18N.tr("avisos.srv.actualizando"))
     try:
         (UPDATE_STATE / "request").write_text("simplex\n")
     except OSError as e:
-        raise EditError(f"No se pudo pedir la instalación: {e}") from None
+        raise EditError(I18N.tr("avisos.srv.no_pedir", error=e)) from None
     _sxi["asked"] = time.time()
-    return {"ok": True, "message": "Instalando el bot de SimpleX: arranca solo en cuanto esté (un par de minutos).",
+    return {"ok": True, "message": I18N.tr("avisos.srv.instalando"),
             "setup": simplex_setup()}
 
 
@@ -5932,14 +5932,14 @@ def simplex_start():
     if not s["found"]:
         return request_simplex()
     if SVC.is_active(AVISOS_SERVICE) == "active":
-        return {"ok": True, "message": "El bot de SimpleX ya está en marcha."}
+        return {"ok": True, "message": I18N.tr("avisos.srv.ya_en_marcha")}
     try:
         if not SVC.managed(AVISOS_SERVICE):
-            raise EditError("El bot de SimpleX no está instalado en este equipo (scripts/instalar-simplex-bot.sh).")
+            raise EditError(I18N.tr("avisos.srv.no_instalado"))
         SVC.set_running(AVISOS_SERVICE, True)
     except RuntimeError as e:
-        raise EditError(f"No se pudo arrancar el bot de SimpleX: {e}") from None
-    return {"ok": True, "message": "Bot de SimpleX arrancando: se conecta en unos segundos."}
+        raise EditError(I18N.tr("avisos.srv.no_arranca", error=e)) from None
+    return {"ok": True, "message": I18N.tr("avisos.srv.arrancando")}
 
 
 def simplex_loop(waits=(30, 120, 600, 1800, 3600), sleep=None):
@@ -6011,7 +6011,7 @@ def avisos_action(data):
             return AVISOS.test_text(str(data.get("key") or ""), None if text is None else str(text))
     except (RuntimeError, ValueError, AV.WSError) as e:
         raise EditError(str(e))
-    raise EditError("Acción no válida")
+    raise EditError(I18N.tr("comun.err.accion"))
 
 # ----------------------------------------------------------------- sesión ---
 SESSION_SECS = 7 * 86400

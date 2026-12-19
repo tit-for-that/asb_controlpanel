@@ -146,7 +146,7 @@ class Pages(unittest.TestCase):
             html = (ROOT / "panel" / page).read_text()
             self.assertIn('class="dirtabs"', html)
             self.assertNotIn("/avisos/session", html)
-        self.assertIn('<title>Avisos SimpleX', (ROOT / "panel/avisos.html").read_text())
+        self.assertIn('>Avisos SimpleX · Panel atomic_xmr</title>', (ROOT / "panel/avisos.html").read_text())
         # Sin sonidos externos: todo con WebAudio
         self.assertNotRegex(nav + (ROOT / "panel/avisos-panel.html").read_text(), r"\.(mp3|ogg|wav)\b")
 

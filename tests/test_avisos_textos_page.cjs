@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { loadI18n } = require("./i18n_env.cjs");
 
 const html = fs.readFileSync(path.join(__dirname, "../panel/avisos.html"), "utf8");
 const pick = (re) => html.match(re)[0];
@@ -21,6 +22,7 @@ const FIXED = T({ key: "asb_up", group: "atomic_xmr", name: "atomic_xmr recupera
 
 function load(texts = [T(), FIXED]) {
   const ctx = vm.createContext({});
+  loadI18n(ctx, "es");
   vm.runInContext(code, ctx);
   ctx.D = { texts, texts_max: 1000, events: { swap_new: "Swap nuevo", asb: "atomic_xmr" }, settings: { events: { swap_new: true, asb: false } } };
   vm.runInContext("D = globalThis.D", ctx);

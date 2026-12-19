@@ -15,6 +15,8 @@ import threading
 import unicodedata
 from pathlib import Path
 
+import i18n
+
 FILE_NAME = "avisos-textos.json"
 MAX_LEN = 1000
 
@@ -197,33 +199,33 @@ def examples(key):
 def validate(key, text):
     """Devuelve el texto limpio o lanza ValueError con un mensaje para la página."""
     if key not in TEMPLATES:
-        raise ValueError("Aviso desconocido")
+        raise ValueError(i18n.tr("avisos.tx.err.desconocido"))
     if not isinstance(text, str):
-        raise ValueError("El texto debe ser texto")
+        raise ValueError(i18n.tr("avisos.tx.err.no_texto"))
     text = text.replace("\r\n", "\n").strip()
     if not text:
-        raise ValueError("El texto no puede quedar vacío (usa «Restaurar» para volver al de fábrica)")
+        raise ValueError(i18n.tr("avisos.tx.err.vacio"))
     if len(text) > MAX_LEN:
-        raise ValueError(f"Demasiado largo: {len(text)} caracteres (máximo {MAX_LEN})")
+        raise ValueError(i18n.tr("avisos.tx.err.largo", n=len(text), max=MAX_LEN))
     if re.search(r"<\s*/?\s*[a-zA-Z!][^>]*>", text) or re.search(r"&(#\d+|#x[0-9a-f]+|[a-z]+);", text, re.I):
-        raise ValueError("Sin HTML: los avisos son texto plano")
+        raise ValueError(i18n.tr("avisos.tx.err.html"))
     if any(ord(c) < 32 and c not in "\n\t" for c in text):
-        raise ValueError("Hay caracteres de control no permitidos")
+        raise ValueError(i18n.tr("avisos.tx.err.control"))
     try:
         fields = _fields(text)
     except ValueError:
-        raise ValueError("Llaves sin cerrar: los marcadores van así, {swap}; para una llave suelta escribe {{ o }}") from None
+        raise ValueError(i18n.tr("avisos.tx.err.llaves")) from None
     ok = allowed(key)
     for f, conv, spec in fields:
         if f not in ok:
-            raise ValueError(f"Marcador desconocido: {{{f}}}" + (f". Este aviso admite: {', '.join('{' + x + '}' for x in ok)}"
-                                                                 if ok else ". Este aviso no admite marcadores"))
+            raise ValueError(i18n.tr("avisos.tx.err.marcador", campo="{" + f + "}") + (
+                i18n.tr("avisos.tx.err.admite", lista=", ".join("{" + x + "}" for x in ok)) if ok else i18n.tr("avisos.tx.err.no_admite")))
         if conv or spec:
-            raise ValueError(f"Escribe el marcador sin formato: {{{f}}}")
+            raise ValueError(i18n.tr("avisos.tx.err.formato", campo="{" + f + "}"))
     used = {f for f, _, _ in fields}
     missing = [r for r in TEMPLATES[key]["required"] if r not in used]
     if missing:
-        raise ValueError("Falta " + ", ".join("{" + m + "}" for m in missing) + ": este aviso lo necesita")
+        raise ValueError(i18n.tr("avisos.tx.err.falta", lista=", ".join("{" + m + "}" for m in missing)))
     text.format_map(examples(key))   # última comprobación con los ejemplos
     return text
 
@@ -262,19 +264,19 @@ class Textos:
     def save(self, changes):
         """changes: {clave: texto o None (restaurar)}. Valida todo antes de escribir nada. → {clave: texto guardado}"""
         if not isinstance(changes, dict) or not changes:
-            raise ValueError("Nada que guardar")
+            raise ValueError(i18n.tr("avisos.tx.err.nada"))
         cur = self.overrides()
         clean = {}
         for k, v in changes.items():
             if k not in TEMPLATES:
-                raise ValueError(f"Aviso desconocido: {k}")
+                raise ValueError(i18n.tr("avisos.tx.err.desconocido_k", clave=k))
             if v is None:
                 clean[k] = None
                 continue
             try:
                 v = validate(k, v)
             except ValueError as e:
-                raise ValueError(f"{TEMPLATES[k]['name']}: {e}") from None
+                raise ValueError(f"{template_name(k)}: {e}") from None
             clean[k] = None if v == TEMPLATES[k]["text"] else v   # igual que el de fábrica: no se guarda
         for k, v in clean.items():
             if v is None:
@@ -293,11 +295,11 @@ class Textos:
         own = self.overrides().get(key) if custom else None
         if own:
             try:
-                return own.format_map(vals)
+                return Msg.of(own.format_map(vals), key, vals, custom=True)
             except (KeyError, ValueError, IndexError, AttributeError, TypeError) as e:
                 print(f"avisos: el texto propio de «{key}» no se pudo usar ({e!r}); se envía el de fábrica", flush=True)
         try:
-            return t["text"].format_map(vals)
+            return Msg.of(t["text"].format_map(vals), key, vals)
         except (KeyError, ValueError, IndexError) as e:   # error de programación: que el aviso salga igual
             print(f"avisos: faltan datos para «{key}» ({e!r})", flush=True)
             return t["text"]
@@ -308,6 +310,9 @@ class Textos:
         return (self.overrides().get(key) or label) if key else label
 
     def catalog(self):
+        """Para Configuración → Avisos SimpleX → Configuración. «group» y «name» van en el idioma del panel (la página);
+        «group_id» es el grupo de siempre. Los textos (de fábrica y propios) y los ejemplos son lo que llega a SimpleX y
+        no se traducen."""
         own = self.overrides()
         out = []
         for k, t in TEMPLATES.items():
@@ -317,10 +322,95 @@ class Textos:
                 preview = cur.format_map(ex)
             except (KeyError, ValueError, IndexError):
                 preview = t["text"].format_map(ex)
-            out.append({"key": k, "group": t["group"], "name": t["name"], "default": t["text"], "text": cur, "custom": k in own,
-                        "event": t["event"], "required": list(t["required"]),
-                        "vars": [{"name": v, "help": V[v][0], "example": V[v][1]} for v in allowed(k)], "preview": preview})
+            out.append({"key": k, "group_id": t["group"], "group": group_name(t["group"]), "name": template_name(k),
+                        "default": t["text"], "text": cur, "custom": k in own, "event": t["event"], "required": list(t["required"]),
+                        "vars": [{"name": v, "help": i18n.tr("avisos.tx.var." + v, default=V[v][0]), "example": V[v][1]}
+                                 for v in allowed(k)], "preview": preview})
         return out
+
+
+# ---------------------------------------------------------------- en el idioma del panel
+# Los avisos que llegan a SimpleX salen siempre con estos textos (o los propios). La página de Configuración y la campana
+# del panel (avisos_panel.py) los enseñan en el idioma elegido: nombres y grupos (avisos.tx.*), la plantilla de fábrica
+# traducida (avisos.tpl.<clave>) y, dentro de los valores, las palabras fijas del panel (estados, resultados, «oculto»…).
+GROUP_IDS = {"Swaps": "swaps", "Comprar XMR": "comprar_xmr", "atomic_xmr": "atomic_xmr", "Red y Tor": "red_y_tor",
+             "Carteras y retiradas": "carteras", "Sistema": "sistema", STATE_GROUP: "estados"}
+
+
+def group_name(group):
+    return i18n.tr("avisos.tx.grupo." + GROUP_IDS[group], default=group) if group in GROUP_IDS else group
+
+
+def state_key(label):
+    """Clave de i18n de un estado de swap (avisos.estado.<slug>), del texto de fábrica."""
+    return "avisos.estado." + _slug(label)
+
+
+def template_name(key):
+    t = TEMPLATES[key]
+    if t["group"] == STATE_GROUP:
+        lbl = i18n.tr(state_key(t["text"]), default=t["text"])
+        return lbl[:1].upper() + lbl[1:]
+    return i18n.tr("avisos.tx.n." + key, default=t["name"])
+
+
+class Msg(str):
+    """El texto de un aviso (un str normal: es lo que se envía) que recuerda de qué plantilla salió y con qué valores,
+    para que la campana del panel lo pueda enseñar en otro idioma. custom: salió de un texto propio (no se traduce)."""
+    key, values, custom = None, None, False
+
+    @classmethod
+    def of(cls, text, key, values, custom=False):
+        m = cls(text)
+        m.key, m.custom = key, custom
+        m.values = {k: v if isinstance(v, (int, float)) else str(v) for k, v in (values or {}).items()}
+        return m
+
+
+# Palabras fijas que el panel mete en los valores (en español): exactas (todo el valor) o frases (dentro del valor).
+VALUE_EXACT = {"completado": "completado", "depósito devuelto": "deposito_devuelto", "reembolsado": "reembolsado",
+               "fallido": "fallido", "retenido": "retenido", "en curso": "en_curso", "oculto": "oculto",
+               "no disponible": "no_disponible", "sí": "si", "no": "no", "sin límite": "sin_limite", "activada": "activada",
+               "desactivada": "desactivada", "sin mensaje": "sin_mensaje", "las carteras Monero": "carteras_monero",
+               "el wallet.dat de Bitcoin Core": "wallet_dat",
+               " (solo comentarios o formato)": "solo_comentarios"}
+VALUE_PHRASES = {" · precio ": "precio", "\n\nContacto: ": "contacto", "no disponible": "no_disponible",
+                 "pedir contraseña del panel": "pedir_contrasena", "sincronizar carteras Monero": "sync_xmr",
+                 "retiradas BTC": "retiradas_btc", "retiradas XMR": "retiradas_xmr", ": sí": "dos_puntos_si",
+                 "Tor no llega a la .onion": "r_unreachable", "tiempo agotado esperando al atomic_xmr": "r_timeout",
+                 "el atomic_xmr cerró la conexión": "r_closed", "respuesta inesperada (no parece libp2p)": "r_proto",
+                 "el atomic_xmr no acepta /noise": "r_noise"}
+VALUE_FIELDS = {"resultado", "importes", "importe_btc", "importe_xmr", "precio", "solo_libreta", "limite_btc", "limite_xmr",
+                "activada", "contacto", "claves", "que", "cambios", "motivo", "error", "estado", "valor"}
+
+
+def _value(name, v):
+    if name not in VALUE_FIELDS or not isinstance(v, str) or not v:
+        return v
+    if name == "estado" and v in _STATE_KEYS:
+        return i18n.tr(state_key(v), default=v)
+    if v in VALUE_EXACT:
+        return i18n.tr("avisos.val." + VALUE_EXACT[v], default=v)
+    for es, k in sorted(VALUE_PHRASES.items(), key=lambda x: -len(x[0])):
+        if es in v:
+            v = v.replace(es, i18n.tr("avisos.val." + k, default=es))
+    m = re.search(r" y (\d+) más$", v) if name == "claves" else None
+    return v[:m.start()] + i18n.tr("avisos.val.y_mas", n=m.group(1)) if m else v
+
+
+def localized(text):
+    """El aviso en el idioma del panel (para la campana y las notificaciones del escritorio): la plantilla de fábrica
+    traducida con los valores. Si es el español, un texto propio o no se sabe de qué plantilla salió: el texto tal cual."""
+    key = getattr(text, "key", None)
+    return localized_from(key, getattr(text, "values", None), getattr(text, "custom", False)) or str(text)
+
+
+def localized_from(key, values, custom=False):
+    if not key or custom or key not in TEMPLATES or i18n.current() == i18n.BASE:
+        return None
+    vals = {k: ("" if v is None else _value(k, v)) for k, v in (values or {}).items()}
+    out = i18n.tr("avisos.tpl." + key, **vals)
+    return out or None
 
 
 # Uno para todo el panel: panel.py lo apunta a su carpeta con configure(); sin eso (pruebas, otros módulos sueltos)

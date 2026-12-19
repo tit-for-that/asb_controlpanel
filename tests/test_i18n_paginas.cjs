@@ -24,10 +24,16 @@ const PAGINAS_TRADUCIDAS = {
   "/swaps/estadisticas": "swaps-estadisticas.html",
   "/panel": "panel.html",
   "/config": "config.html",
+  "/logs": "logs.html",
+  "/updates": "updates.html",
+  "/avisos": "avisos.html",
+  "/avisos/panel": "avisos-panel.html",
+  "/swaps/comprar": "compra.html",
 };
 // Lo que se abre de cada página (el #hash: un swap abierto, cada pestaña…); si no está, solo la página tal cual.
 const VISTAS = { "/swaps": ["#swap=" + SWAP_OPEN], "/config": ["", "#editar", "#toml", "#backup"],
-  "/panel": ["#general", "#explorador", "#web", "#https", "#backups"] };
+  "/panel": ["#general", "#explorador", "#web", "#https", "#backups"], "/avisos": ["#avisos", "#configuracion"],
+  "/swaps/comprar": ["#swaps", "#xmr", "#btc", "#tx", "#ajustes"] };
 const SHARED = ["/style.css", "/nav.js", "/charts.js", "/timeline.js", "/favicon.svg"];
 
 const flat = (tree, prefix = "", out = {}) => {

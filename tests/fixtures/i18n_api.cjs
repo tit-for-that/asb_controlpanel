@@ -170,6 +170,53 @@ function configRaw() {
            modified: "2026-12-18 10:15:00", readonly: ["bitcoin.network", "data.dir", "monero.network"], pending_restart: true };
 }
 
+// Updates: una actualización a medias con el status.json que escribe deploy/update.py (en español, también el del
+// actualizador instalado): la página lo enseña en el idioma elegido. Las notas de la versión son de GitHub (no se traducen).
+function updates() {
+  return { installed: "v1.0.76", latest: { tag: "v1.0.77", ready: true, notes: "## Cambios\n- **Avisos** en inglés\n- Corrección del `status.json`" },
+    update_available: true, native: true, docker: false, can_update: false, checked: NOW - 300,
+    job: { tag: "v1.0.77", phase: "applying", step: "probe", percent: 90, since: NOW - 95, t: NOW - 2,
+           message: "Comprobando que el panel y atomic_xmr responden… (7 s)" } };
+}
+
+// Swaps BTC → XMR (/api/compra): una compra en marcha, makers encontrados (uno sin contestar), saldo, depósitos,
+// transferencias y órdenes anteriores. Los estados y la línea de tiempo de cada swap los da Python (pasos.bob).
+const MK1 = "12D3KooWMakerOneSyntheticPeerId000000000000000000001", MK2 = "12D3KooWMakerTwoSyntheticPeerId000000000000000000002";
+function compra(py) {
+  const dep = "bc1qdepositsyntheticaddressfortests000000000";
+  return {
+    available: true, network: "mainnet", bin: "/opt/atomic-market/bin/atomic_btc", data_dir: "/var/lib/atomic-market/panel/compra-xmr/datos",
+    deposit: dep, deposit_at: NOW - 86400, balance: 1250000, balance_total: 1300000, balance_at: NOW - 400,
+    addresses: [{ address: dep, index: 0, balance_sat: 1250000, used: true }, { address: "bc1qsecondsyntheticaddress0000000000000000000", index: 1, used: false }],
+    addr_at: NOW - 500, asb_off: null, mine: PEER, market: 0.003541,
+    sellers: [{ peer_id: MK1, multiaddr: `/dns4/maker1.example.org/tcp/9939/p2p/${MK1}`, price: 356000, min: 50000, max: 9000000, version: "3.2.1",
+                via: "direct", where: "maker1.example.org", age_days: 41, recommended: true },
+              { peer_id: MK2, multiaddr: `/onion3/${ONION}:9939/p2p/${MK2}`, price: 361000, min: 100000, max: 4000000, via: "tor", where: ".onion",
+                stale: true, last_seen: NOW - 1500, age_days: 3 }],
+    sellers_at: NOW - 60,
+    watch: { running: true, since: NOW - 700, updated: NOW - 40, count: 2, log: [],
+             rendezvous: [{ addr: `/dns4/rv1.example.org/tcp/443/wss/p2p/${RV1}`, addrs: [`/dns4/rv1.example.org/tcp/443/wss/p2p/${RV1}`, `/onion3/${ONION}:8891/p2p/${RV1}`],
+                            state: "connected", makers: 2, last_discover: NOW - 90 },
+                          { addr: `/dns4/rv2.example.org/tcp/443/wss/p2p/${RV2}`, state: "discover_failed", error: "timeout", makers: null }] },
+    job: null,
+    last: { kind: "compra", title: "Comprar XMR", started: NOW - 7200, ended: NOW - 5400, code: 0, ok: true, swap_id: "c0ffee00-0000-4000-8000-00000000c001",
+            log: [{ t: NOW - 7100, level: "INFO", msg: "Swap setup completed" }, { t: NOW - 5500, level: "WARN", msg: "Bitcoin fee estimate is high" }] },
+    order: null, xmr_address: "4" + "C".repeat(94), electrum: true, withdraw: true,
+    xmr: { address: "4" + "C".repeat(94), balance: 5.25e12, unlocked: 4.0e12 },
+    settings: { auto_resume: true, margin_pct: 0.5, rendezvous: [`/dns4/rv1.example.org/tcp/443/wss/p2p/${RV1}`], rendezvous_default: true },
+    rules: { enabled: true, allowlist_only: false, daily_limit_btc: 0.5, used_24h_btc: "0.01", book: ["bc1qbooksyntheticaddress000000000000000000000"] },
+    sources: [{ key: "btc:hot", label: "Hot wallet", address: "bc1qhotsyntheticaddress00000000000000000000", balance: 2000000, available: 1900000, can_send: true },
+              { key: "btc:cold", label: "Cold wallet", address: "bc1qcoldsyntheticaddress0000000000000000000", can_send: false }],
+    transfers: [{ t: NOW - 86000, dir: "entra", kind: "btc", from: "btc:hot", sats: 1250000, ok: true, txid: "ab".repeat(32) }],
+    history: [{ kind: "compra", title: "Comprar XMR", started: NOW - 7200, ended: NOW - 5400, ok: true, swap_id: "c0ffee00-0000-4000-8000-00000000c001", peer_id: MK1, max_price: 358000 },
+              { kind: "retirar", title: "Retirar BTC", started: NOW - 3 * 86400, ended: NOW - 3 * 86400 + 60, ok: false, sats: 20000, address: "bc1qbooksyntheticaddress000000000000000000000",
+                error: "Insufficient funds" }],
+    electrum_urls: ["ssl://electrum.example.org:50002"], nodes: { electrum_from: "asb", electrum_onion_skipped: 1, monero_from: "asb", monero_why_not: null },
+    monero_node: "http://node.example.org:18089", monero_login: false,
+    swaps: py.compra_swaps || [],
+  };
+}
+
 // Swaps y estadísticas: los genera Python (pasos, swap_stats) en el idioma de la prueba; ver i18n_api_py.py.
 const PY = {};
 function setPython(lang, data) { PY[lang] = data; }
@@ -188,9 +235,13 @@ function api(pathname, qs, method, lang) {
     case "/api/onion-autoprueba": return status().rpc.methods.onion_service_status.result.selftest;
     case "/api/ajustes": return ajustes(lang);
     case "/api/gpu": return gpu();
-    case "/api/updates": return { update_available: false };
+    case "/api/updates": return updates();
     case "/api/swaps/activos": return { maker: 1, compra: 0, total: 1 };
-    case "/api/avisos/feed": return { now: NOW, last_id: 3, unread: 1, items: [], sound: { on: false } };
+    case "/api/avisos/feed": return qs.get("full") === "1" && py.feed ? py.feed : { now: NOW, last_id: 3, unread: 1, items: [], sound: { on: false } };
+    case "/api/avisos": return py.avisos;
+    case "/api/avisos/panel": return py.avisos_panel;
+    case "/api/logs": return py.logs;
+    case "/api/compra": return compra(py);
     case "/api/swaps": return py.swaps;
     case "/api/swaps/estadisticas": return py.stats && (py.stats[qs.get("p")] || py.stats.default);
     default: return undefined;

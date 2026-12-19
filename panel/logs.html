@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-i18n-ready>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Logs · Panel atomic_xmr</title>
+<title data-i18n="logs.titulo">Logs · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -24,7 +24,7 @@
 <header>
   <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
-  <div class="meta" id="meta">Cargando…</div>
+  <div class="meta" id="meta" data-i18n="comun.cargando">Cargando…</div>
 </header>
 <main>
   <section class="card wide">
@@ -33,10 +33,10 @@
       <label><input type="checkbox" value="WARN" checked> WARN</label>
       <label><input type="checkbox" value="INFO"> INFO</label>
       <label><input type="checkbox" value="DEBUG"> DEBUG</label>
-      <input class="field q" id="q" placeholder="Buscar texto (p. ej. health check, swap, rendezvous)…" spellcheck="false">
-      <select class="field" id="limit"><option>100</option><option selected>300</option><option>1000</option></select>
-      <label><input type="checkbox" id="auto" checked> auto (10 s)</label>
-      <button class="btn" id="go">Actualizar</button>
+      <input class="field q" id="q" placeholder="Buscar texto (p. ej. health check, swap, rendezvous)…" data-i18n-placeholder="logs.buscar" data-i18n-aria-label="logs.buscar_aria" aria-label="Buscar en el log" spellcheck="false">
+      <select class="field" id="limit" data-i18n-title="logs.limite" title="Cuántas entradas"><option>100</option><option selected>300</option><option>1000</option></select>
+      <label><input type="checkbox" id="auto" checked> <span data-i18n="logs.auto">auto (10 s)</span></label>
+      <button class="btn" id="go" data-i18n="logs.actualizar">Actualizar</button>
     </div>
   </section>
   <section class="card wide"><div id="out"></div></section>
@@ -48,9 +48,9 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 const hl = (text, q) => { const t = esc(text); if (!q) return t; const qq = esc(q).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); return t.replace(new RegExp(qq, "gi"), m => `<mark>${m}</mark>`); };
 let timer, busy = false, pending = false;
 // Aviso repetido (mismo mensaje y campos, solo cambia la hora): una fila con «×N, última HH:MM».
-const hhmm = (ts) => new Date(ts).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+const hhmm = (ts) => I18N.time(new Date(ts), { hour: "2-digit", minute: "2-digit" });
 const rep = (e) => e.count > 1
-  ? ` <span class="rep" title="${esc(`${e.count} veces, desde ${new Date(e.first).toLocaleString("es-ES")} hasta ${new Date(e.timestamp).toLocaleString("es-ES")}`)}">×${e.count}, última ${esc(hhmm(e.timestamp))}</span>` : "";
+  ? ` <span class="rep" title="${esc(T("logs.rep_title", { n: e.count, desde: I18N.date(new Date(e.first)), hasta: I18N.date(new Date(e.timestamp)) }))}">${esc(T("logs.rep", { n: e.count, hora: hhmm(e.timestamp) }))}</span>` : "";
 
 async function load() {
   clearTimeout(timer);
@@ -65,16 +65,17 @@ async function load() {
     if (pending) return;
     const rows = d.entries.map(e => {
       const f = Object.entries(e.fields || {}).map(([k, v]) => `${k}=${v}`).join("\n");
-      return `<tr><td class="t">${esc(new Date(e.timestamp).toLocaleString("es-ES"))}</td><td class="lvl-${esc(e.level)}">${esc(e.level)}</td>
+      return `<tr><td class="t">${esc(I18N.date(new Date(e.timestamp)))}</td><td class="lvl-${esc(e.level)}">${esc(e.level)}</td>
         <td>${hl(e.message, q)}${rep(e)}${e.hint ? `<div class="hint">${esc(e.hint)}</div>` : ""}${f ? `<div class="f">${hl(f, q)}</div>` : ""}</td></tr>`;
     }).join("");
     $("#out").innerHTML = d.entries.length
-      ? `<div class="scroll"><table class="log"><thead><tr><th>Hora</th><th>Nivel</th><th>Mensaje</th></tr></thead><tbody>${rows}</tbody></table></div>`
-      : '<p class="empty">Nada con esos filtros en la parte reciente del log.</p>';
+      ? `<div class="scroll"><table class="log"><thead><tr><th>${esc(T("logs.col.hora"))}</th><th>${esc(T("logs.col.nivel"))}</th><th>${esc(T("logs.col.mensaje"))}</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : `<p class="empty">${esc(T("logs.vacio"))}</p>`;
     const reps = d.entries.reduce((n, e) => n + (e.count > 1 ? e.count - 1 : 0), 0);
-    $("#meta").textContent = `${d.entries.length} entradas (más recientes primero)${reps ? ` · ${reps} repeticiones agrupadas` : ""} · ${d.file} · actualizado ${new Date().toLocaleTimeString("es-ES")} · las credenciales se ocultan`;
+    $("#meta").textContent = [T("logs.meta.entradas", { n: d.entries.length }), reps ? T("logs.meta.repeticiones", { n: reps }) : "",
+      d.file, T("logs.meta.actualizado", { hora: I18N.time(new Date()) }), T("logs.meta.credenciales")].filter(Boolean).join(" · ");
   } catch (e) {
-    if (!pending) $("#meta").textContent = "No se pudo cargar: " + e.message;
+    if (!pending) $("#meta").textContent = T("logs.error_carga", { error: e.message });
   } finally {
     busy = false;
     if (pending && !document.hidden) load();

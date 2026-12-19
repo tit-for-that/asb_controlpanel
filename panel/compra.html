@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-i18n-ready>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Comprar XMR · Panel atomic_xmr</title>
+<title data-i18n="compra.titulo">Comprar XMR · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -93,21 +93,23 @@
 <header>
   <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script><script src="/timeline.js"></script>
-  <div class="meta" id="meta">Cargando…</div>
+  <div class="meta" id="meta" data-i18n="comun.cargando">Cargando…</div>
 </header>
-<nav class="dirtabs" aria-label="Tipo de swap"><a href="/swaps">XMR → BTC <small>clientes de tu atomic_xmr</small></a><a href="/swaps/comprar" class="on" aria-current="page">BTC → XMR <small>comprar para tu atomic_xmr</small></a></nav>
+<nav class="dirtabs" aria-label="Tipo de swap" data-i18n-aria-label="compra.dirtabs_aria"><a href="/swaps">XMR → BTC <small data-i18n="compra.dirtab_maker">clientes de tu atomic_xmr</small></a><a href="/swaps/comprar" class="on" aria-current="page">BTC → XMR <small data-i18n="compra.dirtab_compra">comprar para tu atomic_xmr</small></a></nav>
 <main id="app" class="cpx">
-  <section class="card side" id="side" aria-label="Secciones"></section>
-  <div id="cp"><p class="empty">Cargando…</p></div>
+  <section class="card side" id="side" aria-label="Secciones" data-i18n-aria-label="compra.secciones"></section>
+  <div id="cp"><p class="empty" data-i18n="comun.cargando">Cargando…</p></div>
 </main>
 
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const s8 = (v) => v == null ? "—" : (v / 1e8).toFixed(8);
-const x4 = (v) => v == null ? "—" : (v / 1e12).toFixed(4);
-const hhmm = (t) => t ? new Date(typeof t === "number" ? t * 1000 : t).toLocaleTimeString("es-ES") : "";
-const dt = (t) => t ? new Date(typeof t === "number" ? t * 1000 : t).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "—";
+const s8 = (v) => v == null ? "—" : I18N.fixed(v / 1e8, 8);
+const x4 = (v) => v == null ? "—" : I18N.fixed(v / 1e12, 4);
+const hhmm = (t) => t ? I18N.time(new Date(typeof t === "number" ? t * 1000 : t)) : "";
+const dt = (t) => t ? I18N.date(new Date(typeof t === "number" ? t * 1000 : t), { dateStyle: "short", timeStyle: "short" }) : "—";
+// El nombre de una orden en el idioma del panel (el servidor guarda el español en «title»).
+const kindTitle = (j) => j && I18N.has("compra.kind." + j.kind) ? T("compra.kind." + j.kind) : (j && j.title) || "";
 const mins = (s) => s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
 const ago = (t) => t ? mins(Math.max(0, Date.now() / 1000 - t)) : "—";
 const chunks = (a) => { const g = a.match(/.{1,4}/g) || []; return g.map((c, i) => i < 2 || i >= g.length - 2 ? `<b>${esc(c)}</b>` : esc(c)).join(" "); };
@@ -127,24 +129,24 @@ function ava(peer) {
 }
 function makerCard(x, i, market) {
   const mk = market && x.price ? (x.price / 1e8 / market - 1) * 100 : null;
-  return `<label class="card mk ${x.peer_id === CSEL ? "on" : ""} ${x.stale ? "stale" : ""}"><input type="radio" name="cpsel" value="${esc(x.peer_id)}" ${x.peer_id === CSEL ? "checked" : ""} aria-label="Elegir este maker">
+  return `<label class="card mk ${x.peer_id === CSEL ? "on" : ""} ${x.stale ? "stale" : ""}"><input type="radio" name="cpsel" value="${esc(x.peer_id)}" ${x.peer_id === CSEL ? "checked" : ""} aria-label="${esc(T("compra.mk.elegir"))}">
     ${ava(x.peer_id)}
     <div><div class="id">${esc(x.peer_id)}</div>
       <div class="ad">${esc(x.multiaddr || "")}</div>
       <div class="chips">
         <span class="chip"><b>${s8(x.price)}</b> BTC/XMR</span>
-        ${mk == null ? "" : `<span class="chip ${mk < 0 ? "good" : mk > 3 ? "warn" : ""}">${mk > 0 ? "+" : ""}${mk.toFixed(2)}% sobre mercado</span>`}
+        ${mk == null ? "" : `<span class="chip ${mk < 0 ? "good" : mk > 3 ? "warn" : ""}">${esc(T("compra.mk.sobre_mercado", { pct: (mk > 0 ? "+" : "") + I18N.fixed(mk, 2) }))}</span>`}
         <span class="chip">${s8(x.min)} – ${s8(x.max)} BTC</span>
-        <span class="chip ${x.via === "tor" ? "tor" : ""}">${x.via === "tor" ? "Tor" : "directa"} · ${esc(x.where || "")}</span>
+        <span class="chip ${x.via === "tor" ? "tor" : ""}">${x.via === "tor" ? "Tor" : esc(T("compra.mk.directa"))} · ${esc(x.where || "")}</span>
         ${x.version ? `<span class="chip">v${esc(x.version)}</span>` : ""}
-        ${x.age_days != null ? `<span class="chip">${x.age_days} días en el registro</span>` : ""}
-        ${x.recommended ? '<span class="chip good">recomendado</span>' : ""}
-        ${x.stale ? `<span class="chip warn">visto hace ${esc(ago(x.last_seen))}</span>` : ""}
+        ${x.age_days != null ? `<span class="chip">${esc(T("compra.mk.dias_registro", { n: x.age_days }))}</span>` : ""}
+        ${x.recommended ? `<span class="chip good">${esc(T("compra.mk.recomendado"))}</span>` : ""}
+        ${x.stale ? `<span class="chip warn">${esc(T("compra.mk.visto_hace", { t: ago(x.last_seen) }))}</span>` : ""}
       </div></div>
     <div class="rank">#${i + 1}</div></label>`;
 }
-const copyBtn = (v) => `<button class="btn" data-copy="${esc(v)}">Copiar</button>`;
-const SECTIONS = [["xmr", "Cartera XMR"], ["btc", "Cartera BTC"], ["swaps", "Swaps"], ["tx", "Transacciones"], ["ajustes", "Ajustes"]];
+const copyBtn = (v) => `<button class="btn" data-copy="${esc(v)}">${esc(T("compra.copiar"))}</button>`;
+const SECTIONS = [["xmr", T("compra.sec.xmr")], ["btc", T("compra.sec.btc")], ["swaps", T("compra.sec.swaps")], ["tx", T("compra.sec.tx")], ["ajustes", T("compra.sec.ajustes")]];
 const secOf = () => SECTIONS.some(([k]) => k === location.hash.slice(1)) ? location.hash.slice(1) : "swaps";
 // Qué significa cada estado y los pasos de cada swap: los da el panel (panel/pasos.py), igual que en Swaps XMR → BTC.
 const COPEN = new Set();   // swaps de compra con la línea de tiempo abierta
@@ -154,7 +156,7 @@ let TP = null, TR = null, TAMT = "", TSRC = null, SDRAFT = null;
 const LS = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
 const LSset = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
 let MSORT = LS("cp_sort", "price"), MPER = Number(LS("cp_per", "10")) || 10, MPAGE = 0;
-const MSORTS = [["price", "Precio", x => x.price], ["max", "Máximo", x => -x.max], ["min", "Mínimo", x => x.min]];   // SDRAFT: ajustes sin guardar
+const MSORTS = [["price", T("compra.mk.orden_precio"), x => x.price], ["max", T("compra.mk.orden_max"), x => -x.max], ["min", T("compra.mk.orden_min"), x => x.min]];   // SDRAFT: ajustes sin guardar
 
 const CRITICAL = ["compra", "retirar"];   // gastan BTC: piden confirmar la contraseña del panel
 async function compraPost(body, why) {
@@ -178,98 +180,99 @@ async function buyPost(body, msgSel, why) {
 }
 
 function compraLog(lines) {
-  if (!lines || !lines.length) return '<p class="note">Sin mensajes todavía.</p>';
-  return `<div class="clog">${lines.slice(-14).map(l => `<div class="${l.level === "ERROR" ? "msg-bad" : l.level === "WARN" ? "w" : ""}"><span>${esc(hhmm(l.t))}</span> ${esc(l.msg)}</div>`).join("")}</div>`;
+  if (!lines || !lines.length) return `<p class="note">${esc(T("compra.sin_mensajes"))}</p>`;
+  // Las líneas son del registro del atomic_btc: no se traducen.
+  return `<div class="clog" data-no-i18n>${lines.slice(-14).map(l => `<div class="${l.level === "ERROR" ? "msg-bad" : l.level === "WARN" ? "w" : ""}"><span>${esc(hhmm(l.t))}</span> ${esc(l.msg)}</div>`).join("")}</div>`;
 }
 
 // ------------------------------------------------------------ secciones ---
 function secXmr(c) {
   const x = c.xmr || {};
   const done = (c.swaps || []).filter(s => s.state === "XmrRedeemed").length;
-  return `<section class="card"><h2>Cartera XMR · destino de lo que compras</h2>
-    <div class="note">Todo el XMR que compras aquí va directamente a la wallet Monero de tu atomic_xmr, la misma que usa para vender. No hace falta moverlo después.</div>
+  return `<section class="card"><h2>${esc(T("compra.xmr.titulo"))}</h2>
+    <div class="note">${esc(T("compra.xmr.intro"))}</div>
     <div class="kp" style="margin-top:12px">
-      <div><div class="sub">Saldo</div><div class="big">${x4(x.balance)} <small>XMR</small></div></div>
-      <div><div class="sub">Desbloqueado</div><div class="big">${x4(x.unlocked)} <small>XMR</small></div></div>
-      <div><div class="sub">Compras terminadas</div><div class="big">${done}</div></div>
+      <div><div class="sub">${esc(T("compra.xmr.saldo"))}</div><div class="big">${x4(x.balance)} <small>XMR</small></div></div>
+      <div><div class="sub">${esc(T("compra.xmr.desbloqueado"))}</div><div class="big">${x4(x.unlocked)} <small>XMR</small></div></div>
+      <div><div class="sub">${esc(T("compra.xmr.terminadas"))}</div><div class="big">${done}</div></div>
     </div>
-    <div class="note" style="margin-top:12px">Dirección de la wallet del atomic_xmr:</div>
-    <div class="copyrow">${x.address ? `<div class="addrbox">${esc(x.address)}</div>${copyBtn(x.address)}` : '<span class="note">no disponible (¿RPC sin configurar?)</span>'}</div>
-    <div class="note" style="margin-top:10px">El XMR recibido se desbloquea a los 10 bloques (unos 20 min) y desde entonces tu atomic_xmr ya puede venderlo. Más detalle en <a href="/wallets">Wallets</a>.</div>
+    <div class="note" style="margin-top:12px">${esc(T("compra.xmr.direccion"))}</div>
+    <div class="copyrow">${x.address ? `<div class="addrbox">${esc(x.address)}</div>${copyBtn(x.address)}` : `<span class="note">${esc(T("compra.xmr.no_disponible"))}</span>`}</div>
+    <div class="note" style="margin-top:10px">${T("compra.xmr.desbloqueo_html")}</div>
   </section>`;
 }
 
 function sendBlock(c) {
   const b = c.rules || {};
-  if (!b.enabled) return `<div class="note">Para pasar BTC desde las carteras del panel hay que activar las retiradas de BTC (en <a href="/panel">Configuración → Panel</a>). También puedes enviar a esta dirección desde cualquier otro monedero.</div>`;
-  if (TR) return `<div class="wdok"><b class="msg-ok">BTC enviado ✓</b> ${esc(TR.amount)} BTC${TR.fee ? ` (comisión ${esc(TR.fee)})` : ""} · <span class="mono" style="overflow-wrap:anywhere">${esc(TR.txid || "")}</span>
-      <div class="note">Cuando tenga 1 confirmación, pulsa «Leer saldo».</div><div style="margin-top:8px"><button class="btn" data-buy="tdone">Cerrar</button></div></div>`;
+  if (!b.enabled) return `<div class="note">${T("compra.send.off_html")}</div>`;
+  if (TR) return `<div class="wdok"><b class="msg-ok">${esc(T("compra.send.enviado"))}</b> ${esc(TR.amount)} BTC${TR.fee ? ` ${esc(T("compra.send.comision_par", { fee: TR.fee }))}` : ""} · <span class="mono" style="overflow-wrap:anywhere">${esc(TR.txid || "")}</span>
+      <div class="note">${esc(T("compra.send.una_conf"))}</div><div style="margin-top:8px"><button class="btn" data-buy="tdone">${esc(T("compra.cerrar"))}</button></div></div>`;
   const all = c.sources || [], src = all.filter(x => x.can_send);
-  if (!src.length) return `<div class="note">No hay carteras BTC del panel desde las que enviar (Wallets → Carteras). Puedes enviar a esta dirección desde cualquier otro monedero.</div>`;
+  if (!src.length) return `<div class="note">${esc(T("compra.send.sin_carteras"))}</div>`;
   if (!src.some(x => x.key === TSRC)) TSRC = (src.find(x => (x.available || 0) > 0) || src[0]).key;
-  let h = `<div class="row2"><select class="field" id="tsrc" style="flex:1 1 260px">${src.map(x => `<option value="${esc(x.key)}" ${x.key === TSRC ? "selected" : ""}>${esc(x.label)} · ${x.available == null ? "saldo —" : s8(x.available) + " BTC"}</option>`).join("")}</select>
-      <input class="field" id="tamt" inputmode="decimal" placeholder="BTC (vacío = todo)" value="${esc(TAMT)}" autocomplete="off" style="flex:0 1 170px">
-      <button class="btn" data-buy="tpreview">Revisar envío</button><span id="tmsg"></span></div>
-    <div class="note">Con las reglas de las retiradas${b.daily_limit_btc != null ? ` (límite ${b.daily_limit_btc} BTC/24 h, usado ${esc(b.used_24h_btc)})` : ""}. La dirección de la herramienta se añade sola a la libreta.${all.some(x => !x.can_send) ? " No salen las carteras sin clave guardada." : ""}</div>`;
+  let h = `<div class="row2"><select class="field" id="tsrc" style="flex:1 1 260px">${src.map(x => `<option value="${esc(x.key)}" ${x.key === TSRC ? "selected" : ""}>${esc(x.label)} · ${x.available == null ? esc(T("compra.send.saldo_nd")) : s8(x.available) + " BTC"}</option>`).join("")}</select>
+      <input class="field" id="tamt" inputmode="decimal" placeholder="${esc(T("compra.send.cantidad_ph"))}" value="${esc(TAMT)}" autocomplete="off" style="flex:0 1 170px">
+      <button class="btn" data-buy="tpreview">${esc(T("compra.send.revisar"))}</button><span id="tmsg"></span></div>
+    <div class="note">${esc(b.daily_limit_btc != null ? T("compra.send.reglas_limite", { limite: b.daily_limit_btc, usado: b.used_24h_btc }) : T("compra.send.reglas"))}${all.some(x => !x.can_send) ? " " + esc(T("compra.send.sin_clave")) : ""}</div>`;
   if (TP) {
     const left = Math.max(0, Math.round((TP.until - Date.now()) / 1000));
-    h += `<div class="wdconf"><div class="note">Vas a enviar desde ${esc(TP.srcLabel)}</div><div class="big">${TP.amount ? esc(TP.amount) + " BTC" : "Todo el saldo"}</div>
-      <div class="note" style="margin-top:6px">al monedero de la herramienta de compra:</div><div class="chunks">${chunks(TP.address)}</div>
-      <div class="note">${TP.fee ? `Comisión ${esc(TP.fee)} BTC. ` : ""}Saldo después ≈ ${esc(TP.after)} BTC. ${esc(TP.fee_note || "")}</div>
-      <div class="row2"><button class="btn primary" data-buy="tsend" ${left ? "" : "disabled"}>Enviar${left ? ` (${left} s)` : ": caducado"}</button>
-        <button class="btn" data-buy="tcancel">Cancelar</button><span id="tmsg2"></span></div></div>`;
+    h += `<div class="wdconf"><div class="note">${esc(T("compra.send.desde", { cartera: TP.srcLabel }))}</div><div class="big">${TP.amount ? esc(TP.amount) + " BTC" : esc(T("compra.send.todo"))}</div>
+      <div class="note" style="margin-top:6px">${esc(T("compra.send.al_monedero"))}</div><div class="chunks">${chunks(TP.address)}</div>
+      <div class="note">${TP.fee ? esc(T("compra.send.comision", { fee: TP.fee })) + " " : ""}${esc(T("compra.send.despues", { saldo: TP.after }))} ${esc(TP.fee_note || "")}</div>
+      <div class="row2"><button class="btn primary" data-buy="tsend" ${left ? "" : "disabled"}>${esc(left ? T("compra.send.enviar_s", { s: left }) : T("compra.send.caducado"))}</button>
+        <button class="btn" data-buy="tcancel">${esc(T("compra.cancelar"))}</button><span id="tmsg2"></span></div></div>`;
   }
   return h;
 }
 
 function addrLabel(a) {
-  const st = a.balance_sat ? `${s8(a.balance_sat)} BTC` : a.used ? "usada" : a.used === false ? "sin usar" : "";
-  return `${a.address.slice(0, 12)}…${a.address.slice(-6)}${a.index != null ? ` · nº ${a.index}` : ""}${st ? " · " + st : ""}`;
+  const st = a.balance_sat ? `${s8(a.balance_sat)} BTC` : a.used ? T("compra.dep.usada") : a.used === false ? T("compra.dep.sin_usar") : "";
+  return `${a.address.slice(0, 12)}…${a.address.slice(-6)}${a.index != null ? " · " + T("compra.dep.num", { n: a.index }) : ""}${st ? " · " + st : ""}`;
 }
 function depoBlock(c, busy) {
   const list = c.addresses || [];
-  if (!c.deposit) return busy && c.job.kind === "direccion" ? '<p class="note">Creando la dirección de depósito…</p>'
-    : `<p class="note">Todavía no hay dirección de depósito.</p><div class="row2"><button class="btn primary" data-cp="nueva_direccion" ${busy ? "disabled" : ""}>Crear dirección</button></div>`;
+  if (!c.deposit) return busy && c.job.kind === "direccion" ? `<p class="note">${esc(T("compra.dep.creando"))}</p>`
+    : `<p class="note">${esc(T("compra.dep.ninguna"))}</p><div class="row2"><button class="btn primary" data-cp="nueva_direccion" ${busy ? "disabled" : ""}>${esc(T("compra.dep.crear"))}</button></div>`;
   const cur = list.find(a => a.address === c.deposit) || { address: c.deposit };
-  return `<div class="depo"><img class="qr" src="/api/qr/compra?a=${encodeURIComponent(c.deposit)}" alt="Código QR de la dirección de depósito BTC" width="148" height="148">
-      <div class="main"><div class="note">Envía aquí el BTC con el que vas a comprar${cur.index != null ? ` (dirección nº ${cur.index})` : ""}:</div>
+  return `<div class="depo"><img class="qr" src="/api/qr/compra?a=${encodeURIComponent(c.deposit)}" alt="${esc(T("compra.dep.qr_alt"))}" width="148" height="148">
+      <div class="main"><div class="note">${esc(cur.index != null ? T("compra.dep.envia_n", { n: cur.index }) : T("compra.dep.envia"))}</div>
         <div class="chunks">${chunks(c.deposit)}</div>
-        <div class="row2">${copyBtn(c.deposit)}${cur.balance_sat ? `<span class="pill ok">${s8(cur.balance_sat)} BTC</span>` : cur.used ? '<span class="pill warn">ya usada</span>' : ""}</div></div></div>
-    ${list.length > 1 ? `<div class="row2"><label class="note" for="caddr">Usar otra dirección</label>
+        <div class="row2">${copyBtn(c.deposit)}${cur.balance_sat ? `<span class="pill ok">${s8(cur.balance_sat)} BTC</span>` : cur.used ? `<span class="pill warn">${esc(T("compra.dep.ya_usada"))}</span>` : ""}</div></div></div>
+    ${list.length > 1 ? `<div class="row2"><label class="note" for="caddr">${esc(T("compra.dep.otra"))}</label>
       <select class="field" id="caddr">${list.map(a => `<option value="${esc(a.address)}" ${a.address === c.deposit ? "selected" : ""}>${esc(addrLabel(a))}</option>`).join("")}</select></div>` : ""}
-    <div class="row2"><button class="btn" data-cp="nueva_direccion" ${busy ? "disabled" : ""}>Nueva dirección</button>
-      <button class="btn" data-cp="saldos" ${busy ? "disabled" : ""}>Actualizar saldos</button>
-      <span class="note">${c.addr_at ? `saldos de las ${esc(hhmm(c.addr_at))}` : "saldos sin leer"} · ${list.length} ${list.length === 1 ? "dirección" : "direcciones"}</span></div>
-    <div class="note">Puedes usar una dirección distinta en cada envío: todas son del mismo monedero de la herramienta y su saldo se suma.${busy ? " Hay una orden en marcha: espera a que termine para crear otra o leer saldos." : ""}</div>`;
+    <div class="row2"><button class="btn" data-cp="nueva_direccion" ${busy ? "disabled" : ""}>${esc(T("compra.dep.nueva"))}</button>
+      <button class="btn" data-cp="saldos" ${busy ? "disabled" : ""}>${esc(T("compra.dep.actualizar"))}</button>
+      <span class="note">${esc(c.addr_at ? T("compra.dep.saldos_de", { hora: hhmm(c.addr_at) }) : T("compra.dep.saldos_sin_leer"))} · ${esc(T("compra.dep.n_direcciones", { n: list.length }))}</span></div>
+    <div class="note">${esc(T("compra.dep.distinta"))}${busy ? " " + esc(T("compra.dep.orden_en_marcha")) : ""}</div>`;
 }
 
 function secBtc(c, busy) {
   const bal = c.balance, r = c.rules || {};
-  const dests = [...(c.sources || []).filter(x => x.address).map(x => [x.address, `${x.label} (cartera del panel)`]),
-                 ...(r.book || []).filter(a => a !== c.deposit && !(c.sources || []).some(x => x.address === a)).map(a => [a, "de la libreta"])];
+  const dests = [...(c.sources || []).filter(x => x.address).map(x => [x.address, T("compra.btc.cartera_panel", { nombre: x.label })]),
+                 ...(r.book || []).filter(a => a !== c.deposit && !(c.sources || []).some(x => x.address === a)).map(a => [a, T("compra.btc.de_libreta")])];
   if (CDST !== "__otra" && !dests.some(([a]) => a === CDST)) CDST = dests.length ? dests[0][0] : "";   // la elegida ya no está: la primera
   const other = CDST === "__otra" || !dests.length;
-  let h = `<section class="card"><h2>Cartera BTC · monedero de la herramienta</h2>
-    <div class="note">En un atomic swap es la herramienta la que firma el bloqueo del BTC y, si algo falla, el reembolso, así que el BTC tiene que estar en su monedero: no puede gastarlo directamente de las carteras del panel. Lo pasas desde la cartera que elijas y lo que sobre se devuelve abajo.</div>
+  let h = `<section class="card"><h2>${esc(T("compra.btc.titulo"))}</h2>
+    <div class="note">${esc(T("compra.btc.intro"))}</div>
     <div class="kp" style="margin-top:12px">
-      <div><div class="sub">Saldo disponible</div><div class="big">${bal == null ? "—" : s8(bal)} <small>BTC</small></div><div class="sub">${c.balance_at ? "leído " + hhmm(c.balance_at) : "sin leer"}</div></div>
-      ${c.balance_total != null && c.balance_total !== bal ? `<div><div class="sub">Total</div><div class="big">${s8(c.balance_total)} <small>BTC</small></div><div class="sub">el resto sin confirmar o reservado</div></div>` : ""}
+      <div><div class="sub">${esc(T("compra.btc.disponible"))}</div><div class="big">${bal == null ? "—" : s8(bal)} <small>BTC</small></div><div class="sub">${esc(c.balance_at ? T("compra.btc.leido", { hora: hhmm(c.balance_at) }) : T("compra.btc.sin_leer"))}</div></div>
+      ${c.balance_total != null && c.balance_total !== bal ? `<div><div class="sub">${esc(T("compra.btc.total"))}</div><div class="big">${s8(c.balance_total)} <small>BTC</small></div><div class="sub">${esc(T("compra.btc.resto"))}</div></div>` : ""}
     </div>
-    <div class="row2"><button class="btn" data-cp="saldo" ${busy ? "disabled" : ""}>Leer saldo</button></div>
+    <div class="row2"><button class="btn" data-cp="saldo" ${busy ? "disabled" : ""}>${esc(T("compra.btc.leer"))}</button></div>
   </section>
-  <section class="card"><h2>Dirección de depósito</h2>${depoBlock(c, busy)}
-    ${busy && ["saldo", "saldos", "direccion", "retirar"].includes(c.job.kind) ? `<div class="note" style="margin-top:10px">En marcha: ${esc(c.job.title)}…</div>${compraLog(c.job.log)}` : ""}
-    ${!busy && c.last && !c.last.ok && ["saldo", "saldos", "direccion", "retirar"].includes(c.last.kind) ? `<div class="notice" style="margin-top:10px">«${esc(c.last.title)}» falló (${esc(hhmm(c.last.ended))}): ${esc(c.last.error || "sin mensaje")}</div>${compraLog(c.last.log)}` : ""}
+  <section class="card"><h2>${esc(T("compra.dep.titulo"))}</h2>${depoBlock(c, busy)}
+    ${busy && ["saldo", "saldos", "direccion", "retirar"].includes(c.job.kind) ? `<div class="note" style="margin-top:10px">${esc(T("compra.en_marcha_que", { orden: kindTitle(c.job) }))}…</div>${compraLog(c.job.log)}` : ""}
+    ${!busy && c.last && !c.last.ok && ["saldo", "saldos", "direccion", "retirar"].includes(c.last.kind) ? `<div class="notice" style="margin-top:10px">${esc(T("compra.fallo", { orden: kindTitle(c.last), hora: hhmm(c.last.ended), error: c.last.error || T("compra.sin_mensaje") }))}</div>${compraLog(c.last.log)}` : ""}
   </section>`;
-  if (c.deposit) h += `<section class="card"><h2>Pasar BTC desde una cartera del panel</h2>${sendBlock(c)}</section>`;
-  h += `<section class="card"><h2>Sacar BTC de la herramienta</h2>`;
-  if (!c.withdraw) return h + `<div class="note">Para sacar BTC de la herramienta hay que activar las retiradas de BTC (en <a href="/panel">Configuración → Panel</a>).</div></section>`;
+  if (c.deposit) h += `<section class="card"><h2>${esc(T("compra.send.titulo"))}</h2>${sendBlock(c)}</section>`;
+  h += `<section class="card"><h2>${esc(T("compra.ret.titulo"))}</h2>`;
+  if (!c.withdraw) return h + `<div class="note">${T("compra.ret.off_html")}</div></section>`;
   h += `${dests.length ? `<div class="row2"><select class="field" id="cdst">${dests.map(([a, l]) => `<option value="${esc(a)}" ${a === CDST ? "selected" : ""}>${esc(l)} · ${esc(a.slice(0, 10))}…${esc(a.slice(-6))}</option>`).join("")}
-        <option value="__otra" ${CDST === "__otra" ? "selected" : ""}>Otra dirección…</option></select></div>` : ""}
-    <div class="row2">${other ? `<input class="field mono" id="cra" placeholder="Dirección BTC de destino" value="${esc(CRA)}" autocomplete="off" spellcheck="false">` : ""}
-      <input class="field" id="crm" placeholder="Cantidad (vacío = todo)" value="${esc(CRM)}" inputmode="decimal" style="flex:0 1 180px">
-      <button class="btn" data-cp="retirar" ${busy ? "disabled" : ""}>Retirar</button></div>
-    <div class="note">Con las reglas de las retiradas del panel (libreta y límite en 24 h). Para sacarlo todo, lee antes el saldo.</div></section>`;
+        <option value="__otra" ${CDST === "__otra" ? "selected" : ""}>${esc(T("compra.ret.otra"))}</option></select></div>` : ""}
+    <div class="row2">${other ? `<input class="field mono" id="cra" placeholder="${esc(T("compra.ret.destino_ph"))}" value="${esc(CRA)}" autocomplete="off" spellcheck="false">` : ""}
+      <input class="field" id="crm" placeholder="${esc(T("compra.ret.cantidad_ph"))}" value="${esc(CRM)}" inputmode="decimal" style="flex:0 1 180px">
+      <button class="btn" data-cp="retirar" ${busy ? "disabled" : ""}>${esc(T("compra.ret.retirar"))}</button></div>
+    <div class="note">${esc(T("compra.ret.reglas"))}</div></section>`;
   return h;
 }
 
@@ -289,103 +292,104 @@ function secSwaps(c, busy) {
   const canBuy = !busy && !off && sel && c.xmr_address && bal != null && bal >= sel.min && Number(CMAX) > 0;
   let h = "";
   if (job) {
-    h += `<section class="card"><h2>En marcha: ${esc(job.title)}</h2>
-      <div class="note">Desde las ${esc(hhmm(job.started))} (${mins(Date.now() / 1000 - job.started)})${job.swap_id ? ` · swap ${esc(job.swap_id)}` : ""}${job.auto ? " · lanzada por el panel" : ""}</div>
-      ${compraLog(job.log)}<div class="row2"><button class="btn" data-cp="detener">Detener</button>
-      <span class="note">${job.kind === "compra" || job.kind === "reanudar" ? "Si ya se bloqueó el BTC, detener no lo pierde: luego hay que reanudar o reembolsar." : ""}</span></div></section>`;
+    h += `<section class="card"><h2>${esc(T("compra.en_marcha_que", { orden: kindTitle(job) }))}</h2>
+      <div class="note">${esc(T("compra.job.desde", { hora: hhmm(job.started), dur: mins(Date.now() / 1000 - job.started) }))}${job.swap_id ? ` · swap <span data-no-i18n>${esc(job.swap_id)}</span>` : ""}${job.auto ? " · " + esc(T("compra.job.auto")) : ""}</div>
+      ${compraLog(job.log)}<div class="row2"><button class="btn" data-cp="detener">${esc(T("compra.job.detener"))}</button>
+      <span class="note">${job.kind === "compra" || job.kind === "reanudar" ? esc(T("compra.job.detener_nota")) : ""}</span></div></section>`;
   } else if (c.order && c.order.fails) {
     const o = c.order;
-    h += `<section class="card"><h2>Compra pendiente</h2>
-      <div class="note">La compra al maker ${esc(o.peer_id.slice(0, 16))}… (máximo ${s8(o.max_price)} BTC/XMR) se cortó antes de empezar el swap.
-      El panel la vuelve a lanzar sola (intento ${o.fails + 1}; lo deja tras 8 fallos seguidos).</div>
-      <div class="row2"><button class="btn" data-cp="detener">Cancelar la compra</button></div></section>`;
+    h += `<section class="card"><h2>${esc(T("compra.pend.titulo"))}</h2>
+      <div class="note">${esc(T("compra.pend.texto", { maker: o.peer_id.slice(0, 16), max: s8(o.max_price), n: o.fails + 1 }))}</div>
+      <div class="row2"><button class="btn" data-cp="detener">${esc(T("compra.pend.cancelar"))}</button></div></section>`;
   }
   if (!job && c.last && ["compra", "reanudar", "reembolso"].includes(c.last.kind)) {
     const l = c.last;
-    h += `<section class="card"><h2>Última orden: ${esc(l.title)} ${l.ok ? '<span class="msg-ok">✓</span>' : l.paused ? esc(T("compra.off.historial")) : l.stopped ? "(detenida)" : '<span class="msg-bad">✗</span>'}</h2>
-      <div class="note">${esc(hhmm(l.started))} → ${esc(hhmm(l.ended))}${l.code != null ? ` · código ${l.code}` : " · el proceso se cortó"}${l.swap_id ? ` · swap ${esc(l.swap_id)}` : ""}</div>
-      ${l.error ? `<div class="notice">${esc(l.error)}</div>` : ""}${compraLog(l.log)}</section>`;
+    h += `<section class="card"><h2>${esc(T("compra.ultima", { orden: kindTitle(l) }))} ${l.ok ? '<span class="msg-ok">✓</span>' : l.paused ? esc(T("compra.off.historial")) : l.stopped ? esc(T("compra.detenida_par")) : '<span class="msg-bad">✗</span>'}</h2>
+      <div class="note">${esc(hhmm(l.started))} → ${esc(hhmm(l.ended))} · ${esc(l.code != null ? T("compra.codigo", { n: l.code }) : T("compra.cortado"))}${l.swap_id ? ` · swap <span data-no-i18n>${esc(l.swap_id)}</span>` : ""}</div>
+      ${l.error ? `<div class="notice" data-no-i18n>${esc(l.error)}</div>` : ""}${compraLog(l.log)}</section>`;
   }
   const w = c.watch || {};
   const fresh = sellers.filter(x => !x.stale).length;
-  h += `<section class="card"><h2>1 · Elegir maker</h2>
-    <div class="watchbar">${w.running ? `<span class="dot" aria-hidden="true"></span><span>Buscando makers desde hace ${esc(ago(w.since))} · <b>${fresh}</b> encontrado${fresh === 1 ? "" : "s"}${w.updated ? ` · última actualización hace ${esc(ago(w.updated))}` : ""}</span>`
-      : w.paused ? `<span class="pill warn">en pausa</span><span class="note">La búsqueda sigue sola cuando termine «${esc(job ? job.title : "la orden")}».</span>`
-      : `<span class="pill">parada</span><span class="note">${c.sellers_at ? `Última búsqueda hace ${esc(ago(c.sellers_at))}` : "Todavía no se ha buscado"}</span>`}
+  h += `<section class="card"><h2>${esc(T("compra.mk.titulo"))}</h2>
+    <div class="watchbar">${w.running ? `<span class="dot" aria-hidden="true"></span><span>${esc(T("compra.mk.buscando", { t: ago(w.since) }))} · ${T("compra.mk.encontrados_html", { n: fresh })}${w.updated ? " · " + esc(T("compra.mk.actualizado", { t: ago(w.updated) })) : ""}</span>`
+      : w.paused ? `<span class="pill warn">${esc(T("compra.mk.en_pausa"))}</span><span class="note">${esc(T("compra.mk.sigue", { orden: job ? kindTitle(job) : T("compra.mk.la_orden") }))}</span>`
+      : `<span class="pill">${esc(T("compra.mk.parada"))}</span><span class="note">${esc(c.sellers_at ? T("compra.mk.ultima", { t: ago(c.sellers_at) }) : T("compra.mk.nunca"))}</span>`}
       <span style="flex:1"></span>
-      <button class="btn" data-cp="buscar" ${busy || off ? "disabled" : ""}${offT}>${w.running ? "Buscar de nuevo" : "Buscar"}</button>${w.running ? '<button class="btn" data-cp="parar">Parar</button>' : ""}</div>
-    <div class="note" style="margin-top:6px">La búsqueda va por Tor y sigue mientras tienes abierta esta página (y 30 min más): cuanto más tiempo lleva, más makers encuentra, como la app de escritorio. Los que dejan de contestar se ven en gris.</div>
+      <button class="btn" data-cp="buscar" ${busy || off ? "disabled" : ""}${offT}>${esc(w.running ? T("compra.mk.buscar_otra") : T("compra.mk.buscar"))}</button>${w.running ? `<button class="btn" data-cp="parar">${esc(T("compra.mk.parar"))}</button>` : ""}</div>
+    <div class="note" style="margin-top:6px">${esc(T("compra.mk.nota"))}</div>
     ${w.running && (w.rendezvous || []).length ? rvTable(w.rendezvous) : ""}
-    ${w.error && !w.running ? `<div class="notice">La búsqueda se cortó: ${esc(w.error)}</div>${compraLog(w.log)}` : ""}
+    ${w.error && !w.running ? `<div class="notice">${esc(T("compra.mk.cortada", { error: w.error }))}</div>${compraLog(w.log)}` : ""}
     ${w.running && !sellers.length ? compraLog(w.log) : ""}
-    ${sellers.length ? `<div class="mbar"><div class="seg" role="group" aria-label="Ordenar">${MSORTS.map(([k, t]) => `<button data-msort="${k}" class="${MSORT === k ? "on" : ""}">${t}</button>`).join("")}</div>
-        <label class="note">Por página <select class="field" id="mper">${[5, 10, 25].map(n => `<option ${n === MPER ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
+    ${sellers.length ? `<div class="mbar"><div class="seg" role="group" aria-label="${esc(T("compra.mk.ordenar"))}">${MSORTS.map(([k, t]) => `<button data-msort="${k}" class="${MSORT === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
+        <label class="note">${esc(T("compra.mk.por_pagina"))} <select class="field" id="mper">${[5, 10, 25].map(n => `<option ${n === MPER ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
       <div class="makers">${shown.map((x, i) => makerCard(x, MPAGE * MPER + i, c.market)).join("")}</div>
-      ${pages > 1 ? pagerHtml(MPAGE, pages, { attr: "mpage", label: "Páginas de makers", note: `${sellers.length} makers` }) : `<div class="note" style="margin-top:6px">${sellers.length} maker${sellers.length > 1 ? "s" : ""}</div>`}
-      <div class="note" style="margin-top:8px">Precio en BTC por cada XMR (más bajo, mejor para comprar); «Máximo» pone primero a los que aceptan más BTC y «Mínimo» a los que piden menos. Markup frente al precio de mercado que usa tu atomic_xmr; mínimo y máximo de BTC que acepta cada maker. Toca uno para elegirlo.</div>`
-      : (w.running ? '<p class="note">Todavía ninguno: los primeros suelen tardar uno o dos minutos (arrancar Tor y preguntar a los puntos de encuentro).</p>'
-        : c.sellers ? '<p class="note">Ningún maker con liquidez.</p>' : "")}
+      ${pages > 1 ? pagerHtml(MPAGE, pages, { attr: "mpage", label: T("compra.mk.paginas"), note: T("compra.mk.n_makers", { n: sellers.length }) }) : `<div class="note" style="margin-top:6px">${esc(T("compra.mk.n_makers", { n: sellers.length }))}</div>`}
+      <div class="note" style="margin-top:8px">${esc(T("compra.mk.leyenda"))}</div>`
+      : (w.running ? `<p class="note">${esc(T("compra.mk.todavia"))}</p>`
+        : c.sellers ? `<p class="note">${esc(T("compra.mk.ninguno"))}</p>` : "")}
   </section>`;
-  h += `<section class="card"><h2>2 · Comprar</h2>
+  h += `<section class="card"><h2>${esc(T("compra.buy.titulo"))}</h2>
     ${sel ? `<div class="rows"><div><span>Maker</span><span>${esc(sel.peer_id.slice(0, 20))}…</span></div>
-      <div><span>Precio ofrecido</span><span>${s8(sel.price)} BTC/XMR</span></div>
-      <div><span>Se gasta</span><span>${bal == null ? 'lee el saldo en <a href="#btc">Cartera BTC</a>' : `${s8(Math.min(bal, sel.max))} BTC`} <small>(menos la comisión de red)</small></span></div>
-      <div><span>XMR estimado</span><span>${bal == null ? "—" : `≈ ${(Math.min(bal, sel.max) / sel.price).toFixed(4)} XMR`}</span></div>
-      <div><span>Destino del XMR</span><span>tu atomic_xmr ${esc((c.xmr_address || "—").slice(0, 10))}…</span></div></div>
-      <div class="row2"><label class="note">Precio máximo (BTC/XMR) <input class="field mono" id="cmax" value="${esc(CMAX)}" inputmode="decimal" style="max-width:160px"></label></div>
-      ${Number(CMAX) > 0 && Math.round(Number(CMAX) * 1e8) < sel.price ? `<div class="notice">El máximo está por debajo del precio de este maker: la orden esperará hasta que lo baje.</div>` : ""}
-      ${sel.stale ? `<div class="notice">Este maker no contesta desde hace ${esc(ago(sel.last_seen))}: puede que la compra no llegue a empezar.</div>` : ""}
-      ${bal != null && bal < sel.min ? `<div class="notice">El saldo no llega al mínimo de este maker (${s8(sel.min)} BTC).</div>` : ""}`
-      : '<p class="note">Elige un maker en el paso 1.</p>'}
-    <div class="row2"><button class="btn primary" data-cp="compra" ${canBuy ? "" : "disabled"}${offT}>Comprar XMR</button></div>
-    <div class="note">Gasta el saldo del monedero de compra (hasta el máximo del maker). Si el maker pide más que el máximo, la orden se queda esperando (sin gastar nada) hasta que el precio encaje o pulses «Detener». Un swap tarda de 20 a 60 min. Si el panel se reinicia o la conexión se corta a mitad, el panel lo reanuda solo.</div>
+      <div><span>${esc(T("compra.buy.precio"))}</span><span>${s8(sel.price)} BTC/XMR</span></div>
+      <div><span>${esc(T("compra.buy.gasta"))}</span><span>${bal == null ? T("compra.buy.lee_saldo_html") : `${s8(Math.min(bal, sel.max))} BTC`} <small>${esc(T("compra.buy.menos_comision"))}</small></span></div>
+      <div><span>${esc(T("compra.buy.estimado"))}</span><span>${bal == null ? "—" : `≈ ${I18N.fixed(Math.min(bal, sel.max) / sel.price, 4)} XMR`}</span></div>
+      <div><span>${esc(T("compra.buy.destino"))}</span><span>${esc(T("compra.buy.tu_asb", { dir: (c.xmr_address || "—").slice(0, 10) }))}</span></div></div>
+      <div class="row2"><label class="note">${esc(T("compra.buy.precio_max"))} <input class="field mono" id="cmax" value="${esc(CMAX)}" inputmode="decimal" style="max-width:160px"></label></div>
+      ${Number(CMAX) > 0 && Math.round(Number(CMAX) * 1e8) < sel.price ? `<div class="notice">${esc(T("compra.buy.max_bajo"))}</div>` : ""}
+      ${sel.stale ? `<div class="notice">${esc(T("compra.buy.no_contesta", { t: ago(sel.last_seen) }))}</div>` : ""}
+      ${bal != null && bal < sel.min ? `<div class="notice">${esc(T("compra.buy.no_llega", { min: s8(sel.min) }))}</div>` : ""}`
+      : `<p class="note">${esc(T("compra.buy.elige"))}</p>`}
+    <div class="row2"><button class="btn primary" data-cp="compra" ${canBuy ? "" : "disabled"}${offT}>${esc(T("compra.buy.comprar"))}</button></div>
+    <div class="note">${esc(T("compra.buy.nota"))}</div>
   </section>`;
   if ((c.swaps || []).length) {
-    h += `<section class="card"><h2>Swaps de compra</h2><div class="ctable">${c.swaps.map(sw => `<div class="crow2 cswap${COPEN.has(sw.swap_id) ? " on" : ""}" data-cpsw="${esc(sw.swap_id)}" title="Pulsa para ver los pasos del swap">
+    h += `<section class="card"><h2>${esc(T("compra.sw.titulo"))}</h2><div class="ctable">${c.swaps.map(sw => `<div class="crow2 cswap${COPEN.has(sw.swap_id) ? " on" : ""}" data-cpsw="${esc(sw.swap_id)}" title="${esc(T("compra.sw.pulsa"))}">
       <span class="mono">${esc(sw.swap_id.slice(0, 8))}</span><span>${esc(sw.label || sw.state || "—")} <span class="note">${COPEN.has(sw.swap_id) ? "▾" : "▸"}</span></span><span class="note">${swapDateHtml(sw.started)}</span>
-      <span>${sw.done ? "" : `${sw.paused ? '<span class="note">detenido: no se reanuda solo</span> ' : sw.retries ? `<span class="note">${sw.retries} reintento${sw.retries > 1 ? "s" : ""}</span> ` : ""}<button class="btn" data-cp="reanudar" data-id="${esc(sw.swap_id)}" ${busy || off ? "disabled" : ""}${offT}>Reanudar</button>
-        <button class="btn" data-cp="reembolso" data-id="${esc(sw.swap_id)}" ${busy ? "disabled" : ""}>Reembolsar</button>`}</span></div>${COPEN.has(sw.swap_id) && window.Timeline
+      <span>${sw.done ? "" : `${sw.paused ? `<span class="note">${esc(T("compra.sw.detenido"))}</span> ` : sw.retries ? `<span class="note">${esc(T("compra.sw.reintentos", { n: sw.retries }))}</span> ` : ""}<button class="btn" data-cp="reanudar" data-id="${esc(sw.swap_id)}" ${busy || off ? "disabled" : ""}${offT}>${esc(T("compra.sw.reanudar"))}</button>
+        <button class="btn" data-cp="reembolso" data-id="${esc(sw.swap_id)}" ${busy ? "disabled" : ""}>${esc(T("compra.sw.reembolsar"))}</button>`}</span></div>${COPEN.has(sw.swap_id) && window.Timeline
           ? `<div class="cdetail">${Timeline.html(sw.timeline)}<div class="note" style="margin-top:10px">ID <span class="mono">${esc(sw.swap_id)}</span></div></div>` : ""}`).join("")}</div>
-      <div class="note">El panel reanuda solo los swaps sin terminar, salvo los que detengas${(c.settings || {}).auto_resume === false ? " (ahora desactivado en Ajustes)" : ""}. «Reembolsar» solo funciona cuando ha vencido el plazo del swap; antes, «Reanudar» lo continúa.</div></section>`;
+      <div class="note">${esc(T((c.settings || {}).auto_resume === false ? "compra.sw.nota_off" : "compra.sw.nota"))}</div></section>`;
   }
   return h;
 }
 
 function secTx(c) {
-  const KIND = { compra: "Compra", reanudar: "Reanudación", reembolso: "Reembolso", retirar: "Retirada", direccion: "Dirección", saldo: "Saldo", saldos: "Saldos", makers: "Búsqueda" };
+  const KIND = { compra: T("compra.tx.k.compra"), reanudar: T("compra.tx.k.reanudar"), reembolso: T("compra.tx.k.reembolso"), retirar: T("compra.tx.k.retirar"),
+    direccion: T("compra.tx.k.direccion"), saldo: T("compra.tx.k.saldo"), saldos: T("compra.tx.k.saldos"), makers: T("compra.tx.k.makers") };
   const rows = [
-    ...(c.transfers || []).filter(t => t.dir === "entra").map(t => ({ t: t.t, what: "BTC entra", amt: t.sats != null ? `+${s8(t.sats)} BTC` : "", ok: t.ok,
-      det: `desde ${!t.from || t.from === "btc:asb" ? "la wallet del atomic_xmr" : esc(((c.sources || []).find(x => x.key === t.from) || {}).label || t.from.replace(/^btc:/, ""))}${t.txid ? ` · tx <span class="mono">${esc(t.txid)}</span>` : ""}`, err: t.error })),
-    ...(c.history || []).filter(h => ["compra", "reanudar", "reembolso", "retirar"].includes(h.kind)).map(h => ({ t: h.ended, what: KIND[h.kind] + (h.auto ? " (auto)" : ""),
-      amt: h.kind === "retirar" && h.sats ? `−${s8(h.sats)} BTC` : h.kind === "compra" && h.max_price ? `máx. ${s8(h.max_price)} BTC/XMR` : "",
+    ...(c.transfers || []).filter(t => t.dir === "entra").map(t => ({ t: t.t, what: T("compra.tx.entra"), amt: t.sats != null ? `+${s8(t.sats)} BTC` : "", ok: t.ok,
+      det: esc(T("compra.tx.desde", { cartera: !t.from || t.from === "btc:asb" ? T("compra.tx.wallet_asb") : ((c.sources || []).find(x => x.key === t.from) || {}).label || t.from.replace(/^btc:/, "") }))
+        + (t.txid ? ` · tx <span class="mono">${esc(t.txid)}</span>` : ""), err: t.error })),
+    ...(c.history || []).filter(h => ["compra", "reanudar", "reembolso", "retirar"].includes(h.kind)).map(h => ({ t: h.ended, what: KIND[h.kind] + (h.auto ? " " + T("compra.tx.auto") : ""),
+      amt: h.kind === "retirar" && h.sats ? `−${s8(h.sats)} BTC` : h.kind === "compra" && h.max_price ? T("compra.tx.max", { precio: s8(h.max_price) }) : "",
       ok: h.ok, stopped: h.stopped, det: [h.peer_id ? `maker <span class="mono">${esc(h.peer_id.slice(0, 16))}…</span>` : "", h.swap_id ? `swap <span class="mono">${esc(h.swap_id.slice(0, 8))}</span>` : "",
-        h.address ? `a <span class="mono">${esc(h.address)}</span>` : ""].filter(Boolean).join(" · "), err: h.error })),
+        h.address ? `${esc(T("compra.tx.a"))} <span class="mono">${esc(h.address)}</span>` : ""].filter(Boolean).join(" · "), err: h.error })),
   ].sort((a, b) => (b.t || 0) - (a.t || 0));
-  return `<section class="card"><h2>Transacciones</h2>
-    ${rows.length ? `<div class="tx"><table><thead><tr><th>Fecha</th><th>Qué</th><th class="n">Cantidad</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>
+  return `<section class="card"><h2>${esc(T("compra.tx.titulo"))}</h2>
+    ${rows.length ? `<div class="tx"><table><thead><tr><th>${esc(T("compra.tx.col.fecha"))}</th><th>${esc(T("compra.tx.col.que"))}</th><th class="n">${esc(T("compra.tx.col.cantidad"))}</th><th>${esc(T("compra.tx.col.estado"))}</th><th>${esc(T("compra.tx.col.detalle"))}</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td style="white-space:nowrap">${esc(dt(r.t))}</td><td>${esc(r.what)}</td><td class="n">${esc(r.amt)}</td>
-        <td>${r.ok ? '<span class="msg-ok">bien</span>' : r.stopped ? "detenida" : '<span class="msg-bad">error</span>'}</td>
-        <td>${r.det}${r.err ? `<div class="note msg-bad">${esc(r.err)}</div>` : ""}</td></tr>`).join("")}</tbody></table></div>`
-      : '<p class="empty">Todavía no hay movimientos.</p>'}
-    <div class="note" style="margin-top:8px">Los envíos de BTC a la herramienta desde las carteras del panel, las compras, los reembolsos y las retiradas. Las entradas y retiradas cuentan también en el registro de retiradas de Wallets.</div>
+        <td>${r.ok ? `<span class="msg-ok">${esc(T("compra.tx.bien"))}</span>` : r.stopped ? esc(T("compra.tx.detenida")) : `<span class="msg-bad">${esc(T("compra.tx.error"))}</span>`}</td>
+        <td>${r.det}${r.err ? `<div class="note msg-bad" data-no-i18n>${esc(r.err)}</div>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+      : `<p class="empty">${esc(T("compra.tx.vacio"))}</p>`}
+    <div class="note" style="margin-top:8px">${esc(T("compra.tx.nota"))}</div>
   </section>`;
 }
 
 // Estado de cada punto de encuentro según la búsqueda en marcha (list-sellers --watch).
-const RVST = { connected: ["conectado", "msg-ok"], connecting: ["conectando…", ""], disconnected: ["desconectado", ""],
-  failed: ["sin conexión", "msg-bad"], discover_failed: ["conectado, la consulta falló", "msg-bad"] };
+const RVST = { connected: [T("compra.rv.st.connected"), "msg-ok"], connecting: [T("compra.rv.st.connecting"), ""], disconnected: [T("compra.rv.st.disconnected"), ""],
+  failed: [T("compra.rv.st.failed"), "msg-bad"], discover_failed: [T("compra.rv.st.discover_failed"), "msg-bad"] };
 function rvShort(a) {
   const m = String(a || "").match(/^\/(?:dns4|dns6|dns|ip4|ip6)\/([^/]+)\/tcp\/(\d+)/) || String(a || "").match(/^\/onion3\/([a-z2-7]{8})[a-z2-7]*:(\d+)/);
   return m ? (a.startsWith("/onion3/") ? `${m[1]}….onion:${m[2]}` : `${m[1]}:${m[2]}`) : String(a || "").slice(0, 40);
 }
 function rvTable(rows) {
   const ok = rows.filter(r => r.state === "connected").length;
-  return `<table class="rvt"><caption class="note" style="text-align:left">Puntos de encuentro: ${ok} de ${rows.length} conectados</caption>
-    <thead><tr><th>Punto de encuentro</th><th>Estado</th><th class="n">Makers anunciados</th></tr></thead><tbody>
+  return `<table class="rvt"><caption class="note" style="text-align:left">${esc(T("compra.rv.caption", { ok, n: rows.length }))}</caption>
+    <thead><tr><th>${esc(T("compra.rv.col.punto"))}</th><th>${esc(T("compra.rv.col.estado"))}</th><th class="n">${esc(T("compra.rv.col.makers"))}</th></tr></thead><tbody>
     ${rows.map(r => { const [t, cls] = RVST[r.state] || [r.state, ""];
       const alt = (r.addrs || []).slice(1).map(rvShort).join(", ");
-      return `<tr><td class="mono" title="${esc((r.addrs || [r.addr]).join("\n"))}">${esc(rvShort(r.addr))}${alt ? `<div class="note">también ${esc(alt)}</div>` : ""}</td>
-        <td><span class="${cls}" ${r.error ? `title="${esc(r.error)}"` : ""}>${esc(t)}</span>${r.last_discover ? `<div class="note">consultado hace ${esc(ago(r.last_discover))}</div>` : ""}</td>
+      return `<tr><td class="mono" title="${esc((r.addrs || [r.addr]).join("\n"))}">${esc(rvShort(r.addr))}${alt ? `<div class="note">${esc(T("compra.rv.tambien", { dirs: alt }))}</div>` : ""}</td>
+        <td><span class="${cls}" ${r.error ? `title="${esc(r.error)}"` : ""}>${esc(t)}</span>${r.last_discover ? `<div class="note">${esc(T("compra.rv.consultado", { t: ago(r.last_discover) }))}</div>` : ""}</td>
         <td class="n">${r.makers == null ? "—" : r.makers}</td></tr>`; }).join("")}</tbody></table>`;
 }
 
@@ -394,29 +398,29 @@ function secAjustes(c) {
   const s = SDRAFT || c.settings || {};
   const n = c.nodes || {};
   const rv = Array.isArray(s.rendezvous) ? s.rendezvous.join("\n") : (s.rendezvous ?? "");
-  const xmrWhy = { formato: "la dirección del nodo no es http(s)://máquina:puerto",
-    sin_nodo: "no hay nodo configurado" }[n.monero_why_not] || "";
-  const xmrFrom = n.monero_from === "asb" ? "el del atomic_xmr (Configuración → monero.daemon_url)" : n.monero_from === "panel" ? "el de respaldo del panel (Nodo)" : "";
-  return `<section class="card"><h2>Ajustes</h2><div class="set">
-      <label class="chk"><input type="checkbox" id="sauto" ${s.auto_resume !== false ? "checked" : ""}> Reanudar solos los swaps cortados y volver a lanzar una compra que no llegó a empezar</label>
-      <label>Margen del precio máximo sobre el precio del maker (%)<input class="field" id="smargin" inputmode="decimal" value="${esc(s.margin_pct ?? 0.5)}" style="max-width:120px"></label>
-      <label>Puntos de encuentro (rendezvous) donde buscar makers, uno por línea
+  const xmrWhy = { formato: T("compra.aj.why_formato"), sin_nodo: T("compra.aj.why_sin_nodo") }[n.monero_why_not] || "";
+  const xmrFrom = n.monero_from === "asb" ? T("compra.aj.from_asb") : n.monero_from === "panel" ? T("compra.aj.from_panel") : "";
+  const ns = n.electrum_onion_skipped;
+  return `<section class="card"><h2>${esc(T("compra.aj.titulo"))}</h2><div class="set">
+      <label class="chk"><input type="checkbox" id="sauto" ${s.auto_resume !== false ? "checked" : ""}> ${esc(T("compra.aj.auto"))}</label>
+      <label>${esc(T("compra.aj.margen"))}<input class="field" id="smargin" inputmode="decimal" value="${esc(s.margin_pct ?? 0.5)}" style="max-width:120px"></label>
+      <label>${esc(T("compra.aj.rv"))}
         <textarea class="field" id="srv" spellcheck="false" autocomplete="off" aria-describedby="srvnote">${esc(rv)}</textarea></label>
-      <div class="note" id="srvnote">Direcciones libp2p acabadas en <code>/p2p/&lt;peer id&gt;</code> (<code>/dns4/…/wss/…</code>, <code>/onion3/…</code>, <code>/ip4/…</code>), hasta 30. Se usan al buscar makers y al comprar.
-        ${(c.settings || {}).rendezvous_default ? "Ahora: los de la app oficial de eigenwallet." : "Ahora: una lista propia."} Al guardar una lista distinta, la búsqueda en marcha vuelve a empezar con ella.</div>
-      <div class="row2"><button class="btn primary" data-cp="ajustes">Guardar</button><button class="btn" data-cp="rv_restore">Restaurar los de la app oficial</button></div>
+      <div class="note" id="srvnote">${T("compra.aj.rv_nota_html")}
+        ${esc((c.settings || {}).rendezvous_default ? T("compra.aj.rv_oficial") : T("compra.aj.rv_propia"))} ${esc(T("compra.aj.rv_reinicia"))}</div>
+      <div class="row2"><button class="btn primary" data-cp="ajustes">${esc(T("compra.guardar"))}</button><button class="btn" data-cp="rv_restore">${esc(T("compra.aj.restaurar"))}</button></div>
     </div></section>
-    <section class="card"><h2>Conexión y datos</h2><div class="rows">
-      <div><span>Red</span><span>${esc(c.network)}</span></div>
-      <div><span>Electrum</span><span>${(c.electrum_urls || []).map(u => `<span class="mono">${esc(u)}</span>`).join("<br>") || "ninguno sin .onion"}
-        <div class="note">los del atomic_xmr (Configuración → bitcoin.electrum_rpc_urls)${n.electrum_onion_skipped ? `; ${n.electrum_onion_skipped} .onion no se usa${n.electrum_onion_skipped > 1 ? "n" : ""}` : ""}; conexión directa, no por Tor</div></span></div>
-      <div><span>Nodo Monero</span><span>${c.monero_node ? `<span class="mono">${esc(hostPort(c.monero_node))}</span><div class="note">${esc(xmrFrom)}; ${c.monero_login ? "con usuario y contraseña; " : ""}conexión directa</div>`
-        : `los nodos públicos de la herramienta<div class="note">${esc(xmrWhy)}${xmrFrom ? ` (${esc(xmrFrom)})` : ""}; solo hacen falta al comprar y reanudar, no para buscar makers</div>`}</span></div>
-      <div><span>Tor</span><span>búsqueda de makers, puntos de encuentro y swaps por el Tor propio de la herramienta (Arti), también las direcciones /dns4/…/wss</span></div>
-      <div><span>Herramienta</span><span>${esc(c.bin || "—")}</span></div>
-      <div><span>Datos</span><span>${esc(c.data_dir || "—")}</span></div>
-    </div><div class="note" style="margin-top:8px">Electrum y nodo Monero se toman de la configuración del atomic_xmr y se cambian allí. La herramienta es la línea de comandos de eigenwallet 5.1.0 con un parche para comprar sin la app; viene con el panel.</div></section>
-    <section class="card"><h2>Otra forma</h2><div class="note">También puedes comprar con la app de escritorio de eigenwallet y enviar el BTC desde la wallet del atomic_xmr: lo tienes en <a href="/mercado">Mercado → Makers</a>.</div></section>`;
+    <section class="card"><h2>${esc(T("compra.aj.conexion"))}</h2><div class="rows">
+      <div><span>${esc(T("compra.aj.red"))}</span><span>${esc(c.network)}</span></div>
+      <div><span>Electrum</span><span>${(c.electrum_urls || []).map(u => `<span class="mono">${esc(u)}</span>`).join("<br>") || esc(T("compra.aj.electrum_ninguno"))}
+        <div class="note">${esc(T("compra.aj.electrum_de"))}${ns ? "; " + esc(T("compra.aj.onion_no", { n: ns })) : ""}; ${esc(T("compra.aj.directa_no_tor"))}</div></span></div>
+      <div><span>${esc(T("compra.aj.nodo"))}</span><span>${c.monero_node ? `<span class="mono">${esc(hostPort(c.monero_node))}</span><div class="note">${esc(xmrFrom)}; ${c.monero_login ? esc(T("compra.aj.con_login")) + " " : ""}${esc(T("compra.aj.directa"))}</div>`
+        : `${esc(T("compra.aj.publicos"))}<div class="note">${esc(xmrWhy)}${xmrFrom ? ` (${esc(xmrFrom)})` : ""}; ${esc(T("compra.aj.solo_comprar"))}</div>`}</span></div>
+      <div><span>Tor</span><span>${esc(T("compra.aj.tor"))}</span></div>
+      <div><span>${esc(T("compra.aj.herramienta"))}</span><span data-no-i18n>${esc(c.bin || "—")}</span></div>
+      <div><span>${esc(T("compra.aj.datos"))}</span><span data-no-i18n>${esc(c.data_dir || "—")}</span></div>
+    </div><div class="note" style="margin-top:8px">${esc(T("compra.aj.nota"))}</div></section>
+    <section class="card"><h2>${esc(T("compra.aj.otra"))}</h2><div class="note">${T("compra.aj.otra_html")}</div></section>`;
 }
 
 function render(force) {
@@ -425,14 +429,13 @@ function render(force) {
   const typing = el.contains(ae) && ((ae.tagName === "INPUT" && ae.type !== "radio" && ae.type !== "checkbox") || ae.tagName === "SELECT" || ae.tagName === "TEXTAREA");
   const c = C, busy = !!c.job;
   $("#side").innerHTML = SECTIONS.map(([k, t]) => {
-    const extra = k === "btc" && c.balance != null ? `<small>${s8(c.balance)}</small>` : k === "swaps" && busy ? '<span class="dot" title="Orden en marcha"></span>'
+    const extra = k === "btc" && c.balance != null ? `<small>${s8(c.balance)}</small>` : k === "swaps" && busy ? `<span class="dot" title="${esc(T("compra.orden_en_marcha"))}"></span>`
       : k === "xmr" && c.xmr && c.xmr.balance != null ? `<small>${x4(c.xmr.balance)}</small>` : "";
-    return `<a href="#${k}" class="${k === SEC ? "on" : ""}">${t}${extra}</a>`;
+    return `<a href="#${k}" class="${k === SEC ? "on" : ""}">${esc(t)}${extra}</a>`;
   }).join("");
   if (!force && typing) return;   // no pisar lo que se escribe
   if (!c.available) {
-    el.innerHTML = `<section class="card"><h2>Comprar XMR para tu atomic_xmr</h2><div class="notice">Falta la herramienta <b>atomic_btc</b> (la línea de comandos de eigenwallet 5.1.0 con un parche para comprar sin la app).
-      Viene con el panel en <code>bin/</code> y se instala sola al arrancar el panel; si no está, actualiza el panel y reinícialo.</div></section>`;
+    el.innerHTML = `<section class="card"><h2>${esc(T("compra.sin_bin.titulo"))}</h2><div class="notice">${T("compra.sin_bin.texto_html")}</div></section>`;
     return;
   }
   const body = { xmr: secXmr, btc: secBtc, swaps: secSwaps, tx: secTx, ajustes: secAjustes }[SEC](c, busy);
@@ -440,7 +443,7 @@ function render(force) {
   const offBox = c.asb_off ? `<section class="card asboff" role="alert"><h2>${esc(T("compra.off.titulo"))}</h2>
     <div class="notice">${esc(T("compra.off.texto"))}</div><div class="row2"><a href="/">${esc(T("compra.off.ir"))}</a></div></section>` : "";
   el.innerHTML = `<div id="cmsg"></div>` + offBox + body;
-  $("#meta").textContent = busy ? `En marcha: ${c.job.title}` : `Comprar XMR · red ${c.network}`;
+  $("#meta").textContent = busy ? T("compra.en_marcha_que", { orden: kindTitle(c.job) }) : T("compra.meta", { red: c.network });
 }
 
 async function load() {
@@ -448,7 +451,7 @@ async function load() {
     const r = await fetch("/api/compra", { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     C = await r.json(); render();
-  } catch (e) { $("#meta").textContent = "Error al cargar: " + e.message; }
+  } catch (e) { $("#meta").textContent = T("compra.error_carga", { error: e.message }); }
   clearTimeout(CTIMER);
   CTIMER = setTimeout(() => { if (!document.hidden) load(); else CTIMER = null; }, C && (C.job || (C.watch || {}).running) ? 5000 : 15000);
 }
@@ -475,7 +478,7 @@ document.addEventListener("change", e => {
 document.addEventListener("click", async e => {
   const cp = e.target.dataset?.copy;
   if (cp) { try { await navigator.clipboard.writeText(cp); } catch { const ta = document.createElement("textarea"); ta.value = cp; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
-    const o = e.target.textContent; e.target.textContent = "Copiado ✓"; setTimeout(() => e.target.textContent = o, 1500); return; }
+    const o = e.target.textContent; e.target.textContent = T("compra.copiado"); setTimeout(() => e.target.textContent = o, 1500); return; }
   const csw = e.target.closest?.("[data-cpsw]");
   if (csw && !e.target.closest("button, a")) { const id = csw.dataset.cpsw; COPEN.has(id) ? COPEN.delete(id) : COPEN.add(id); return void render(true); }
   const ms = e.target.closest?.("[data-msort]");
@@ -485,17 +488,17 @@ document.addEventListener("click", async e => {
   if (ba === "tpreview") {
     const srcRow = (C.sources || []).find(x => x.key === TSRC);
     if (!srcRow) return;
-    const j = await buyPost({ action: "preview", wallet: TSRC, address: C.deposit, amount: TAMT.trim() }, "#tmsg", "Para revisar el envío de BTC al monedero de compra (todavía no se envía nada).");
+    const j = await buyPost({ action: "preview", wallet: TSRC, address: C.deposit, amount: TAMT.trim() }, "#tmsg", T("compra.why.revisar"));
     if (!j) return;
     TP = { ...j, srcKey: TSRC, srcLabel: srcRow.label, amountIn: TAMT.trim(), until: Date.now() + j.expires_in * 1000 }; render(true);
     const tick = setInterval(() => { if (!TP) return clearInterval(tick); const btn = document.querySelector('[data-buy="tsend"]'); if (!btn) return;
-      const l = Math.max(0, Math.round((TP.until - Date.now()) / 1000)); btn.textContent = l ? `Enviar (${l} s)` : "Enviar: caducado"; btn.disabled = !l; }, 1000);
+      const l = Math.max(0, Math.round((TP.until - Date.now()) / 1000)); btn.textContent = l ? T("compra.send.enviar_s", { s: l }) : T("compra.send.caducado"); btn.disabled = !l; }, 1000);
     return;
   }
   if (ba === "tsend" && TP) {
-    if (!confirm(`¿Enviar ${TP.amount ? TP.amount + " BTC" : "todo el saldo"} desde ${TP.srcLabel} al monedero de compra?\n${TP.address}\n\nNo se puede deshacer.`)) return;
+    if (!confirm(T("compra.confirm.enviar", { cantidad: TP.amount ? TP.amount + " BTC" : T("compra.send.todo_min"), cartera: TP.srcLabel }) + "\n" + TP.address + "\n\n" + T("compra.confirm.no_deshacer"))) return;
     e.target.disabled = true;
-    const j = await buyPost({ action: "send", wallet: TP.srcKey, address: TP.address, amount: TP.amountIn, token: TP.token }, "#tmsg2", "Para ENVIAR el BTC al monedero de compra.");
+    const j = await buyPost({ action: "send", wallet: TP.srcKey, address: TP.address, amount: TP.amountIn, token: TP.token }, "#tmsg2", T("compra.why.enviar"));
     if (!j) { e.target.disabled = false; return; }
     TP = null; TR = j; render(true); return;
   }
@@ -507,31 +510,31 @@ document.addEventListener("click", async e => {
   if (a === "saldo") return void compraPost({ action: "saldo" });
   if (a === "buscar") return void compraPost({ action: "buscar" });
   if (a === "parar") return void compraPost({ action: "parar" });
-  if (a === "detener") { if (!confirm(C && !C.job ? "¿Cancelar la compra pendiente?" : "¿Detener la orden en marcha?")) return; return void compraPost({ action: "detener" }, "Para detener la orden en marcha."); }
-  if (a === "reanudar") return void compraPost({ action: "reanudar", swap_id: e.target.dataset.id }, "Para reanudar el swap.");
+  if (a === "detener") { if (!confirm(C && !C.job ? T("compra.confirm.cancelar_pend") : T("compra.confirm.detener"))) return; return void compraPost({ action: "detener" }, T("compra.why.detener")); }
+  if (a === "reanudar") return void compraPost({ action: "reanudar", swap_id: e.target.dataset.id }, T("compra.why.reanudar"));
   if (a === "reembolso") {
-    if (!confirm("¿Cancelar el swap y pedir el reembolso del BTC? Solo funciona si ya venció el plazo.")) return;
-    return void compraPost({ action: "reembolso", swap_id: e.target.dataset.id }, "Para cancelar el swap y reembolsar el BTC.");
+    if (!confirm(T("compra.confirm.reembolso"))) return;
+    return void compraPost({ action: "reembolso", swap_id: e.target.dataset.id }, T("compra.why.reembolso"));
   }
   if (a === "retirar") {
     const dst = (!CDST || CDST === "__otra" || !$("#cdst")) ? CRA.trim() : CDST;
-    if (!dst) return void ($("#cmsg").innerHTML = '<span class="msg-bad">Falta la dirección de destino.</span>');
-    if (!confirm(`¿Sacar ${CRM.trim() ? CRM.trim() + " BTC" : "TODO el saldo"} del monedero de compra a\n${dst}?\n\nNo se puede deshacer.`)) return;
-    return void compraPost({ action: "retirar", address: dst, amount: CRM.trim() }, "Para sacar BTC del monedero de compra.");
+    if (!dst) return void ($("#cmsg").innerHTML = `<span class="msg-bad">${esc(T("compra.ret.falta_destino"))}</span>`);
+    if (!confirm(T("compra.confirm.retirar", { cantidad: CRM.trim() ? CRM.trim() + " BTC" : T("compra.confirm.todo") }) + "\n" + dst + "\n\n" + T("compra.confirm.no_deshacer"))) return;
+    return void compraPost({ action: "retirar", address: dst, amount: CRM.trim() }, T("compra.why.retirar"));
   }
   if (a === "ajustes" || a === "rv_restore") {
-    if (a === "rv_restore" && !confirm("¿Volver a los puntos de encuentro de la app oficial de eigenwallet? Se guarda ya (con los demás ajustes de esta página).")) return;
+    if (a === "rv_restore" && !confirm(T("compra.confirm.rv_restore"))) return;
     const body = { action: "ajustes", auto_resume: $("#sauto").checked, margin_pct: $("#smargin").value.trim() };
     if (a === "rv_restore") body.rendezvous_restore = true; else body.rendezvous = $("#srv").value;
-    const r = await compraPost(body, "Para guardar los ajustes de la compra de XMR.");
-    if (r) { SDRAFT = null; CMAX = ""; render(true); $("#cmsg").innerHTML = '<span class="msg-ok">Ajustes guardados ✓</span>'; }
+    const r = await compraPost(body, T("compra.why.ajustes"));
+    if (r) { SDRAFT = null; CMAX = ""; render(true); $("#cmsg").innerHTML = `<span class="msg-ok">${esc(T("compra.aj.guardados"))}</span>`; }
     return;
   }
   if (a === "compra") {
     const sel = (C.sellers || []).find(x => x.peer_id === CSEL);
     if (!sel) return;
-    if (!confirm(`¿Comprar XMR al maker ${sel.peer_id.slice(0, 20)}… con el saldo del monedero de compra (hasta ${s8(sel.max)} BTC), a ${CMAX} BTC/XMR como mucho?\nEl XMR irá a tu atomic_xmr.\n\nSi el maker pide más, la orden espera hasta que el precio encaje o pulses «Detener».\nUna vez bloqueado el BTC no se puede deshacer: el swap termina o se reembolsa.`)) return;
-    return void compraPost({ action: "compra", peer_id: sel.peer_id, multiaddr: sel.multiaddr, max_price: CMAX }, "Para COMPRAR XMR con el BTC del monedero de compra.");
+    if (!confirm(T("compra.confirm.comprar", { maker: sel.peer_id.slice(0, 20), max: s8(sel.max), precio: CMAX }))) return;
+    return void compraPost({ action: "compra", peer_id: sel.peer_id, multiaddr: sel.multiaddr, max_price: CMAX }, T("compra.why.comprar"));
   }
 });
 load();

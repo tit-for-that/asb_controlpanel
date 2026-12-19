@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-i18n-ready>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Updates · Panel atomic_xmr</title>
+<title data-i18n="updates.titulo">Updates · Panel atomic_xmr</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -88,20 +88,20 @@
 <header>
   <h1>Panel <span>atomic_xmr</span></h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
-  <div class="meta" id="meta">Cargando…</div>
+  <div class="meta" id="meta" data-i18n="comun.cargando">Cargando…</div>
 </header>
 <main>
 <div class="upd">
-<section class="card"><h2>Actualizaciones</h2>
+<section class="card"><h2 data-i18n="updates.h2">Actualizaciones</h2>
   <p class="upd-title">Atomic Market</p>
-  <span class="pill" id="state">Comprobando…</span>
+  <span class="pill" id="state" data-i18n="updates.comprobando">Comprobando…</span>
   <div class="vers">
-    <div class="ver"><div class="sub">Versión instalada</div><div class="big" id="installed">—</div></div>
+    <div class="ver"><div class="sub" data-i18n="updates.instalada">Versión instalada</div><div class="big" id="installed">—</div></div>
     <div class="arrow" aria-hidden="true">→</div>
-    <div class="ver" id="latestbox"><div class="sub">Última estable en GitHub</div><div class="big" id="latest">—</div></div>
+    <div class="ver" id="latestbox"><div class="sub" data-i18n="updates.ultima">Última estable en GitHub</div><div class="big" id="latest">—</div></div>
   </div>
   <div id="progress" hidden aria-live="polite">
-    <div class="bar" id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Progreso de la actualización">
+    <div class="bar" id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Progreso de la actualización" data-i18n-aria-label="updates.progreso_aria">
       <div class="fill" id="fill"></div><div class="pct" id="pct"></div>
     </div>
     <p id="detail"></p>
@@ -110,39 +110,68 @@
   </div>
   <p id="status" role="status"></p>
   <div class="actions" id="actions">
-    <button class="btn primary lg" id="apply" hidden>Actualizar ahora</button>
-    <button class="btn" id="check">Comprobar ahora</button>
+    <button class="btn primary lg" id="apply" hidden data-i18n="updates.btn.ahora">Actualizar ahora</button>
+    <button class="btn" id="check" data-i18n="updates.btn.comprobar">Comprobar ahora</button>
   </div>
-  <p class="sub hint" id="hint" hidden>Un clic: se descarga el paquete, se verifica su SHA-256 y se instala. El panel se
+  <p class="sub hint" id="hint" hidden data-i18n="updates.hint">Un clic: se descarga el paquete, se verifica su SHA-256 y se instala. El panel se
     reinicia unos segundos y esta página sigue sola. Si hay swaps en curso, no se instala nada.</p>
   <p id="err" class="notice" role="alert" hidden></p>
   <p class="sub" id="last"></p>
-  <p class="links sub"><a href="https://github.com/tit-for-that/asb_controlpanel/releases" target="_blank" rel="noopener">Publicaciones en GitHub →</a></p>
+  <p class="links sub"><a href="https://github.com/tit-for-that/asb_controlpanel/releases" target="_blank" rel="noopener" data-i18n="updates.publicaciones">Publicaciones en GitHub →</a></p>
 </section>
-<section id="release" class="card" hidden><h2 id="relh">Notas de la versión</h2><div id="notes"></div></section>
+<section id="release" class="card" hidden><h2 id="relh" data-i18n="updates.notas">Notas de la versión</h2><div id="notes" data-no-i18n></div></section>
 </div>
 </main><script>
 const el = id => document.getElementById(id);
-// Pasos de deploy/update.py (status.json → step), en orden.
-const STEPS = [
-  ["queued", "Solicitud enviada al actualizador"],
-  ["check", "Comprobando la publicación en GitHub"],
-  ["download", "Descargando el paquete"],
-  ["verify", "Verificando la firma SHA-256"],
-  ["extract", "Desempaquetando los archivos"],
-  ["swaps", "Comprobando que no hay swaps en curso"],
-  ["install", "Instalando el panel y atomic_xmr"],
-  ["restart", "Reiniciando servicios"],
-  ["probe", "Comprobando que el panel responde"],
-  ["extras", "Preparando componentes (Nym, Monero, SimpleX, Tor)"],
-  ["done", "Actualización instalada"],
-];
+// Pasos de deploy/update.py (status.json → step), en orden. Los textos, en el idioma del panel (updates.paso.*).
+const STEP_IDS = ["queued", "check", "download", "verify", "extract", "swaps", "install", "restart", "probe", "extras", "done"];
+const STEPS = STEP_IDS.map(id => [id, T("updates.paso." + id)]);
+// Los mensajes de status.json los escribe deploy/update.py en español (también el de versiones anteriores, que es el
+// que corre al actualizar): en otro idioma se traducen aquí por el texto exacto o, si no se conoce, por el paso.
+const UPDATE_MSGS = {
+  "Comprobando la publicación en GitHub…": "check", "Descargando el paquete…": "download",
+  "Verificando la firma SHA-256 del paquete…": "verify", "Desempaquetando los archivos…": "extract",
+  "Comprobando que no hay swaps en curso…": "swaps", "Instalando los archivos del panel y atomic_xmr…": "install",
+  "Reiniciando servicios (el panel deja de responder unos segundos)…": "restart",
+  "Comprobando que el panel y atomic_xmr responden…": "probe",
+  "Actualización solicitada: esperando al actualizador…": "esperando", "Enviando la solicitud…": "enviando",
+  "Reiniciando el panel… esta página se recarga sola cuando vuelva.": "reiniciando_panel",
+  "La versión solicitada no es estable.": "err_no_estable", "La versión solicitada ya está instalada.": "err_ya_instalada",
+  "La publicación ha cambiado. Vuelve a comprobar las actualizaciones.": "err_cambiada",
+  "GitHub todavía no ha publicado el paquete con su SHA-256.": "err_sin_sha",
+  "El paquete descargado no coincide con la suma de GitHub.": "err_suma", "El paquete contiene entradas inesperadas.": "err_entradas",
+  "La versión del paquete no coincide.": "err_version", "El servicio no ha completado el arranque.": "err_arranque",
+  "Falló el arranque. Se ha restaurado la versión anterior.": "err_rollback",
+  "Hay swaps en curso o el atomic_xmr no ha podido confirmar su estado.": "err_swaps",
+  "La actualización se interrumpió. Vuelve a comprobar la versión.": "err_interrumpida",
+  "la actualización no terminó.": "err_no_termino",
+};
+// «Preparando componentes: …» (paso extras): qué componente, por el texto del ayudante.
+const EXTRAS = [[/enlaces|\/usr\/local\/bin/i, "updates.msg.extras_links"], [/nym/i, "updates.msg.extras_nym"], [/monero/i, "updates.msg.extras_monero"],
+  [/simplex/i, "updates.msg.extras_simplex"], [/\btor\b/i, "updates.msg.extras_tor"]];
+function msgText(m, st) {
+  m = String(m || "");
+  if (!m || I18N.lang === "es") return m;
+  if (UPDATE_MSGS[m]) return T("updates.msg." + UPDATE_MSGS[m]);
+  let x;
+  if ((x = /^Comprobando que el panel y atomic_xmr responden… \((\d+) s\)$/.exec(m))) return T("updates.msg.probe_s", { n: +x[1] });
+  if ((x = /^Actualización a (\S+) instalada\.?$/.exec(m))) return T("updates.msg.instalada", { tag: x[1] });
+  if ((x = /^No se pudo descargar (\S+) \((.*)\)\. ¿Hay conexión a internet\?$/.exec(m))) return T("updates.msg.err_descarga", { url: x[1], motivo: x[2] });
+  if ((x = /^Preparando componentes: (.*)$/.exec(m))) {
+    const c = EXTRAS.find(([rx]) => rx.test(x[1]));
+    return T(c ? c[1] : "updates.msg.extras_otro");
+  }
+  if (/^Descargando el paquete…/.test(m)) return T("updates.msg.download");
+  // Español desconocido (otro texto de update.py): el del paso; un error técnico (en inglés del sistema) tal cual.
+  if (/[áéíóúñ¿¡]/i.test(m) && st && STEP_IDS.includes(st)) return T("updates.paso." + st) + "…";
+  return m;
+}
 const ACTIVE = ["queued", "downloading", "applying"];
 const RECENT = 30 * 60;   // un resultado (hecho o error) se muestra con la barra durante 30 min
 let tag, timer, watching = false, down = false, last = null;
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
-const num = (n, d = 1) => n.toLocaleString("es-ES", {minimumFractionDigits: d, maximumFractionDigits: d});
+const num = (n, d = 1) => I18N.fixed(n, d);
 const mb = n => num(n / 1e6) + " MB";
 const speed = b => b >= 1e6 ? num(b / 1e6) + " MB/s" : num(b / 1e3, 0) + " KB/s";
 function ago(s) {
@@ -198,12 +227,15 @@ function stepOf(job) {
 function view(job, now = Date.now() / 1000) {
   const st = stepOf(job), idx = STEPS.findIndex(s => s[0] === st);
   if (job.phase === "done") return {pct: 100, cls: "done", step: "done", idx: STEPS.length - 1,
-    text: job.message || `Actualización a ${job.tag} instalada`};
-  if (job.phase === "error") return {pct: job.percent ?? null, cls: "failed", step: st, idx, failed: true,
-    text: "Error" + (idx >= 0 ? " en «" + STEPS[idx][1] + "»" : "") + ": " + (job.message || "la actualización no terminó.")};
-  let text = job.message || "";
+    text: job.tag ? T("updates.msg.instalada", {tag: job.tag}) : msgText(job.message, "done") || T("updates.paso.done")};
+  if (job.phase === "error") {
+    const why = msgText(job.message, null) || T("updates.msg.err_no_termino");
+    return {pct: job.percent ?? null, cls: "failed", step: st, idx, failed: true,
+      text: idx >= 0 ? T("updates.error_en", {paso: STEPS[idx][1], motivo: why}) : T("updates.error_sin_paso", {motivo: why})};
+  }
+  let text = msgText(job.message, st);
   if (st === "download" && job.bytes != null) {
-    text = "Descargando paquete… " + mb(job.bytes) + (job.total ? " / " + mb(job.total) : "") + (job.bps ? " · " + speed(job.bps) : "");
+    text = T("updates.descargando", {mb: mb(job.bytes) + (job.total ? " / " + mb(job.total) : "")}) + (job.bps ? " · " + speed(job.bps) : "");
   }
   const pct = job.percent ?? {queued: 0, applying: 80}[job.phase] ?? null;
   return {pct, cls: "", step: st, idx, text};
@@ -214,7 +246,7 @@ function paintSteps(v) {
     let cls = "", ic = "";
     if (v.cls === "done" || i < v.idx) { cls = "done"; ic = "✓"; }
     else if (i === v.idx) { cls = v.failed ? "fail" : (id === "done" ? "done" : "cur"); ic = v.failed ? "✕" : (id === "done" ? "✓" : ""); }
-    if (id === "done" && v.tag) label = `Actualización a ${v.tag} instalada`;
+    if (id === "done" && v.tag) label = T("updates.paso_done_tag", {tag: v.tag});
     return `<li class="${cls}"${cls === "cur" ? ' aria-current="step"' : ""}><span class="ic" aria-hidden="true">${ic}</span>${esc(label)}</li>`;
   }).join("");
 }
@@ -229,29 +261,28 @@ function paintProgress(job, extra) {
   if (v.pct == null) bar.removeAttribute("aria-valuenow"); else bar.setAttribute("aria-valuenow", String(Math.round(v.pct)));
   el("detail").textContent = v.text;
   el("detail").className = v.cls === "failed" ? "is-bad" : v.cls === "done" ? "is-ok" : "";
-  el("elapsed").textContent = job.since && v.cls !== "done" && v.cls !== "failed" ? "Tiempo transcurrido: " + ago(Date.now() / 1000 - job.since) : "";
+  el("elapsed").textContent = job.since && v.cls !== "done" && v.cls !== "failed" ? T("updates.transcurrido", {t: ago(Date.now() / 1000 - job.since)}) : "";
   paintSteps(v);
 }
 
 function paintState(d) {
   const job = d.job || {};
   tag = d.latest?.tag;
-  el("installed").textContent = d.installed || "Desconocida";
+  el("installed").textContent = d.installed || T("updates.desconocida");
   el("latest").textContent = tag || "—";
   el("latestbox").classList.toggle("new", !!d.update_available);
-  el("meta").textContent = d.checked ? "Comprobado " + new Date(d.checked * 1000).toLocaleString("es-ES") : "";
-  el("status").textContent = d.error ? "Error al consultar GitHub: " + d.error :
-    !d.installed ? "Esta instalación no registra su versión de Atomic Market." :
-    d.update_available ? (d.native ? (d.latest.ready ? `Hay una versión nueva: ${tag}.` : "GitHub está publicando el paquete; vuelve a comprobarlo en unos minutos.") :
-    d.docker ? "Hay una actualización. Descarga la nueva imagen y recrea el contenedor conservando el volumen." :
-    "Hay una actualización. Usa el instalador de tu sistema.") : "Tienes la versión más reciente disponible para esta instalación.";
+  el("meta").textContent = d.checked ? T("updates.comprobado", {fecha: I18N.date(d.checked * 1000)}) : "";
+  el("status").textContent = d.error ? T("updates.st.error_github", {error: msgText(d.error)}) :
+    !d.installed ? T("updates.st.sin_version") :
+    d.update_available ? (d.native ? (d.latest.ready ? T("updates.st.nueva", {tag}) : T("updates.st.publicando")) :
+    d.docker ? T("updates.st.docker") : T("updates.st.instalador")) : T("updates.st.al_dia");
   const running = ACTIVE.includes(job.phase);
-  const [lvl, txt] = running ? ["warn", "Actualizando…"] : job.phase === "error" && d.update_available ? ["bad", "La actualización falló"]
-    : d.error ? ["bad", "Error"] : !d.installed ? ["warn", "Versión desconocida"]
-    : d.update_available ? ["warn", "Actualización disponible"] : ["ok", "Al día"];
+  const [lvl, txt] = running ? ["warn", T("updates.pill.actualizando")] : job.phase === "error" && d.update_available ? ["bad", T("updates.pill.fallo")]
+    : d.error ? ["bad", T("comun.error")] : !d.installed ? ["warn", T("updates.pill.desconocida")]
+    : d.update_available ? ["warn", T("updates.pill.disponible")] : ["ok", T("updates.pill.al_dia")];
   el("state").className = "pill " + lvl; el("state").textContent = txt;
   el("apply").hidden = !d.can_update;
-  el("apply").textContent = job.phase === "error" ? "Reintentar la actualización" : `Actualizar ahora a ${tag}`;
+  el("apply").textContent = job.phase === "error" ? T("updates.btn.reintentar") : T("updates.btn.ahora_a", {tag});
   el("apply").disabled = false;
   el("hint").hidden = !d.can_update;
   el("check").disabled = running;
@@ -260,10 +291,10 @@ function paintState(d) {
   if (running || watching || (job.phase === "error" && (recent || !job.t)) || (job.phase === "done" && recent)) paintProgress(job);
   else el("progress").hidden = true;
   el("last").textContent = job.phase === "done" && !(recent || watching)
-    ? `Última actualización: ${job.tag}` + (job.t ? " · " + new Date(job.t * 1000).toLocaleString("es-ES") : "") : "";
+    ? T("updates.ultima_act", {tag: job.tag}) + (job.t ? " · " + I18N.date(job.t * 1000) : "") : "";
   if (job.phase === "done" || job.phase === "error") watching = false;
   el("notes").innerHTML = d.latest?.notes ? markdown(d.latest.notes) : "";
-  el("relh").textContent = tag ? `Notas de la versión ${tag}` : "Notas de la versión";
+  el("relh").textContent = tag ? T("updates.notas_tag", {tag}) : T("updates.notas");
   el("release").hidden = !d.latest?.notes;
   return running;
 }
@@ -279,7 +310,7 @@ async function load(force = false) {
       location.assign((watching || down) ? "/login?next=/updates" : "/login");
       return;
     }
-    if (!r.ok) throw Error("No se pudo consultar el panel.");
+    if (!r.ok) throw Error(T("updates.err.panel"));
     const d = await r.json();
     if (down) { location.reload(); return; }   // el panel ha vuelto (quizá con otra versión): página nueva
     last = d;
@@ -288,10 +319,10 @@ async function load(force = false) {
     if (watching || ACTIVE.includes(last?.job?.phase)) {
       down = true; running = true;
       paintProgress({...(last?.job || {}), phase: "applying", step: "restart", percent: Math.max(last?.job?.percent ?? 0, 75),
-        message: "Reiniciando el panel… esta página se recarga sola cuando vuelva."});
+        message: T("updates.msg.reiniciando_panel")});
     } else {
       el("status").textContent = error.message;
-      el("state").className = "pill bad"; el("state").textContent = "Error";
+      el("state").className = "pill bad"; el("state").textContent = T("comun.error");
       el("check").disabled = false;
     }
   }
@@ -301,18 +332,18 @@ async function load(force = false) {
 el("check").onclick = () => { el("err").hidden = true; load(true); };
 el("apply").onclick = async () => {
   const button = el("apply");
-  button.disabled = true; button.textContent = "Iniciando…";
+  button.disabled = true; button.textContent = T("updates.btn.iniciando");
   el("err").hidden = true;
   watching = true;
   el("actions").hidden = el("status").hidden = true;
-  paintProgress({phase: "queued", step: "queued", percent: 0, tag, message: "Enviando la solicitud…"});
+  paintProgress({phase: "queued", step: "queued", percent: 0, tag, message: T("updates.msg.enviando")});
   try {
     const r = await fetch("/api/updates/apply", {method: "POST", headers: {"Content-Type": "application/json", "X-Panel": "1"},
       body: JSON.stringify({tag})});
     const d = await r.json().catch(() => ({}));
     if (r.status === 401 && d.login) { location.assign("/login?next=/updates"); return; }
-    if (!r.ok) throw Error(d.error || "No se pudo solicitar la actualización.");
-    paintProgress({phase: "queued", step: "queued", percent: 1, tag, message: "Actualización solicitada: esperando al actualizador…"});
+    if (!r.ok) throw Error(d.error || T("updates.err.solicitar"));
+    paintProgress({phase: "queued", step: "queued", percent: 1, tag, message: T("updates.msg.esperando")});
     schedule(800);
   } catch (error) {
     watching = false;
@@ -321,9 +352,9 @@ el("apply").onclick = async () => {
     el("err").textContent = error.message;
     el("err").hidden = false;
     button.disabled = false;
-    button.textContent = `Actualizar ahora a ${tag}`;
+    button.textContent = T("updates.btn.ahora_a", {tag});
   }
 };
-if (typeof module === "object") module.exports = {view, markdown, stepOf, STEPS};
+if (typeof module === "object") module.exports = {view, markdown, stepOf, STEPS, msgText};
 else load();
 </script></body></html>

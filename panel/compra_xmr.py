@@ -40,6 +40,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import avisos_textos as AT
+import i18n
 import pasos
 
 BIN_ENV = "ASB_PANEL_SWAP_BIN"
@@ -110,6 +111,11 @@ KINDS = {   # orden → (texto para la página, ¿cambia fondos?)
 
 class CompraError(Exception):
     pass
+
+
+def kind_title(kind):
+    """El nombre de una orden en el idioma del panel (las guardadas llevan el español de KINDS en «title»)."""
+    return i18n.tr("compra.kind." + kind, default=KINDS.get(kind, kind)) if kind in KINDS else str(kind)
 
 
 def ensure_bin(here):
@@ -186,21 +192,20 @@ def parse_rendezvous(v):
     """Texto (una dirección por línea) o lista → lista de multiaddrs sin repetir; lanza CompraError si alguna no vale."""
     lines = v.splitlines() if isinstance(v, str) else list(v or []) if isinstance(v, (list, tuple)) else None
     if lines is None:
-        raise CompraError("Puntos de encuentro no válidos")
+        raise CompraError(i18n.tr("compra.err.rv_no_validos"))
     out = []
     for i, x in enumerate(lines, 1):
         x = str(x).strip()
         if not x or x.startswith("#"):
             continue
         if len(x) > 300 or not RENDEZVOUS_RE.match(x):
-            raise CompraError(f"El punto de encuentro de la línea {i} no parece una dirección libp2p "
-                              "(/dns4/…, /ip4/…, /onion3/… acabada en /p2p/<peer id>): " + x[:80])
+            raise CompraError(i18n.tr("compra.err.rv_linea", n=i, valor=x[:80]))
         if x not in out:
             out.append(x)
     if not out:
-        raise CompraError("Pon al menos un punto de encuentro (o restaura los de la app oficial)")
+        raise CompraError(i18n.tr("compra.err.rv_ninguno"))
     if len(out) > RENDEZVOUS_MAX:
-        raise CompraError(f"Como mucho {RENDEZVOUS_MAX} puntos de encuentro")
+        raise CompraError(i18n.tr("compra.err.rv_max", n=RENDEZVOUS_MAX))
     return out
 
 
@@ -493,7 +498,7 @@ class Compra:
         rows = sorted(out.values(), key=lambda s: pasos.epoch(s["started"]) or 0, reverse=True)[:limit]
         for s in rows:   # la línea de tiempo del detalle y el texto del estado (pasos.BOB_LABELS)
             s["timeline"] = pasos.bob(s.pop("history"), s["state"], s["done"])
-            s["label"] = pasos.BOB_LABELS.get(s["state"], s["state"])
+            s["label"] = i18n.tr(f"pasos.bob.{s['state']}", default=s["state"] or "") if s["state"] in pasos.BOB_LABELS else s["state"]
         return rows
 
     def unfinished(self):
@@ -579,18 +584,18 @@ class Compra:
         self._off_check(kind)
         b = self.bin()
         if not b:
-            raise CompraError("Falta la herramienta atomic_btc en este nodo (ver Swaps → BTC → XMR)")
+            raise CompraError(i18n.tr("compra.err.sin_bin"))
         if not self.electrum_urls():
-            raise CompraError("El atomic_xmr no tiene servidor Electrum (sin .onion) en config.toml")
+            raise CompraError(i18n.tr("compra.err.sin_electrum"))
         with self.lock:
             self._reap()
             if self.st["job"]:
-                raise CompraError(f"Ya hay una orden en marcha: {KINDS.get(self.st['job']['kind'], self.st['job']['kind'])}")
+                raise CompraError(i18n.tr("compra.err.orden_en_marcha", orden=kind_title(self.st["job"]["kind"])))
         self._watch_kill()          # un solo proceso de la herramienta: la búsqueda para y sigue luego
         with self.lock:
             self._reap()
             if self.st["job"]:
-                raise CompraError(f"Ya hay una orden en marcha: {KINDS.get(self.st['job']['kind'], self.st['job']['kind'])}")
+                raise CompraError(i18n.tr("compra.err.orden_en_marcha", orden=kind_title(self.st["job"]["kind"])))
             self._check_net()
             jobs = self.dir / "registros"
             jobs.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -724,13 +729,13 @@ class Compra:
                 self._add_address(a["address"], a["index"], select=True)
                 res["ok"], res["error"], res["code"] = True, None, 0
             else:
-                res["ok"], res["error"] = False, err or "La herramienta no devolvió la dirección"
+                res["ok"], res["error"] = False, err or i18n.tr("compra.err.sin_direccion")
                 if j.get("auto"):
                     self.auto_addr_at = time.time()
         if k == "saldos":
             lst = self._json_list(j["out_file"])
             if lst is None:
-                res["ok"], res["error"] = False, err or "La herramienta no dio las direcciones"
+                res["ok"], res["error"] = False, err or i18n.tr("compra.err.sin_direcciones")
             else:
                 self._merge_addresses(lst)
                 res["ok"], res["error"], res["code"] = True, None, 0
@@ -748,7 +753,7 @@ class Compra:
                     bal = tot = _amount_from_text(v)
                 break
             if bal is None:
-                res["ok"], res["error"] = False, "La herramienta no dio el saldo"
+                res["ok"], res["error"] = False, i18n.tr("compra.err.sin_saldo")
             else:
                 self.st["balance_sat"], self.st["balance_total"], self.st["balance_at"] = bal, tot, int(time.time())
         if swap_id:
@@ -850,7 +855,7 @@ class Compra:
         addr = str(addr or "").strip()
         with self.lock:
             if not any(a["address"] == addr for a in self.st["addresses"]):
-                raise CompraError("Esa dirección no es de la herramienta de compra")
+                raise CompraError(i18n.tr("compra.err.dir_ajena"))
             self._add_address(addr, select=True)
             self._save()
         return {"ok": True, "deposit": addr}
@@ -1000,7 +1005,7 @@ class Compra:
             w["pid"], w["ended"] = None, int(time.time())
             if not w.pop("stopping", False):
                 err = next((e["msg"] for e in reversed(self._tail(str(log_f), 200)) if e["level"] == "ERROR"), None)
-                w["error"] = err or f"La búsqueda de makers se cortó (código {proc.returncode})"
+                w["error"] = err or i18n.tr("compra.err.busqueda_cortada", codigo=proc.returncode)
             self.st["watch"] = w
             self._save()
 
@@ -1036,12 +1041,12 @@ class Compra:
         with self.lock:
             self._reap()
             if self.st["job"]:
-                raise CompraError(f"Ya hay una orden en marcha: {KINDS.get(self.st['job']['kind'], self.st['job']['kind'])}. "
-                                  "La búsqueda sigue sola cuando termine.")
+                raise CompraError(i18n.tr("compra.err.orden_en_marcha", orden=kind_title(self.st["job"]["kind"]))
+                                  + i18n.tr("compra.err.busqueda_sigue"))
             if not self.bin():
-                raise CompraError("Falta la herramienta atomic_btc en este nodo (ver Swaps → BTC → XMR)")
+                raise CompraError(i18n.tr("compra.err.sin_bin"))
             if not self.electrum_urls():
-                raise CompraError("El atomic_xmr no tiene servidor Electrum (sin .onion) en config.toml")
+                raise CompraError(i18n.tr("compra.err.sin_electrum"))
             self.wanted_until = time.time() + WATCH_IDLE
         self._watch_kill()
         with self.lock:
@@ -1181,7 +1186,7 @@ class Compra:
         if a in ("reanudar", "reembolso"):
             sid = str(data.get("swap_id") or "").strip().lower()
             if not UUID_RE.match(sid):
-                raise CompraError("Identificador de swap no válido")
+                raise CompraError(i18n.tr("compra.err.swap_id"))
             if a == "reanudar":
                 r = self._start("reanudar", ["resume", "--swap-id", sid, "--enable-tor"] + self._btc_opts() + self._xmr_opts(),
                                 {"swap_id": sid, "auto": False})
@@ -1194,7 +1199,7 @@ class Compra:
             return self._start("reembolso", ["cancel-and-refund", "--swap-id", sid] + self._btc_opts(), {"swap_id": sid})
         if a == "retirar":
             if not self.withdraw_enabled():
-                raise CompraError("Las retiradas de BTC están desactivadas. Se activan en Configuración → Panel.")
+                raise CompraError(i18n.tr("compra.err.retiradas_off"))
             try:
                 addr = self.validate_btc(str(data.get("address") or "").strip())
             except Exception as e:  # noqa: BLE001  (WithdrawError del panel)
@@ -1205,12 +1210,12 @@ class Compra:
             if amt:
                 sats = _btc_to_sats(amt)
                 if not sats:
-                    raise CompraError("Cantidad no válida")
+                    raise CompraError(i18n.tr("compra.err.cantidad"))
                 args += ["--amount", f"{Decimal(sats) / 100_000_000:.8f} BTC"]
             if sats is None:
                 fresh = self.st["balance_at"] and time.time() - self.st["balance_at"] < BALANCE_FRESH
                 if self.st["balance_sat"] is None or not fresh:
-                    raise CompraError("Para retirarlo todo, lee antes el saldo (botón «Leer saldo») o pon la cantidad")
+                    raise CompraError(i18n.tr("compra.err.todo_sin_saldo"))
                 sats = self.st.get("balance_total") or self.st["balance_sat"]
             try:
                 self.check_withdraw(addr, sats)
@@ -1219,23 +1224,23 @@ class Compra:
             return self._start("retirar", args, {"address": addr, "sats": sats, "all": not amt})
         if a == "detener":
             return self.stop()
-        raise CompraError("Acción no válida")
+        raise CompraError(i18n.tr("comun.err.accion"))
 
     def _buy(self, data, auto=False):
         self._off_check("compra")
         peer = str(data.get("peer_id") or "").strip()
         if not PEER_RE.match(peer):
-            raise CompraError("Peer ID del maker no válido")
+            raise CompraError(i18n.tr("compra.err.peer"))
         maddr = str(data.get("multiaddr") or "").strip()
         if maddr and (not maddr.startswith("/") or not maddr.endswith("/p2p/" + peer) or any(c.isspace() for c in maddr)):
-            raise CompraError("La dirección del maker tiene que acabar en /p2p/<su peer id>")
+            raise CompraError(i18n.tr("compra.err.maddr"))
         price = str(data.get("max_price") or "").strip()
         ps = _btc_to_sats(price)
         if not ps or ps >= 100_000_000:
-            raise CompraError("Precio máximo no válido (BTC por 1 XMR, p. ej. 0.0069)")
+            raise CompraError(i18n.tr("compra.err.precio_max"))
         xmr = self.xmr_address()
         if not xmr:
-            raise CompraError("No se sabe la dirección XMR del atomic_xmr (¿RPC sin configurar?)")
+            raise CompraError(i18n.tr("compra.err.sin_xmr"))
         args = ["buy-xmr", "--seller-peer-id", peer, "--receive-address", xmr, "--max-price", f"{Decimal(ps) / 100_000_000:.8f}",
                 "--max-offer-difference", "2", "--no-apollo", "--enable-tor"]
         if maddr:
@@ -1278,7 +1283,7 @@ class Compra:
                     raise ValueError
                 s["margin_pct"] = round(v, 2)
         except (TypeError, ValueError):
-            raise CompraError("Ajuste no válido (margen de 0 a 20 %)") from None
+            raise CompraError(i18n.tr("compra.err.margen")) from None
         with self.lock:
             self.st["settings"] = s
             self._save()
@@ -1296,7 +1301,7 @@ class Compra:
                     self.st["order"] = None
                     self._save()
                     return {"ok": True}
-                raise CompraError("No hay ninguna orden en marcha")
+                raise CompraError(i18n.tr("compra.err.sin_orden"))
             j["stopping"] = True
             if j.get("kind") in LONG and j.get("swap_id") and j["swap_id"] not in self.st["stopped"]:
                 self.st["stopped"].append(j["swap_id"])

@@ -1,7 +1,10 @@
 """Datos sintéticos de /api/swaps y /api/swaps/estadisticas para tests/test_i18n_paginas.cjs, hechos con el código de
 verdad del panel (panel.swaps_data, pasos, swap_stats) sobre una base de datos temporal, en el idioma que se pida
 (así los textos que genera el servidor, como los pasos de la línea de tiempo, salen ya traducidos).
-Uso: python3 tests/fixtures/i18n_api_py.py <es|en>  → JSON {"swaps": …, "stats": {"default": …, "7d": …}} por stdout."""
+También Avisos SimpleX (/api/avisos, con el catálogo de textos), Avisos del panel (/api/avisos/panel y la lista de la
+campana, con los avisos traducidos), Logs (las pistas de log_hint) y los swaps de compra (BTC → XMR: estados y línea de
+tiempo de pasos.bob). Lo que llega a SimpleX y las líneas del log siguen en su idioma (no se traducen).
+Uso: python3 tests/fixtures/i18n_api_py.py <es|en>  → JSON {"swaps": …, "stats": {"default": …, "7d": …}, …} por stdout."""
 import io
 import json
 import sys
@@ -47,6 +50,60 @@ SWAPS = [
           btc=400_000 + i * 90_000, xmr=(110 + i * 25) * 1_000_000_000) for i in range(10, 22)]
 
 
+def avisos_y_campana(d):
+    """/api/avisos, /api/avisos/panel y /api/avisos/feed?full=1 hechos con avisos_textos y avisos_panel de verdad."""
+    textos = app.AT.Textos(d)
+    feed = app.APN.PanelFeed(d, app.AV.EVENTS)
+    with patch.object(app.AT, "TEXTOS", textos):
+        feed.push(app.AT.render("swap_end", swap="3f9c1a2b", estado="BTC cobrado", resultado="completado",
+                                importes=" · 0.0125 BTC ↔ 0.5 XMR · precio 0.02500000 BTC/XMR"), "swap_end", now=NOW - 600)
+        feed.push(app.AT.render("disk_full", uso="92", libres=14), "disk", now=NOW - 7200)
+        feed.push(app.AT.render("onion_fail", veces=3, motivo="Tor no llega a la .onion"), "onion_selftest", now=NOW - 9000)
+        feed.push(app.AT.render("asb_up"), "asb", now=NOW - 11000)
+        feed.push(app.AT.render("prueba"), test=True, now=NOW - 12000)
+        feed.mark_read([1])
+        textos.save({"asb_up": "🟢 atomic_xmr de nuevo en marcha (texto propio)"})   # en la pestaña de textos: «propio»
+        cat = textos.catalog()
+    st = {"connected": True, "bot_name": "atomic_xmr test", "error": None, "service_active": "active", "host": "test-host",
+          "owner": {"name": "test-phone", "since": NOW - 30 * DAY}, "unlinked_by_phone": None, "pending": None, "queued": 2,
+          "settings": {"events": {k: v[1] for k, v in app.AV.EVENTS.items()} | {"gpu": False}, "xmr_min": 1.0, "disk_pct": 90, "detail": True},
+          "events": {k: app.I18N.tr("avisos.ev." + k, default=v[0]) for k, v in app.AV.EVENTS.items()},
+          "history": [{"t": NOW - 600, "text": "✅ Swap 3f9c1a2b completado: BTC cobrado"},
+                      {"t": NOW - 7200, "text": "⚠️ Disco al 92% (14 GB libres)"}],
+          "simplex": {"package": True, "found": True, "auto": True, "job": {}}, "texts": cat, "texts_max": app.AT.MAX_LEN}
+    panel = feed.status()
+    panel["shared"] = {"xmr_min": 1.0, "disk_pct": 90, "detail": True}
+    return st, panel, feed.feed(full=True)
+
+
+def compra_swaps():
+    """Swaps de la herramienta de compra como los da compra_xmr.Compra.swaps(): estado traducido y línea de tiempo."""
+    done = ["Started", "SwapSetupCompleted", "BtcLocked", "XmrLockProofReceived", "XmrLocked", "EncSigSent", "BtcRedeemed",
+            "XmrRedeemed"]
+    out = []
+    for sid, states, finished, t in (("c0ffee00-0000-4000-8000-00000000c001", done, True, NOW - 3 * DAY),
+                                     ("c0ffee00-0000-4000-8000-00000000c002", done[:5], False, NOW - 50 * 60)):
+        hist = [{"state": x, "at": t + i * 300} for i, x in enumerate(states)]
+        out.append({"swap_id": sid, "started": iso(t), "state": states[-1], "done": finished, "at": iso(t + 300 * len(states)),
+                    "timeline": app.PASOS.bob(hist, states[-1], finished),
+                    "label": app.I18N.tr("pasos.bob." + states[-1], default=states[-1]), "paused": False, "retries": 0 if finished else 2})
+    return out
+
+
+def logs():
+    """/api/logs: líneas del atomic_xmr (en inglés, no se traducen) con las pistas del panel en el idioma pedido."""
+    lines = [("WARN", "Proposed swap fee rate 2500 sat/kvB is outside local limits 3000..=5000 sat/kvB", {"peer": "12D3KooWSynthetic"}, 5),
+             ("ERROR", "Failed to fetch reserve proof: Zero balance", {}, 1),
+             ("WARN", "Electrum request timed out", {"server_url": "ssl://electrum.example.org:50002"}, 1)]
+    entries = []
+    for i, (lvl, msg, fields, count) in enumerate(lines):
+        ts = time.strftime("%Y-%m-%dT%H:%M:%S.000000Z", time.gmtime(NOW - 120 - i * 900))
+        first = time.strftime("%Y-%m-%dT%H:%M:%S.000000Z", time.gmtime(NOW - 4000 - i * 900))
+        entries.append({"timestamp": ts, "first": first, "count": count, "level": lvl, "message": msg, "fields": fields,
+                        "hint": app.log_hint(msg), "target": "asb"})
+    return {"entries": entries, "file": "/var/lib/atomic-market/asb/logs/swap-all.log"}
+
+
 def main():
     with tempfile.TemporaryDirectory() as d:
         store = app.DB.Store(Path(d) / "datos.sqlite")
@@ -60,7 +117,9 @@ def main():
         with patch.object(app, "DATOS", store), patch.dict(app._datos, {"swaps_at": NOW - 12, "swaps_source": "rpc",
                                                                        "swaps_error": None, "chain_error": None}), \
                 patch.object(app, "CONFIG_FILE", Path(d) / "no-config.toml"), redirect_stdout(io.StringIO()):
-            out = {"swaps": app.swaps_data(),
+            avisos, avisos_panel, feed = avisos_y_campana(d)
+            out = {"swaps": app.swaps_data(), "avisos": avisos, "avisos_panel": avisos_panel, "feed": feed,
+                   "compra_swaps": compra_swaps(), "logs": logs(),
                    "stats": {"default": app.swaps_estadisticas({}, now=NOW),
                              "30d": app.swaps_estadisticas({"period": ["30d"]}, now=NOW),
                              "7d": app.swaps_estadisticas({"period": ["7d"]}, now=NOW)}}

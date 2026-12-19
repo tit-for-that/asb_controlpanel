@@ -5,12 +5,19 @@ El servidor guarda los últimos 50 en un búfer circular (avisos-panel-state.jso
 pregunta cada 15 s por los que pasan del último que conoce (GET /api/avisos/feed?after=N) y suena una vez por cada
 aviso nuevo. Las casillas de «Qué avisar» son propias (avisos-panel.json), igual que el sonido, el volumen y el tono;
 los umbrales (saldo XMR mínimo, disco) y los importes son los de Avisos SimpleX, porque el aviso es el mismo.
+
+El texto es el mismo que va a SimpleX, pero aquí se enseña en el idioma del panel: cada aviso guarda de qué plantilla
+salió y con qué valores (avisos_textos.Msg) y al pedirlo se traduce (avisos_textos.localized_from). Los textos propios
+(Configuración → Avisos SimpleX → Configuración) y los avisos de versiones anteriores salen tal cual.
 """
 import json
 import os
 import threading
 import time
 from pathlib import Path
+
+import avisos_textos as AT
+import i18n
 
 MAX_ITEMS = 50
 TONES = {"campana": "Campana", "doble": "Doble tono", "suave": "Suave"}
@@ -72,13 +79,13 @@ class PanelFeed:
             try:
                 v = int(new["volume"])
             except (TypeError, ValueError):
-                raise ValueError("Volumen no válido") from None
+                raise ValueError(i18n.tr("avisos.err.volumen")) from None
             if not 0 <= v <= 100:
-                raise ValueError("El volumen va de 0 a 100")
+                raise ValueError(i18n.tr("avisos.err.volumen_rango"))
             s["volume"] = v
         if "tone" in new:
             if new["tone"] not in TONES:
-                raise ValueError("Sonido desconocido")
+                raise ValueError(i18n.tr("avisos.err.sonido"))
             s["tone"] = new["tone"]
         self._save(self.settings_file, s)
         return s
@@ -97,6 +104,8 @@ class PanelFeed:
                     "text": str(text)[:2000], "read": False}
             if test:
                 item["test"] = True
+            if getattr(text, "key", None) and not getattr(text, "custom", False):
+                item["tpl"] = {"key": text.key, "values": text.values or {}}
             self.next += 1
             self.items.append(item)
             del self.items[:-MAX_ITEMS]
@@ -113,9 +122,23 @@ class PanelFeed:
         s = self.settings()
         with self.lock:
             items = self.items if full else [i for i in self.items if i["id"] > after]
-            out = [dict(i, label=(self.events.get(i.get("event")) or ("",))[0]) for i in reversed(items)]
+            out = [self._show(i) for i in reversed(items)]
             return {"now": int(time.time()), "last_id": self.next - 1, "unread": sum(1 for i in self.items if not i["read"]),
                     "items": out, "sound": {"on": s["sound"], "volume": s["volume"], "tone": s["tone"]}}
+
+    def label(self, event):
+        """Nombre del tipo de aviso en el idioma del panel («» si no tiene)."""
+        if event not in self.events:
+            return ""
+        return i18n.tr("avisos.ev." + event, default=self.events[event][0])
+
+    def _show(self, item):
+        out = {k: v for k, v in item.items() if k != "tpl"}
+        out["label"] = self.label(item.get("event"))
+        tpl = item.get("tpl")
+        if isinstance(tpl, dict):
+            out["text"] = AT.localized_from(tpl.get("key"), tpl.get("values")) or item["text"]
+        return out
 
     def mark_read(self, ids=None):
         """ids: lista de números, o None para todos."""
@@ -137,5 +160,6 @@ class PanelFeed:
 
     def status(self):
         s = self.settings()
-        return {"settings": s, "events": {k: v[0] for k, v in self.events.items()}, "tones": TONES,
+        return {"settings": s, "events": {k: self.label(k) for k in self.events},
+                "tones": {k: i18n.tr("avisos.tono." + k, default=v) for k, v in TONES.items()},
                 "count": len(self.items), "unread": sum(1 for i in self.items if not i["read"])}

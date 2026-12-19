@@ -18,6 +18,7 @@ from datetime import date
 from pathlib import Path
 
 import avisos_textos as AT
+import i18n
 from simplex_client import SimplexClient, WSError
 
 EVENTS = {  # clave: (texto en el panel, activo por defecto)
@@ -306,12 +307,12 @@ class Avisos:
         if "xmr_min" in new:
             v = float(new["xmr_min"])
             if not 0 <= v <= 100000:
-                raise ValueError("Saldo mínimo fuera de rango")
+                raise ValueError(i18n.tr("avisos.err.saldo_min"))
             s["xmr_min"] = v
         if "disk_pct" in new:
             v = int(new["disk_pct"])
             if not 50 <= v <= 99:
-                raise ValueError("El porcentaje de disco debe estar entre 50 y 99")
+                raise ValueError(i18n.tr("avisos.err.disco"))
             s["disk_pct"] = v
         if "detail" in new:
             s["detail"] = bool(new["detail"])
@@ -358,16 +359,16 @@ class Avisos:
         """Cambia el nombre con el que aparece el bot en SimpleX (su perfil). Les llega a los contactos."""
         name = " ".join(str(name or "").split())
         if not 1 <= len(name) <= 50 or name[0] in "/@#'\"":
-            raise ValueError("Nombre no válido: de 1 a 50 caracteres y sin empezar por / @ # ni comillas")
+            raise ValueError(i18n.tr("avisos.err.nombre"))
         if not self.connected():
-            raise RuntimeError("El bot de SimpleX no está conectado")
+            raise RuntimeError(i18n.tr("avisos.err.no_conectado"))
         u = self.client.cmd("/user").get("user") or {}
         prof = u.get("profile") or {}
         new = {k: v for k, v in prof.items() if k not in ("profileId", "localAlias")}
         new["displayName"] = name
         r = self.client.cmd(f"/_profile {u.get('userId', self.uid)} " + json.dumps(new))
         if r.get("type") not in ("userProfileUpdated", "userProfileNoChange"):
-            raise RuntimeError("SimpleX no aceptó el nombre (" + str(r.get("type")) + ")")
+            raise RuntimeError(i18n.tr("avisos.err.nombre_rechazado", tipo=str(r.get("type"))))
         self.bot_name = name
         return {"ok": True, "name": name}
 
@@ -461,7 +462,7 @@ class Avisos:
     # ------------------------------------------------------------------ vincular / desvincular
     def link(self):
         if not self.connected():
-            raise RuntimeError("El bot de SimpleX no está en marcha (servicio simplex-bot).")
+            raise RuntimeError(i18n.tr("avisos.err.no_en_marcha"))
         link, pcc = self.client.invitation(self.uid)
         with self.lock:
             self.pending_link = {"link": link, "pcc": pcc, "until": time.time() + LINK_SECS}
@@ -484,17 +485,17 @@ class Avisos:
     def test(self, text=None):
         """«Enviar prueba»: el aviso de prueba o, desde Configuración, un aviso concreto con valores de ejemplo."""
         if not self.owner():
-            raise RuntimeError("Primero vincula tu móvil.")
+            raise RuntimeError(i18n.tr("avisos.err.vincula"))
         if not self.connected():
-            raise RuntimeError("El bot de SimpleX no está conectado.")
+            raise RuntimeError(i18n.tr("avisos.err.no_conectado"))
         ok = self.send(text or AT.render("prueba"), record=False)
-        return {"ok": ok, "message": "Enviado" if ok else "En cola: se enviará cuando haya conexión"}
+        return {"ok": ok, "message": i18n.tr("avisos.enviado") if ok else i18n.tr("avisos.en_cola")}
 
     def test_text(self, key, text=None):
         """Configuración → «Enviar prueba» de una fila: el texto escrito (aunque no esté guardado) o el actual, con los
         valores de ejemplo. Marcado como prueba para que no se confunda con un aviso de verdad."""
         if key not in AT.TEMPLATES:
-            raise ValueError("Aviso desconocido")
+            raise ValueError(i18n.tr("avisos.tx.err.desconocido"))
         tpl = AT.validate(key, text) if text is not None else AT.TEXTOS.text(key)
         body = tpl.format_map(AT.examples(key))
         return self.test("🧪 Prueba («" + AT.TEMPLATES[key]["name"] + "», con datos de ejemplo):\n" + body)
@@ -513,7 +514,7 @@ class Avisos:
             "pending": {"link": p["link"], "expires": int(p["until"])} if p else None,
             "queued": len(self.outbox),
             "settings": self.settings(),
-            "events": {k: v[0] for k, v in EVENTS.items()},
+            "events": {k: i18n.tr("avisos.ev." + k, default=v[0]) for k, v in EVENTS.items()},
             "history": self.state["history"][:20],
         }
 
