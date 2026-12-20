@@ -37,6 +37,18 @@
     padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-family: ui-monospace, monospace; font-size: 13px; }
   .exrow .slash { color: var(--muted); }
   .exrow .path { flex: 0 1 40%; }
+  .nasgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 4px 14px; margin-top: 8px; }
+  .nasgrid label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+  .nasgrid .field { width: 100%; box-sizing: border-box; }
+  .nassec { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .nassec h3 { margin: 0 0 4px; font-size: 14px; }
+  .nasrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  .nasrow .field { width: auto; }
+  .nasbar { height: 6px; border-radius: 3px; background: var(--line); margin-top: 8px; max-width: 420px; overflow: hidden; }
+  .nasbar div { height: 100%; background: var(--accent); }
+  table.naslist td, table.naslist th { padding: 5px 8px; text-align: left; font-size: 13px; }
+  table.naslist td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  table.naslist code { font-size: 12px; overflow-wrap: anywhere; }
   @media (max-width: 800px) { main#app { grid-template-columns: minmax(0, 1fr); } }
 </style>
 </head>
@@ -126,6 +138,7 @@ function render() {
     <div style="margin-top:10px"><button class="btn primary" id="bkdl" type="button">${esc(T("panelcfg.bk.descargar"))}</button>
       <span class="sub">${T("panelcfg.bk.nota2_html")}</span></div>
     <div class="msg" id="m-bk"></div></section>`;
+  h += `<section class="card wide" id="nascard">${nasBox()}</section>`;
   h += `<section class="card wide" id="rs"><h2>${esc(T("panelcfg.rs.titulo"))}</h2>${restoreBox()}</section>`;
   $("#app").innerHTML = tabs + pane("general", general)
     + pane("explorador", `<section class="card wide" id="excard">${exBox()}</section>`)
@@ -420,6 +433,18 @@ document.addEventListener("click", async (e) => {
 
 // ------------------------------------------------------------ restaurar ---
 let RS = null, RS_DONE = null, RS_UP = null;   // resumen del backup subido, resultado, progreso de subida
+let RS_ENC = false;   // el archivo elegido es una copia cifrada (del NAS): se pide la contraseña de las copias
+const ENC_MAGIC = "AMBKENC1";
+async function isEncrypted(file) {
+  try { return String.fromCharCode(...new Uint8Array(await file.slice(0, 8).arrayBuffer())) === ENC_MAGIC; } catch (_) { return false; }
+}
+const b64utf8 = (s) => { let b = ""; for (const c of new TextEncoder().encode(s)) b += String.fromCharCode(c); return btoa(b); };
+document.addEventListener("change", async (e) => {
+  if (e.target.id !== "rsfile") return;
+  const f = e.target.files?.[0];
+  RS_ENC = !!(f && await isEncrypted(f));
+  const p = $("#rsbpw"); if (p) { p.hidden = !RS_ENC; if (RS_ENC) p.focus(); }
+});
 const RS_WORD = T("panelcfg.rs.palabra");   // lo que hay que escribir para confirmar («restaurar» también vale siempre)
 function restoreBox() {
   if (RS_DONE) return `<div class="msg-ok"><b>${esc(RS_DONE.message)}</b></div>
@@ -427,7 +452,8 @@ function restoreBox() {
     <div class="sub" id="rs-wait" style="margin-top:6px">${esc(T("panelcfg.rs.esperando"))}</div>`;
   if (!RS) return `<div class="sub">${T("panelcfg.rs.intro_html")}</div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">
-      <input type="file" id="rsfile" accept=".bz2,.tar.bz2,application/x-bzip2" class="field" style="max-width:360px">
+      <input type="file" id="rsfile" accept=".bz2,.tar.bz2,.enc,application/x-bzip2" class="field" style="max-width:360px">
+      <input type="password" id="rsbpw" class="field" autocomplete="off" placeholder="${esc(T("panelcfg.rs.cifrado_ph"))}" style="max-width:300px"${RS_ENC ? "" : " hidden"}>
       <button class="btn" id="rsup" type="button">${esc(T("panelcfg.rs.btn_subir"))}</button></div>
     ${RS_UP != null ? `<div class="bar" style="height:6px;border-radius:3px;background:var(--line);margin-top:10px;max-width:420px"><div style="height:100%;border-radius:3px;background:var(--accent);width:${RS_UP}%"></div></div>
       <div class="sub">${esc(RS_UP < 100 ? T("panelcfg.rs.subiendo", { pct: RS_UP }) : T("panelcfg.rs.comprobando"))}</div>` : ""}
@@ -463,11 +489,12 @@ function restoreBox() {
 }
 function rsRender() { const el = $("#rs"); if (el) el.innerHTML = `<h2>${esc(T("panelcfg.rs.titulo"))}</h2>${restoreBox()}`; }
 
-function rsUpload(file, password) {
+function rsUpload(file, password, bpw) {
   return new Promise((resolve) => {
     const x = new XMLHttpRequest();
     x.open("POST", "/api/backup/upload");
     x.setRequestHeader("X-Panel", "1"); x.setRequestHeader("X-Password", password);
+    if (bpw) x.setRequestHeader("X-Backup-Password", b64utf8(bpw));
     x.setRequestHeader("Content-Type", "application/octet-stream");
     x.upload.onprogress = (e) => { if (e.lengthComputable) { const v = Math.floor(e.loaded / e.total * 100); if (v !== RS_UP) { RS_UP = v; rsRender(); } } };
     x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (_) {} resolve({ ok: x.status === 200, status: x.status, j }); };
@@ -490,13 +517,16 @@ document.addEventListener("click", async (e) => {
   if (e.target.id === "rsup") {
     const f = $("#rsfile")?.files?.[0];
     if (!f) return void ($("#m-rs").innerHTML = `<span class="bad">${esc(T("panelcfg.rs.elige"))}</span>`);
+    RS_ENC = await isEncrypted(f);
+    const bpw = RS_ENC ? ($("#rsbpw")?.value || "") : "";
+    if (RS_ENC && !bpw) { const p = $("#rsbpw"); if (p) { p.hidden = false; p.focus(); } return void ($("#m-rs").innerHTML = `<span class="bad">${esc(T("panelcfg.rs.cifrado_falta"))}</span>`); }
     // Va por XMLHttpRequest (no por fetch): la confirmación de la contraseña del panel se pide aquí.
     let r = null, wrong = false;
     for (;;) {
       const password = await askPanelPassword(T("panelcfg.rs.pw_subir"), wrong);
       if (!password) { RS_UP = null; rsRender(); return; }
       RS_UP = 0; rsRender();
-      r = await rsUpload(f, password);
+      r = await rsUpload(f, password, bpw);
       RS_UP = null;
       if (!(r.status === 401 && r.j.need_password && r.j.wrong)) break;
       wrong = true;
@@ -524,6 +554,219 @@ document.addEventListener("click", async (e) => {
   }
 });
 
+
+// ------------------------------------------------------------ copia en NAS ---
+// /api/nas: ajustes (sin contraseñas: solo si están guardadas), última copia, lista del NAS y progreso. Guardar,
+// quitar, «Copia ahora» y restaurar piden la contraseña del panel (nav.js abre el diálogo cuando el servidor la pide).
+let NAS = null, NASF = null, NASMSG = "", NASRS = null, nasPoll = null;   // datos, formulario, mensaje, copia a restaurar
+const gb = (n) => n == null ? "—" : n >= 1e9 ? I18N.fixed(n / 1e9, 1) + " GB" : n >= 1048576 ? I18N.fixed(n / 1048576, 1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+async function nasPost(body) {
+  const r = await fetch("/api/nas", { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: T("comun.respuesta_no_valida") }));
+  if (r.status === 401 && j.need_password) return null;   // contraseña del panel cancelada
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+function nasForm() {
+  if (NASF) return NASF;
+  const s = (NAS && NAS.settings) || {};
+  const f = { protocol: s.protocol || "smb", host: s.host || "", port: s.port || "", user: s.user || "", share: s.share || "", dir: s.dir || "",
+    auto: !!s.auto, mode: s.mode || "daily", every_hours: s.every_hours || 24, at: s.at || "03:30", keep: s.keep || 14,
+    password: "", backup_password: "", backup_password2: "" };
+  if (NAS) NASF = f;   // hasta tener los ajustes guardados no se fija el formulario
+  return f;
+}
+function nasReadForm() {
+  const f = nasForm(), v = (id) => $("#" + id) ? $("#" + id).value : undefined;
+  for (const [k, id] of [["protocol", "nasproto"], ["host", "nashost"], ["port", "nasport"], ["user", "nasuser"], ["share", "nasshare"], ["dir", "nasdir"],
+    ["mode", "nasmode"], ["every_hours", "nashours"], ["at", "nasat"], ["keep", "naskeep"], ["password", "naspw"], ["backup_password", "nasbpw"],
+    ["backup_password2", "nasbpw2"]]) { const x = v(id); if (x !== undefined) f[k] = x; }
+  if ($("#nasauto")) f.auto = $("#nasauto").checked;
+  return f;
+}
+function nasSettingsBody(f) {
+  const out = { protocol: f.protocol, host: f.host.trim(), port: String(f.port).trim(), user: f.user.trim(), share: f.share.trim(), dir: f.dir.trim(),
+    auto: f.auto, mode: f.mode, every_hours: f.every_hours, at: f.at, keep: f.keep };
+  if (f.password) out.password = f.password;
+  if (f.backup_password) { out.backup_password = f.backup_password; out.backup_password2 = f.backup_password2; }
+  return out;
+}
+function nasPhase(p) {
+  if (!p) return "";
+  const pct = p.total ? Math.min(100, Math.floor((p.done || 0) / p.total * 100)) : 0;
+  const txt = p.phase === "upload" ? T("panelcfg.nas.fase_upload", { pct, mb: gb(p.total) })
+    : p.phase === "connect" ? T("panelcfg.nas.fase_connect") : p.phase === "clean" ? T("panelcfg.nas.fase_clean") : T("panelcfg.nas.fase_create");
+  return `<div class="sub" style="margin-top:8px">⏳ ${esc(p.auto ? T("panelcfg.nas.en_marcha_auto") : T("panelcfg.nas.en_marcha"))} · ${esc(txt)} · ${esc(I18N.ago(Math.max(0, Math.floor(Date.now() / 1000) - p.started)))}</div>
+    <div class="nasbar"><div style="width:${p.phase === "upload" ? pct : p.phase === "clean" ? 100 : 4}%"></div></div>`;
+}
+function nasResult(x) {
+  if (!x) return esc(T("panelcfg.nas.nunca"));
+  const when = `${fmtDate(x.t)} (${esc(x.auto ? T("panelcfg.nas.auto") : T("panelcfg.nas.manual"))})`;
+  return x.ok ? `<span class="pill ok">${esc(T("panelcfg.nas.ok"))}</span> ${when} · ${esc(gb(x.size))} · ${esc(T("panelcfg.nas.segundos", { s: I18N.fixed(x.duration || 0, 0) }))}${x.deleted ? " · " + esc(T("panelcfg.nas.borradas", { n: x.deleted })) : ""}${x.clean_error ? `<div class="sub bad">${esc(T("panelcfg.nas.limpieza_mal", { error: x.clean_error }))}</div>` : ""}`
+    : `<span class="pill bad">${esc(T("panelcfg.nas.fallo"))}</span> ${when}<div class="bad" style="margin-top:4px">${esc(x.error || "")}</div>`;
+}
+function nasStatus() {
+  if (!NAS) return `<div class="sub">${esc(T("comun.cargando"))}</div>`;
+  const n = NAS, c = n.clients || {}, proto = nasForm().protocol;
+  let h = "";
+  if (!c[proto]) {
+    const job = c.job || {};
+    const hint = c.docker ? T("panelcfg.nas.falta_docker") : c.package ? T("panelcfg.nas.falta_lxc") : T(proto === "smb" ? "panelcfg.nas.falta_manual_smb" : "panelcfg.nas.falta_manual_sftp");
+    h += `<div class="alert">⚠️ ${esc(T(proto === "smb" ? "panelcfg.nas.falta_smb" : "panelcfg.nas.falta_sftp"))} ${esc(hint)}
+      ${job.phase === "queued" || job.phase === "running" ? `<div class="sub">${esc(T("panelcfg.nas.instalando_job"))}</div>` : job.phase === "error" ? `<div class="sub bad">${esc(job.message || "")}</div>` : ""}
+      ${c.can_request && !(job.phase === "queued" || job.phase === "running") ? `<div style="margin-top:6px"><button class="btn" id="nasinstall" type="button">${esc(T("panelcfg.nas.btn_instalar"))}</button></div>` : ""}</div>`;
+  }
+  if (!n.configured) return h + `<div class="sub" style="margin-top:6px">${esc(T("panelcfg.nas.sin_configurar"))}</div>`;
+  const nx = n.next_run ? T("panelcfg.nas.proxima", { cuando: fmtDate(n.next_run) }) : T("panelcfg.nas.auto_off");
+  h += `<table class="bk"><tbody>
+      <tr><td>${esc(T("panelcfg.nas.destino"))}</td><td><code>${esc(n.target)}</code>${n.fingerprint ? `<div class="sub">${esc(T("panelcfg.nas.huella", { fp: n.fingerprint }))}</div>` : ""}</td></tr>
+      <tr><td>${esc(T("panelcfg.nas.ultima"))}</td><td>${nasResult(n.last)}</td></tr>
+      ${n.last && !n.last.ok && n.history?.find(x => x.ok) ? `<tr><td>${esc(T("panelcfg.nas.ultima_buena"))}</td><td>${nasResult(n.history.find(x => x.ok))}</td></tr>` : ""}
+      <tr><td>${esc(T("panelcfg.nas.automatica"))}</td><td>${esc(nx)}</td></tr></tbody></table>
+    ${nasPhase(n.progress)}
+    <div class="nasrow"><button class="btn primary" id="nasrun" type="button"${n.progress ? " disabled" : ""}>${esc(T("panelcfg.nas.btn_ahora"))}</button>
+      <button class="btn" id="naslist" type="button">${esc(T("panelcfg.nas.btn_lista"))}</button></div>`;
+  return h;
+}
+function nasList() {
+  if (!NAS || !NAS.configured) return "";
+  const r = NAS.remote;
+  if (!r) return `<div class="sub">${esc(T("panelcfg.nas.lista_sin_leer"))}</div>`;
+  const rows = (r.files || []).map(f => `<tr><td><code>${esc(f.name)}</code>${f.own ? "" : ` <span class="sub">(${esc(T("panelcfg.nas.otro_equipo"))})</span>`}</td>
+      <td class="num">${esc(gb(f.size))}</td><td>${esc(fmtDate(f.t))}</td>
+      <td>${f.encrypted ? `<button class="btn" type="button" data-nasrs="${esc(f.name)}">${esc(T("panelcfg.nas.btn_restaurar"))}</button>` : ""}</td></tr>
+      ${NASRS === f.name ? `<tr><td colspan="4"><div class="nasrow"><input type="password" class="field" id="nasrspw" autocomplete="off" placeholder="${esc(T("panelcfg.nas.restaurar_pw_ph"))}" style="min-width:260px">
+        <button class="btn primary" type="button" id="nasrsgo">${esc(T("panelcfg.nas.btn_preparar"))}</button><button class="btn" type="button" id="nasrsno">${esc(T("panelcfg.rs.btn_cancelar"))}</button></div>
+        <div class="sub">${esc(T("panelcfg.nas.restaurar_nota"))}</div><div class="msg" id="m-nasrs"></div></td></tr>` : ""}`).join("");
+  return `<h3 style="margin:0 0 4px;font-size:14px">${esc(T("panelcfg.nas.lista_titulo"))}</h3>
+    <div class="sub">${esc(T("panelcfg.nas.lista_leida", { cuando: fmtDate(r.t) }))}${r.free != null ? " · " + esc(T("panelcfg.nas.libre", { gb: gb(r.free) })) : ""}</div>
+    ${rows ? `<table class="naslist"><thead><tr><th>${esc(T("panelcfg.nas.th_nombre"))}</th><th>${esc(T("panelcfg.nas.th_tamano"))}</th><th>${esc(T("panelcfg.nas.th_fecha"))}</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+      : `<div class="sub" style="margin-top:6px">${esc(T("panelcfg.nas.lista_vacia"))}</div>`}
+    <div class="sub" style="margin-top:6px">${T("panelcfg.nas.lista_nota_html", { patron: esc(NAS.pattern) })}</div>`;
+}
+function nasBox() {
+  const f = nasForm(), n = NAS || {}, smb = f.protocol === "smb", sel = (v, x) => v === x ? " selected" : "";
+  const defPort = smb ? 445 : 22;
+  return `<h2>${esc(T("panelcfg.nas.titulo"))}</h2>
+    <div class="sub">${T("panelcfg.nas.intro_html")}</div>
+    <div id="nasst">${nasStatus()}</div>
+    <div id="naslst" class="nassec"${n.configured ? "" : " hidden"}>${nasList()}</div>
+    <form id="f-nas" autocomplete="off" class="nassec">
+      <h3>${esc(T("panelcfg.nas.sec_conexion"))}</h3>
+      <div class="nasgrid">
+        <div><label for="nasproto">${esc(T("panelcfg.nas.f_proto"))}</label><select class="field" id="nasproto">
+          <option value="smb"${sel(f.protocol, "smb")}>${esc(T("panelcfg.nas.proto_smb"))}</option><option value="sftp"${sel(f.protocol, "sftp")}>${esc(T("panelcfg.nas.proto_sftp"))}</option></select></div>
+        <div><label for="nashost">${esc(T("panelcfg.nas.f_host"))}</label><input class="field" id="nashost" value="${esc(f.host)}" placeholder="192.168.1.10" spellcheck="false"></div>
+        <div><label for="nasport">${esc(T("panelcfg.nas.f_port"))}</label><input class="field" id="nasport" inputmode="numeric" value="${esc(f.port)}" placeholder="${esc(T("panelcfg.nas.f_port_ph", { puerto: defPort }))}"></div>
+        <div><label for="nasuser">${esc(T("panelcfg.nas.f_user"))}</label><input class="field" id="nasuser" value="${esc(f.user)}" autocomplete="off" spellcheck="false"></div>
+        <div><label for="naspw">${esc(T("panelcfg.nas.f_pw"))}</label><input type="password" class="field" id="naspw" value="${esc(f.password)}" autocomplete="new-password"
+          placeholder="${esc(n.has_password ? T("panelcfg.nas.guardada_ph") : T("panelcfg.nas.f_pw_ph"))}"></div>
+        ${smb ? `<div><label for="nasshare">${esc(T("panelcfg.nas.f_share"))}</label><input class="field" id="nasshare" value="${esc(f.share)}" placeholder="backups" spellcheck="false"></div>` : ""}
+        <div><label for="nasdir">${esc(smb ? T("panelcfg.nas.f_dir") : T("panelcfg.nas.f_dir_sftp"))}</label><input class="field" id="nasdir" value="${esc(f.dir)}" placeholder="${esc(smb ? "atomic-market" : "/srv/dev-disk-by-uuid-…/backups/atomic-market")}" spellcheck="false"></div>
+      </div>
+      <div class="sub" style="margin-top:6px">${T(smb ? "panelcfg.nas.ayuda_smb_html" : "panelcfg.nas.ayuda_sftp_html")}</div>
+      <div class="nassec"><h3>${esc(T("panelcfg.nas.sec_auto"))}</h3>
+        <div class="nasrow"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="nasauto"${f.auto ? " checked" : ""}> ${esc(T("panelcfg.nas.f_auto"))}</label></div>
+        <div class="nasrow"><select class="field" id="nasmode"><option value="daily"${sel(f.mode, "daily")}>${esc(T("panelcfg.nas.modo_diaria"))}</option><option value="interval"${sel(f.mode, "interval")}>${esc(T("panelcfg.nas.modo_intervalo"))}</option></select>
+          ${f.mode === "interval" ? `<input class="field" id="nashours" type="number" min="1" max="168" value="${esc(f.every_hours)}" style="width:80px"> <span class="sub">${esc(T("panelcfg.nas.horas"))}</span>`
+            : `<input class="field" id="nasat" type="time" value="${esc(f.at)}">`}</div>
+        <div class="nasrow"><span>${esc(T("panelcfg.nas.f_keep"))}</span><input class="field" id="naskeep" type="number" min="1" max="365" value="${esc(f.keep)}" style="width:80px"><span class="sub">${esc(T("panelcfg.nas.f_keep_d"))}</span></div>
+      </div>
+      <div class="nassec"><h3>${esc(T("panelcfg.nas.sec_cifrado"))}</h3>
+        <div class="sub">${T("panelcfg.nas.cifrado_html")}</div>
+        <div class="nasgrid">
+          <div><label for="nasbpw">${esc(T("panelcfg.nas.f_bpw"))}</label><input type="password" class="field" id="nasbpw" value="${esc(f.backup_password)}" autocomplete="new-password"
+            placeholder="${esc(n.has_backup_password ? T("panelcfg.nas.guardada_ph") : T("panelcfg.nas.f_bpw_ph", { n: n.pw_min || 12 }))}"></div>
+          <div><label for="nasbpw2">${esc(T("panelcfg.nas.f_bpw2"))}</label><input type="password" class="field" id="nasbpw2" value="${esc(f.backup_password2)}" autocomplete="new-password"></div>
+        </div>
+        <div class="alert">${T("panelcfg.nas.aviso_bpw_html")}</div>
+      </div>
+      <div class="nasrow" style="margin-top:14px"><button class="btn" type="button" id="nastest">${esc(T("panelcfg.nas.btn_probar"))}</button>
+        <button class="btn primary" type="submit">${esc(T("panelcfg.nas.btn_guardar"))}</button>
+        ${n.configured ? `<button class="btn" type="button" id="nasforget">${esc(T("panelcfg.nas.btn_quitar"))}</button>` : ""}
+        ${n.fingerprint ? `<button class="btn" type="button" id="nasfp">${esc(T("panelcfg.nas.btn_olvidar_huella"))}</button>` : ""}</div>
+      <div class="msg" id="m-nas">${NASMSG}</div>
+    </form>`;
+}
+function nasRender(full) {
+  if (full) { const el = $("#nascard"); if (el) el.innerHTML = nasBox(); return; }
+  const st = $("#nasst"); if (st) st.innerHTML = nasStatus();
+  const l = $("#naslst"); if (l) { l.innerHTML = nasList(); l.hidden = !(NAS && NAS.configured); }
+}
+async function nasLoad(full) {
+  try { const r = await fetch("/api/nas", { cache: "no-store" }); if (r.ok) NAS = await r.json(); } catch (_) {}
+  nasRender(full);
+  clearTimeout(nasPoll);
+  if (NAS && NAS.progress) nasPoll = setTimeout(() => nasLoad(false), 2000);
+}
+const nasMsg = (html) => { NASMSG = html; const m = $("#m-nas"); if (m) m.innerHTML = html; };
+document.addEventListener("change", (e) => {
+  if (e.target.id === "nasproto" || e.target.id === "nasmode") { nasReadForm(); if (e.target.id === "nasproto" && NASF) NASF.port = ""; nasRender(true); }
+});
+document.addEventListener("submit", async (e) => {
+  if (e.target.id !== "f-nas") return;
+  e.preventDefault();
+  const f = nasReadForm();
+  if (f.backup_password && f.backup_password !== f.backup_password2) return nasMsg(`<span class="bad">${esc(T("panelcfg.nas.err.pw_no_coinciden"))}</span>`);
+  nasMsg(`<span class="sub">${esc(T("panelcfg.nas.guardando"))}</span>`);
+  try {
+    const j = await nasPost({ action: "save", settings: nasSettingsBody(f) });
+    if (!j) return nasMsg("");
+    NAS = j; NASF = null; NASMSG = `<span class="msg-ok">${esc(j.message)}</span>`; nasRender(true);
+  } catch (err) { nasMsg(`<span class="bad">${esc(err.message)}</span>`); }
+});
+document.addEventListener("click", async (e) => {
+  const id = e.target.id;
+  if (id === "nastest") {
+    const f = nasReadForm();
+    nasMsg(`<span class="sub">${esc(T("panelcfg.nas.probando"))}</span>`);
+    try {
+      const j = await nasPost({ action: "test", settings: nasSettingsBody(f) });
+      let h = `<span class="msg-ok">✓ ${esc(T(j.created ? "panelcfg.nas.probado_creado" : "panelcfg.nas.probado", { destino: j.target }))}</span>`;
+      h += `<div class="sub">${esc(T("panelcfg.nas.probado_datos", { n: j.backups }))}${j.free != null ? " · " + esc(T("panelcfg.nas.libre", { gb: gb(j.free) })) : ""}</div>`;
+      if (j.fingerprint) h += `<div class="sub">${esc(T(j.new_key ? "panelcfg.nas.huella_nueva" : "panelcfg.nas.huella", { fp: j.fingerprint }))}</div>`;
+      nasMsg(h);
+      if (NAS && NAS.configured) nasLoad(false);
+    } catch (err) { nasMsg(`<span class="bad">✗ ${esc(err.message)}</span>`); }
+  }
+  if (id === "nasrun") {
+    e.target.disabled = true;
+    try { const j = await nasPost({ action: "run" }); if (j) NAS = j; } catch (err) { nasMsg(`<span class="bad">${esc(err.message)}</span>`); }
+    nasLoad(false);
+  }
+  if (id === "naslist") {
+    e.target.disabled = true;
+    try { const j = await nasPost({ action: "list" }); if (j) NAS = j; nasRender(false); } catch (err) { e.target.disabled = false; nasMsg(`<span class="bad">${esc(err.message)}</span>`); }
+  }
+  if (id === "nasinstall") {
+    try { const j = await nasPost({ action: "install" }); if (j) { NAS = j; nasMsg(`<span class="msg-ok">${esc(j.message)}</span>`); nasRender(false); } }
+    catch (err) { nasMsg(`<span class="bad">${esc(err.message)}</span>`); }
+  }
+  if (id === "nasforget") {
+    if (!confirm(T("panelcfg.nas.confirm_quitar"))) return;
+    try { const j = await nasPost({ action: "forget" }); if (j) { NAS = j; NASF = null; NASMSG = ""; nasRender(true); } }
+    catch (err) { nasMsg(`<span class="bad">${esc(err.message)}</span>`); }
+  }
+  if (id === "nasfp") {
+    if (!confirm(T("panelcfg.nas.confirm_huella"))) return;
+    try { const j = await nasPost({ action: "save", settings: { ...nasSettingsBody(nasReadForm()), hostkey: null } }); if (j) { NAS = j; NASF = null; NASMSG = `<span class="msg-ok">${esc(T("panelcfg.nas.huella_olvidada"))}</span>`; nasRender(true); } }
+    catch (err) { nasMsg(`<span class="bad">${esc(err.message)}</span>`); }
+  }
+  if (e.target.dataset && e.target.dataset.nasrs) { NASRS = e.target.dataset.nasrs; nasRender(false); $("#nasrspw")?.focus(); }
+  if (id === "nasrsno") { NASRS = null; nasRender(false); }
+  if (id === "nasrsgo") {
+    const bpw = $("#nasrspw")?.value || "";
+    if (!bpw) return void ($("#m-nasrs").innerHTML = `<span class="bad">${esc(T("panelcfg.nas.pide_pw_copias"))}</span>`);
+    e.target.disabled = true; $("#m-nasrs").innerHTML = `<span class="sub">${esc(T("panelcfg.nas.restaurar_bajando"))}</span>`;
+    try {
+      const j = await nasPost({ action: "restore", name: NASRS, backup_password: bpw });
+      if (!j) { e.target.disabled = false; $("#m-nasrs").innerHTML = ""; return; }
+      NASRS = null; nasRender(false);
+      RS = j; rsRender(); $("#rs")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) { e.target.disabled = false; $("#m-nasrs").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+  }
+});
+
 async function load() {
   const r = await fetch("/api/ajustes", { cache: "no-store" });
   if (!r.ok) return;
@@ -531,6 +774,7 @@ async function load() {
   $("#meta").textContent = T("panelcfg.sesiones", { n: D.sessions });
   render();
   gpuLoad();
+  nasLoad(true);
   clearTimeout(poll);
 }
 

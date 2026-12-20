@@ -5,6 +5,7 @@ Sirve una página en la red local con: estado del servicio, saldos, swaps,
 quote actual y avisos recientes del log. Nunca llama a métodos que revelen
 seeds ni a métodos que muevan fondos.
 """
+import base64
 import calendar
 import json
 import os
@@ -6192,15 +6193,22 @@ def _raw_changes_redeem(data):
     return any("redeem_address" in k for k in changed)
 
 
+# /api/nas (Configuración → Panel → Backups → Copia en NAS): cambiar o quitar sus ajustes, «Copia ahora» y restaurar
+# una copia del NAS. Probar la conexión, ver la lista e instalar el cliente basta con la sesión.
+NAS_CRITICAL = ("save", "forget", "run", "restore")
+
+
 def needs_panel_password(path, data):
     """Acciones críticas, que piden volver a escribir la contraseña del panel:
     enviar o retirar fondos (BTC/XMR) y sus reglas, cambiar a dónde va el BTC cobrado, comprar XMR,
-    ver o exportar claves (Wallets → Exportar, revelar, backups), borrar una cartera, restaurar un backup
+    ver o exportar claves (Wallets → Exportar, revelar, backups, copia en el NAS), borrar una cartera, restaurar un backup
     y relajar la seguridad del panel (activar retiradas, quitar el login).
     Todo lo demás (config, reiniciar/detener/iniciar, rendezvous, nodo, updates, precios…) basta con la sesión."""
     a = data.get("action")
     if path in ("/api/wallets/export", "/api/backup", "/api/backup/restore", "/api/redeem-address", "/api/asb/xmr-rescan"):
         return True
+    if path == "/api/nas":
+        return a in NAS_CRITICAL
     if path == "/api/withdraw":
         return not str(a or "").startswith("preview")
     if path == "/api/identity":
@@ -6464,10 +6472,7 @@ def make_backup():
         for old in tmp.glob("*.tar.bz2"):
             old.unlink(missing_ok=True)
         name = backup_filename()
-        pw = PASSWORD_FILE.read_text().strip() if PASSWORD_FILE.exists() else ""
-        meta = {"btc_network": btc_network(), "xmr_network": xmr_network(),
-                "peer_id": ((rpc_call("peer_id", pw).get("result") or {}).get("peer_id") if pw else None),
-                "xmr_address": _asb_xmr_address(), "xmr_active": wallets_state().get("xmr_active")}
+        meta = _backup_meta()
         DATOS.checkpoint()   # que datos.sqlite tenga todo (sin depender del -wal)
         man = BK.create(tmp / name, meta, _service_texts(), **backup_sources())
         _log_change({"backup": name, "archivos": len(man["files"]), "bytes": man["total_bytes"]})
@@ -6487,8 +6492,9 @@ def _restore_cleanup(keep=None):
         shutil.rmtree(_restore.pop(t)["work"], ignore_errors=True)
 
 
-def restore_upload(rfile, length):
-    """Guarda el archivo subido, lo extrae y lo comprueba (sin tocar nada todavía). Devuelve el resumen y un código."""
+def restore_upload(rfile, length, password=None):
+    """Guarda el archivo subido, lo extrae y lo comprueba (sin tocar nada todavía). Devuelve el resumen y un código.
+    password: la contraseña de las copias, si es una copia cifrada (del NAS)."""
     if not 0 < length <= MAX_UPLOAD:
         raise EditError(I18N.tr("panelcfg.srv.up_tamano"))
     if not _backup_lock.acquire(blocking=False):
@@ -6512,7 +6518,9 @@ def restore_upload(rfile, length):
                     left -= len(b)
             if left:
                 raise EditError(I18N.tr("panelcfg.srv.up_cortada"))
-            work, man, root = BK.stage(up, ASB_HOME.parent)
+            if BK.is_encrypted(up) and not password:
+                raise EditError(I18N.tr("panelcfg.srv.up_cifrado"))
+            work, man, root = BK.stage(up, ASB_HOME.parent, password)
         except (BK.BackupError, tarfile.TarError, EOFError, OSError, ValueError, KeyError) as e:
             raise EditError(I18N.tr("panelcfg.srv.up_invalido", error=e)) from None
         finally:
@@ -6521,6 +6529,11 @@ def restore_upload(rfile, length):
         _restore[tok] = {"work": work, "man": man, "root": root, "t": time.time()}
     finally:
         _backup_lock.release()
+    return _restore_summary(tok, man, root)
+
+
+def _restore_summary(tok, man, root):
+    """Lo que se enseña de un backup ya extraído y comprobado, junto a lo que hay ahora, antes de confirmar."""
     pw = PASSWORD_FILE.read_text().strip() if PASSWORD_FILE.exists() else ""
     cur_peer = (rpc_call("peer_id", pw).get("result") or {}).get("peer_id") if pw else None
     try:
@@ -6616,6 +6629,110 @@ def backup_info():
     except OSError as e:
         return {"error": str(e)}
     return {"parts": parts, "total": sum(parts.values()), "simplex": (SIMPLEX_DIR / "data").is_dir()}
+
+
+# ------------------------------------------------------------ copia en el NAS ---
+# nas.py: el mismo backup, cifrado con la contraseña de las copias, a una carpeta compartida (SMB o SFTP); a mano
+# («Copia ahora», con la contraseña del panel) o automática (sin contraseña: la programación ya está guardada).
+import nas as NASM  # noqa: E402
+
+
+def _backup_meta():
+    pw = PASSWORD_FILE.read_text().strip() if PASSWORD_FILE.exists() else ""
+    return {"btc_network": btc_network(), "xmr_network": xmr_network(),
+            "peer_id": ((rpc_call("peer_id", pw).get("result") or {}).get("peer_id") if pw else None),
+            "xmr_address": _asb_xmr_address(), "xmr_active": wallets_state().get("xmr_active")}
+
+
+def nas_create(path, password):
+    """El backup para el NAS (cifrado). Se llama con el cerrojo de los backups ya cogido (nas.Nas.run)."""
+    meta = _backup_meta()
+    DATOS.checkpoint()
+    return BK.create(path, meta, _service_texts(), password=password, **backup_sources())
+
+
+def nas_notify(err):
+    """Fallo de la copia automática: campana del panel y SimpleX («Qué avisar» → copia en el NAS)."""
+    AVISOS.notify("nas_fail", AT.render("nas_fallo", error=err.text(AT.effective_lang())))
+
+
+NAS = NASM.Nas(HERE, nas_create, _backup_lock, notify=nas_notify, log=_log_change)
+
+
+def nas_data():
+    return NAS.view()
+
+
+def nas_action(data):
+    """POST /api/nas. save/forget/run/restore llegan aquí con la contraseña del panel ya confirmada."""
+    a = data.get("action")
+    try:
+        if a == "save":
+            changed = NAS.save(data.get("settings") if isinstance(data.get("settings"), dict) else {})
+            _log_change({"nas_ajustes": changed})
+            return {"ok": True, "message": I18N.tr("panelcfg.nas.guardado"), **NAS.view()}
+        if a == "forget":
+            NAS.forget()
+            _log_change({"nas_ajustes": "quitados"})
+            return {"ok": True, **NAS.view()}
+        if a == "test":
+            return NAS.test(data.get("settings") if isinstance(data.get("settings"), dict) else None)
+        if a == "list":
+            NAS.refresh_list()
+            return NAS.view()
+        if a == "run":
+            NAS.start(auto=False)
+            return NAS.view()
+        if a == "install":
+            if not NASM.request_install():
+                raise EditError(I18N.tr("panelcfg.nas.no_instala"))
+            return {"ok": True, "message": I18N.tr("panelcfg.nas.instalando"), **NAS.view()}
+        if a == "restore":
+            return nas_restore(str(data.get("name") or ""), data.get("backup_password"))
+    except NASM.NasError as e:
+        raise EditError(str(e)) from None
+    raise EditError(I18N.tr("panelcfg.srv.accion_desconocida"))
+
+
+def nas_restore(name, password):
+    """Restaurar una copia del NAS: se baja, se descifra con la contraseña que se escribe y se comprueba; luego sigue
+    el flujo de siempre (resumen y «restaurar» con la contraseña del panel)."""
+    if not isinstance(password, str) or not password:
+        raise EditError(I18N.tr("panelcfg.nas.pide_pw_copias"))
+    if not _backup_lock.acquire(blocking=False):
+        raise EditError(I18N.tr("panelcfg.srv.up_ocupado"))
+    try:
+        _restore_cleanup()
+        tmp = HERE / "backups" / ".tmp"
+        tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
+        down = tmp / f"nas-{secrets.token_hex(6)}.tar.bz2.enc"
+        try:
+            NAS.fetch(name, down)
+            work, man, root = BK.stage(down, ASB_HOME.parent, password)
+        except NASM.NasError as e:
+            raise EditError(str(e)) from None
+        except (BK.BackupError, tarfile.TarError, EOFError, OSError, ValueError, KeyError) as e:
+            raise EditError(I18N.tr("panelcfg.srv.up_invalido", error=e)) from None
+        finally:
+            down.unlink(missing_ok=True)
+        tok = secrets.token_urlsafe(18)
+        _restore[tok] = {"work": work, "man": man, "root": root, "t": time.time()}
+    finally:
+        _backup_lock.release()
+    _log_change({"nas_restaurar_preparado": name})
+    return _restore_summary(tok, man, root)
+
+
+def nas_loop():
+    """Copia automática en el NAS (cada 30 s mira si toca) y, en el paquete LXC, el cliente SMB/SFTP: si falta (tras
+    actualizar desde una versión cuyo actualizador no lo instalaba), se pide una vez al actualizador."""
+    time.sleep(90)
+    c = NASM.clients()
+    job = c.get("job") or {}
+    if c["can_request"] and not (job.get("phase") == "error" and time.time() - (job.get("t") or 0) < 6 * 3600):
+        if not NYM.update_busy(time.time(), UPDATE_STATE):
+            NASM.request_install()
+    NAS.loop()
 
 
 def blocked(ip):
@@ -7284,6 +7401,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/onion-autoprueba": SELFTEST.summary,
             "/api/ajustes": ajustes_data,
             "/api/gpu": gpu_remote_data,
+            "/api/nas": nas_data,
             "/api/updates": lambda: updates_data(qs.get("force", ["0"])[0] == "1"),
             "/api/identity/group-plan": lambda: _plan_or_error(qs.get("word", [""])[0]),
             "/api/identity/estimate": lambda: _estimate_or_error(qs.get("kind", ["peer"])[0], qs.get("text", ["a"])[0] or "a",
@@ -7337,8 +7455,14 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             n = 0
+        bpw = None
+        if self.headers.get("X-Backup-Password"):   # copia cifrada (del NAS): base64 del UTF-8
+            try:
+                bpw = base64.b64decode(self.headers["X-Backup-Password"], validate=True).decode("utf-8")
+            except (ValueError, UnicodeDecodeError):
+                return self._json(400, {"error": I18N.tr("panelcfg.srv.up_cifrado")})
         try:
-            return self._json(200, restore_upload(self.rfile, n))
+            return self._json(200, restore_upload(self.rfile, n, bpw))
         except EditError as e:
             return self._json(400, {"error": str(e)})
 
@@ -7497,6 +7621,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._json(200, ajustes_action(data))
             if path == "/api/backup/restore":
                 return self._json(200, restore_apply(data.get("token"), bool(data.get("force"))))
+            if path == "/api/nas":
+                return self._json(200, nas_action(data))
             if path == "/api/backup":
                 f, name, man = make_backup()
                 try:
@@ -7618,6 +7744,7 @@ if __name__ == "__main__":
     threading.Thread(target=panel_tor_loop, daemon=True).start()  # Tor del panel (programa tor) en el paquete LXC
     threading.Thread(target=xmr_files_loop, daemon=True).start()  # archivos de las carteras minadas sin ellos
     threading.Thread(target=NYM.asb_loop, daemon=True).start()  # Red → Nym: «asb fuera de Nym» al día
+    threading.Thread(target=nas_loop, daemon=True).start()  # copia automática en el NAS (y su cliente en el LXC)
     if PUBLIC_PORT:
         threading.Thread(target=public_server, daemon=True).start()
     httpd = ThreadingHTTPServer((BIND, TLS_PORT), Handler)

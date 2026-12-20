@@ -36,6 +36,7 @@ EVENTS = {  # clave: (texto en el panel, activo por defecto)
     "rendezvous": ("Rendezvous desactivado que vuelve a responder", True),
     "onion_selftest": ("El .onion no responde a la prueba propia (3 veces seguidas) / vuelve a responder", True),
     "peer_rotation": ("Peer ID rotado (rotación automática en Identidad)", True),
+    "nas_fail": ("Copia automática en el NAS fallida", True),
 }
 # lang: idioma de los avisos y de las respuestas del bot: «panel» (el del panel), «es» o «en» (avisos_textos.LANG_PREFS).
 DEFAULTS = {"events": {k: v[1] for k, v in EVENTS.items()}, "xmr_min": 1.0, "disk_pct": 90, "detail": True, "lang": "panel"}

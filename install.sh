@@ -82,6 +82,15 @@ if ! "$PY" -I -c 'import cryptography' 2>/dev/null; then
   "$PY" -I -c 'import cryptography' 2>/dev/null || die "Falta el paquete cryptography de Python" "The Python cryptography package is missing"
 fi
 ok "cryptography $("$PY" -I -c 'import cryptography; print(cryptography.__version__)')"
+# Copia en el NAS (Configuración → Panel → Backups): smbclient (SMB/CIFS) y paramiko (SFTP), en espacio de usuario. Si no
+# se pueden instalar, el panel funciona igual y la sección del NAS dice qué falta.
+if ! es_mac && command -v apt-get >/dev/null; then
+  if ! command -v smbclient >/dev/null || ! "$PY" -I -c 'import paramiko' 2>/dev/null; then
+    sudo apt-get install -y --no-install-recommends smbclient python3-paramiko >/dev/null 2>&1 \
+      && ok "smbclient + paramiko (copia en el NAS)" "smbclient + paramiko (NAS backups)" \
+      || warn "No se pudo instalar smbclient/python3-paramiko: la copia en el NAS no estará disponible" "Could not install smbclient/python3-paramiko: NAS backups will not be available"
+  fi
+fi
 
 # ¿Ya hay un panel instalado? Se leen sus valores para poder reutilizarlos sin volver a preguntar.
 cur_env() {  # valor de una variable del servicio asb-panel (vacío si no está)

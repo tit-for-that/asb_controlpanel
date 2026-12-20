@@ -19,10 +19,21 @@ la caché de Tor (se rehace sola), los binarios ni el código del panel. Al rest
 traiga, los logs se comprueban pero no se escriben.
 Las bases de datos SQLite se copian con la API de copia de SQLite: la copia es coherente aunque el ASB esté en marcha.
 
-¡SIN CIFRAR! Quien tenga el archivo tiene las claves de las wallets.
+El que se descarga va SIN CIFRAR: quien tenga el archivo tiene las claves de las wallets. Las copias en el NAS
+(nas.py) van siempre cifradas con la contraseña de copias (create(..., password=…), archivo .tar.bz2.enc):
+
+  cabecera (52 bytes)  «AMBKENC1», versión, scrypt (log2 N, r, p), sal (16), prefijo del nonce (7),
+                       log2 del tamaño de bloque y comprobante de la contraseña (16)
+  bloques              AES-256-GCM de 1 MiB (el último, marcado), cada uno con su etiqueta; la cabecera va como
+                       datos asociados, así que no se puede tocar nada sin que se note (tampoco cortar el final).
+
+scrypt saca 64 bytes de la contraseña: 32 son la clave y de los otros 32 sale el comprobante, que solo sirve para
+decir «contraseña incorrecta» en vez de «archivo dañado» (probar contraseñas cuesta lo mismo: un scrypt cada vez).
+decrypt_file() descifra a un .tar.bz2 normal; stage() lo hace solo si se le da la contraseña.
 """
 import errno
 import hashlib
+import hmac
 import io
 import json
 import os
@@ -31,6 +42,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import struct
 import sys
 import tarfile
 import tempfile
@@ -46,9 +58,11 @@ except ImportError:  # scripts/restaurar-backup.sh lo ejecuta suelto con python 
 
 VERSION = 1
 ROOT = "asb-backup"
+# nas.json y nas-secret.json: la copia en el NAS (con sus contraseñas): al restaurar sigue funcionando sola. El
+# backup descargado ya lleva cosas más delicadas (seeds y claves) y el del NAS va cifrado con la propia contraseña.
 PANEL_FILES = ("rpc-password", "panel-password", "ajustes.json", "retiradas.json", "avisos.json", "avisos-state.json",
                "gpu-remote.json", "node-backup.json", "node-history.jsonl", "price-history.jsonl", "exploradores.json",
-               "datos.sqlite", "rotacion.json", "avisos-textos.json", "avisos-panel.json")
+               "datos.sqlite", "rotacion.json", "avisos-textos.json", "avisos-panel.json", "nas.json", "nas-secret.json")
 PANEL_DIRS = ("vanity", "tls", "backups", "xmr-sync/w", "compra-xmr")   # compra-xmr: monedero y swaps de «Comprar XMR»
 DATA_SKIP = ("logs", "tor/cache")
 IMPORT_SCRIPT = "importar-btc-macos.sh"
@@ -60,6 +74,121 @@ HOME_MAX = 1024 * 1024   # de la carpeta del ASB solo los archivos sueltos peque
 # Logs de atomic_xmr y atomic_btc (tracing*.log, swap-all*.log, registros de órdenes…) y sus rotaciones.
 LOG_DIR = "logs"
 LOG_RE = re.compile(r"\.log(\.\d+)?(\.(gz|bz2|xz))?$")
+
+
+# ------------------------------------------------------------------ cifrado ---
+ENC_MAGIC = b"AMBKENC1"
+ENC_SUFFIX = ".enc"
+ENC_HEADER = struct.Struct(">8sBBBB16s7sB16s")   # 52 bytes
+ENC_SCRYPT = (17, 8, 1)       # N = 2^17, r = 8, p = 1: 128 MiB de memoria y ~0,5 s por intento
+ENC_CHUNK_LOG2 = 20           # bloques de 1 MiB
+ENC_TAG = 16
+
+
+def _kdf(password, salt, log_n, r, p):
+    from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+    if not (14 <= log_n <= 20 and 1 <= r <= 16 and 1 <= p <= 4):
+        raise BackupError(tr("panelcfg.srv.bk_cifrado_raro", "El archivo cifrado tiene unos parámetros no admitidos"))
+    out = Scrypt(salt=salt, length=64, n=1 << log_n, r=r, p=p).derive(password.encode("utf-8"))
+    return out[:32], hashlib.sha256(b"atomicmarket-backup-check" + out[32:]).digest()[:16]
+
+
+def is_encrypted(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read(len(ENC_MAGIC)) == ENC_MAGIC
+    except OSError:
+        return False
+
+
+def _nonce(prefix, n, final):
+    if n >= 1 << 32:
+        raise BackupError(tr("panelcfg.srv.bk_cifrado_grande", "El archivo es demasiado grande para cifrarlo"))
+    return prefix + struct.pack(">IB", n, 1 if final else 0)
+
+
+class Encryptor:
+    """Archivo de solo escritura que cifra lo que recibe (ver la cabecera del módulo) y lo escribe en raw.
+    Hay que llamar a finish() al terminar (escribe el último bloque); raw no se cierra."""
+
+    def __init__(self, raw, password, scrypt=ENC_SCRYPT):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        if not password:
+            raise BackupError(tr("panelcfg.srv.bk_sin_contrasena", "Falta la contraseña de las copias"))
+        salt, self.prefix = os.urandom(16), os.urandom(7)
+        key, check = _kdf(password, salt, *scrypt)
+        self.header = ENC_HEADER.pack(ENC_MAGIC, 1, *scrypt, salt, self.prefix, ENC_CHUNK_LOG2, check)
+        self.aes, self.raw, self.size = AESGCM(key), raw, 1 << ENC_CHUNK_LOG2
+        self.buf, self.n, self.done, self.written = bytearray(), 0, False, 0
+        self._out(self.header)
+
+    def _out(self, b):
+        self.raw.write(b)
+        self.written += len(b)
+
+    def _block(self, data, final):
+        self._out(self.aes.encrypt(_nonce(self.prefix, self.n, final), bytes(data), self.header))
+        self.n += 1
+
+    def write(self, b):
+        if self.done:
+            raise ValueError("Encryptor cerrado")
+        self.buf += b
+        # Siempre se queda algo en el búfer: el último bloque (aunque sea justo de 1 MiB) lo escribe finish().
+        while len(self.buf) > self.size:
+            self._block(self.buf[:self.size], False)
+            del self.buf[:self.size]
+        return len(b)
+
+    def flush(self):
+        self.raw.flush()
+
+    def finish(self):
+        if not self.done:
+            self._block(self.buf, True)
+            self.buf, self.done = bytearray(), True
+            self.raw.flush()
+
+
+def decrypt_stream(src, dst, password):
+    """Descifra de src (archivo binario) a dst. BackupError si la contraseña no es o el archivo está tocado o cortado."""
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    header = src.read(ENC_HEADER.size)
+    if len(header) != ENC_HEADER.size or header[:8] != ENC_MAGIC:
+        raise BackupError(tr("panelcfg.srv.bk_no_cifrado", "No es un backup cifrado del panel"))
+    _m, ver, log_n, r, p, salt, prefix, chunk_log2, check = ENC_HEADER.unpack(header)
+    if ver != 1 or not 12 <= chunk_log2 <= 24:
+        raise BackupError(tr("panelcfg.srv.bk_cifrado_raro", "El archivo cifrado tiene unos parámetros no admitidos"))
+    key, mine = _kdf(password or "", salt, log_n, r, p)
+    if not hmac.compare_digest(mine, check):
+        raise BackupError(tr("panelcfg.srv.bk_contrasena_mal", "La contraseña de las copias no es correcta"))
+    aes, size, n = AESGCM(key), (1 << chunk_log2) + ENC_TAG, 0
+    cur = src.read(size)
+    while True:
+        nxt = src.read(size) if len(cur) == size else b""
+        final = not nxt
+        if len(cur) < ENC_TAG:
+            raise BackupError(tr("panelcfg.srv.bk_cifrado_danado", "El archivo cifrado está dañado o incompleto"))
+        try:
+            dst.write(aes.decrypt(_nonce(prefix, n, final), cur, header))
+        except InvalidTag:
+            raise BackupError(tr("panelcfg.srv.bk_cifrado_danado", "El archivo cifrado está dañado o incompleto")) from None
+        if final:
+            return
+        cur, n = nxt, n + 1
+
+
+def decrypt_file(src, dst, password):
+    """Descifra el archivo src en dst (permisos 600). Si falla, no deja dst."""
+    dst = Path(dst)
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with open(src, "rb") as fi, os.fdopen(fd, "wb") as fo:
+            decrypt_stream(fi, fo, password)
+    except BaseException:
+        dst.unlink(missing_ok=True)
+        raise
 
 
 def is_log(rel):
@@ -181,27 +310,38 @@ def estimate(**kw):
     return parts
 
 
-def create(out_path, meta, services=None, **kw):
-    """Escribe el .tar.bz2 en out_path (permisos 600). meta: datos para el manifiesto (versión, red, peer id…)."""
+def create(out_path, meta, services=None, password=None, **kw):
+    """Escribe el .tar.bz2 en out_path (permisos 600). meta: datos para el manifiesto (versión, red, peer id…).
+    Con password, cifrado (.tar.bz2.enc, ver la cabecera del módulo): el .tar.bz2 sin cifrar no llega a escribirse
+    (solo las copias momentáneas de las bases de datos SQLite en la carpeta temporal, como siempre)."""
     out_path = Path(out_path)
     with tempfile.TemporaryDirectory(dir=out_path.parent) as tmp:
         fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as raw, tarfile.open(fileobj=raw, mode="w:bz2", compresslevel=6) as tar:
-            w = _Writer(tar, tmp)
-            for src, arc, skip in sources(**kw):
-                for p, rel in _walk(src, skip):
-                    w.add(p, f"{arc}/{rel}" if rel else arc)
-            for name, text in (services or {}).items():
-                w.add_bytes(f"servicios/{name}.txt", text.encode(), 0o644)
-            imp = next((c for c in (Path(__file__).resolve().parent.parent / "scripts" / IMPORT_SCRIPT,
-                                    Path(__file__).resolve().parent / IMPORT_SCRIPT) if c.is_file()), None)
-            if imp:
-                w.add_bytes(IMPORT_SCRIPT, imp.read_bytes(), 0o755)
-            w.add_bytes("README.md", _readme(meta, kw, bool(imp)).encode(), 0o644)
-            man = {"version": VERSION, "created": int(time.time()), "host": socket.gethostname(), "platform": platform.system(),
-                   "paths": {k: str(v) if v else None for k, v in kw.items()}, **meta,
-                   "files": dict(w.files), "total_bytes": w.total}
-            w.add_bytes("manifest.json", json.dumps(man, indent=1, ensure_ascii=False).encode())
+        with os.fdopen(fd, "wb") as raw:
+            enc = Encryptor(raw, password) if password else None
+            man = _create_tar(enc or raw, tmp, dict(meta, cifrado=True) if enc else meta, services, kw)
+            if enc:
+                enc.finish()
+    return man
+
+
+def _create_tar(raw, tmp, meta, services, kw):
+    with tarfile.open(fileobj=raw, mode="w:bz2", compresslevel=6) as tar:
+        w = _Writer(tar, tmp)
+        for src, arc, skip in sources(**kw):
+            for p, rel in _walk(src, skip):
+                w.add(p, f"{arc}/{rel}" if rel else arc)
+        for name, text in (services or {}).items():
+            w.add_bytes(f"servicios/{name}.txt", text.encode(), 0o644)
+        imp = next((c for c in (Path(__file__).resolve().parent.parent / "scripts" / IMPORT_SCRIPT,
+                                Path(__file__).resolve().parent / IMPORT_SCRIPT) if c.is_file()), None)
+        if imp:
+            w.add_bytes(IMPORT_SCRIPT, imp.read_bytes(), 0o755)
+        w.add_bytes("README.md", _readme(meta, kw, bool(imp)).encode(), 0o644)
+        man = {"version": VERSION, "created": int(time.time()), "host": socket.gethostname(), "platform": platform.system(),
+               "paths": {k: str(v) if v else None for k, v in kw.items()}, **meta,
+               "files": dict(w.files), "total_bytes": w.total}
+        w.add_bytes("manifest.json", json.dumps(man, indent=1, ensure_ascii=False).encode())
     return man
 
 
@@ -221,9 +361,12 @@ def _readme(meta, kw, has_import):
     when = time.strftime("%Y-%m-%d %H:%M")
     btc = _wallet_list(kw.get("wallets_dir"), "btc")
     xmr = _wallet_list(kw.get("wallets_dir"), "xmr")
-    lines = [f"# Backup del atomic_xmr · {socket.gethostname()} · {when}", "",
-             "> ⚠️ **Este backup no está cifrado.** Lleva la semilla del atomic_xmr y las claves de todas las carteras: "
-             "quien lo tenga puede vaciarlas. Guárdalo en un sitio seguro (un USB cifrado, por ejemplo) y no lo subas a la nube.", "",
+    warn = ("> ⚠️ **Esta copia venía cifrada** (copia en el NAS) y ya está descifrada: lleva la semilla del atomic_xmr y las "
+            "claves de todas las carteras. Borra lo descifrado cuando acabes; para guardarla, guarda el archivo .enc."
+            if meta.get("cifrado") else
+            "> ⚠️ **Este backup no está cifrado.** Lleva la semilla del atomic_xmr y las claves de todas las carteras: "
+            "quien lo tenga puede vaciarlas. Guárdalo en un sitio seguro (un USB cifrado, por ejemplo) y no lo subas a la nube.")
+    lines = [f"# Backup del atomic_xmr · {socket.gethostname()} · {when}", "", warn, "",
              "## Qué hay", "",
              "| Carpeta | Contenido |", "|---|---|",
              "| `asb/home/` | `config.toml`, `rpc-auth` y los archivos pequeños de la carpeta del atomic_xmr |",
@@ -381,12 +524,23 @@ def _retarget_data_dir(config, new_data):
     config.write_text("".join(out))
 
 
-def stage(archive, near):
+def stage(archive, near, password=None):
     """Extrae y comprueba el backup en una carpeta temporal junto a «near» (mismo disco: luego todo son
-    renombrados rápidos). Devuelve (carpeta temporal, manifiesto, raíz). Quien llama borra la carpeta."""
+    renombrados rápidos). Devuelve (carpeta temporal, manifiesto, raíz). Quien llama borra la carpeta.
+    Un backup cifrado (copia del NAS) se descifra antes dentro de esa carpeta con password (si falta, BackupError)."""
     work = Path(tempfile.mkdtemp(prefix=".restaurar-", dir=near))
     os.chmod(work, 0o700)
     try:
+        if is_encrypted(archive):
+            if not password:
+                raise BackupError(tr("panelcfg.srv.bk_sin_contrasena", "Falta la contraseña de las copias"))
+            plain = work / "descifrado.tar.bz2"
+            decrypt_file(archive, plain, password)
+            try:
+                man, root = extract(plain, work)
+            finally:
+                plain.unlink(missing_ok=True)
+            return work, man, root
         man, root = extract(archive, work)
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
@@ -538,12 +692,25 @@ def main(argv):
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("ver")
     s.add_argument("archivo")
+    c = sub.add_parser("cifrado")   # código 0 si el archivo es una copia cifrada (del NAS)
+    c.add_argument("archivo")
+    d = sub.add_parser("descifrar")  # pide la contraseña de las copias (o ATOMIC_BACKUP_PASSWORD) y descifra
+    d.add_argument("archivo")
+    d.add_argument("salida")
     r = sub.add_parser("restaurar")
     r.add_argument("archivo")
     for a in ("asb-home", "auth-file", "config", "panel", "wallets", "simplex", "anterior"):
         r.add_argument("--" + a, required=a in ("asb-home", "panel", "anterior"))
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "cifrado":
+            return 0 if is_encrypted(a.archivo) else 1
+        if a.cmd == "descifrar":
+            import getpass
+            pw = os.environ.get("ATOMIC_BACKUP_PASSWORD") or getpass.getpass(
+                "  Backup password: " if os.environ.get("ATOMIC_LANG") == "en" else "  Contraseña de las copias: ")
+            decrypt_file(a.archivo, a.salida, pw)
+            return 0
         if a.cmd == "ver":
             m = read_manifest(a.archivo)
             print(json.dumps({k: v for k, v in m.items() if k != "files"} | {"archivos": len(m["files"])}, indent=1, ensure_ascii=False))

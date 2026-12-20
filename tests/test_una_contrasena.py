@@ -68,6 +68,10 @@ CRITICAL = [
     ("/api/identity", {"action": "use_wallet", "kind": "btc", "id": "x"}, "use_btc_wallet"),
     ("/api/identity", {"action": "use_internal_btc"}, "set_redeem_address"),
     ("/api/backup/restore", {"token": "t"}, "restore_apply"),
+    ("/api/nas", {"action": "save", "settings": {}}, "nas_action"),
+    ("/api/nas", {"action": "forget"}, "nas_action"),
+    ("/api/nas", {"action": "run"}, "nas_action"),
+    ("/api/nas", {"action": "restore", "name": "x", "backup_password": "y"}, "nas_action"),
     ("/api/ajustes", {"action": "set", "changes": {"withdraw_btc": True}}, "ajustes_action"),
     ("/api/ajustes", {"action": "set", "changes": {"withdraw_xmr": True}}, "ajustes_action"),
     ("/api/ajustes", {"action": "set", "changes": {"login": False}}, "ajustes_action"),
@@ -93,6 +97,9 @@ ROUTINE = [
     ("/api/ajustes", {"action": "set", "changes": {"withdraw_btc": False, "login": True}}, "ajustes_action"),
     ("/api/ajustes", {"action": "tls_renew", "names": []}, "ajustes_action"),
     ("/api/ajustes", {"action": "web_set", "changes": {}}, "ajustes_action"),
+    ("/api/nas", {"action": "test", "settings": {}}, "nas_action"),
+    ("/api/nas", {"action": "list"}, "nas_action"),
+    ("/api/nas", {"action": "install"}, "nas_action"),
 ]
 
 
@@ -170,6 +177,18 @@ class CriticalActions(Server):
                 self.assertEqual((st, d.get("need_password")), (401, True), pw)
             st, d = self.post("/api/backup/upload", None, headers=dict(h, **{"X-Password": PANEL_PW}), raw=b"x")
             self.assertEqual((st, d), (200, {"token": "t"}))
+        up.assert_called_once()
+
+    def test_backup_upload_encrypted_copy_password_header(self):
+        """Copia cifrada del NAS: la contraseña de las copias va en X-Backup-Password (base64 del UTF-8)."""
+        import base64
+        h = {"X-Panel": "1", "Content-Type": "application/octet-stream", "X-Password": PANEL_PW}
+        with patch.object(app, "restore_upload", return_value={"token": "t"}) as up:
+            hh = dict(h, **{"X-Backup-Password": base64.b64encode("contraseña-ñ larga".encode()).decode()})
+            self.assertEqual(self.post("/api/backup/upload", None, headers=hh, raw=b"x"), (200, {"token": "t"}))
+            self.assertEqual(up.call_args.args[2], "contraseña-ñ larga")
+            st, d = self.post("/api/backup/upload", None, headers=dict(h, **{"X-Backup-Password": "%%no-base64%%"}), raw=b"x")
+            self.assertEqual(st, 400)
         up.assert_called_once()
 
 

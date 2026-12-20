@@ -60,6 +60,12 @@ LAST_SIMPLEX = {}
 TOR_REQUEST = "tor"
 TOR_BIN = Path("/usr/bin/tor")
 LAST_TOR = {}
+# Cliente del NAS (Configuración → Panel → Backups → Copia en NAS): smbclient (SMB/CIFS) y python3-paramiko (SFTP), de
+# Debian con apt. Se usan en espacio de usuario: no se monta nada (vale en un LXC sin privilegios).
+NAS_REQUEST = "nas"
+NAS_PACKAGES = ("smbclient", "python3-paramiko")
+SMBCLIENT_BIN = Path("/usr/bin/smbclient")
+LAST_NAS = {}
 # Durante una actualización, los pasos de monero-cli, simplex y tor se ven también en la barra de Updates.
 ON_REPORT = None
 
@@ -506,6 +512,55 @@ def prepare_tor(run=subprocess.run):
     return True
 
 
+def nas_report(phase, message):
+    """Estado de la instalación del cliente del NAS para el panel (nas.json, legible por su usuario)."""
+    if ON_REPORT:
+        try:
+            ON_REPORT(phase, message)
+        except Exception:  # noqa: BLE001  (la barra es secundaria)
+            pass
+    LAST_NAS.clear()
+    LAST_NAS.update(phase=phase, message=message)
+    try:
+        tmp = STATE / "nas.tmp"
+        tmp.write_text(json.dumps(dict(phase=phase, message=message, t=int(time.time()))))
+        tmp.chmod(0o644)
+        tmp.replace(STATE / "nas.json")
+    except OSError:
+        pass
+
+
+def nas_installed(run=subprocess.run):
+    if not SMBCLIENT_BIN.is_file():
+        return False
+    r = run(["python3", "-I", "-c", "import paramiko"], capture_output=True, text=True, timeout=60)
+    return r.returncode == 0
+
+
+def prepare_nas(run=subprocess.run):
+    """Instala smbclient y python3-paramiko (apt, sin recomendados) para la copia en el NAS. True si quedan."""
+    if nas_installed(run):
+        nas_report("done", "El cliente del NAS (smbclient y paramiko) ya está instalado.")
+        return True
+    if os.geteuid() != 0:
+        nas_report("error", "Hay que instalarlo como root.")
+        return False
+    nas_report("running", "Instalando el cliente del NAS (smbclient y python3-paramiko, paquetes de Debian)…")
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    try:
+        for cmd in (["apt-get", "update", "-qq"], ["apt-get", "install", "-y", "--no-install-recommends", *NAS_PACKAGES]):
+            r = run(cmd, capture_output=True, text=True, timeout=900, env=env, stdin=subprocess.DEVNULL)
+            if r.returncode:
+                raise RuntimeError(f"{' '.join(cmd[:2])}: " + ((r.stderr or r.stdout).strip()[-240:] or f"código {r.returncode}"))
+        if not nas_installed(run):
+            raise RuntimeError("apt terminó pero falta smbclient o paramiko.")
+    except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+        nas_report("error", str(exc)[:300] or exc.__class__.__name__)
+        return False
+    nas_report("done", "Cliente del NAS instalado: ya se pueden hacer copias en el NAS.")
+    return True
+
+
 def check_release():
     """Consulta la última publicación como root (el bloqueo sin VPN de Nym deja salir a root) y la deja en
     release.json para el panel: solo lo que este necesita para ofrecer la actualización."""
@@ -619,7 +674,8 @@ def apply(tag):
               ("Preparando el ayudante de Nym…", prepare_nym),  # si falla, la pestaña Nym lo dice
               ("Comprobando monero-wallet-cli…", prepare_monero_cli),  # si falla, Identidad y Wallets lo dicen
               ("Comprobando simplex-chat (bot de avisos)…", prepare_simplex),  # si falla, Configuración → Avisos
-              ("Comprobando tor (el Tor del panel)…", prepare_tor))  # si falla, la prueba propia del .onion
+              ("Comprobando tor (el Tor del panel)…", prepare_tor),  # si falla, la prueba propia del .onion
+              ("Comprobando el cliente del NAS (smbclient, paramiko)…", prepare_nas))  # si falla, Backups → Copia en NAS
     for n, (text, prepare) in enumerate(extras):
         pct = STEPS["extras"] + (99 - STEPS["extras"]) * n / len(extras)
         step(tag, "extras", "Preparando componentes: " + text[0].lower() + text[1:], pct)
@@ -671,6 +727,10 @@ def main():
         ok = prepare_tor()
         print("tor: " + cli_text(LAST_TOR.get("message", "hay que ejecutarlo como root.")))
         sys.exit(0 if ok or "--strict" not in sys.argv else 1)
+    if sys.argv[1:2] == [NAS_REQUEST]:  # deploy/install.sh, como root
+        ok = prepare_nas()
+        print("NAS: " + cli_text(LAST_NAS.get("message", "hay que ejecutarlo como root.")))
+        sys.exit(0 if ok or "--strict" not in sys.argv else 1)
     with (STATE / "request").open() as f:
         tag = f.read(64).strip()
     try:
@@ -690,6 +750,9 @@ def main():
         return
     if tag == TOR_REQUEST:
         prepare_tor()
+        return
+    if tag == NAS_REQUEST:
+        prepare_nas()
         return
     if tag == CHECK_REQUEST:
         check_release()

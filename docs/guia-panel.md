@@ -16,7 +16,7 @@
 | **Updates** | Versión instalada y disponible, notas de la versión y, en el paquete LXC, **Actualizar ahora** con un clic: barra de progreso con cada paso (descarga en MB, SHA-256, instalación, reinicio), sigue sola tras el reinicio del panel (v1.0.71) |
 | **Avisos** | Notificaciones en el móvil por **SimpleX** (cifradas de extremo a extremo) |
 | **Configuración** | Edición segura de una lista cerrada de parámetros del `config.toml`. La ayuda de cada parámetro sale en un globo al pasar el ratón por su nombre (o al enfocarlo con el teclado o tocarlo). El margen (`maker.ask_spread`), la propina y el depósito anti-spam se escriben en % (2 = 2 %); el panel guarda la fracción (0.02). El margen admite negativos hasta −50 % (vendes por debajo del mercado). `maker.developer_tip_address` cambia la dirección Monero que recibe la propina (vacío = la de los desarrolladores de eigenwallet, que se muestra con un botón para copiarla) |
-| **Panel** | Ajustes del propio panel: activar las retiradas de BTC y XMR, pedir o no la contraseña de entrada (la única: lo crítico pide volver a escribirla), cambiarla y **descargar un backup completo** y **restaurarlo subiéndolo** (o con `scripts/restaurar-backup.sh`) → [docs/panel.md](panel.md) |
+| **Panel** | Ajustes del propio panel: activar las retiradas de BTC y XMR, pedir o no la contraseña de entrada (la única: lo crítico pide volver a escribirla), cambiarla y **descargar un backup completo**, **copiarlo cifrado a un NAS** (a mano o automático, SMB o SFTP) y **restaurarlo** (subiéndolo, desde el NAS o con `scripts/restaurar-backup.sh`) → [docs/panel.md](panel.md) |
 
 Diseño de seguridad:
 - **Nunca muestra seeds ni claves del atomic_xmr.** Las únicas claves que se pueden ver son las de las direcciones que mines tú, con contraseña.
@@ -164,7 +164,8 @@ panel/                      la aplicación (y, al instalar, sus datos: ignorados
   panel.py                  servidor web + API
   ajustes.py                ajustes del panel (página Panel)
   xmr_retiro.py, btc_spend.py   saldos y retiradas de todas las carteras (Monero y BTC minadas)
-  backup.py                 backup completo y su restauración
+  backup.py                 backup completo y su restauración (y el cifrado de las copias del NAS)
+  nas.py                    copia en el NAS (SMB con smbclient, SFTP con paramiko), programación y retención
   avisos.py, simplex_client.py   avisos por SimpleX
   vanity_core.py, vanity_worker.py   minado (CPU) y verificación
   gpu_server.py, gpu_remote.py       GPU en red: servidor y cliente

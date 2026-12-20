@@ -149,6 +149,29 @@ function ajustes(lang) {
   };
 }
 
+// Configuración → Panel → Backups → Copia en NAS (/api/nas): configurada por SFTP con huella, la última automática fallida
+// (texto del servidor en el idioma de la prueba), una buena antes, copia en marcha subiendo, lista con una de otro equipo
+// y sin el cliente SMB (aviso con el botón de instalar).
+function nas(lang) {
+  const en = lang === "en";
+  const ok = { t: NOW - 26 * 3600, auto: true, ok: true, name: "atomicmarket-backup-asb-20261219-033000.tar.bz2.enc", size: 48 * 1048576,
+               files: 812, deleted: 1, clean_error: null, duration: 41.2 };
+  const bad = { t: NOW - 3 * 3600, auto: true, ok: false, code: "no_responde", duration: 20.1,
+                error: en ? "The NAS does not respond: check the IP, that it is on and that this machine can reach it." : "El NAS no responde: comprueba la IP, que esté encendido y que este equipo llegue a él." };
+  return {
+    settings: { protocol: "sftp", host: "192.168.1.60", port: null, user: "atomic", share: "", dir: "/srv/dev-disk-by-uuid-1234/backups/atomic", auto: true,
+                mode: "interval", every_hours: 12, at: "03:30", keep: 14, hostkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK4H7bs4NnRzEw38" },
+    has_password: true, has_backup_password: true, configured: true, target: "sftp://atomic@192.168.1.60:22/srv/dev-disk-by-uuid-1234/backups/atomic",
+    fingerprint: "SHA256:DGMH2pltx3xZ0Tbtt7PRd1YsxFRpYDCrzixeoCqenI8", last: bad, history: [bad, ok],
+    remote: { t: NOW - 600, free: 812 * 1e9, files: [
+      { name: ok.name, size: ok.size, t: NOW - 26 * 3600, own: true, encrypted: true },
+      { name: "atomicmarket-backup-otro-20261218-033000.tar.bz2.enc", size: 45 * 1048576, t: NOW - 50 * 3600, own: false, encrypted: true }] },
+    next_run: NOW + 3600, progress: { phase: "upload", done: 20 * 1048576, total: 49 * 1048576, started: NOW - 30, auto: false },
+    tag: "asb", pattern: "atomicmarket-backup-asb-AAAAMMDD-HHMMSS.tar.bz2.enc",
+    clients: { smb: true, sftp: false, package: true, docker: false, job: null, can_request: true }, pw_min: 12,
+  };
+}
+
 function gpu() {
   return { linked: true, local: false, engine_env: "auto", host: "192.168.1.50", port: 9555, fingerprint: "ab12cd34ef56ab78",
            ok: true, gpu: "NVIDIA GeForce RTX 3060", ready: true, jobs: 1, version: "1.2.0", worker_error: null,
@@ -407,6 +430,7 @@ function api(pathname, qs, method, lang) {
     case "/api/onion-autoprueba": return status().rpc.methods.onion_service_status.result.selftest;
     case "/api/ajustes": return ajustes(lang);
     case "/api/gpu": return gpu();
+    case "/api/nas": return nas(lang);
     case "/api/updates": return updates();
     case "/api/swaps/activos": return { maker: 1, compra: 0, total: 1 };
     case "/api/identity": return identity(py);

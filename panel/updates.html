@@ -169,7 +169,11 @@ const EXTRA_DETAILS = [
   ["simplex-chat {version} instalado: el bot de avisos arranca solo.", "simplex_instalado"],
   ["tor ya está instalado.", "tor_ya"], ["Hay que instalarlo como root.", "tor_root"],
   ["Instalando tor (paquete de Debian)…", "tor_instalando"], ["apt terminó pero no está /usr/bin/tor.", "tor_sin_bin"],
-  ["tor instalado: el Tor del panel arranca solo.", "tor_instalado"], ["{orden}: código {codigo}", "orden_codigo"],
+  ["tor instalado: el Tor del panel arranca solo.", "tor_instalado"],
+  ["El cliente del NAS (smbclient y paramiko) ya está instalado.", "nas_ya"],
+  ["Instalando el cliente del NAS (smbclient y python3-paramiko, paquetes de Debian)…", "nas_instalando"],
+  ["apt terminó pero falta smbclient o paramiko.", "nas_falta"],
+  ["Cliente del NAS instalado: ya se pueden hacer copias en el NAS.", "nas_instalado"], ["{orden}: código {codigo}", "orden_codigo"],
   ["La descarga de {nombre} superó el límite de {min} min ({mb} MB): la conexión es demasiado lenta. Vuelve a intentarlo más tarde.", "limite"],
   ["No se pudo descargar {url} ({motivo}). ¿Hay conexión a internet?", "sin_conexion"],
   ["Descargando {nombre}: {progreso}", "descargando_progreso"],
@@ -190,7 +194,7 @@ function detailText(m) {
 }
 // Si no se conoce el detalle: qué componente, por el texto del ayudante.
 const EXTRAS = [[/enlaces|\/usr\/local\/bin/i, "updates.msg.extras_links"], [/nym/i, "updates.msg.extras_nym"], [/monero/i, "updates.msg.extras_monero"],
-  [/simplex/i, "updates.msg.extras_simplex"], [/\btor\b/i, "updates.msg.extras_tor"]];
+  [/simplex/i, "updates.msg.extras_simplex"], [/\bNAS\b|smbclient|paramiko/, "updates.msg.extras_nas"], [/\btor\b/i, "updates.msg.extras_tor"]];
 function msgText(m, st) {
   m = String(m || "");
   if (!m || I18N.lang === "es") return m;

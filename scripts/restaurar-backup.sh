@@ -2,6 +2,7 @@
 # Restaura un backup descargado desde el panel (Configuración → Panel → Backups).
 #
 # Uso:  scripts/restaurar-backup.sh atomicmarket-backup-….tar.bz2
+#       (o una copia cifrada del NAS, atomicmarket-backup-….tar.bz2.enc: pide la contraseña de las copias)
 #
 # En un equipo con el panel y el ASB ya instalados (install.sh). Hace esto:
 #   1. comprueba el archivo (suma sha256 de cada pieza) y enseña de dónde es;
@@ -71,6 +72,16 @@ PY=python3; [ -x "$PANEL_APP/.venv/bin/python" ] && PY="$PANEL_APP/.venv/bin/pyt
 [ -f "$PANEL_APP/backup.py" ] || PANEL_APP_CODE="$REPO/panel"
 CODE="${PANEL_APP_CODE:-$PANEL_APP}"
 
+# Copia cifrada (copia en el NAS, .tar.bz2.enc): se descifra antes con la contraseña de las copias en una carpeta
+# privada de tu usuario, que se borra al terminar.
+if "$PY" -I "$CODE/backup.py" cifrado "$FILE"; then
+  say "Copia cifrada (del NAS)" "Encrypted backup (from the NAS)"
+  DEC="$(mktemp -d "$HOME/.restaurar-descifrado.XXXXXX")"; chmod 700 "$DEC"
+  trap 'rm -rf "$DEC"' EXIT
+  "$PY" -I "$CODE/backup.py" descifrar "$FILE" "$DEC/backup.tar.bz2" || die "No se pudo descifrar" "Could not decrypt it"
+  ok "Descifrada" "Decrypted"
+  FILE="$DEC/backup.tar.bz2"
+fi
 say "Backup" "Backup"
 "$PY" -I "$CODE/backup.py" ver "$FILE" || die "No se puede leer el backup" "The backup cannot be read"
 if [ "$L" = en ]; then cat <<EOF
