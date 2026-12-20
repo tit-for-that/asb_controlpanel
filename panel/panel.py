@@ -6718,6 +6718,7 @@ def nas_restore(name, password):
         tok = secrets.token_urlsafe(18)
         _restore[tok] = {"work": work, "man": man, "root": root, "t": time.time()}
     finally:
+        NAS.rs_progress = None
         _backup_lock.release()
     _log_change({"nas_restaurar_preparado": name})
     return _restore_summary(tok, man, root)

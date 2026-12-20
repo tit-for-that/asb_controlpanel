@@ -41,7 +41,7 @@ const PAGINAS_TRADUCIDAS = {
 const MIN_TEXTOS = { "/login": 6 };
 // Lo que se abre de cada página (el #hash: un swap abierto, cada pestaña…); si no está, solo la página tal cual.
 const VISTAS = { "/swaps": ["#swap=" + SWAP_OPEN], "/config": ["", "#editar", "#toml", "#backup"],
-  "/panel": ["#general", "#explorador", "#web", "#https", "#backups"], "/avisos": ["#avisos", "#configuracion"],
+  "/panel": ["#general", "#explorador", "#web", "#https", "#backups", "#nas", "#restaurar"], "/avisos": ["#avisos", "#configuracion"],
   "/swaps/comprar": ["#swaps", "#xmr", "#btc", "#tx", "#ajustes"], "/mercado": ["#makers", "#precios"],
   "/precios": ["#precios", "#config"],
   "/identidad": ["#generar", "#mineria", "#guardadas", "#carteras", "#rotacion", "#copias"],

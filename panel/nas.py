@@ -634,6 +634,7 @@ class Nas:
         self.clock = clock
         self.mu = threading.Lock()
         self.progress = None
+        self.rs_progress = None   # bajada de una copia del NAS para restaurarla (fetch): fase, bytes y total
         self._thread = None
 
     # --- archivos
@@ -674,7 +675,20 @@ class Nas:
                 "next_run": next_run(s, st, self.clock()) if self.configured(s) else None,
                 "progress": dict(self.progress) if self.progress else None, "tag": self.tag,
                 "pattern": f"atomicmarket-backup-{self.tag}-AAAAMMDD-HHMMSS.tar.bz2.enc", "clients": clients(),
-                "pw_min": PW_MIN}
+                "pw_min": PW_MIN, "restore": self.restore_view()}
+
+    def restore_view(self):
+        """Progreso de la bajada para restaurar (la página lo enseña mientras espera): connect, download o check."""
+        p = self.rs_progress
+        if not p:
+            return None
+        out = {k: p.get(k) for k in ("name", "phase", "done", "total", "started")}
+        if p.get("phase") == "download" and p.get("dest"):
+            try:  # smbclient no da progreso: lo que ya hay en el archivo local
+                out["done"] = max(out.get("done") or 0, Path(p["dest"]).stat().st_size)
+            except OSError:
+                pass
+        return out
 
     def save(self, data):
         """Guarda ajustes y contraseñas (las vacías no cambian). Devuelve lo que ha cambiado (sin valores secretos)."""
@@ -905,10 +919,21 @@ class Nas:
         s, sec = self.settings(), self.secrets()
         if not self.configured(s):
             raise NasError("sin_configurar")
+        total = next((f.get("size") for f in ((self.state().get("remote") or {}).get("files") or [])
+                      if isinstance(f, dict) and f.get("name") == name), None)
+        self.rs_progress = {"name": name, "phase": "connect", "done": 0, "total": total, "started": int(self.clock()),
+                            "dest": str(dest)}
         with connect(s, sec["password"], s.get("hostkey")) as r:
             self._learn_key(r, True)
             r.ensure_dir()
-            r.get(name, dest, max(600, 6 * 3600))
+            self.rs_progress["phase"] = "download"
+            if isinstance(r, SftpRemote):
+                def prog(done, size=None):
+                    self.rs_progress.update(done=done, total=size or self.rs_progress.get("total"))
+                r.get(name, dest, max(600, 6 * 3600), prog)
+            else:
+                r.get(name, dest, max(600, 6 * 3600))
+        self.rs_progress.update(phase="check", done=Path(dest).stat().st_size if Path(dest).exists() else None)
         return dest
 
     # --- programación

@@ -491,6 +491,30 @@ class Runs(unittest.TestCase):
             self.n.fetch(name, self.dir / "bajada")
         self.assertEqual((self.dir / "bajada").stat().st_size, 70)
 
+    def test_restore_progress_for_the_page(self):
+        """Mientras se baja una copia para restaurarla, /api/nas enseña la fase y los bytes (smbclient no da progreso: se
+        mira el archivo local); el total sale de la última lista del NAS."""
+        name = "atomicmarket-backup-lxc-1-20261212-033000.tar.bz2.enc"
+        self.assertIsNone(self.n.view()["restore"])
+        self.n._set_state(remote={"t": 1, "free": 1, "files": [{"name": name, "size": 70}]})
+        seen = []
+        remote = self.remote
+
+        class Watch(FakeRemote):
+            def get(inner, nm, local, timeout, *a):
+                Path(local).write_bytes(b"x" * 30)
+                seen.append(self.n.view()["restore"])
+                remote.get(nm, local, timeout)
+
+        w = Watch(remote.files)
+        with patch.object(nas, "connect", return_value=w):
+            self.n.fetch(name, self.dir / "bajada")
+        self.assertEqual(seen[0]["phase"], "download")
+        self.assertEqual((seen[0]["done"], seen[0]["total"], seen[0]["name"]), (30, 70, name))
+        self.assertNotIn("dest", seen[0])   # la ruta local no va a la página
+        v = self.n.view()["restore"]
+        self.assertEqual((v["phase"], v["done"]), ("check", 70))
+
 
 class Texts(unittest.TestCase):
     def test_every_page_key_exists_in_both_languages(self):

@@ -100,6 +100,8 @@ for proto, host in (("smb", SMB), ("sftp", SFTP)):
           "no-tocar.txt sigue y no quedan .part ni archivos de prueba")
     dest = Path("/tmp/bajada-" + proto + ".enc")
     n.fetch(own[-1], dest)
+    rv = n.restore_view()
+    check(rv["phase"] == "check" and rv["done"] == dest.stat().st_size == rv["total"], f"progreso de la bajada para la página: {rv}")
     work, man, root = backup.stage(dest, "/tmp", "copias-muy-seguras-1")
     check((root / "asb/data/seed.pem").read_bytes() == b"SEMILLA" * 50000, "bajada, descifrada y comprobada")
     shutil.rmtree(work)
