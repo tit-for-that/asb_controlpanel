@@ -2423,7 +2423,7 @@
     "paso_done_tag": "Update to {tag} installed",
     "paso": {
       "queued": "Request sent to the updater",
-      "check": "Checking the release on GitHub",
+      "check": "Checking the release",
       "download": "Downloading the package",
       "verify": "Verifying the SHA-256 checksum",
       "extract": "Unpacking the files",
@@ -2468,7 +2468,9 @@
       "err_no_termino": "the update did not finish.",
       "err_descarga": "Could not download {url} ({motivo}). Is there an internet connection?",
       "extras_detalle": "Preparing components: {detalle}",
-      "extras_nas": "Preparing components: NAS client (smbclient, paramiko)…"
+      "extras_nas": "Preparing components: NAS client (smbclient, paramiko)…",
+      "check_local": "Checking the release on the local server…",
+      "err_suma_local": "The downloaded package does not match the local server's checksum."
     },
     "det": {
       "monero_arch": "Architecture not supported by the Monero package: {arch}",
@@ -2511,7 +2513,8 @@
       "publicando": "GitHub is publishing the package; check again in a few minutes.",
       "docker": "An update is available. Download the new image and recreate the container keeping the volume.",
       "instalador": "An update is available. Use your system's installer.",
-      "al_dia": "You have the latest version available for this installation."
+      "al_dia": "You have the latest version available for this installation.",
+      "error_local": "Local server {addr} error: {error}"
     },
     "pill": {
       "actualizando": "Updating…",
@@ -2534,7 +2537,39 @@
     "srv": {
       "no_estable": "GitHub does not report a stable version.",
       "no_disponible": "The update is not available. Check the version again.",
-      "solicitada": "Update requested."
+      "solicitada": "Update requested.",
+      "en_marcha": "An update is in progress. Wait for it to finish before changing the server."
+    },
+    "local": {
+      "direccion": "Invalid address. Enter the server's IP or its .lan or .local name, for example 192.168.1.152:8000.",
+      "privada": "Only a local network address is allowed: a private IP or a .lan or .local name.",
+      "sin_nombre": "That name was not found on the local network.",
+      "no_responde": "The local server is not responding. Check that it is switched on and that the update server is running.",
+      "no_atomic": "Something responds there, but it is not an Atomic Market update server.",
+      "firma": "The local server's signature is not from your key. Nothing is installed from it.",
+      "sin_paquete": "The local server does not have the Atomic Market package."
+    },
+    "origen": {
+      "github": "Source: GitHub",
+      "local": "Source: local server {addr}",
+      "volver": "Go back to GitHub",
+      "ultima_local": "Latest on the local server"
+    },
+    "dlg": {
+      "abrir": "Update server",
+      "titulo": "Update server",
+      "github": "GitHub",
+      "github_d": "The project's published versions. This is the usual choice.",
+      "local": "Local server",
+      "local_d": "Another computer on your network running the update server.",
+      "direccion": "Server IP or name",
+      "probar": "Test server",
+      "probando": "Testing…",
+      "ofrece": "It works. It offers {tag} ({mb}).",
+      "ofrece_no": "It works. It offers {tag} and you already have {instalada}: only newer versions are installed.",
+      "aviso": "Only use a server of your own. The package must be signed with the key built into this panel; otherwise it is not installed.",
+      "guardar": "Save",
+      "cancelar": "Cancel"
     }
   },
   "avisos": {

@@ -56,6 +56,7 @@ class Server(unittest.TestCase):
 
 # (ruta, cuerpo, función del panel que hace el trabajo)
 CRITICAL = [
+    ("/api/updates/server", {"action": "save", "kind": "local", "address": "192.168.1.2"}, "updates_server"),
     ("/api/withdraw", {"action": "send", "kind": "btc", "address": "bc1q", "amount": "0.1"}, "withdraw_action"),
     ("/api/withdraw", {"action": "send_btc", "address": "bc1q", "amount": "0.1"}, "withdraw_action"),
     ("/api/withdraw", {"action": "send_split"}, "withdraw_action"),
@@ -86,6 +87,8 @@ ROUTINE = [
     ("/api/rendezvous", {"action": "disable", "peer_id": "12D3KooW"}, "rendezvous_action"),
     ("/api/rendezvous", {"action": "enable", "peer_id": "12D3KooW"}, "rendezvous_action"),
     ("/api/updates/apply", {"tag": "v1.0.38"}, "request_update"),
+    ("/api/updates/server", {"action": "test", "kind": "local", "address": "192.168.1.2"}, "updates_server"),
+    ("/api/updates/server", {"action": "save", "kind": "github"}, "updates_server"),
     ("/api/precio-url", {"url": "", "every": 900}, "price_url_action"),
     ("/api/precio-fuentes", {"order": [], "off": []}, "price_sources_action"),
     ("/api/node", {"action": "set_backup", "url": ""}, "node_action"),

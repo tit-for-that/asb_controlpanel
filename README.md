@@ -64,6 +64,8 @@ En instalaciones LXC anteriores a **v1.0.7**, ejecuta una vez el comando de inst
 
 La página compara la versión del paquete Atomic Market con la última publicación estable. El binario incluido (atomic_xmr) sigue identificándose como `asb 5.1.0`. **Comprobar ahora** consulta GitHub en ese momento. Cuando hay un paquete más reciente disponible, aparece **Actualizar ahora**. [Publicaciones oficiales](https://github.com/tit-for-that/asb_controlpanel/releases)
 
+Con el engranaje de esa página se puede elegir un **servidor local** en vez de GitHub: otro equipo de la red que prepara y firma los paquetes con `python3 scripts/servidor-updates.py`. Detalles en [Preparar una versión](docs/distribucion.md#servidor-de-updates-en-la-red-local).
+
 Al pulsar «Instalar y reiniciar» (basta con la sesión del panel), el panel comprueba que atomic_xmr puede confirmar que no hay swaps activos. El actualizador verifica el SHA-256 del paquete, comprueba de nuevo los swaps y reinicia el servicio. Si la comprobación de arranque falla, restaura el paquete anterior. Si atomic_xmr está detenido a mano, el actualizador no lo arranca ni da la actualización por fallida. Tras cada actualización en el LXC, el actualizador también instala o revisa `monero-wallet-cli`/`monero-wallet-rpc` oficiales (firma GPG de binaryFate y SHA-256, en `/opt/atomic-market-monero-cli`) y `simplex-chat` para el bot de avisos (SHA-256 fijado, en `/opt/atomic-market-simplex`). En Docker, la página muestra la versión disponible y la actualización se hace desde el host, recreando el contenedor con el mismo volumen; la imagen ya trae esas herramientas.
 
 ## Nombres

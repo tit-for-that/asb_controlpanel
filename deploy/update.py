@@ -1,6 +1,7 @@
 """Instala una publicación estable oficial. systemd serializa las solicitudes."""
 import ctypes
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -66,6 +67,15 @@ NAS_REQUEST = "nas"
 NAS_PACKAGES = ("smbclient", "python3-paramiko")
 SMBCLIENT_BIN = Path("/usr/bin/smbclient")
 LAST_NAS = {}
+def origins():
+    """panel/origen_updates.py del paquete (de root, no la copia que puede escribir el panel): el servidor local de
+    updates y la comprobación de su firma."""
+    spec = importlib.util.spec_from_file_location("origen_updates", Path(__file__).resolve().parent.parent / "panel/origen_updates.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 # Durante una actualización, los pasos de monero-cli, simplex y tor se ven también en la barra de Updates.
 ON_REPORT = None
 
@@ -211,15 +221,15 @@ def progress_text(name, done, total, bps):
     return f"Descargando {name}: {size} · {_speed(bps)}"
 
 
-def _download(url, dest, timeout=60, progress=None, limit=None, clock=time.monotonic, every=None):
+def _download(url, dest, timeout=60, progress=None, limit=None, clock=time.monotonic, every=None, opener=None):
     """Descarga url en dest. progress(hechos, total, bytes/s) cada PROGRESS_EVERY s (o every); limit: tiempo total
-    máximo."""
+    máximo; opener: para el servidor local (sin proxy ni redirecciones)."""
     every = PROGRESS_EVERY if every is None else every
     req = urllib.request.Request(url, headers={"User-Agent": "Atomic-Market"})
     start = last = clock()
     done = last_done = 0
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as response, open(dest, "wb") as out:
+        with (opener.open if opener else urllib.request.urlopen)(req, timeout=timeout) as response, open(dest, "wb") as out:
             try:
                 total = int(response.headers.get("Content-Length") or 0)
             except (AttributeError, ValueError):
@@ -561,20 +571,23 @@ def prepare_nas(run=subprocess.run):
     return True
 
 
-def check_release():
-    """Consulta la última publicación como root (el bloqueo sin VPN de Nym deja salir a root) y la deja en
+def check_release(origin=""):
+    """Consulta (en GitHub o en el servidor local) la última publicación como root (el bloqueo sin VPN de Nym deja salir a root) y la deja en
     release.json para el panel: solo lo que este necesita para ofrecer la actualización."""
     try:
-        req = urllib.request.Request(RELEASES_API, headers={"User-Agent": "Atomic-Market"})
-        with urllib.request.urlopen(req, timeout=30) as response:
-            release = json.load(response)
-        data = {"t": int(time.time()), "release": {
+        if origin:
+            release = origins().fetch(origin)
+        else:
+            req = urllib.request.Request(RELEASES_API, headers={"User-Agent": "Atomic-Market"})
+            with urllib.request.urlopen(req, timeout=30) as response:
+                release = json.load(response)
+        data = {"t": int(time.time()), "origin": origin, "release": {
             "tag_name": str(release["tag_name"])[:40], "draft": bool(release["draft"]),
             "prerelease": bool(release["prerelease"]), "body": str(release.get("body") or "")[:20000],
             "assets": [{"name": str(a.get("name"))[:200], "digest": str(a.get("digest") or "")[:80]}
                        for a in release.get("assets", [])[:50]]}}
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        data = {"t": int(time.time()), "error": str(exc)[:200]}
+        data = {"t": int(time.time()), "origin": origin, "error": str(exc)[:200]}
     tmp = STATE / "release.tmp"
     tmp.write_text(json.dumps(data))
     tmp.chmod(0o644)
@@ -607,12 +620,22 @@ def download_text(done, total, bps):
     return f"Descargando el paquete… {size}" + (f" · {_speed(bps).replace('.', ',')}" if bps else "")
 
 
-def apply(tag):
-    step(tag, "check", "Comprobando la publicación en GitHub…")
+def apply(tag, origin=""):
+    """origin: «host:puerto» del servidor local de updates; vacío, GitHub. Cambia de dónde se baja y con qué se
+    comprueba (la suma de GitHub, o la que va firmada en el servidor local); los pasos y la vuelta atrás son los mismos."""
+    if origin:
+        step(tag, "check", "Comprobando la publicación en el servidor local…")
+    else:
+        step(tag, "check", "Comprobando la publicación en GitHub…")
     if version(tag) <= version((ROOT / "deploy/VERSION").read_text().strip()):
         raise ValueError("La versión solicitada ya está instalada.")
-    with urllib.request.urlopen(RELEASES_API, timeout=30) as response:
-        release = json.load(response)
+    opener = None
+    if origin:
+        local = origins()
+        release, opener = local.fetch(origin), local.opener()
+    else:
+        with urllib.request.urlopen(RELEASES_API, timeout=30) as response:
+            release = json.load(response)
     if release["tag_name"] != tag or release["draft"] or release["prerelease"]:
         raise ValueError("La publicación ha cambiado. Vuelve a comprobar las actualizaciones.")
     asset = next((a for a in release["assets"] if a["name"] == ASSET), {})
@@ -622,20 +645,25 @@ def apply(tag):
     with tempfile.TemporaryDirectory(dir=ROOT.parent) as directory:
         stage = Path(directory)
         archive = stage / ASSET
-        url = f"https://github.com/{REPO}/releases/download/{tag}/{ASSET}"
+        url = release["url"] if origin else f"https://github.com/{REPO}/releases/download/{tag}/{ASSET}"
         lo, hi = STEPS["download"], STEPS["verify"]
         size = asset.get("size") if isinstance(asset.get("size"), int) else 0
         step(tag, "download", "Descargando el paquete…", bytes=0, total=size)
 
         def progress(done, total, bps):
+            if origin and done > size:
+                raise ValueError("El paquete descargado no coincide con la suma del servidor local.")
             total = total or size
             step(tag, "download", download_text(done, total, bps),
                  lo + (hi - lo) * min(done / total, 1) if total else lo, bytes=done, total=total, bps=int(bps))
 
-        _download(url, archive, timeout=90, progress=progress, limit=MONERO_DOWNLOAD_LIMIT, every=1)
+        _download(url, archive, timeout=90, progress=progress, limit=MONERO_DOWNLOAD_LIMIT, every=1,
+                  opener=opener)
         step(tag, "verify", "Verificando la firma SHA-256 del paquete…")
         with archive.open("rb") as f:
             if hashlib.file_digest(f, "sha256").hexdigest() != digest[7:]:
+                if origin:
+                    raise ValueError("El paquete descargado no coincide con la suma del servidor local.")
                 raise ValueError("El paquete descargado no coincide con la suma de GitHub.")
         step(tag, "extract", "Desempaquetando los archivos…")
         with tarfile.open(archive) as tar:
@@ -732,7 +760,8 @@ def main():
         print("NAS: " + cli_text(LAST_NAS.get("message", "hay que ejecutarlo como root.")))
         sys.exit(0 if ok or "--strict" not in sys.argv else 1)
     with (STATE / "request").open() as f:
-        tag = f.read(64).strip()
+        text = f.read(300).strip()
+    tag = text.split(" ", 1)[0][:64]
     try:
         fix_links()  # con cualquier solicitud: tras actualizar desde v1.0.23 o antes, la primera que llegue los rehace
     except OSError:
@@ -755,12 +784,19 @@ def main():
         prepare_nas()
         return
     if tag == CHECK_REQUEST:
-        check_release()
+        try:
+            origin = origins().parse_request(text)[1] if " " in text else ""
+        except ValueError:
+            return
+        check_release(origin)
         return
     try:
         version(tag)
         JOB.clear()
-        apply(tag)
+        if " " in text:
+            apply(tag, origins().parse_request(text)[1])
+        else:
+            apply(tag)
         status(tag, "done", f"Actualización a {tag} instalada.")
     except Exception as exc:
         status(tag, "error", str(exc))

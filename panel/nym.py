@@ -326,7 +326,7 @@ def update_busy(now, base=None):
     base = base or UPDATER
     req, st = base / "request", base / "status.json"
     try:
-        if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", req.read_text()[:64].strip()):
+        if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", (req.read_text()[:64].split() or [""])[0]):
             return False
         if now - req.stat().st_mtime > 960:
             return False

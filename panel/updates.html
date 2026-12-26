@@ -77,6 +77,27 @@
   #notes pre code { border: 0; padding: 0; background: none; }
   #notes a, .links a { color: var(--accent); }
   .links { margin: 18px 0 0; }
+  /* Servidor de actualizaciones */
+  .updtop { position: relative; }
+  #srvopen { position: absolute; top: 14px; right: 14px; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; color: var(--muted); }
+  #srvopen:hover, #srvopen:focus-visible { color: var(--text); }
+  #srvopen svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+  #origin { margin: 0 0 12px; overflow-wrap: anywhere; }
+  #srvdlg { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); padding: 22px; width: min(480px, 92vw); box-sizing: border-box; }
+  #srvdlg::backdrop { background: rgba(0, 0, 0, .55); }
+  #srvdlg h2 { margin: 0 0 14px; font-size: 17px; text-align: left; }
+  #srvdlg .choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+  #srvdlg .choice:has(:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  #srvdlg .choice input { margin: 3px 0 0; accent-color: var(--accent); }
+  #srvlocal { margin: 12px 0 0; } #srvlocal[hidden] { display: none; }
+  #srvlocal label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px; }
+  #srvlocal .line { display: flex; gap: 8px; flex-wrap: wrap; }
+  #srvaddr { flex: 1 1 180px; min-width: 0; font: inherit; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  #srvaddr:focus { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); border-color: var(--accent); }
+  #srvlocal .notice { margin: 12px 0 0; }
+  #srvmsg { min-height: 20px; margin: 12px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+  #srvmsg.is-ok { color: var(--ok); } #srvmsg.is-bad { color: var(--bad); }
+  #srvdlg .foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
   @media (max-width: 560px) {
     .upd .card { padding: 18px 14px; }
     .vers { grid-template-columns: 1fr; } .arrow { transform: rotate(90deg); }
@@ -92,13 +113,15 @@
 </header>
 <main>
 <div class="upd">
-<section class="card"><h2 data-i18n="updates.h2">Actualizaciones</h2>
+<section class="card updtop"><h2 data-i18n="updates.h2">Actualizaciones</h2>
+  <button type="button" class="btn" id="srvopen" title="Servidor de actualizaciones" data-i18n-title="updates.dlg.abrir" aria-label="Servidor de actualizaciones" data-i18n-aria-label="updates.dlg.abrir" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.26 5.01L10.47 2.32L13.53 2.32L13.74 5.01L15.71 5.83L17.76 4.07L19.93 6.24L18.17 8.29L18.99 10.26L21.68 10.47L21.68 13.53L18.99 13.74L18.17 15.71L19.93 17.76L17.76 19.93L15.71 18.17L13.74 18.99L13.53 21.68L10.47 21.68L10.26 18.99L8.29 18.17L6.24 19.93L4.07 17.76L5.83 15.71L5.01 13.74L2.32 13.53L2.32 10.47L5.01 10.26L5.83 8.29L4.07 6.24L6.24 4.07L8.29 5.83z"/><circle cx="12" cy="12" r="3.2"/></svg></button>
   <p class="upd-title">Atomic Market</p>
+  <p class="sub" id="origin"></p>
   <span class="pill" id="state" data-i18n="updates.comprobando">Comprobando…</span>
   <div class="vers">
     <div class="ver"><div class="sub" data-i18n="updates.instalada">Versión instalada</div><div class="big" id="installed">—</div></div>
     <div class="arrow" aria-hidden="true">→</div>
-    <div class="ver" id="latestbox"><div class="sub" data-i18n="updates.ultima">Última estable en GitHub</div><div class="big" id="latest">—</div></div>
+    <div class="ver" id="latestbox"><div class="sub" id="latesth" data-i18n="updates.ultima">Última estable en GitHub</div><div class="big" id="latest">—</div></div>
   </div>
   <div id="progress" hidden aria-live="polite">
     <div class="bar" id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Progreso de la actualización" data-i18n-aria-label="updates.progreso_aria">
@@ -112,6 +135,7 @@
   <div class="actions" id="actions">
     <button class="btn primary lg" id="apply" hidden data-i18n="updates.btn.ahora">Actualizar ahora</button>
     <button class="btn" id="check" data-i18n="updates.btn.comprobar">Comprobar ahora</button>
+    <button class="btn" id="srvback" hidden data-i18n="updates.origen.volver">Volver a GitHub</button>
   </div>
   <p class="sub hint" id="hint" hidden data-i18n="updates.hint">Un clic: se descarga el paquete, se verifica su SHA-256 y se instala. El panel se
     reinicia unos segundos y esta página sigue sola. Si hay swaps en curso, no se instala nada.</p>
@@ -121,6 +145,22 @@
 </section>
 <section id="release" class="card" hidden><h2 id="relh" data-i18n="updates.notas">Notas de la versión</h2><div id="notes" data-no-i18n></div></section>
 </div>
+<dialog id="srvdlg" aria-labelledby="srvtitle"><form id="srvform" novalidate>
+  <h2 id="srvtitle" data-i18n="updates.dlg.titulo">Servidor de actualizaciones</h2>
+  <label class="choice"><input type="radio" name="srv" id="srv-github" value="github"><span><b data-i18n="updates.dlg.github">GitHub</b>
+    <span class="sub" style="display:block" data-i18n="updates.dlg.github_d">Las versiones publicadas del proyecto. Es la opción normal.</span></span></label>
+  <label class="choice"><input type="radio" name="srv" id="srv-local" value="local"><span><b data-i18n="updates.dlg.local">Servidor local</b>
+    <span class="sub" style="display:block" data-i18n="updates.dlg.local_d">Otro equipo de tu red con el servidor de updates en marcha.</span></span></label>
+  <div id="srvlocal" hidden>
+    <label for="srvaddr" data-i18n="updates.dlg.direccion">IP o nombre del servidor</label>
+    <div class="line"><input id="srvaddr" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="120" placeholder="192.168.1.152:8000">
+      <button type="button" class="btn" id="srvtest" data-i18n="updates.dlg.probar">Probar servidor</button></div>
+    <p class="notice" data-i18n="updates.dlg.aviso">Usa solo un servidor tuyo. El paquete tiene que llevar la firma de la clave que viene en este panel; si no la lleva, no se instala.</p>
+  </div>
+  <p id="srvmsg" role="status"></p>
+  <div class="foot"><button type="button" class="btn" id="srvcancel" data-i18n="updates.dlg.cancelar">Cancelar</button>
+    <button type="submit" class="btn primary" id="srvsave" data-i18n="updates.dlg.guardar">Guardar</button></div>
+</form></dialog>
 </main><script>
 const el = id => document.getElementById(id);
 // Pasos de deploy/update.py (status.json → step), en orden. Los textos, en el idioma del panel (updates.paso.*).
@@ -143,8 +183,20 @@ const UPDATE_MSGS = {
   "La versión del paquete no coincide.": "err_version", "El servicio no ha completado el arranque.": "err_arranque",
   "Falló el arranque. Se ha restaurado la versión anterior.": "err_rollback",
   "Hay swaps en curso o el atomic_xmr no ha podido confirmar su estado.": "err_swaps",
+  "Comprobando la publicación en el servidor local…": "check_local",
+  "El paquete descargado no coincide con la suma del servidor local.": "err_suma_local",
   "La actualización se interrumpió. Vuelve a comprobar la versión.": "err_interrumpida",
   "la actualización no terminó.": "err_no_termino",
+};
+// Los errores del servidor local (TEXTS de panel/origen_updates.py), cuando los da el actualizador.
+const LOCAL_MSGS = {
+  "Dirección no válida. Escribe la IP del servidor o su nombre .lan o .local, por ejemplo 192.168.1.152:8000.": "direccion",
+  "Solo vale una dirección de la red local: una IP privada o un nombre .lan o .local.": "privada",
+  "No se encuentra ese nombre en la red local.": "sin_nombre",
+  "El servidor local no responde. Comprueba que está encendido y que el servidor de updates está en marcha.": "no_responde",
+  "Ahí responde algo, pero no es un servidor de updates de Atomic Market.": "no_atomic",
+  "La firma del servidor local no es la de tu clave. No se instala nada de él.": "firma",
+  "El servidor local no tiene el paquete de Atomic Market.": "sin_paquete"
 };
 // «Preparando componentes: <detalle>» (paso extras): el detalle que escriben los ayudantes de update.py (monero-cli,
 // simplex, tor), por su plantilla en español (los {marcadores} valen cualquier texto). Las mismas que updates.det.* de
@@ -198,6 +250,7 @@ const EXTRAS = [[/enlaces|\/usr\/local\/bin/i, "updates.msg.extras_links"], [/ny
 function msgText(m, st) {
   m = String(m || "");
   if (!m || I18N.lang === "es") return m;
+  if (LOCAL_MSGS[m]) return T("updates.local." + LOCAL_MSGS[m]);
   if (UPDATE_MSGS[m]) return T("updates.msg." + UPDATE_MSGS[m]);
   let x;
   if ((x = /^Comprobando que el panel y atomic_xmr responden… \((\d+) s\)$/.exec(m))) return T("updates.msg.probe_s", { n: +x[1] });
@@ -320,7 +373,10 @@ function paintState(d) {
   el("latest").textContent = tag || "—";
   el("latestbox").classList.toggle("new", !!d.update_available);
   el("meta").textContent = d.checked ? T("updates.comprobado", {fecha: I18N.date(d.checked * 1000)}) : "";
-  el("status").textContent = d.error ? T("updates.st.error_github", {error: msgText(d.error)}) :
+  el("origin").textContent = d.origin ? T("updates.origen.local", {addr: d.origin}) : T("updates.origen.github");
+  el("latesth").textContent = T(d.origin ? "updates.origen.ultima_local" : "updates.ultima");
+  el("srvback").hidden = !(d.origin && d.error);
+  el("status").textContent = d.error ? (d.origin ? T("updates.st.error_local", {addr: d.origin, error: msgText(d.error)}) : T("updates.st.error_github", {error: msgText(d.error)})) :
     !d.installed ? T("updates.st.sin_version") :
     d.update_available ? (d.native ? (d.latest.ready ? T("updates.st.nueva", {tag}) : T("updates.st.publicando")) :
     d.docker ? T("updates.st.docker") : T("updates.st.instalador")) : T("updates.st.al_dia");
@@ -333,7 +389,7 @@ function paintState(d) {
   el("apply").textContent = job.phase === "error" ? T("updates.btn.reintentar") : T("updates.btn.ahora_a", {tag});
   el("apply").disabled = false;
   el("hint").hidden = !d.can_update;
-  el("check").disabled = running;
+  el("check").disabled = el("srvopen").disabled = running;
   el("actions").hidden = el("status").hidden = running || watching;   // mientras actualiza, solo la barra
   const recent = job.t && Date.now() / 1000 - job.t < RECENT;
   if (running || watching || (job.phase === "error" && (recent || !job.t)) || (job.phase === "done" && recent)) paintProgress(job);
@@ -402,6 +458,56 @@ el("apply").onclick = async () => {
     button.disabled = false;
     button.textContent = T("updates.btn.ahora_a", {tag});
   }
+};
+// Servidor de actualizaciones (engranaje): GitHub o un equipo de la red local. Guardar el local pide la contraseña del
+// panel (la pide nav.js cuando el servidor contesta need_password).
+async function srvPost(body) {
+  const r = await fetch("/api/updates/server", {method: "POST", headers: {"Content-Type": "application/json", "X-Panel": "1"}, body: JSON.stringify(body)});
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && d.login) { location.assign("/login?next=/updates"); throw Error(d.error); }
+  if (!r.ok) throw Error(d.error || T("updates.err.panel"));
+  return d;
+}
+function srvMsg(text = "", cls = "") { el("srvmsg").textContent = text; el("srvmsg").className = cls; }
+function srvPick() { el("srvlocal").hidden = !el("srv-local").checked; srvMsg(); }
+async function srvBusy(work) {
+  const ids = ["srvtest", "srvsave"];
+  ids.forEach(i => { el(i).disabled = true; });
+  try { await work(); } catch (error) { srvMsg(error.message, "is-bad"); }
+  ids.forEach(i => { el(i).disabled = false; });
+}
+const srvAddr = () => el("srvaddr").value.trim();
+el("srvopen").onclick = () => {
+  const origin = last?.origin || "";
+  el("srv-local").checked = !!origin; el("srv-github").checked = !origin;
+  el("srvaddr").value = origin;
+  srvPick();
+  el("srvdlg").showModal();
+};
+el("srv-github").onchange = srvPick;
+el("srv-local").onchange = () => { srvPick(); el("srvaddr").focus(); };
+el("srvaddr").oninput = () => srvMsg();
+el("srvcancel").onclick = () => el("srvdlg").close();
+el("srvtest").onclick = () => srvBusy(async () => {
+  srvMsg(T("updates.dlg.probando"));
+  const d = await srvPost({action: "test", kind: "local", address: srvAddr()});
+  const n = v => (String(v || "").match(/\d+/g) || []).map(Number), a = n(d.tag), b = n(last?.installed);
+  const i = [0, 1, 2].find(k => a[k] !== b[k]);
+  const newer = !b.length || (i !== undefined && a[i] > b[i]);
+  srvMsg(newer ? T("updates.dlg.ofrece", {tag: d.tag, mb: mb(d.size)}) : T("updates.dlg.ofrece_no", {tag: d.tag, instalada: last.installed}), "is-ok");
+});
+el("srvform").onsubmit = (e) => {
+  e.preventDefault();
+  return srvBusy(async () => {
+    await srvPost(el("srv-local").checked ? {action: "save", kind: "local", address: srvAddr()} : {action: "save", kind: "github"});
+    el("srvdlg").close();
+    await load(true);
+  });
+};
+el("srvback").onclick = async () => {
+  el("err").hidden = true;
+  try { await srvPost({action: "save", kind: "github"}); await load(true); }
+  catch (error) { el("err").textContent = error.message; el("err").hidden = false; }
 };
 if (typeof module === "object") module.exports = {view, markdown, stepOf, STEPS, msgText, EXTRA_DETAILS};
 else load();

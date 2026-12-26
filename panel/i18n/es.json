@@ -2423,7 +2423,7 @@
     "paso_done_tag": "Actualización a {tag} instalada",
     "paso": {
       "queued": "Solicitud enviada al actualizador",
-      "check": "Comprobando la publicación en GitHub",
+      "check": "Comprobando la publicación",
       "download": "Descargando el paquete",
       "verify": "Verificando la firma SHA-256",
       "extract": "Desempaquetando los archivos",
@@ -2468,7 +2468,9 @@
       "err_no_termino": "la actualización no terminó.",
       "err_descarga": "No se pudo descargar {url} ({motivo}). ¿Hay conexión a internet?",
       "extras_detalle": "Preparando componentes: {detalle}",
-      "extras_nas": "Preparando componentes: cliente del NAS (smbclient, paramiko)…"
+      "extras_nas": "Preparando componentes: cliente del NAS (smbclient, paramiko)…",
+      "check_local": "Comprobando la publicación en el servidor local…",
+      "err_suma_local": "El paquete descargado no coincide con la suma del servidor local."
     },
     "det": {
       "monero_arch": "Arquitectura no soportada por el paquete de Monero: {arch}",
@@ -2511,7 +2513,8 @@
       "publicando": "GitHub está publicando el paquete; vuelve a comprobarlo en unos minutos.",
       "docker": "Hay una actualización. Descarga la nueva imagen y recrea el contenedor conservando el volumen.",
       "instalador": "Hay una actualización. Usa el instalador de tu sistema.",
-      "al_dia": "Tienes la versión más reciente disponible para esta instalación."
+      "al_dia": "Tienes la versión más reciente disponible para esta instalación.",
+      "error_local": "Error del servidor local {addr}: {error}"
     },
     "pill": {
       "actualizando": "Actualizando…",
@@ -2534,7 +2537,39 @@
     "srv": {
       "no_estable": "GitHub no indica una versión estable.",
       "no_disponible": "La actualización no está disponible. Vuelve a comprobar la versión.",
-      "solicitada": "Actualización solicitada."
+      "solicitada": "Actualización solicitada.",
+      "en_marcha": "Hay una actualización en marcha. Espera a que termine para cambiar de servidor."
+    },
+    "local": {
+      "direccion": "Dirección no válida. Escribe la IP del servidor o su nombre .lan o .local, por ejemplo 192.168.1.152:8000.",
+      "privada": "Solo vale una dirección de la red local: una IP privada o un nombre .lan o .local.",
+      "sin_nombre": "No se encuentra ese nombre en la red local.",
+      "no_responde": "El servidor local no responde. Comprueba que está encendido y que el servidor de updates está en marcha.",
+      "no_atomic": "Ahí responde algo, pero no es un servidor de updates de Atomic Market.",
+      "firma": "La firma del servidor local no es la de tu clave. No se instala nada de él.",
+      "sin_paquete": "El servidor local no tiene el paquete de Atomic Market."
+    },
+    "origen": {
+      "github": "Origen: GitHub",
+      "local": "Origen: servidor local {addr}",
+      "volver": "Volver a GitHub",
+      "ultima_local": "Última en el servidor local"
+    },
+    "dlg": {
+      "abrir": "Servidor de actualizaciones",
+      "titulo": "Servidor de actualizaciones",
+      "github": "GitHub",
+      "github_d": "Las versiones publicadas del proyecto. Es la opción normal.",
+      "local": "Servidor local",
+      "local_d": "Otro equipo de tu red con el servidor de updates en marcha.",
+      "direccion": "IP o nombre del servidor",
+      "probar": "Probar servidor",
+      "probando": "Probando…",
+      "ofrece": "Funciona. Ofrece {tag} ({mb}).",
+      "ofrece_no": "Funciona. Ofrece {tag} y ya tienes {instalada}: solo se instalan versiones más nuevas.",
+      "aviso": "Usa solo un servidor tuyo. El paquete tiene que llevar la firma de la clave que viene en este panel; si no la lleva, no se instala.",
+      "guardar": "Guardar",
+      "cancelar": "Cancelar"
     }
   },
   "avisos": {

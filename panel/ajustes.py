@@ -4,6 +4,7 @@
 - xmr_sync: sincronizar en segundo plano las carteras Monero (saldo en Wallets), con el nodo del ASB.
 - lang: idioma del panel web (código de panel/i18n/<código>.json; por defecto «es»). Los avisos SimpleX no cambian.
 - logo: logo de la cabecera, la página de entrar y la pestaña del navegador (ver logos.py).
+- updates_origin: «host:puerto» del servidor local de updates; vacío, GitHub (ver origen_updates.py).
 - withdraw_btc / withdraw_xmr: retiradas desde el panel. Sin valor guardado se usa PANEL_WITHDRAW;
   con PANEL_WITHDRAW=0 en el servicio quedan bloqueadas y la página no puede activarlas.
 """
@@ -19,6 +20,7 @@ import threading
 from pathlib import Path
 
 import logos
+import origen_updates
 
 SYMBOLS = "!#%+-.:=?@^_~"
 _TRUE = ("1", "true", "si", "sí", "yes")
@@ -50,7 +52,8 @@ class Settings:
                "xmr_sync": d.get("xmr_sync") is not False,
                "withdraw_locked": env is False,
                "lang": d.get("lang") if isinstance(d.get("lang"), str) and LANG_RE.match(d.get("lang")) else "es",
-               "logo": d["logo"] if logos.valid(d.get("logo")) else logos.DEFAULT}
+               "logo": d["logo"] if logos.valid(d.get("logo")) else logos.DEFAULT,
+               "updates_origin": d["updates_origin"] if origen_updates.valid(d.get("updates_origin")) else ""}
         for k in ("withdraw_btc", "withdraw_xmr"):
             v = d.get(k)
             out[k] = False if env is False else (v if isinstance(v, bool) else env is True)
@@ -71,6 +74,8 @@ class Settings:
                 d["lang"] = changes["lang"]
             if logos.valid(changes.get("logo")):
                 d["logo"] = changes["logo"]
+            if changes.get("updates_origin") == "" or origen_updates.valid(changes.get("updates_origin")):
+                d["updates_origin"] = changes["updates_origin"]
             tmp = self.file.with_suffix(".tmp")
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w") as f:

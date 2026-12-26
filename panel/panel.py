@@ -3530,6 +3530,7 @@ import ajustes as AJ  # noqa: E402
 import criptonodo as CN  # noqa: E402
 import exploradores as EX  # noqa: E402
 import logos as LOGOS  # noqa: E402
+import origen_updates as OU  # noqa: E402
 PS = AJ.Settings(HERE)
 import i18n as I18N  # noqa: E402  (idiomas del panel web: panel/i18n/*.json; ver panel/i18n/README.md)
 I18N.setup(HERE / "i18n", lambda: PS.get()["lang"])
@@ -5583,8 +5584,8 @@ def ver_tuple(tag):
     return tuple(map(int, match.groups())) if match else None
 
 
-def root_release(wait=20, sleep=None):
-    """Si el panel no llega a GitHub (con el kill switch de Nym solo sale por el túnel), se lo pregunta al
+def root_release(wait=20, sleep=None, origin=""):
+    """Si el panel no llega a GitHub (o al servidor local) (con el kill switch de Nym solo sale por el túnel), se lo pregunta al
     actualizador, que corre como root y sí sale. Devuelve la publicación o None."""
     sleep = sleep or time.sleep
     request, answer = UPDATE_STATE / "request", UPDATE_STATE / "release.json"
@@ -5592,14 +5593,14 @@ def root_release(wait=20, sleep=None):
         return None
     asked = time.time()
     try:
-        request.write_text("check\n")
+        request.write_text(OU.request_text("check", origin))
     except OSError:
         return None
     end = asked + wait
     while time.time() < end:
         try:
             data = json.loads(answer.read_text())
-            if data.get("t", 0) >= int(asked) and answer.stat().st_mtime >= asked - 1:
+            if data.get("origin", "") == origin and data.get("t", 0) >= int(asked) and answer.stat().st_mtime >= asked - 1:
                 return data.get("release") if isinstance(data.get("release"), dict) else None
         except (OSError, ValueError):
             pass
@@ -5642,23 +5643,58 @@ def links_loop(waits=(30, 120, 600, 1800), sleep=None):
     return not links_outdated()
 
 
+def fetch_release(origin):
+    """La última publicación del origen elegido. Si el panel no llega, se lo pregunta al actualizador (root)."""
+    try:
+        if origin:
+            return OU.fetch(origin)
+        req = urllib.request.Request(RELEASES_URL, headers={"User-Agent": "Atomic-Market"})
+        with urllib.request.urlopen(req, timeout=15) as response:
+            return json.load(response)
+    except (OSError, OU.OriginError) as exc:
+        if isinstance(exc, OU.OriginError) and exc.code != "no_responde":
+            raise ValueError(I18N.tr("updates.local." + exc.code)) from None
+        release = root_release(origin=origin)  # p. ej. bloqueo sin VPN de Nym: root sí sale
+        if release is not None:
+            return release
+        if origin:
+            raise ValueError(I18N.tr("updates.local.no_responde")) from None
+        raise
+
+
+def updates_server(data):
+    """Updates → engranaje: probar o guardar de dónde salen las actualizaciones."""
+    a, kind = data.get("action"), data.get("kind")
+    try:
+        origin = OU.parse(data.get("address")) if kind == "local" else ""
+        if a == "test" and origin:
+            release = OU.fetch(origin)
+            return {"ok": True, "origin": origin, "tag": release["tag_name"], "size": release["assets"][0]["size"]}
+    except OU.OriginError as exc:
+        raise EditError(I18N.tr("updates.local." + exc.code)) from None
+    if a != "save" or kind not in ("github", "local"):
+        raise EditError(I18N.tr("panelcfg.srv.accion_desconocida"))
+    if NYM.update_busy(time.time(), UPDATE_STATE) and (UPDATE_STATE / "request").exists():
+        raise EditError(I18N.tr("updates.srv.en_marcha"))
+    if PS.get()["updates_origin"] != origin:
+        PS.set({"updates_origin": origin})
+        _log_change({"servidor_updates": origin or "github"})
+    return {"ok": True, "origin": origin}
+
+
 def updates_data(force=False):
+    origin = PS.get()["updates_origin"]
     with _release_lock:
         try:
             cache = json.loads(UPDATES_CACHE.read_text())
         except (OSError, ValueError):
             cache = {}
+        if cache.get("origin", "") != origin:
+            cache = {}   # lo que se sabía era del otro servidor
         ttl = 60 if cache.get("error") else 3600
         if force or time.time() - cache.get("checked", 0) > ttl:
             try:
-                try:
-                    req = urllib.request.Request(RELEASES_URL, headers={"User-Agent": "Atomic-Market"})
-                    with urllib.request.urlopen(req, timeout=15) as response:
-                        release = json.load(response)
-                except OSError:
-                    release = root_release()  # p. ej. bloqueo sin VPN de Nym: root sí sale
-                    if release is None:
-                        raise
+                release = fetch_release(origin)
                 tag = release["tag_name"]
                 if not ver_tuple(tag) or release["prerelease"] or release["draft"]:
                     raise ValueError(I18N.tr("updates.srv.no_estable"))
@@ -5668,7 +5704,7 @@ def updates_data(force=False):
                 cache = {"latest": {"tag": tag, "ready": ready, "notes": (release.get("body") or "")[:20000]}}
             except (OSError, ValueError, KeyError) as exc:
                 cache["error"] = str(exc)[:200]
-            cache["checked"] = int(time.time())
+            cache.update(checked=int(time.time()), origin=origin)
             tmp = UPDATES_CACHE.with_suffix(".tmp")
             tmp.write_text(json.dumps(cache))
             tmp.replace(UPDATES_CACHE)
@@ -5703,14 +5739,15 @@ def updates_data(force=False):
         last = request.stat().st_mtime
         status_file = UPDATE_STATE / "status.json"
         try:
-            asked = ver_tuple(request.read_text()[:64].strip())  # «nym» es otra cosa: preparar el ayudante de Nym
+            asked_tag = (request.read_text()[:64].split() or [""])[0]
+            asked = ver_tuple(asked_tag)  # «nym» es otra cosa: preparar el ayudante de Nym
         except OSError:
             asked = None
         if time.time() - last < 60 and (not status_file.exists() or last > status_file.stat().st_mtime) and asked:
-            job = {"phase": "queued", "step": "queued", "percent": 0, "tag": request.read_text()[:64].strip(),
+            job = {"phase": "queued", "step": "queued", "percent": 0, "tag": asked_tag,
                    "message": I18N.tr("updates.msg.esperando")}
     native = os.access(request, os.W_OK)
-    return {**cache, "installed": installed, "update_available": newer, "native": native,
+    return {**cache, "origin": origin, "installed": installed, "update_available": newer, "native": native,
             "docker": Path("/.dockerenv").exists(), "job": job, "releases_page": RELEASES_PAGE,
             "can_update": bool(native and newer and latest.get("ready") and not cache.get("error")
                                and job.get("phase") not in ("queued", "downloading", "applying"))}
@@ -5723,7 +5760,7 @@ def request_update(tag):
             raise EditError(I18N.tr("updates.srv.no_disponible"))
         restart_check_only()
         keep_sessions_for_update()
-        (UPDATE_STATE / "request").write_text(tag + "\n")
+        (UPDATE_STATE / "request").write_text(OU.request_text(tag, state["origin"]))
     return {"message": I18N.tr("updates.srv.solicitada")}
 
 
@@ -6223,6 +6260,8 @@ def needs_panel_password(path, data):
         return isinstance(ch, dict) and any("redeem_address" in str(k) for k in ch)
     if path == "/api/config/raw":
         return a == "save" and _raw_changes_redeem(data)
+    if path == "/api/updates/server":
+        return a == "save" and data.get("kind") != "github"  # cambia de dónde se instala el panel; volver a GitHub, no
     if path == "/api/ajustes" and a == "cripto_config":
         return True  # cambia los nodos del atomic_xmr con lo que dice otro equipo
     if path == "/api/ajustes" and a == "panel_password":
@@ -7735,6 +7774,8 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
                 return self._export_download(data, ip)
             if path == "/api/redeem-address":
                 return self._json(200, set_redeem_address(str(data.get("address") or "").strip()))
+            if path == "/api/updates/server":
+                return self._json(200, updates_server(data))
             if path == "/api/updates/apply":
                 return self._json(202, request_update(data.get("tag")))
             if path == "/api/restart":

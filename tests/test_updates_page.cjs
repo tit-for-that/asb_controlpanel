@@ -156,7 +156,7 @@ test("en inglés, los pasos, la descarga y el error de un status.json en españo
   const p = pageEn(() => [200, { ...base, can_update: false, job }]);
   await p.settle();
   assert.equal(p.els.detail.textContent, "Downloading package… 12.3 MB / 40.0 MB · 1.2 MB/s");
-  assert.match(p.els.steps.innerHTML, /class="done".*Checking the release on GitHub/);
+  assert.match(p.els.steps.innerHTML, /class="done".*Checking the release/);
   assert.equal(p.els.state.textContent, "Updating…");
   job = { tag: "v1.0.72", phase: "applying", step: "probe", percent: 90, message: "Comprobando que el panel y atomic_xmr responden… (7 s)" };
   await p.tick();
@@ -188,7 +188,7 @@ test("en inglés, un error conocido de update.py y el resultado final", async ()
 });
 
 test("todos los mensajes fijos de deploy/update.py tienen traducción en la página", () => {
-  const src = fs.readFileSync(path.join(__dirname, "../deploy/update.py"), "utf8").split("def apply(tag):")[1];
+  const src = fs.readFileSync(path.join(__dirname, "../deploy/update.py"), "utf8").split("def apply(tag, origin=\"\"):")[1];
   const fixed = [...src.matchAll(/(?:step\(tag, "\w+", |raise (?:ValueError|RuntimeError)\()"([^"{]+)"/g)].map(m => m[1]);
   assert.ok(fixed.length >= 15, fixed.join(" | "));
   const m = { exports: {} }, c = vm.createContext({ module: m, document: { getElementById: () => fakeEl() } });

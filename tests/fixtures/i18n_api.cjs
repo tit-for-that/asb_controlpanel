@@ -231,7 +231,7 @@ function configRaw() {
 // Updates: una actualización a medias con el status.json que escribe deploy/update.py (en español, también el del
 // actualizador instalado): la página lo enseña en el idioma elegido. Las notas de la versión son de GitHub (no se traducen).
 function updates() {
-  return { installed: "v1.0.76", latest: { tag: "v1.0.77", ready: true, notes: "## Cambios\n- **Avisos** en inglés\n- Corrección del `status.json`" },
+  return { origin: "", installed: "v1.0.76", latest: { tag: "v1.0.77", ready: true, notes: "## Cambios\n- **Avisos** en inglés\n- Corrección del `status.json`" },
     update_available: true, native: true, docker: false, can_update: false, checked: NOW - 300,
     job: { tag: "v1.0.77", phase: "applying", step: "probe", percent: 90, since: NOW - 95, t: NOW - 2,
            message: "Comprobando que el panel y atomic_xmr responden… (7 s)" } };
