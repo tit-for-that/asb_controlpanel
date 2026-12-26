@@ -78,7 +78,7 @@ function botCard(d) {
     ${d.bot_name ? `<dt>${esc(T("avisos.bot.nombre"))}</dt><dd data-no-i18n><b>${esc(d.bot_name)}</b></dd>` : ""}
     ${d.queued ? `<dt>${esc(T("avisos.bot.en_cola"))}</dt><dd>${esc(T("avisos.bot.pendientes", { n: d.queued }))}</dd>` : ""}</dl>
     ${!d.connected && d.error ? `<div class="sub" style="margin-top:8px">${esc(d.error)}</div>` : ""}
-    ${d.connected ? `<div class="frm"><input class="field" id="botname" maxlength="50" placeholder="${esc("atomic_xmr " + (d.host || ""))}" value="${esc(BOTNAME ?? "")}" style="min-width:180px">
+    ${d.connected ? `<div class="frm"><input class="field" id="botname" maxlength="50" placeholder="${esc("Atomic Market " + (d.host || ""))}" value="${esc(BOTNAME ?? "")}" style="min-width:180px">
       <button class="btn" id="rename">${esc(T("avisos.bot.cambiar_nombre"))}</button></div>
       <div class="sub">${esc(T("avisos.bot.nombre_ayuda"))}</div>` : ""}
     ${!svc ? botStart(d) : ""}

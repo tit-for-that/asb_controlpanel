@@ -125,7 +125,7 @@ if [ $NEW_CA = 1 ] || [ ! -f ca.key ] || [ ! -f ca.crt ]; then
   NC+=",permitted;IP:127.0.0.0/255.0.0.0,permitted;DNS:localhost"
   for n in "${NAMES[@]+"${NAMES[@]}"}"; do NC+=",permitted;DNS:$n"; done
   openssl ecparam -name prime256v1 -genkey -noout -out "$CA_KEY"
-  openssl req -x509 -new -key "$CA_KEY" -sha256 -days 3650 -out "$CA_CRT" -subj "/O=Panel ASB/CN=Autoridad local del panel ASB" \
+  openssl req -x509 -new -key "$CA_KEY" -sha256 -days 3650 -out "$CA_CRT" -subj "/O=Atomic Market/CN=Autoridad local de Atomic Market" \
     -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
     -addext "keyUsage=critical,keyCertSign,cRLSign" \
     -addext "$NC"
@@ -139,7 +139,7 @@ for n in "${NAMES[@]+"${NAMES[@]}"}"; do SAN+=",DNS:$n"; done
 CN="${IPS[0]:-${NAMES[0]}}"
 
 openssl ecparam -name prime256v1 -genkey -noout -out server.key.new
-openssl req -new -key server.key.new -subj "/O=Panel ASB/CN=$CN" -out server.csr
+openssl req -new -key server.key.new -subj "/O=Atomic Market/CN=$CN" -out server.csr
 cat > server.ext <<EOF
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature

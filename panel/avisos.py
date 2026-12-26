@@ -41,6 +41,9 @@ EVENTS = {  # clave: (texto en el panel, activo por defecto)
 # lang: idioma de los avisos y de las respuestas del bot: «panel» (el del panel), «es» o «en» (avisos_textos.LANG_PREFS).
 DEFAULTS = {"events": {k: v[1] for k, v in EVENTS.items()}, "xmr_min": 1.0, "disk_pct": 90, "detail": True, "lang": "panel"}
 LINK_SECS = 1800
+# Nombre con el que se crea el bot (deploy/simplex-start, scripts/instalar-simplex-bot.sh) y el que se ponía hasta la v1.0.82.
+BOT_NAME = "Atomic Market"
+OLD_BOT_NAME = "ASB Panel"
 # Menú de órdenes que el bot enseña en SimpleX, en el idioma de los avisos. El bot entiende las dos versiones siempre.
 BOT_COMMANDS = "'Estado':/estado,'Saldo':/saldo,'Swaps':/swaps,'Ayuda':/ayuda"
 BOT_COMMANDS_EN = "'Status':/status,'Balance':/balance,'Swaps':/swaps,'Help':/help"
@@ -416,6 +419,7 @@ class Avisos:
                     with self.lock:
                         self.client, self.uid, self.last_error = c, uid, None
                         self.commands_lang = None
+                    self.migrate_name()
                     self.sync_commands()
                     self._flush()
                 except (OSError, WSError) as e:
@@ -451,7 +455,20 @@ class Avisos:
         if r.get("type") not in ("userProfileUpdated", "userProfileNoChange"):
             raise RuntimeError(i18n.tr("avisos.err.nombre_rechazado", tipo=str(r.get("type"))))
         self.bot_name = name
+        if not self.state.get("bot_name_set"):   # desde aquí el nombre es el elegido: migrate_name no lo toca
+            self.state["bot_name_set"] = True
+            self._save_state()
         return {"ok": True, "name": name}
+
+    def migrate_name(self):
+        """Al conectar: un bot que conserva el nombre por defecto antiguo pasa a BOT_NAME, una sola vez. Solo cambia el
+        perfil (contactos y enlaces siguen igual). Si falla, se reintenta en la siguiente conexión."""
+        if self.bot_name != OLD_BOT_NAME or self.state.get("bot_name_set"):
+            return
+        try:
+            self.rename(BOT_NAME)
+        except (OSError, RuntimeError, WSError) as e:
+            print("simplex: no se pudo cambiar el nombre del bot:", e, flush=True)
 
     def _flush(self):
         # Un solo hilo envía a la vez: si dos (la comprobación, una orden del móvil, la reconexión) cogían el

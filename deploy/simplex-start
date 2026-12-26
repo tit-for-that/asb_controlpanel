@@ -15,4 +15,4 @@ data="$HOME/simplex-bot/data"
 mkdir -p "$data"
 chmod 700 "$HOME/simplex-bot" "$data"
 cd "$data"
-exec "$bin" -d "$data/bot" -p 5225 --create-bot-display-name "ASB Panel" --smp-proxy always </dev/null
+exec "$bin" -d "$data/bot" -p 5225 --create-bot-display-name "Atomic Market" --smp-proxy always </dev/null

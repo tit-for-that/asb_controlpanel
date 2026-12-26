@@ -73,7 +73,7 @@ PORT="$(ask "Puerto" "Port" "8445")"
 ALLOW="$(ask "Redes que pueden usar la GPU" "Networks allowed to use the GPU" "192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,127.0.0.0/8")"
 sudo tee /etc/systemd/system/asb-gpu-worker.service >/dev/null <<EOF
 [Unit]
-Description=Servidor de GPU en red para el panel ASB
+Description=Servidor de GPU en red para Atomic Market
 Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=0

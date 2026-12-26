@@ -199,7 +199,7 @@ class PackageFilesTest(unittest.TestCase):
         out, _ = p.communicate(timeout=10)
         self.assertEqual(p.returncode, 0)
         data = d / "home/simplex-bot/data"
-        self.assertIn(f"args -d {data}/bot -p 5225 --create-bot-display-name ASB Panel --smp-proxy always", out)
+        self.assertIn(f"args -d {data}/bot -p 5225 --create-bot-display-name Atomic Market --smp-proxy always", out)
         self.assertEqual(data.stat().st_mode & 0o777, 0o700)
 
 
@@ -420,6 +420,62 @@ class BotLanguageTest(unittest.TestCase):
         self.assertEqual(sent, ["✅ Swap ab12cd34 completed: BTC redeemed · 0.0125 BTC ↔ 0.5 XMR · price 0.02500000 BTC/XMR"])
         self.bot._flag("asb", True, 1, self.bot._render("asb_down", detalle_estado="inactive/dead"), self.bot._render("asb_up"), "asb")
         self.assertEqual(sent[-1], "🔴 atomic_xmr is stopped (inactive/dead)")
+
+
+class BotNameTest(unittest.TestCase):
+    """El bot con el nombre por defecto antiguo pasa a «Atomic Market»; los demás nombres no se tocan."""
+
+    def bot(self, name, reply="userProfileUpdated"):
+        import avisos as AV
+        bot = AV.Avisos(self.tmp, {})
+        profile = {"profileId": 1, "localAlias": "", "displayName": name, "fullName": "", "peerType": "bot",
+                   "preferences": {"commands": [{"type": "command", "keyword": "estado"}]}}
+
+        class Client(FakeClient):
+            def cmd(self, c):
+                super().cmd(c)
+                return {"type": "activeUser", "user": {"userId": 3, "profile": profile}} if c == "/user" else {"type": reply}
+        bot.client, bot.uid, bot.bot_name = Client(), 3, name
+        return bot
+
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def test_old_default_is_renamed_keeping_the_rest_of_the_profile(self):
+        bot = self.bot("ASB Panel")
+        bot.migrate_name()
+        self.assertEqual(bot.bot_name, "Atomic Market")
+        head, uid, body = bot.client.cmds[-1].split(" ", 2)
+        self.assertEqual((head, uid), ("/_profile", "3"))
+        self.assertEqual(json.loads(body), {"displayName": "Atomic Market", "fullName": "", "peerType": "bot",
+                                            "preferences": {"commands": [{"type": "command", "keyword": "estado"}]}})
+        self.assertEqual(len(bot.client.cmds), 2)   # ni contactos ni enlaces: solo leer y cambiar el perfil
+
+    def test_other_names_are_not_touched(self):
+        for name in ("Mi bot", "asb panel", "ASB Panel 2", "Atomic Market", None):
+            bot = self.bot(name)
+            bot.migrate_name()
+            self.assertEqual((bot.client.cmds, bot.bot_name), ([], name))
+
+    def test_old_name_chosen_by_hand_stays(self):
+        self.bot("Atomic Market").rename("ASB Panel")
+        bot = self.bot("ASB Panel")   # el panel se reinicia: el estado se lee del disco
+        bot.migrate_name()
+        self.assertEqual(bot.client.cmds, [])
+
+    def test_a_failure_does_not_break_the_connection_and_is_retried(self):
+        bot = self.bot("ASB Panel", reply="chatCmdError")
+        with patch("builtins.print"):
+            bot.migrate_name()
+        self.assertEqual(bot.bot_name, "ASB Panel")
+        self.assertNotIn("bot_name_set", bot.state)
+
+    def test_every_place_that_creates_the_bot_uses_the_new_name(self):
+        import avisos as AV
+        for f, n in (("deploy/simplex-start", 1), ("scripts/instalar-simplex-bot.sh", 2)):
+            text = (ROOT / f).read_text()
+            self.assertEqual(text.count(f'--create-bot-display-name "{AV.BOT_NAME}"'), n)
+            self.assertNotIn(AV.OLD_BOT_NAME, text)
 
 
 class PanelAvisosLanguageTest(unittest.TestCase):

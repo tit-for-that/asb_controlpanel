@@ -73,11 +73,11 @@ fi
 
 if es_mac; then
   [[ "$DIR" != *" "* ]] || { msg "La carpeta no puede llevar espacios en macOS: $DIR" "The folder cannot contain spaces on macOS: $DIR"; exit 1; }
-  svc_write_plist simplex-bot "$DATA" 10 "" "$BIN" -d "$DATA/bot" -p 5225 --create-bot-display-name "ASB Panel" --smp-proxy always
+  svc_write_plist simplex-bot "$DATA" 10 "" "$BIN" -d "$DATA/bot" -p 5225 --create-bot-display-name "Atomic Market" --smp-proxy always
 else
 sudo tee /etc/systemd/system/simplex-bot.service >/dev/null <<EOF
 [Unit]
-Description=Bot de SimpleX para los avisos del panel ASB
+Description=Bot de SimpleX para los avisos de Atomic Market
 Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=0
@@ -85,7 +85,7 @@ StartLimitIntervalSec=0
 [Service]
 User=$ME
 WorkingDirectory=$DATA
-ExecStart=$BIN -d $DATA/bot -p 5225 --create-bot-display-name "ASB Panel" --smp-proxy always
+ExecStart=$BIN -d $DATA/bot -p 5225 --create-bot-display-name "Atomic Market" --smp-proxy always
 StandardInput=null
 Restart=always
 RestartSec=10

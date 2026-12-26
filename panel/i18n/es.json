@@ -2501,7 +2501,7 @@
         "other": "{n} avisos pendientes de enviar"
       },
       "cambiar_nombre": "Cambiar nombre",
-      "nombre_ayuda": "Así aparece el bot en tu móvil. Útil si tienes varios atomic_xmr (por ejemplo «atomic_xmr Ubuntu», «atomic_xmr Debian»).",
+      "nombre_ayuda": "Así aparece el bot en tu móvil. Útil si tienes varios (por ejemplo «Atomic Market Ubuntu», «Atomic Market Debian»).",
       "escribe_nombre": "Escribe el nombre nuevo",
       "nombre_cambiado": "Nombre cambiado a «{nombre}»",
       "instalando": "Instalando el bot de SimpleX: {detalle} Arranca solo al terminar.",
