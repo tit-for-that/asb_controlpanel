@@ -368,16 +368,21 @@ class Handler(BaseHTTPRequestHandler):
 
         def say(status, key, field="", **params):
             self.reply(status, tr(lang, key, **params).encode(), headers=[("X-Setup-Field", field)] if field else ())
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            n = -1
+        # Se lee siempre: responder y cerrar con datos sin leer corta la conexión y la respuesta se pierde.
+        body = self.rfile.read(n) if 0 < n <= 131072 else b""
         if self.path not in ("/setup", "/token", "/probar") or not hmac.compare_digest(
                 self.headers.get("X-Setup", "").encode(), self.server.token.encode()):
             return say(403, "err.token")
         if self.path == "/token":
             return self.reply(200, b"")
         try:
-            n = int(self.headers.get("Content-Length", "0"))
-            if not 0 < n <= 131072:
+            if not body:
                 return say(413, "err.grande")
-            fields = json.loads(self.rfile.read(n))
+            fields = json.loads(body)
             if self.path == "/probar":
                 return self.reply(200, json.dumps(test_nodes(fields, lang)).encode(), "application/json")
             with _saving:   # dos envíos a la vez (doble clic, dos pestañas): el segundo no cambia nada

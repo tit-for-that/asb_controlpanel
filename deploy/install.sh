@@ -204,8 +204,8 @@ for name in atomic_xmr asb; do
     /opt/atomic-market/bin/asb|'') [ -e "/usr/local/bin/$name" ] && [ ! -L "/usr/local/bin/$name" ] || ln -sfn /opt/atomic-market/bin/atomic_xmr "/usr/local/bin/$name" ;;
   esac
 done
-msg '[3/4] Instalando los componentes (monero-wallet-cli, SimpleX, Tor…). Puede tardar unos minutos.' \
-  '[3/4] Installing the components (monero-wallet-cli, SimpleX, Tor…). It can take a few minutes.'
+msg '[3/4] Instalando los componentes (monero-wallet-cli, SimpleX, Tor…). Son unos cientos de MB: si getmonero.org va lento, puede tardar 10 minutos o más.' \
+  '[3/4] Installing the components (monero-wallet-cli, SimpleX, Tor…). A few hundred MB: if getmonero.org is slow, it can take 10 minutes or more.'
 # El usuario del panel solo puede escribir la versión solicitada en este archivo.
 state=/var/lib/atomic-market-updater
 install -d -m 755 "$state"
