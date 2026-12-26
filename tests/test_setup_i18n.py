@@ -8,11 +8,15 @@
   salen en ese idioma.
 """
 import http.client
+import http.server
 import json
 import re
+import socket
+import socketserver
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 from pathlib import Path
@@ -45,12 +49,13 @@ class Keys(unittest.TestCase):
         flat = i18n.flatten(json.loads((ROOT / "panel/i18n/es.json").read_text()))
         setup_html = (ROOT / "deploy/setup.html").read_text()
         used = set(KEY.findall(setup_html)) | set(re.findall(r"key:\s*'(setup\.[\w.]+)'", setup_html))
-        used |= set(re.findall(r"(?:KeyError|key)\('(setup\.[\w.]+)'\)", setup_html))
+        used |= set(re.findall(r"'(setup\.(?:msg|err|enlace)\.\w+)'", setup_html))
         used |= set(re.findall(r"T\('(setup\.[\w.]+)'", setup_html))
         used |= set(re.findall(r"'(setup\.pw\.\w+_generada)'", setup_html))
         fb = (ROOT / "deploy/firstboot.py").read_text()
         used |= {"setup." + k for k in re.findall(r'SetupError\("([\w.]+)"', fb)}
         used |= {"setup." + k for k in re.findall(r'say\(\d+, "([\w.]+)"', fb)}
+        used |= {"setup." + k for k in re.findall(r'"(prueba\.\w+)"', fb)}
         used |= {"setup." + k for k in re.findall(r'"(err\.dir_\w+)"', fb)}
         self.assertGreater(len(used), 60)
         self.assertEqual(sorted(k for k in used if k not in flat), [])
@@ -120,8 +125,7 @@ class Server(unittest.TestCase):
 
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.httpd = FB.HTTPServer(("127.0.0.1", 0), FB.Handler)
-        self.httpd.token = "tok"
+        self.httpd = FB.Server(("127.0.0.1", 0), token="tok")
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
@@ -147,7 +151,7 @@ class Server(unittest.TestCase):
         self.assertEqual((st, txt), (403, "Open the full installation link."))
         st, txt = self.req("POST", "/setup", b"{}", {"X-Setup": "mal"})
         self.assertEqual((st, txt), (403, "Abre el enlace completo de la instalación."))
-        body = json.dumps({"password": "corta", "rpc": "x"}).encode()
+        body = json.dumps({"password": "corta"}).encode()
         st, txt = self.req("POST", "/setup", body, {"X-Setup": "tok", "X-Setup-Lang": "en"})
         self.assertEqual(st, 400)
         self.assertTrue(txt.startswith("The panel password must have"), txt)
@@ -158,10 +162,89 @@ class Server(unittest.TestCase):
         st, txt = self.req("POST", "/setup", b"{}", {"X-Setup": "tok", "X-Setup-Lang": "xx"})
         self.assertTrue(txt.startswith("Comprueba los campos"), txt)
 
+    def test_token_check_and_failed_field(self):
+        self.assertEqual(self.req("POST", "/token", b"", {"X-Setup": "tok"}), (200, ""))
+        self.assertEqual(self.req("POST", "/token", b"", {"X-Setup": "mal"})[0], 403)
+        self.assertEqual(self.req("POST", "/probar", b"{}", {"X-Setup": "mal"})[0], 403)
+        c = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
+        self.addCleanup(c.close)
+        c.request("POST", "/setup", body=b'{"password": "corta"}', headers={"X-Setup": "tok"})
+        self.assertEqual(c.getresponse().getheader("X-Setup-Field"), "password")
+
+    def test_idle_connections_do_not_block_the_page(self):
+        """El navegador abre conexiones por adelantado y las deja sin usar: la página tiene que salir igual."""
+        idle = [socket.create_connection(self.httpd.server_address) for _ in range(3)]
+        for s in idle:
+            self.addCleanup(s.close)
+        start = time.monotonic()
+        self.assertEqual(self.req("GET", "/")[0], 200)
+        self.assertLess(time.monotonic() - start, 4)
+
+    def probe(self, kind, value):
+        st, txt = self.req("POST", "/probar", json.dumps({"kind": kind, "value": value}).encode(), {"X-Setup": "tok"})
+        self.assertEqual(st, 200)
+        return json.loads(txt)
+
+    def test_probe_monero(self):
+        info = {"height": 3500000, "mainnet": True, "nettype": "mainnet", "synchronized": True}
+
+        class Node(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                body = json.dumps(info).encode()
+                self.send_response(200 if self.path == "/get_info" else 404)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        node = http.server.HTTPServer(("127.0.0.1", 0), Node)
+        threading.Thread(target=node.serve_forever, daemon=True).start()
+        self.addCleanup(node.server_close)
+        self.addCleanup(node.shutdown)
+        host = f"127.0.0.1:{node.server_address[1]}"
+        self.assertEqual(self.probe("monero", host), [{"ok": True, "url": host, "text": "Funciona. Bloque 3500000."}])
+        # Usuario y contraseña no vuelven a la página.
+        self.assertEqual(self.probe("monero", f"http://yo:secreta@{host}")[0]["url"], f"http://{host}")
+        info["synchronized"] = False
+        self.assertIn("sincronizando", self.probe("monero", host)[0]["text"])
+        info.update(synchronized=True, nettype="stagenet", mainnet=False)
+        self.assertIn("otra red", self.probe("monero", host)[0]["text"])
+        info.clear()
+        self.assertIn("no parece un nodo Monero", self.probe("monero", host)[0]["text"])
+
+    def test_probe_electrum(self):
+        genesis = [FB.GENESIS_BTC]
+
+        class Node(socketserver.StreamRequestHandler):
+            def handle(self):
+                for line in self.rfile:
+                    q = json.loads(line)
+                    result = {"server.version": ["x", "1.4"], "blockchain.headers.subscribe": {"height": 900000},
+                              "server.features": {"genesis_hash": genesis[0]}}[q["method"]]
+                    self.wfile.write(json.dumps({"id": q["id"], "result": result}).encode() + b"\n")
+        node = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Node)
+        node.daemon_threads = True
+        threading.Thread(target=node.serve_forever, daemon=True).start()
+        self.addCleanup(node.server_close)
+        self.addCleanup(node.shutdown)
+        port = node.server_address[1]
+        with socket.socket() as s:   # un puerto cerrado
+            s.bind(("127.0.0.1", 0))
+            closed = s.getsockname()[1]
+        out = self.probe("electrum", f"tcp://127.0.0.1:{port}\ntcp://127.0.0.1:{closed}\n127.0.0.1:50001\ntcp://x.onion:50001")
+        self.assertEqual([x["ok"] for x in out], [True, False, False, False])
+        self.assertEqual(out[0]["text"], "Funciona. Bloque 900000.")
+        self.assertIn("rechazada", out[1]["text"])
+        self.assertIn("tcp:// o ssl://", out[2]["text"])
+        self.assertIn(".onion", out[3]["text"])
+        genesis[0] = "00" * 32
+        self.assertIn("otra red", self.probe("electrum", f"tcp://127.0.0.1:{port}")[0]["text"])
+
     def test_network_errors_translated(self):
         doc = {"bitcoin": {}, "monero": {}, "tor": {}, "network": {}, "maker": {}}
-        cases = [({"electrum": "nada"}, "Check the Electrum address."),
-                 ({"daemon": "ftp://x"}, "Check the Monero address."),
+        cases = [({"electrum": "nada"}, "Check the Electrum addresses: tcp:// or ssl://, name or IP, and port. For example, tcp://192.168.1.10:50001."),
+                 ({"daemon": "ftp://x"}, "Check the Monero address. For example, http://192.168.1.10:18089."),
                  ({"trusted": "on"}, "Enter the URL of your Monero node to mark it as trusted."),
                  ({"intro": "99"}, "tor.hidden_service_num_intro_points must be between 1 and 20."),
                  ({"wormhole_enabled": "quizá"}, "Invalid value for wormhole_enabled."),
@@ -209,9 +292,37 @@ class SaveLang(unittest.TestCase):
         for p in (patch.object(FB, "ASB", asb), patch.object(FB, "READY", ready), patch.object(FB, "store", fake_store),
                   patch.object(FB.subprocess, "run", lambda *a, **k: types.SimpleNamespace(returncode=0))):
             self.enterContext(p)
-        FB.configure({"password": "Panel-Password-1", "rpc": "Rpc-Password-2026!x", "minimum": "0.001", "maximum": "0.01",
+        FB.configure({"password": "Panel-Password-1", "minimum": "0.001", "maximum": "0.01",
                       "spread": "1", "lang": "en"})
         self.assertEqual(seen["lang_at_ready"], "en")
+        # La contraseña del RPC es interna: se genera y su verificador es el de rpc-auth.
+        rpc = (self.app / "rpc-password").read_text().strip()
+        salt, verifier = (asb / "rpc-auth").read_text().strip().split(":")
+        self.assertEqual(verifier, FB.hmac.new(salt.encode(), rpc.encode(), "sha256").hexdigest())
+        self.assertGreaterEqual(len(rpc), 16)
+        for group in (FB.string.ascii_lowercase, FB.string.ascii_uppercase, FB.string.digits, FB.string.punctuation):
+            self.assertTrue(set(rpc) & set(group))
+
+    @unittest.skipUnless(HAVE_TOMLKIT, "sin tomlkit")
+    def test_rejected_by_atomic_xmr(self):
+        """El motivo que da atomic_xmr llega a la página, sin rutas, y la dirección BTC mala señala su campo."""
+        asb = self.app / "asb"
+        asb.mkdir()
+        err = [b""]
+        for p in (patch.object(FB, "ASB", asb), patch.object(FB, "READY", self.app / "configured"),
+                  patch.object(FB.subprocess, "run", lambda *a, **k: types.SimpleNamespace(returncode=1, stderr=err[0]))):
+            self.enterContext(p)
+        fields = {"password": "Panel-Password-1", "minimum": "0.001", "maximum": "0.01", "spread": "1", "redeem": "bc1malo"}
+        err[0] = b"Error: Failed to read config file at /x/config.toml\n\nCaused by:\n    base58 error\n"
+        with self.assertRaises(FB.SetupError) as cm:
+            FB.configure(fields)
+        self.assertEqual((cm.exception.key, cm.exception.field), ("err.redeem", "redeem"))
+        err[0] = b"Error: x\n\nCaused by:\n    invalid type for key `maker.min_buy_btc` in /x/config.toml\n"
+        with self.assertRaises(FB.SetupError) as cm:
+            FB.configure({**fields, "config": (ROOT / "deploy/default.toml").read_text()})
+        self.assertEqual((cm.exception.key, cm.exception.field), ("err.toml", "config"))
+        self.assertEqual(cm.exception.params["detalle"], "invalid type for key `maker.min_buy_btc`")
+        self.assertFalse((self.app / "configured").exists())
 
 
 class Login(unittest.TestCase):

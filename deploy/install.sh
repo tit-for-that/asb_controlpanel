@@ -25,11 +25,16 @@ repo=${ATOMIC_REPO:-tit-for-that/asb_controlpanel}
 refresh_setup=0
 if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   export DEBIAN_FRONTEND=noninteractive
+  if [ "$#" -eq 1 ] && { [ ! -f "$1" ] || [ ! -f "$1.sha256" ]; }; then
+    msg "Faltan $1 o $1.sha256 en esta carpeta." "$1 or $1.sha256 is missing from this folder." >&2; exit 1
+  fi
+  msg '[1/4] Instalando los paquetes de Debian…' '[1/4] Installing the Debian packages…'
   apt-get update -qq
   apt-get install -y --no-install-recommends curl ca-certificates openssl iproute2 python3 python3-tomlkit python3-cryptography supervisor xz-utils procps gpg </dev/null
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   base="https://github.com/$repo/releases/download/v1.0.81"
+  msg '[2/4] Descargando y comprobando Atomic Market…' '[2/4] Downloading and checking Atomic Market…'
   if [ "$#" -eq 1 ]; then
     cp "$1" "$tmp/atomic-market-amd64.tar.gz"
     cp "$1.sha256" "$tmp/atomic-market-amd64.tar.gz.sha256"
@@ -199,6 +204,8 @@ for name in atomic_xmr asb; do
     /opt/atomic-market/bin/asb|'') [ -e "/usr/local/bin/$name" ] && [ ! -L "/usr/local/bin/$name" ] || ln -sfn /opt/atomic-market/bin/atomic_xmr "/usr/local/bin/$name" ;;
   esac
 done
+msg '[3/4] Instalando los componentes (monero-wallet-cli, SimpleX, Tor…). Puede tardar unos minutos.' \
+  '[3/4] Installing the components (monero-wallet-cli, SimpleX, Tor…). It can take a few minutes.'
 # El usuario del panel solo puede escribir la versión solicitada en este archivo.
 state=/var/lib/atomic-market-updater
 install -d -m 755 "$state"
@@ -229,6 +236,7 @@ conf=/opt/atomic-market/deploy/supervisord.conf
 if grep -qx 'stdout_logfile=/dev/stdout' "$conf"; then
   sed -i 's@^stdout_logfile=/dev/stdout$@stdout_logfile=/var/lib/atomic-market/panel.log@; s/^stdout_logfile_maxbytes=0$/stdout_logfile_maxbytes=2MB/' "$conf"
 fi
+msg '[4/4] Arrancando el panel…' '[4/4] Starting the panel…'
 systemctl enable --now atomic-market.service
 if [ -S /var/lib/atomic-market/supervisor.sock ]; then
   supervisorctl -c "$conf" reread >/dev/null
@@ -243,6 +251,12 @@ while [ ! -s /var/lib/atomic-market/panel-url ] || { [ ! -s /var/lib/atomic-mark
   i=$((i+1)); [ "$i" -lt 60 ] || { journalctl -u atomic-market -n 12 --no-pager; exit 1; }; sleep 1
 done
 url=$(cat /var/lib/atomic-market/panel-url)
-if [ -s /var/lib/atomic-market/setup-token ]; then url="$url#$(cat /var/lib/atomic-market/setup-token)"; fi
 printf '\n'
+if [ -s /var/lib/atomic-market/setup-token ]; then
+  url="$url#$(cat /var/lib/atomic-market/setup-token)"
+  msg 'Listo. Falta crear la contraseña: abre el enlace entero, también lo que va detrás de #.' \
+    'Done. The password is still to be created: open the full link, including everything after the #.'
+fi
 msg "Abre en tu red local: $url" "Open on your local network: $url"
+msg 'El navegador avisará del certificado la primera vez: lo emite el propio panel. Elige Avanzado → Continuar.' \
+  'The browser will warn about the certificate the first time: the panel issues its own. Choose Advanced → Continue.'

@@ -16,6 +16,7 @@
     :root { --bg: #f5f6f8; --card: #fff; --line: #e3e6eb; --text: #1c1f24; --muted: #687080; }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45; }
   header, main { max-width: 720px; margin: 0 auto; }
   header { display: flex; align-items: center; gap: 12px; padding: 24px 24px 8px; }
@@ -24,16 +25,16 @@
   h1 span { color: var(--accent); }
   .sub, small { display: block; color: var(--muted); font-size: 12px; }
   main { padding: 8px 24px 40px; }
-  form { display: grid; gap: 16px; }
+  form, main { display: grid; gap: 16px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
   .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
   fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 16px; }
-  fieldset:disabled .card { opacity: .5; }
   legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .f { display: block; margin: 0 0 12px; font-weight: 600; font-size: 13px; }
   .f:last-child { margin-bottom: 0; }
   .grid { display: grid; gap: 0 14px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
   .grid .f { margin-bottom: 12px; display: flex; flex-direction: column; justify-content: space-between; }
+  .grid:has(.err) .f { justify-content: flex-start; }
   .field { display: block; width: 100%; margin-top: 4px; font: inherit; font-size: 13px; font-weight: 400; padding: 8px 10px; border-radius: 6px;
            border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   textarea.field { resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
@@ -42,6 +43,7 @@
   .field::file-selector-button { font: inherit; font-weight: 600; margin-right: 10px; padding: 5px 12px; border-radius: 6px;
            border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
   .check { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 0 0 12px; cursor: pointer; }
+  .check:has(:disabled) { color: var(--muted); cursor: default; }
   .check input { margin: 0; accent-color: var(--accent); }
   .btn { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 6px; cursor: pointer;
          border: 1px solid var(--line); background: var(--card); color: var(--text); }
@@ -59,9 +61,29 @@
   .eye svg { width: 18px; height: 18px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.8; }
   .eye[aria-pressed="false"] .slash { display: none; }
   .generate { flex: none; white-space: nowrap; }
+  form { counter-reset: paso; }
+  .card.paso h2::before { counter-increment: paso; content: counter(paso); display: inline-block; min-width: 20px; margin-right: 8px; padding: 1px 0;
+           border-radius: 10px; background: var(--accent); color: #fff; text-align: center; letter-spacing: 0; }
+  .card > p { margin: 0 0 12px; }
+  .f.con-ayuda { margin-bottom: 4px; }
+  .f.con-ayuda + small { margin-bottom: 12px; }
+  .choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+  .choice:has(:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .choice input { margin: 3px 0 0; accent-color: var(--accent); }
+  .choice b { font-size: 13px; }
+  .row { display: flex; gap: 8px; margin: 0 0 12px; }
+  .row .field { margin: 0; flex: 1; min-width: 0; }
+  .row .btn { flex: none; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .results { list-style: none; margin: 8px 0 12px; padding: 0; font-size: 12px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+  .results li::before { content: "✗ "; font-weight: 700; }
+  .results li.msg-ok::before { content: "✓ "; }
+  .results b { font-weight: 600; }
+  .field[aria-invalid="true"] { border-color: var(--bad); }
+  .err { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; color: var(--bad); }
   .notice { border-left: 3px solid var(--warn); padding: 8px 12px; background: color-mix(in srgb, var(--warn) 8%, transparent); border-radius: 4px; font-size: 13px; }
-  details { margin-top: 4px; border-top: 1px solid var(--line); padding-top: 12px; }
-  details summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  details { margin: 0; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 600; }
   details[open] summary { margin-bottom: 12px; }
   .actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
   .actions .btn { padding: 10px 20px; font-size: 14px; }
@@ -69,7 +91,7 @@
   .msg-ok { color: var(--ok); } .msg-bad { color: var(--bad); }
   @media (max-width: 560px) {
     header { padding: 16px 16px 8px; } main { padding: 8px 16px 32px; }
-    .pw { flex-wrap: wrap; } .generate { width: 100%; }
+    .pw { flex-wrap: wrap; } .secret { flex-basis: 100%; } .pw .btn { flex: 1; }
   }
   .lang { margin-left: auto; align-self: flex-start; }
   .lang select { font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid var(--line);
@@ -85,15 +107,39 @@
   <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1 -1 26 26'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23fff'/%3E%3Cpath fill='%23f26822' stroke='%23000' stroke-width='0.8' stroke-linejoin='round' d='M12 0C5.37 0 0 5.37 0 12c0 1.33.23 2.61.62 3.82h3.58V5.73L12 13.55l7.8-7.82v10.1h3.58c.39-1.21.62-2.49.62-3.82C24 5.37 18.63 0 12 0z'/%3E%3Cpath fill='%231c1c1c' d='M12 17.1l-5.2-5.21v6.35H1.76C3.87 21.69 7.68 24 12 24s8.13-2.31 10.24-5.76H17.2v-6.35z'/%3E%3Ccircle cx='12' cy='12' r='12' fill='none' stroke='%23000' stroke-width='1.2'/%3E%3C/svg%3E" alt="">
   <div>
     <h1 data-i18n-html="setup.h1_html">Configurar Atomic <span>Market</span></h1>
-    <div class="sub" data-i18n="setup.sub">Configura el maker de Mainnet y crea las claves de acceso al panel.</div>
+    <div class="sub" data-i18n="setup.sub">Crea tu contraseña y elige cómo empieza a vender el maker. Todo se puede cambiar después en el panel.</div>
   </div>
   <label class="lang" hidden><span class="sr" data-i18n="setup.idioma">Idioma</span><select id="lang" data-i18n-aria-label="setup.idioma" aria-label="Idioma"></select></label>
 </header>
 <main>
-<form id="setup">
+<!-- Enlace sin token, o con uno que ya no vale: cómo sacarlo otra vez. -->
+<section class="card" id="nolink" hidden>
+  <h2 data-i18n="setup.enlace.titulo">Falta la clave del enlace</h2>
+  <p data-i18n="setup.enlace.texto">Esta página solo se abre con el enlace completo que muestra el instalador, con todo lo que va detrás de #. Para verlo otra vez, ejecuta esto como root en el LXC:</p>
+  <div class="row"><input class="field mono" id="cmd" readonly aria-label="Orden para ver el enlace" data-i18n-aria-label="setup.enlace.orden" value='echo "$(cat /var/lib/atomic-market/panel-url)#$(cat /var/lib/atomic-market/setup-token)"'><button type="button" class="btn copy" aria-controls="cmd" data-i18n="setup.copiar">Copiar</button></div>
+  <small style="margin-bottom:12px" data-i18n-html="setup.enlace.docker_html">Con Docker: <code>docker logs atomic-market</code>.</small>
+  <form id="linkform">
+    <label class="f" for="link" style="margin:0" data-i18n="setup.enlace.pegar">Pega aquí el enlace o la clave</label>
+    <div class="row" style="margin:-12px 0 0"><input class="field mono" id="link" required autocomplete="off" spellcheck="false"><button type="submit" class="btn primary" data-i18n="setup.enlace.seguir">Continuar</button></div>
+    <p id="linkmsg" class="err" role="status" style="margin:0"></p>
+  </form>
+</section>
 
-<section class="card">
-  <h2 data-i18n="setup.pw.titulo">Contraseñas</h2>
+<!-- Guardado: el panel está arrancando. -->
+<section class="card" id="done" hidden>
+  <h2 data-i18n="setup.fin.titulo">Configuración guardada</h2>
+  <p id="donemsg" role="status"></p>
+  <small data-i18n="setup.fin.entrar">Entra con la contraseña del panel que acabas de crear.</small>
+  <div id="late" hidden>
+    <p style="margin:12px 0" data-i18n-html="setup.fin.tarde_html">Si no abre, mira en el LXC qué ocurre con <code>journalctl -u atomic-market -n 50</code> y <code>tail -n 50 /var/lib/atomic-market/panel.log</code>.</p>
+    <button type="button" class="btn primary" id="retry" data-i18n="setup.fin.abrir">Abrir el panel</button>
+  </div>
+</section>
+
+<form id="setup" hidden>
+
+<section class="card paso">
+  <h2 data-i18n="setup.pw.titulo">Contraseña</h2>
   <div class="credential">
     <label class="f" for="password" data-i18n="setup.pw.panel">Contraseña del panel</label>
     <div class="pw">
@@ -102,38 +148,52 @@
         <button type="button" class="eye" aria-controls="password" aria-label="Mostrar contraseña del panel" data-i18n-aria-label="setup.pw.panel_mostrar" aria-pressed="false" title="Mostrar u ocultar contraseña" data-i18n-title="setup.pw.mostrar_ocultar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
       </div>
       <button type="button" class="btn generate" aria-controls="password" data-i18n="setup.pw.generar">Generar</button>
+      <button type="button" class="btn copy" aria-controls="password" data-i18n="setup.copiar">Copiar</button>
     </div>
-    <small data-i18n="setup.pw.panel_ayuda">Para entrar en el panel. Al menos 12 caracteres.</small>
+    <small data-i18n="setup.pw.panel_ayuda">Al menos 12 caracteres.</small>
   </div>
   <div class="credential">
-    <label class="f" for="rpc" data-i18n="setup.pw.rpc">Contraseña para autorizar operaciones del atomic_xmr</label>
-    <div class="pw">
-      <div class="secret">
-        <input class="field" id="rpc" type="password" name="rpc" required minlength="16" maxlength="256" autocomplete="new-password" spellcheck="false">
-        <button type="button" class="eye" aria-controls="rpc" aria-label="Mostrar contraseña del atomic_xmr" data-i18n-aria-label="setup.pw.rpc_mostrar" aria-pressed="false" title="Mostrar u ocultar contraseña" data-i18n-title="setup.pw.mostrar_ocultar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="m3 3 18 18"/></svg></button>
-      </div>
-      <button type="button" class="btn generate" aria-controls="rpc" data-i18n="setup.pw.generar">Generar</button>
-    </div>
-    <small data-i18n="setup.pw.rpc_ayuda">16 caracteres ASCII como mínimo, con mayúsculas, minúsculas, números y signos, sin espacios.</small>
+    <label class="f" for="password2" data-i18n="setup.pw.repetir">Repite la contraseña</label>
+    <div class="pw"><input class="field mono" style="margin:0" id="password2" type="password" required maxlength="256" autocomplete="new-password" spellcheck="false"></div>
   </div>
-  <div class="notice" data-i18n="setup.pw.aviso">Guarda las dos contraseñas en un lugar seguro. Tienen que ser distintas.</div>
+  <div class="notice" data-i18n="setup.pw.aviso">Es la única contraseña que vas a usar: para entrar y para confirmar los envíos de fondos. Guárdala en un lugar seguro.</div>
 </section>
 
-<section class="card">
-  <h2 data-i18n="setup.toml.titulo">Configuración existente</h2>
-  <label class="f"><span data-i18n="setup.toml.archivo">Usar un config.toml de Mainnet (opcional)</span><input class="field" type="file" id="file" accept=".toml"></label>
-  <small data-i18n="setup.toml.ayuda">Se conservan los ajustes del archivo y se adapta la carpeta de datos. Un TOML no incluye carteras. Si eliges un archivo, se desactivan la configuración de atomic_xmr y la oferta inicial.</small>
+<section class="card paso">
+  <h2 data-i18n="setup.modo.titulo">Punto de partida</h2>
+  <label class="choice"><input type="radio" name="modo" value="nueva" checked><span><b data-i18n="setup.modo.nueva">Configuración nueva</b><small data-i18n="setup.modo.nueva_ayuda">Lo normal en una instalación nueva. Los valores que vienen puestos sirven para empezar.</small></span></label>
+  <label class="choice"><input type="radio" name="modo" value="toml"><span><b data-i18n="setup.modo.toml">Usar mi config.toml de Mainnet</b><small data-i18n="setup.modo.toml_ayuda">Se conservan sus ajustes y se adapta la carpeta de datos. No incluye las carteras.</small></span></label>
+  <label class="f" id="filebox" hidden><span data-i18n="setup.modo.archivo">Archivo config.toml</span><input class="field" type="file" id="file" accept=".toml"></label>
+  <small data-i18n="setup.modo.backup">¿Tienes un backup completo del panel? Termina esta página y restáuralo después en Configuración → Panel → Backups.</small>
 </section>
 
 <fieldset id="limits"><legend data-i18n="setup.asb.titulo">Configuración de atomic_xmr</legend>
+<section class="card paso">
+  <h2 data-i18n="setup.nodos.titulo">Nodos (opcional)</h2>
+  <p data-i18n="setup.nodos.texto">Si tienes tus propios nodos, escríbelos aquí. Si no, déjalo vacío y se usan nodos públicos.</p>
+  <label class="f con-ayuda" for="daemon" data-i18n="setup.asb.daemon">Nodo Monero</label>
+  <div class="row" style="margin-bottom:4px"><input class="field" id="daemon" name="daemon" placeholder="http://192.168.1.10:18089" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="btn test" data-kind="monero" aria-controls="daemon" data-i18n="setup.nodos.probar" disabled>Probar</button></div>
+  <ul class="results" id="r-monero" role="status" hidden></ul>
+  <small style="margin-bottom:12px" data-i18n-html="setup.asb.daemon_ayuda_html">Si el nodo pide usuario y contraseña (<code>--rpc-login</code>): <code>http://usuario:contraseña@192.168.1.10:18089</code>.</small>
+  <label class="check"><input type="checkbox" name="trusted" disabled> <span data-i18n="setup.asb.trusted">Es mío o me fío de él (daemon de confianza)</span></label>
+  <label class="f con-ayuda" for="electrum" data-i18n="setup.asb.electrum">Servidores Electrum de Bitcoin (uno por línea)</label>
+  <div class="row" style="margin-bottom:4px"><textarea class="field" rows="3" id="electrum" name="electrum" placeholder="tcp://192.168.1.10:50001" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea><button type="button" class="btn test" style="align-self:flex-start" data-kind="electrum" aria-controls="electrum" data-i18n="setup.nodos.probar" disabled>Probar</button></div>
+  <ul class="results" id="r-electrum" role="status" hidden></ul>
+  <small data-i18n="setup.asb.electrum_ayuda">Empiezan por tcp:// o ssl:// y llevan puerto. Con ssl://, el certificado tiene que ser de una autoridad reconocida.</small>
+</section>
+
+<section class="card paso">
+  <h2 data-i18n="setup.oferta.titulo">Oferta inicial</h2>
+  <div class="grid">
+    <label class="f"><span data-i18n="setup.oferta.minimo">Mínimo por swap (BTC)</span><input class="field" name="minimum" type="number" step="any" min="0" max="100" value="0.001" required></label>
+    <label class="f"><span data-i18n="setup.oferta.maximo">Máximo por swap (BTC)</span><input class="field" name="maximum" type="number" step="any" min="0" max="100" value="0.01" required></label>
+    <label class="f"><span data-i18n="setup.oferta.margen">Margen sobre el mercado (%)</span><input class="field" name="spread" type="number" step="any" min="0" max="100" value="1" required></label>
+  </div>
+  <small data-i18n="setup.oferta.ayuda">Vendes XMR a cambio de BTC. Con un margen del 1 %, tu precio es un 1 % más caro que el del mercado. Se puede cambiar después en el panel.</small>
+</section>
 <section class="card">
-  <h2 data-i18n="setup.asb.titulo">Configuración de atomic_xmr</h2>
-  <label class="f"><span data-i18n="setup.asb.daemon">Nodo Monero (URL del daemon)</span><input class="field" name="daemon" placeholder="http://mi-nodo:18089" data-i18n-placeholder="setup.asb.daemon_ph"></label>
-  <small style="margin:-8px 0 12px" data-i18n-html="setup.asb.daemon_ayuda_html">Déjalo vacío para usar la selección automática de nodos de atomic_xmr. Si el nodo pide usuario y contraseña (<code>--rpc-login</code>): <code>http://usuario:contraseña@mi-nodo:18089</code>.</small>
-  <label class="check"><input type="checkbox" name="trusted"> <span data-i18n="setup.asb.trusted">Confío en este daemon Monero</span></label>
-  <label class="f"><span data-i18n="setup.asb.electrum">Servidores Electrum BTC (uno por línea)</span><textarea class="field" rows="3" name="electrum" placeholder="tcp://mi-nodo:50001" data-i18n-placeholder="setup.asb.electrum_ph"></textarea></label>
-  <small data-i18n="setup.asb.electrum_ayuda">Vacío utiliza la lista Electrum incluida. Admite tcp:// o ssl:// con puerto.</small>
-  <details><summary data-i18n="setup.asb.avanzado">Confirmaciones, comisiones y red P2P</summary>
+  <details><summary data-i18n="setup.asb.avanzado">Opciones avanzadas: confirmaciones, comisiones y red P2P</summary>
+    <small style="margin-bottom:12px" data-i18n="setup.asb.avanzado_ayuda">No hace falta tocarlas para empezar.</small>
     <div class="grid">
       <label class="f"><span data-i18n="setup.asb.target">Objetivo de comisión BTC (bloques)</span><input class="field" type="number" min="1" max="1008" name="target" value="1"></label>
       <label class="f"><span data-i18n="setup.asb.btc_conf">Confirmaciones BTC</span><input class="field" type="number" min="1" max="100" name="btc_conf" placeholder="Predeterminado de atomic_xmr" data-i18n-placeholder="setup.asb.predeterminado"></label>
@@ -156,19 +216,10 @@
   </details>
 </section>
 
-<section class="card">
-  <h2 data-i18n="setup.oferta.titulo">Oferta inicial</h2>
-  <div class="grid">
-    <label class="f"><span data-i18n="setup.oferta.minimo">Mínimo en BTC</span><input class="field" name="minimum" type="number" step="any" value="0.001" required></label>
-    <label class="f"><span data-i18n="setup.oferta.maximo">Máximo en BTC</span><input class="field" name="maximum" type="number" step="any" value="0.01" required></label>
-    <label class="f"><span data-i18n="setup.oferta.margen">Margen (%)</span><input class="field" name="spread" type="number" step="any" value="1" required></label>
-  </div>
-  <small data-i18n="setup.oferta.ayuda">Se puede cambiar después desde el panel.</small>
-</section>
 </fieldset>
 
 <div class="actions">
-  <button type="submit" class="btn primary" data-i18n="setup.guardar">Guardar y abrir el panel</button>
+  <button type="submit" class="btn primary" id="save" data-i18n="setup.guardar">Guardar y abrir el panel</button>
   <p id="msg" role="status"></p>
 </div>
 </form>
@@ -179,7 +230,8 @@
 // ---- idiomas: el selector cambia los textos sin recargar (el token del enlace ya no está en la dirección).
 const I18N=JSON.parse(document.getElementById('i18n').textContent);
 const langSel=document.getElementById('lang');
-let lang=I18N.dicts[I18N.lang]?I18N.lang:'es', lastMsg=null;
+let lang=I18N.dicts[I18N.lang]?I18N.lang:'es', lastMsg=null, doneKey='';
+const errors=new Map(), donemsg=document.getElementById('donemsg');
 // Texto de una clave en el idioma elegido ({x}: marcadores); si falta, en español; nunca la clave tal cual.
 function T(key,params){const d=I18N.dicts[lang]||{},b=I18N.dicts.es||{};const v=key in d?d[key]:(key in b?b[key]:'');
   return String(v).replace(/\{(\w+)\}/g,(m,k)=>params&&k in params?String(params[k]):m);}
@@ -194,6 +246,8 @@ function applyTexts(){
       const key=n.getAttribute(a); if(key&&has(key))n.setAttribute(to,T(key));}
   });
   if(lastMsg)say(lastMsg);
+  for(const [n,m] of errors)paintError(n,m);
+  if(doneKey)donemsg.textContent=T(doneKey);
 }
 if(I18N.langs.length>1){
   for(const l of I18N.langs)langSel.add(new Option(l.name,l.code,false,l.code===lang));
@@ -201,49 +255,149 @@ if(I18N.langs.length>1){
   langSel.onchange=()=>{lang=langSel.value;applyTexts();};
 }
 
-const token=location.hash.slice(1); history.replaceState(null,'','/');
-const form=document.querySelector('form'), file=document.querySelector('#file'), msg=document.querySelector('#msg');
+// El token sale de la dirección, pero se guarda en la pestaña: recargar no obliga a buscar el enlace otra vez.
+const saved={get(){try{return sessionStorage.getItem('setup-token')||'';}catch{return '';}},
+  set(v){try{v?sessionStorage.setItem('setup-token',v):sessionStorage.removeItem('setup-token');}catch{}}};
+let token=location.hash.slice(1)||saved.get(); history.replaceState(null,'','/');
+const $=id=>document.getElementById(id);
+const form=$('setup'), file=$('file'), msg=$('msg'), pw=$('password'), pw2=$('password2'), linkmsg=$('linkmsg');
 // Mensaje: {key} se vuelve a traducir si se cambia de idioma; {text} (lo que responde el servidor) sale tal cual.
-const say=(m,cls='')=>{lastMsg={...m,cls:m.cls??cls};msg.textContent=m.key?T(m.key):m.text;msg.className=lastMsg.cls;};
-class KeyError extends Error{constructor(key){super(key);this.key=key;}}
+const textOf=m=>m.key?T(m.key):m.text;
+const say=(m,cls='')=>{lastMsg={...m,cls:m.cls??cls};msg.textContent=textOf(m);msg.className=lastMsg.cls;};
+const post=(path,body)=>fetch(path,{method:'POST',headers:{'X-Setup':token,'X-Setup-Lang':lang,'Content-Type':'application/json'},body});
+
+// ---- errores junto a su campo
+function paintError(input,m){
+  let e=$('err-'+(input.id||input.name));
+  if(!e){e=document.createElement('span');e.className='err';e.id='err-'+(input.id||input.name);
+    (input.closest('.pw,.row')||input).after(e);}
+  e.textContent=textOf(m); input.setAttribute('aria-invalid','true'); input.setAttribute('aria-describedby',e.id);
+}
+function clearError(input){
+  if(!errors.delete(input))return;
+  $('err-'+(input.id||input.name))?.remove(); input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby');
+}
+function fieldError(input,m){
+  errors.set(input,m); paintError(input,m);
+  const d=input.closest('details'); if(d)d.open=true;
+  input.focus({preventScroll:true}); input.scrollIntoView({block:'center'});
+}
+form.addEventListener('input',e=>{clearError(e.target); if(e.target===pw)clearError(pw2); if(e.target.name==='maximum')clearError(form.elements.minimum);});
+
+// ---- token: sin él, o si ya no vale, se explica cómo conseguirlo en vez de fallar al guardar
+function needLink(key){form.hidden=true;$('nolink').hidden=false;linkmsg.textContent=key?T(key):'';linkmsg.dataset.i18n=key||'';}
+async function checkToken(){
+  if(!token)return needLink('');
+  try{
+    const r=await post('/token','');
+    if(r.status===403){token='';saved.set('');return needLink('setup.enlace.no_vale');}
+  }catch{}   // sin respuesta: se enseña el formulario y el fallo saldrá al guardar
+  saved.set(token); $('nolink').hidden=true; form.hidden=false;
+}
+$('linkform').onsubmit=e=>{e.preventDefault();token=$('link').value.trim().replace(/^.*#/,'');
+  if(/[^\w-]/.test(token)||!token){token='';return needLink('setup.enlace.no_vale');}
+  checkToken();};
 applyTexts();
+checkToken();
+
+// ---- contraseña
 // 64 símbolos: cada índice usa seis bits aleatorios sin sesgo.
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!-';
-function generatePassword() {
-  let value;
-  do {
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
-    value = Array.from(bytes, byte => alphabet[byte & 63]).join('');
-  } while (!/[a-z]/.test(value) || !/[A-Z]/.test(value) || !/[0-9]/.test(value) || !/[!-]/.test(value));
-  return value;
+const generatePassword = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => alphabet[byte & 63]).join('');
+function reveal(show) {
+  pw.type = pw2.type = show ? 'text' : 'password';
+  form.querySelector('.eye').setAttribute('aria-pressed', String(show));
 }
-for (const button of form.querySelectorAll('.generate, .eye')) {
-  const input = document.getElementById(button.getAttribute('aria-controls'));
-  button.addEventListener('click', () => {
-    if (button.classList.contains('generate')) {
-      const other = form.elements[input.name === 'rpc' ? 'password' : 'rpc'];
-      do { input.value = generatePassword(); } while (input.value === other.value);
-      say({key: input.name === 'rpc' ? 'setup.pw.rpc_generada' : 'setup.pw.panel_generada'}, 'msg-ok');
-    } else {
-      const show = input.type === 'password';
-      input.type = show ? 'text' : 'password';
-      button.setAttribute('aria-pressed', String(show));
-    }
-  });
+form.querySelector('.eye').onclick = () => reveal(pw.type === 'password');
+form.querySelector('.generate').onclick = () => {
+  pw.value = pw2.value = generatePassword();
+  clearError(pw); clearError(pw2);
+  reveal(true);   // a la vista, para guardarla
+  say({key: 'setup.pw.panel_generada'}, 'msg-ok');
+};
+for (const button of document.querySelectorAll('.copy')) button.onclick = async () => {
+  const input = $(button.getAttribute('aria-controls'));
+  if (!input.value) return input.focus();
+  try { await navigator.clipboard.writeText(input.value); }
+  catch { const type = input.type; input.type = 'text'; input.select(); document.execCommand('copy'); input.type = type; }
+  button.textContent = T('setup.copiado');
+  setTimeout(() => { button.textContent = T('setup.copiar'); }, 1500);
+};
+
+// ---- configuración nueva o config.toml
+const useToml=()=>form.elements.modo.value==='toml';
+function setMode(){const toml=useToml();$('filebox').hidden=!toml;file.required=toml;$('limits').disabled=$('limits').hidden=toml;if(!toml)clearError(file);}
+for(const radio of form.elements.modo)radio.onchange=setMode;
+setMode();   // el navegador puede conservar lo elegido al recargar
+
+// ---- nodos
+const trusted=form.elements.trusted;
+function nodeInputs(){
+  for(const b of form.querySelectorAll('.test'))if(!b.dataset.busy)b.disabled=!$(b.getAttribute('aria-controls')).value.trim();
+  trusted.disabled=!$('daemon').value.trim(); if(trusted.disabled)trusted.checked=false;
 }
-file.onchange=()=>document.querySelector('#limits').disabled=!!file.files.length;
+for(const b of form.querySelectorAll('.test')){
+  const input=$(b.getAttribute('aria-controls')), list=$('r-'+b.dataset.kind);
+  input.addEventListener('input',()=>{list.hidden=true;nodeInputs();});
+  b.onclick=async()=>{
+    const value=input.value; b.dataset.busy='1'; b.disabled=true; b.textContent=T('setup.nodos.probando');
+    const row=(ok,url,text)=>{const li=document.createElement('li'),u=document.createElement('b');li.className=ok?'msg-ok':'msg-bad';
+      u.textContent=url;li.append(u,(url?' · ':'')+text);return li;};
+    let rows;
+    try{const r=await post('/probar',JSON.stringify({kind:b.dataset.kind,value}));
+      rows=r.ok?(await r.json()).map(x=>row(x.ok,x.url,x.text)):[row(false,'',await r.text())];
+    }catch{rows=[row(false,'',T('setup.msg.conexion'))];}
+    if(input.value===value){list.replaceChildren(...rows);list.hidden=false;}
+    delete b.dataset.busy; b.textContent=T('setup.nodos.probar'); nodeInputs();
+  };
+}
+nodeInputs();
+
+// ---- guardar
+async function openPanel(){
+  form.hidden=true; $('done').hidden=false; $('late').hidden=true; scrollTo(0,0);
+  doneKey='setup.msg.guardado'; donemsg.textContent=T(doneKey);
+  for(let i=0;i<60;i++){await new Promise(resolve=>setTimeout(resolve,1000));
+    try{if((await fetch('/login',{cache:'no-store'})).ok){location.replace('/');return;}}catch{}}
+  doneKey='setup.msg.recarga'; donemsg.textContent=T(doneKey); $('late').hidden=false;
+}
+$('retry').onclick=openPanel;
+// Los avisos de los campos los pone la página, en el idioma elegido (los del navegador salen en el suyo).
+form.noValidate=true;
+function firstProblem(){
+  if([...pw.value].length<12||pw.value!==pw.value.trim())return [pw,'setup.err.pw_panel'];
+  if(pw.value!==pw2.value)return [pw2,'setup.err.pw_repetir'];
+  if(useToml()){
+    if(!file.files.length)return [file,'setup.err.falta_toml'];
+    if(file.files[0].size>100000)return [file,'setup.msg.toml_grande'];
+    return null;
+  }
+  const e=form.elements,min=e.minimum.valueAsNumber,max=e.maximum.valueAsNumber;
+  if(!(min>0&&min<=max&&max<=100))return [e.minimum,'setup.err.limites'];
+  for(const n of $('limits').querySelectorAll('input'))if(!n.checkValidity())return [n,'setup.err.numero'];
+  return null;
+}
 // El idioma elegido va con el alta: el servidor responde los errores en él y lo guarda como idioma del panel.
-form.onsubmit=async e=>{e.preventDefault(); const button=form.querySelector('[type=submit]');button.disabled=true;
-try{if(!token)throw new KeyError('setup.msg.enlace');
-const data=Object.fromEntries(new FormData(form)); data.lang=lang;
-if(file.files.length){if(file.files[0].size>100000)throw new KeyError('setup.msg.toml_grande');data.config=await file.files[0].text();}
-const r=await fetch('/setup',{method:'POST',headers:{'X-Setup':token,'X-Setup-Lang':lang,'Content-Type':'application/json'},body:JSON.stringify(data)});
-if(!r.ok)throw Error((await r.text())||T('setup.msg.error'));say({key:'setup.msg.guardado'},'msg-ok');form.querySelectorAll('input').forEach(input=>input.value='');
-langSel.disabled=true;
-for(let i=0;i<60;i++){await new Promise(resolve=>setTimeout(resolve,1000));
-try{if((await fetch('/login',{cache:'no-store'})).ok){location.replace('/');return;}}catch{}}
-say({key:'setup.msg.recarga'},'msg-ok');
-}catch(err){say(err.key?{key:err.key}:{text:err.message},'msg-bad');button.disabled=false;}};
+form.onsubmit=async e=>{e.preventDefault();
+  for(const n of [...errors.keys()])clearError(n);
+  const bad=firstProblem();
+  if(bad){say({key:'setup.msg.revisa'},'msg-bad');return fieldError(bad[0],{key:bad[1]});}
+  const button=$('save'); button.disabled=true; say({key:'setup.msg.guardando'});
+  try{
+    const data=Object.fromEntries(new FormData(form)); data.lang=lang; delete data.modo;
+    if(useToml())data.config=await file.files[0].text();
+    let r;
+    try{r=await post('/setup',JSON.stringify(data));}catch{say({key:'setup.msg.conexion'},'msg-bad');return;}
+    if(r.status===403){token='';saved.set('');return needLink('setup.enlace.no_vale');}
+    if(!r.ok&&r.status!==409){
+      const text=(await r.text())||T('setup.msg.error'), name=r.headers.get('X-Setup-Field');
+      const input=name==='config'?file:name&&form.elements[name];
+      if(input){say({key:'setup.msg.revisa'},'msg-bad');fieldError(input,{text});}else say({text},'msg-bad');
+      return;
+    }
+    saved.set(''); pw.value=pw2.value=''; openPanel();   // 409: ya estaba guardado (otra pestaña)
+  }finally{button.disabled=false;}
+};
 </script>
 </body>
 </html>

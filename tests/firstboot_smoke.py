@@ -9,7 +9,7 @@ for _ in range(90):
 url=(home/'panel-url').read_text().strip()
 token=(home/'setup-token').read_text().strip()
 assert b'Configurar Atomic Market' in opener.open(url).read()
-data={'password':'LocalPanel-Test2026','rpc':'Operation-Rpc-2026!','minimum':'.001','maximum':'.02','spread':'1','config':''}
+data={'password':'LocalPanel-Test2026','minimum':'.001','maximum':'.02','spread':'1','config':''}
 if os.environ.get('TEST_IMPORT'):
     data['config']=pathlib.Path('/opt/atomic-market/deploy/default.toml').read_text()
     data['config'] = data['config'].replace('[bitcoin]\n', '[bitcoin]\nuse_mempool_space_fee_estimation = true\n')

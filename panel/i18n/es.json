@@ -2929,37 +2929,27 @@
   "setup": {
     "titulo": "Configurar Atomic Market",
     "h1_html": "Configurar Atomic <span>Market</span>",
-    "sub": "Configura el maker de Mainnet y crea las claves de acceso al panel.",
+    "sub": "Crea tu contraseña y elige cómo empieza a vender el maker. Todo se puede cambiar después en el panel.",
     "idioma": "Idioma",
     "pw": {
-      "titulo": "Contraseñas",
+      "titulo": "Contraseña",
       "panel": "Contraseña del panel",
       "panel_mostrar": "Mostrar contraseña del panel",
-      "rpc": "Contraseña para autorizar operaciones del atomic_xmr",
-      "rpc_mostrar": "Mostrar contraseña del atomic_xmr",
       "mostrar_ocultar": "Mostrar u ocultar contraseña",
       "generar": "Generar",
-      "panel_ayuda": "Para entrar en el panel. Al menos 12 caracteres.",
-      "rpc_ayuda": "16 caracteres ASCII como mínimo, con mayúsculas, minúsculas, números y signos, sin espacios.",
-      "aviso": "Guarda las dos contraseñas en un lugar seguro. Tienen que ser distintas.",
-      "panel_generada": "Contraseña del panel generada.",
-      "rpc_generada": "Contraseña del atomic_xmr generada."
-    },
-    "toml": {
-      "titulo": "Configuración existente",
-      "archivo": "Usar un config.toml de Mainnet (opcional)",
-      "ayuda": "Se conservan los ajustes del archivo y se adapta la carpeta de datos. Un TOML no incluye carteras. Si eliges un archivo, se desactivan la configuración de atomic_xmr y la oferta inicial."
+      "panel_ayuda": "Al menos 12 caracteres.",
+      "repetir": "Repite la contraseña",
+      "aviso": "Es la única contraseña que vas a usar: para entrar y para confirmar los envíos de fondos. Guárdala en un lugar seguro.",
+      "panel_generada": "Contraseña generada. Cópiala y guárdala antes de seguir."
     },
     "asb": {
       "titulo": "Configuración de atomic_xmr",
-      "daemon": "Nodo Monero (URL del daemon)",
-      "daemon_ph": "http://mi-nodo:18089",
-      "daemon_ayuda_html": "Déjalo vacío para usar la selección automática de nodos de atomic_xmr. Si el nodo pide usuario y contraseña (<code>--rpc-login</code>): <code>http://usuario:contraseña@mi-nodo:18089</code>.",
-      "trusted": "Confío en este daemon Monero",
-      "electrum": "Servidores Electrum BTC (uno por línea)",
-      "electrum_ph": "tcp://mi-nodo:50001",
-      "electrum_ayuda": "Vacío utiliza la lista Electrum incluida. Admite tcp:// o ssl:// con puerto.",
-      "avanzado": "Confirmaciones, comisiones y red P2P",
+      "daemon": "Nodo Monero",
+      "daemon_ayuda_html": "Si el nodo pide usuario y contraseña (<code>--rpc-login</code>): <code>http://usuario:contraseña@192.168.1.10:18089</code>.",
+      "trusted": "Es mío o me fío de él (daemon de confianza)",
+      "electrum": "Servidores Electrum de Bitcoin (uno por línea)",
+      "electrum_ayuda": "Empiezan por tcp:// o ssl:// y llevan puerto. Con ssl://, el certificado tiene que ser de una autoridad reconocida.",
+      "avanzado": "Opciones avanzadas: confirmaciones, comisiones y red P2P",
       "target": "Objetivo de comisión BTC (bloques)",
       "btc_conf": "Confirmaciones BTC",
       "xmr_conf": "Confirmaciones XMR",
@@ -2981,43 +2971,97 @@
       "tip": "Propina a desarrolladores (%)",
       "redeem": "Dirección BTC externa para cobros (opcional)",
       "price_url": "URL de precio alternativa (opcional)",
-      "price_url_ph": "Vacío: CoinGecko (el precio lo consulta el panel)"
+      "price_url_ph": "Vacío: CoinGecko (el precio lo consulta el panel)",
+      "avanzado_ayuda": "No hace falta tocarlas para empezar."
     },
     "oferta": {
       "titulo": "Oferta inicial",
-      "minimo": "Mínimo en BTC",
-      "maximo": "Máximo en BTC",
-      "margen": "Margen (%)",
-      "ayuda": "Se puede cambiar después desde el panel."
+      "minimo": "Mínimo por swap (BTC)",
+      "maximo": "Máximo por swap (BTC)",
+      "margen": "Margen sobre el mercado (%)",
+      "ayuda": "Vendes XMR a cambio de BTC. Con un margen del 1 %, tu precio es un 1 % más caro que el del mercado. Se puede cambiar después en el panel."
     },
     "guardar": "Guardar y abrir el panel",
     "msg": {
-      "enlace": "Abre el enlace completo que muestra el instalador.",
       "toml_grande": "El TOML supera los 100 KB.",
-      "guardado": "Guardado. Abriendo el panel…",
-      "recarga": "Configuración guardada. Recarga la página para entrar.",
+      "guardado": "Arrancando el panel. Se abrirá solo en unos segundos…",
+      "recarga": "El panel tarda más de lo normal en arrancar.",
       "error": "Error",
-      "ok": "Configuración guardada."
+      "ok": "Configuración guardada.",
+      "guardando": "Comprobando la configuración…",
+      "revisa": "Revisa el campo marcado.",
+      "conexion": "No hay conexión con el servidor. Comprueba que el LXC sigue encendido y vuelve a intentarlo."
     },
     "err": {
-      "dir_electrum": "Revisa la dirección de Electrum.",
-      "dir_monero": "Revisa la dirección de Monero.",
+      "dir_electrum": "Revisa las direcciones de Electrum: tcp:// o ssl://, nombre o IP y puerto. Por ejemplo, tcp://192.168.1.10:50001.",
+      "dir_monero": "Revisa la dirección de Monero. Por ejemplo, http://192.168.1.10:18089.",
       "dir_precios": "Revisa la dirección de precios.",
       "trusted": "Introduce la URL de tu nodo Monero para marcarlo como de confianza.",
       "rango": "{campo} debe estar entre 1 y {max}.",
       "valor": "Valor inválido para {campo}.",
       "propina": "La propina debe estar entre 0 y 100 por ciento.",
       "pw_panel": "La contraseña del panel debe tener entre 12 y 256 caracteres imprimibles, sin espacios al principio ni al final.",
-      "pw_iguales": "La contraseña del atomic_xmr debe ser distinta de la del panel.",
-      "pw_rpc": "La contraseña del atomic_xmr necesita entre 16 y 256 caracteres ASCII, con mayúsculas, minúsculas, números y signos, sin espacios.",
-      "limites": "Revisa el mínimo, máximo y margen.",
+      "limites": "El mínimo tiene que ser mayor que 0 y no superar el máximo (hasta 100 BTC). El margen va de 0 a 100 %.",
       "mainnet": "Esta instalación requiere una configuración Mainnet.",
-      "toml": "atomic_xmr ha rechazado el TOML. Revisa sus secciones y valores.",
+      "toml": "atomic_xmr ha rechazado el TOML. Motivo: {detalle}",
       "token": "Abre el enlace completo de la instalación.",
       "grande": "Archivo demasiado grande.",
       "campos": "Comprueba los campos del formulario y que el TOML contiene las secciones de Mainnet.",
       "formato": "Comprueba el formato de los importes y del formulario.",
-      "tiempo": "atomic_xmr ha tardado demasiado en validar la configuración. Vuelve a intentarlo."
+      "tiempo": "atomic_xmr ha tardado demasiado en validar la configuración. Vuelve a intentarlo.",
+      "pw_repetir": "Las dos contraseñas no coinciden.",
+      "falta_toml": "Elige el archivo config.toml.",
+      "numero": "Valor fuera de los límites permitidos.",
+      "config": "atomic_xmr ha rechazado la configuración. Motivo: {detalle}",
+      "redeem": "Esa dirección de Bitcoin no es válida en Mainnet.",
+      "hecho": "La configuración ya estaba guardada."
+    },
+    "copiar": "Copiar",
+    "copiado": "Copiado",
+    "enlace": {
+      "titulo": "Falta la clave del enlace",
+      "texto": "Esta página solo se abre con el enlace completo que muestra el instalador, con todo lo que va detrás de #. Para verlo otra vez, ejecuta esto como root en el LXC:",
+      "orden": "Orden para ver el enlace",
+      "docker_html": "Con Docker: <code>docker logs atomic-market</code>.",
+      "pegar": "Pega aquí el enlace o la clave",
+      "seguir": "Continuar",
+      "no_vale": "Ese enlace no es válido. Cópialo entero del instalador."
+    },
+    "fin": {
+      "titulo": "Configuración guardada",
+      "entrar": "Entra con la contraseña del panel que acabas de crear.",
+      "tarde_html": "Si no abre, mira en el LXC qué ocurre con <code>journalctl -u atomic-market -n 50</code> y <code>tail -n 50 /var/lib/atomic-market/panel.log</code>.",
+      "abrir": "Abrir el panel"
+    },
+    "modo": {
+      "titulo": "Punto de partida",
+      "nueva": "Configuración nueva",
+      "nueva_ayuda": "Lo normal en una instalación nueva. Los valores que vienen puestos sirven para empezar.",
+      "toml": "Usar mi config.toml de Mainnet",
+      "toml_ayuda": "Se conservan sus ajustes y se adapta la carpeta de datos. No incluye las carteras.",
+      "archivo": "Archivo config.toml",
+      "backup": "¿Tienes un backup completo del panel? Termina esta página y restáuralo después en Configuración → Panel → Backups."
+    },
+    "nodos": {
+      "titulo": "Nodos (opcional)",
+      "texto": "Si tienes tus propios nodos, escríbelos aquí. Si no, déjalo vacío y se usan nodos públicos.",
+      "probar": "Probar",
+      "probando": "Probando…"
+    },
+    "prueba": {
+      "ok": "Funciona. Bloque {altura}.",
+      "sincronizando": "Responde, pero aún está sincronizando (bloque {altura}).",
+      "otra_red": "Es de otra red, no de Mainnet.",
+      "no_monero": "Responde, pero no parece un nodo Monero. Revisa el puerto (suele ser 18081 o 18089).",
+      "no_electrum": "Responde, pero no parece un servidor Electrum. Revisa el puerto y si es tcp:// o ssl://.",
+      "clave": "Pide usuario y contraseña, o no son correctos.",
+      "certificado": "Su certificado no es de una autoridad reconocida, y atomic_xmr no lo aceptará. Prueba con tcp://.",
+      "tls": "No habla TLS en ese puerto. Prueba con tcp:// o http://.",
+      "dns": "No se encuentra ese nombre. Revisa la dirección o el DNS del LXC.",
+      "rechazada": "Conexión rechazada. Revisa el puerto y que el nodo esté encendido.",
+      "tiempo": "No responde. Revisa la IP y el cortafuegos.",
+      "sin_respuesta": "La conexión se ha cortado.",
+      "onion": "Las direcciones .onion no se pueden probar aquí."
     }
   },
   "login": {
