@@ -61,7 +61,7 @@ ROOT = "asb-backup"
 # nas.json y nas-secret.json: la copia en el NAS (con sus contraseñas): al restaurar sigue funcionando sola. El
 # backup descargado ya lleva cosas más delicadas (seeds y claves) y el del NAS va cifrado con la propia contraseña.
 PANEL_FILES = ("rpc-password", "panel-password", "ajustes.json", "retiradas.json", "avisos.json", "avisos-state.json",
-               "gpu-remote.json", "node-backup.json", "node-history.jsonl", "price-history.jsonl", "exploradores.json",
+               "gpu-remote.json", "node-backup.json", "node-history.jsonl", "price-history.jsonl", "exploradores.json", "cripto-nodo.json",
                "datos.sqlite", "rotacion.json", "avisos-textos.json", "avisos-panel.json", "nas.json", "nas-secret.json")
 PANEL_DIRS = ("vanity", "tls", "backups", "xmr-sync/w", "compra-xmr")   # compra-xmr: monedero y swaps de «Comprar XMR»
 DATA_SKIP = ("logs", "tor/cache")

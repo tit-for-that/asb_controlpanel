@@ -54,6 +54,7 @@ panel/.venv/
 panel/retiradas.json
 panel/ajustes.json
 panel/exploradores.json
+panel/cripto-nodo.json
 panel/xmr-retiro/
 panel/xmr-sync/
 # Comprar XMR: monedero, swaps y registros de la herramienta atomic_btc (antes swap-compra); y el binario

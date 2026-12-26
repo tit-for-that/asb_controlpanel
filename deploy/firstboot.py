@@ -5,7 +5,7 @@ archivos que el panel, leídos con panel/i18n.py). Van dentro de la página (set
 inicial es el del navegador (Accept-Language) y el elegido se guarda como idioma del panel (ajustes.json → lang).
 
 Peticiones (todas con el token del enlace en X-Setup): POST /token lo comprueba, POST /probar prueba los nodos
-escritos y POST /setup guarda. Solo se pide la contraseña del panel: la del RPC de atomic_xmr es interna y se genera.
+escritos, POST /cripto lee los datos de un cripto-nodo (panel/criptonodo.py) para rellenarlos y POST /setup guarda. Solo se pide la contraseña del panel: la del RPC de atomic_xmr es interna y se genera.
 """
 import base64
 import hashlib
@@ -51,6 +51,20 @@ def store(path, value):
     with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as f:
         f.write(value)
     os.replace(f.name, path)
+
+
+def panel_module(name):
+    """Un módulo suelto del panel (solo biblioteca estándar), o None si no está."""
+    for folder in I18N_DIRS:
+        if (folder / f"{name}.py").is_file():
+            spec = importlib.util.spec_from_file_location("panel_" + name, folder / f"{name}.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+    return None
+
+
+CN = panel_module("criptonodo")
 
 
 def catalog():
@@ -194,12 +208,47 @@ def rejection(stderr):
     return text[:300]
 
 
+def read_cripto(value, lang):
+    """Los datos del cripto-nodo para rellenar el formulario, con sus avisos en el idioma elegido. No guarda nada."""
+    cat = catalog()
+
+    def text(key, **params):
+        return cat.t("panelcfg.cn." + key, params, lang=lang) if cat else key
+    try:
+        doc = CN.fetch(value)
+    except CN.CriptoError as exc:
+        return None, text("err." + exc.key, **exc.params)
+    v = CN.view(doc, {"btc": "mainnet", "xmr": "mainnet"})
+    names = {"btc": "Bitcoin", "xmr": "Monero"}
+    return {"datos": doc, "explorers": v["explorers"], "scheme": v["scheme"], "electrum": v["electrum"], "monero": v["monero"],
+            "text": tr(lang, "cn.encontrado", nombre=v["name"] or v["ip"] or value),
+            "warnings": [text("warn." + w["code"], moneda=names[w["coin"]], red=w.get("network", ""), mia=w.get("mine", ""))
+                         for w in v["warnings"]]}, None
+
+
+def cripto_files(cripto):
+    """{archivo del panel: contenido} con lo leído del cripto-nodo y los exploradores elegidos."""
+    if not cripto or CN is None:
+        return {}
+    try:
+        url, doc = str(cripto["url"])[:300], CN.check(cripto["datos"])
+        CN.address(url)
+    except (CN.CriptoError, KeyError, TypeError):
+        raise SetupError("err.campos") from None
+    out = {"cripto-nodo.json": json.dumps(CN.record(url, doc), ensure_ascii=False)}
+    ex = CN.view(doc, {"btc": "mainnet", "xmr": "mainnet"})["explorers"].get(str(cripto.get("scheme") or ""))
+    if ex:
+        out["exploradores.json"] = json.dumps(ex, indent=1)
+    return out
+
+
 def configure(fields):
     pw = fields["password"]
     if not isinstance(pw, str) or not 12 <= len(pw) <= 256 or not pw.isprintable() or pw != pw.strip():
         raise SetupError("err.pw_panel", "password")
     rpc = new_rpc_password()
     uploaded = fields.get("config")
+    extra = {} if uploaded else cripto_files(fields.get("cripto"))
     doc = tomlkit.parse(uploaded or Path(__file__).with_name("default.toml").read_text())
     if uploaded:
         for key in list(doc["maker"]):
@@ -236,6 +285,8 @@ def configure(fields):
         store(APP / "rpc-password", rpc + "\n")
         store(APP / "panel-password", pw + "\n")
         os.replace(candidate, ASB / "config.toml")
+        for name, text in extra.items():
+            store(APP / name, text + "\n")
         save_lang(fields.get("lang"))
         store(READY, "1\n")
 
@@ -374,7 +425,7 @@ class Handler(BaseHTTPRequestHandler):
             n = -1
         # Se lee siempre: responder y cerrar con datos sin leer corta la conexión y la respuesta se pierde.
         body = self.rfile.read(n) if 0 < n <= 131072 else b""
-        if self.path not in ("/setup", "/token", "/probar") or not hmac.compare_digest(
+        if self.path not in ("/setup", "/token", "/probar", "/cripto") or not hmac.compare_digest(
                 self.headers.get("X-Setup", "").encode(), self.server.token.encode()):
             return say(403, "err.token")
         if self.path == "/token":
@@ -385,6 +436,13 @@ class Handler(BaseHTTPRequestHandler):
             fields = json.loads(body)
             if self.path == "/probar":
                 return self.reply(200, json.dumps(test_nodes(fields, lang)).encode(), "application/json")
+            if self.path == "/cripto":
+                if CN is None:
+                    return say(404, "err.campos")
+                got, error = read_cripto(fields["url"], lang)
+                if error:
+                    return self.reply(400, error.encode())
+                return self.reply(200, json.dumps(got).encode(), "application/json")
             with _saving:   # dos envíos a la vez (doble clic, dos pestañas): el segundo no cambia nada
                 if READY.is_file():
                     return say(409, "err.hecho")

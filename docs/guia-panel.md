@@ -164,6 +164,7 @@ panel/                      la aplicación (y, al instalar, sus datos: ignorados
   panel.py                  servidor web + API
   ajustes.py                ajustes del panel (página Panel)
   xmr_retiro.py, btc_spend.py   saldos y retiradas de todas las carteras (Monero y BTC minadas)
+  criptonodo.py             lectura del JSON de un cripto-nodo
   backup.py                 backup completo y su restauración (y el cifrado de las copias del NAS)
   nas.py                    copia en el NAS (SMB con smbclient, SFTP con paramiko), programación y retención
   avisos.py, simplex_client.py   avisos por SimpleX
@@ -175,6 +176,15 @@ panel/                      la aplicación (y, al instalar, sus datos: ignorados
 scripts/                    instalar el ASB, servidor de GPU en red, bot de SimpleX, driver NVIDIA, importar una dirección BTC minada en Bitcoin Core (macOS)
 docs/                       configuración, GPU, importar en Bitcoin Core
 ```
+
+## Cripto-nodo (Configuración → Panel → Explorador de bloques)
+
+Con un cripto-nodo en casa basta con escribir su IP: el panel lee `http://<ip>:8090/api/nodos.json` (o la URL completa que se ponga) y enseña qué nodos hay, de qué red son y si están sincronizados. Nada cambia hasta pulsar cada botón:
+
+- **Usar estos exploradores**: los enlaces de Bitcoin y Monero, por https (certificado propio, que el navegador pide aceptar una vez) o por http.
+- **Aplicar en config.toml** (pide la contraseña del panel): el servidor Electrum del cripto-nodo delante de los que ya hubiera y el nodo Monero (RPC restringido). Se usa Electrum por `tcp://`, porque atomic_xmr no acepta un certificado propio en `ssl://`. Se aplica al reiniciar atomic_xmr.
+
+No se aplica nada de un nodo de otra red que la de atomic_xmr, y un nodo parado o sin sincronizar no se puede poner en config.toml. «Volver a leer» dice qué ha cambiado. Lo leído se guarda en `panel/cripto-nodo.json` y va en los backups. El asistente de instalación tiene el mismo campo y rellena con él los nodos y los exploradores.
 
 ## NymVPN (Red → Nym)
 

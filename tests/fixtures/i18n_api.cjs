@@ -3,6 +3,7 @@
 // repeticiones, XMR en parte bloqueado, swaps en curso y terminados de cada tipo, estadísticas con datos.
 // Los textos que genera el servidor (pasos, avisos del backend) no salen de aquí: /api/swaps y /api/swaps/estadisticas
 // los pide la prueba a Python (tests/fixtures/i18n_api_py.py) en el idioma que toque.
+const { panelCripto } = require("./cripto.cjs");
 const NOW = Math.floor(Date.now() / 1000);
 const iso = (t) => new Date(t * 1000).toISOString();
 const PEER = "12D3KooWQmZk4sYntheticPeerIdForTestsOnly000000000000";
@@ -146,6 +147,7 @@ function ajustes(lang) {
       btc: { root: "https://mempool.space", tx: "tx", address: "address", custom: false },
       xmr: { root: "http://192.168.1.20:8081", tx: "tx", custom: true },
     },
+    cripto: panelCripto(),
   };
 }
 

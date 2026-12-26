@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "generado": "2026-12-26T05:50:43.217Z",
+  "actualizado": "2026-12-26T05:50:35.356Z",
+  "nodo": {"nombre": "nodo-cripto.lan", "ip": "192.168.10.11", "panel": "http://192.168.10.11:8090"},
+  "tls": {"sha256": "BC:0A:24:34:0D:FF:C3:92:58:E7:40:69:EC:C5:82:C7:94:43:51:69:B0:76:B6:1D:8D:5C:55:EE:BA:F3:EF:0F", "caduca": "Dec 16 15:43:52 2036 GMT"},
+  "bitcoin": {
+    "activo": true, "red": "mainnet", "sincronizado": true, "bloques": 981649,
+    "electrum": {"host": "192.168.10.11", "puerto_tcp": 50001, "puerto_ssl": 50002},
+    "mempool": {"api": "https://192.168.10.11/api/v1/", "api_http": "http://192.168.10.11/api/v1/"},
+    "explorador": {
+      "https": {"web": "https://192.168.10.11/btc/", "tx": "https://192.168.10.11/btc/tx/{txid}", "direccion": "https://192.168.10.11/btc/address/{direccion}", "bloque": "https://192.168.10.11/btc/block/{bloque}"},
+      "http": {"web": "http://192.168.10.11/btc/", "tx": "http://192.168.10.11/btc/tx/{txid}", "direccion": "http://192.168.10.11/btc/address/{direccion}", "bloque": "http://192.168.10.11/btc/block/{bloque}"}
+    }
+  },
+  "knots": {"activo": true, "red": "mainnet", "sincronizado": true, "bloques": 987613, "electrum": null, "mempool": null, "explorador": null},
+  "monero": {
+    "activo": true, "red": "mainnet", "sincronizado": true, "bloques": 3836205,
+    "rpc": {"url": "http://192.168.10.11:18089", "url_completo": "http://192.168.10.11:18081", "auth": "digest", "requiere_password": false},
+    "explorador": {
+      "https": {"web": "https://192.168.10.11/xmr/", "tx": "https://192.168.10.11/xmr/tx/{txid}", "direccion": null, "bloque": "https://192.168.10.11/xmr/block/{bloque}"},
+      "http": {"web": "http://192.168.10.11/xmr/", "tx": "http://192.168.10.11/xmr/tx/{txid}", "direccion": null, "bloque": "http://192.168.10.11/xmr/block/{bloque}"}
+    }
+  },
+  "ethereum": {
+    "activo": true, "red": "mainnet", "sincronizado": false, "chain_id": 1,
+    "rpc": {"url": "http://192.168.10.12:8545", "apis": ["eth", "net", "web3", "ots"]},
+    "explorador": {
+      "https": {"web": "https://192.168.10.11:5100/", "tx": "https://192.168.10.11:5100/tx/{txid}", "direccion": "https://192.168.10.11:5100/address/{direccion}", "bloque": "https://192.168.10.11:5100/block/{bloque}"},
+      "http": {"web": "http://192.168.10.11:5100/", "tx": "http://192.168.10.11:5100/tx/{txid}", "direccion": "http://192.168.10.11:5100/address/{direccion}", "bloque": "http://192.168.10.11:5100/block/{bloque}"}
+    }
+  }
+}

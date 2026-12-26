@@ -37,6 +37,16 @@
     padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-family: ui-monospace, monospace; font-size: 13px; }
   .exrow .slash { color: var(--muted); }
   .exrow .path { flex: 0 1 40%; }
+  .cnlist { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; font-size: 13px; overflow-wrap: anywhere; }
+  .cnlist label { display: flex; gap: 8px; align-items: flex-start; }
+  .cnlist input { margin: 3px 0 0; flex: none; }
+  .cnlist .old { color: var(--muted); }
+  #cncard h3 { margin: 16px 0 6px; font-size: 14px; }
+  #cncard .exrow select.field { flex: none; width: auto; }
+  #cncard .btn { white-space: nowrap; flex: none; }
+  #cncard th.num { text-align: right; }
+  .cntable { overflow-x: auto; }
+  @media (max-width: 560px) { #cncard .cntable :is(th, td) { padding-left: 3px; padding-right: 3px; } .cntable .pill { padding: 2px 6px; } }
   /* Backups: submenú lateral (Copias · Copia en NAS · Restaurar), como el de Comprar XMR */
   .bkwrap { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start; }
   .bkbody, .bksec { display: grid; gap: 16px; min-width: 0; }
@@ -216,7 +226,7 @@ function render() {
   const backups = `<div class="bkwrap wide"><nav class="card side" id="bkside" aria-label="${esc(T("panelcfg.bksub.aria"))}"></nav>
     <div class="bkbody">${sec("backups", copiasSec())}${sec("nas", nasSec(), "sec-nas")}${sec("restaurar", `<section class="card" id="rs">${rsInner()}</section>`)}</div></div>`;
   $("#app").innerHTML = tabs + pane("general", general)
-    + pane("explorador", `<section class="card wide" id="excard">${exBox()}</section>`)
+    + pane("explorador", `<section class="card wide" id="cncard">${cnBox()}</section><section class="card wide" id="excard">${exBox()}</section>`)
     + pane("web", `<section class="card wide" id="webcard">${webBox()}</section>`)
     + pane("https", `<section class="card wide" id="tlscard">${tlsBox()}</section>`)
     + pane("backups", backups);
@@ -325,6 +335,89 @@ document.addEventListener("click", async (e) => {
     try { const j = await post({ action: "gpu_unlink" }); if (j) { GPU = j; await gpuLoad(); $("#m-gpu").innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`; } }
     catch (err) { $("#m-gpu").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
   }
+});
+
+// ------------------------------------------------------------------ cripto-nodo ---
+// Con la IP del cripto-nodo, el servidor lee su JSON y propone los exploradores y los nodos de config.toml. Nada se
+// aplica sin pulsar su botón; «id» identifica lo que se está viendo (si cambia entre medias, el servidor lo rechaza).
+let CNF = null, CNS = null, CNOFF = new Set(), CNBUSY = false;   // dirección escrita, https/http elegido y cambios desmarcados
+const CNCHAINS = { bitcoin: "Bitcoin", monero: "Monero", knots: "Bitcoin Knots", ethereum: "Ethereum" };
+const CNCOIN = { btc: "Bitcoin", xmr: "Monero" };
+const cnWarn = (w) => T("panelcfg.cn.warn." + w.code, { moneda: CNCOIN[w.coin], red: w.network || "", mia: w.mine || "" });
+function cnBox() {
+  const c = D.cripto, url = CNF ?? (c ? c.url : "");
+  const again = c && url.trim() === c.url;
+  return `<h2>${esc(T("panelcfg.cn.titulo"))}</h2><div class="sub">${T("panelcfg.cn.intro_html")}</div>
+    <form id="cnform" style="margin-top:10px"><label for="cnurl" class="sub">${esc(T("panelcfg.cn.campo"))}</label>
+      <div class="exrow" style="margin-top:4px"><input class="field mono" id="cnurl" value="${esc(url)}" maxlength="300" placeholder="192.168.1.10" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off">
+      <button class="btn primary" type="submit" id="cnread"${CNBUSY ? " disabled" : ""}>${esc(T(CNBUSY ? "panelcfg.cn.leyendo" : again ? "panelcfg.cn.volver" : "panelcfg.cn.leer"))}</button></div></form>
+    <div class="msg" id="m-cn" role="status" aria-live="polite"></div>${c ? cnFound(c) : ""}`;
+}
+function cnFound(c) {
+  const state = (x) => !x.active ? ["bad", T("panelcfg.cn.inactivo")] : x.synced === false ? ["warn", T("panelcfg.cn.no_sync")] : x.synced ? ["ok", T("panelcfg.cn.sync")] : ["", "—"];
+  const rows = Object.entries(CNCHAINS).filter(([k]) => c.chains[k]).map(([k, name]) => {
+    const x = c.chains[k], [cls, txt] = state(x);
+    return `<tr><td>${name}</td><td>${esc(x.network || "—")}</td><td><span class="pill ${cls}">${esc(txt)}</span></td><td class="num">${x.blocks == null ? "—" : I18N.num(x.blocks)}</td></tr>`;
+  }).join("");
+  const exp = c.tls && c.tls.expires ? Date.parse(c.tls.expires) : NaN;
+  const schemes = ["https", "http"].filter(s => c.explorers[s]), scheme = schemes.includes(CNS) ? CNS : c.scheme;
+  const urls = (scheme ? Object.entries(c.explorers[scheme]) : []).flatMap(([k, e]) => ["tx", "address"].filter(p => e[p]).map(p =>
+    `<li><b>${CNCOIN[k]} · ${esc(T(p === "tx" ? "panelcfg.ex.transaccion" : "panelcfg.ex.direccion"))}</b> <span class="mono">${esc(e.root + "/" + e[p])}/…</span></li>`)).join("");
+  const conf = c.config.map(x => `<li><label><input type="checkbox" data-cnkey="${esc(x.key)}" ${x.ok && !CNOFF.has(x.key) ? "checked" : ""}${x.ok ? "" : " disabled"}>
+    <span><b>${esc(T(x.key === "monero.daemon_url" ? "panelcfg.cn.nodo_monero" : "panelcfg.cn.electrum"))}</b> <code>${esc(x.key)}</code>
+      <div class="old">${esc(T("panelcfg.cn.ahora"))} <span class="mono">${esc([].concat(x.old ?? []).join(", ") || T("panelcfg.cn.publicos"))}</span></div>
+      <div>${esc(T("panelcfg.cn.nuevo"))} <span class="mono">${esc([].concat(x.new).join(", "))}</span></div></span></label></li>`).join("");
+  return `<h3 data-no-i18n>${esc(c.name || c.ip || c.url)}</h3><div class="sub">${esc(T("panelcfg.cn.leido", { fecha: fmtDate(c.t) }))}${isNaN(exp) ? "" : " · " + esc(T("panelcfg.cn.tls", { fecha: I18N.dateOnly(exp) }))}</div>
+    <div class="cntable"><table class="bk"><thead><tr><th>${esc(T("panelcfg.cn.th_nodo"))}</th><th>${esc(T("panelcfg.cn.th_red"))}</th><th>${esc(T("panelcfg.cn.th_estado"))}</th><th class="num">${esc(T("panelcfg.cn.th_bloques"))}</th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${c.warnings.length ? `<div class="alert">${c.warnings.map(w => esc(cnWarn(w))).join("<br>")}</div>` : ""}
+    <h3>${esc(T("panelcfg.cn.exploradores"))}</h3>
+    ${scheme ? `<ul class="cnlist">${urls}</ul>
+      <div class="exrow"><select class="field" id="cnscheme" aria-label="${esc(T("panelcfg.cn.esquema"))}">${schemes.map(s => `<option${s === scheme ? " selected" : ""}>${s}</option>`).join("")}</select>
+      <button class="btn primary" type="button" id="cnex">${esc(T("panelcfg.cn.usar_ex"))}</button></div>
+      ${scheme === "https" ? `<div class="sub" style="margin-top:6px">${esc(T("panelcfg.cn.cert_propio"))}</div>` : ""}` : `<div class="sub">${esc(T("panelcfg.cn.sin_ex"))}</div>`}
+    <h3>${esc(T("panelcfg.cn.nodos"))}</h3>
+    ${conf ? `<div class="sub">${esc(T("panelcfg.cn.nodos_d"))}</div><ul class="cnlist">${conf}</ul>
+      <button class="btn primary" type="button" id="cnconf"${c.config.some(x => x.ok && !CNOFF.has(x.key)) ? "" : " disabled"}>${esc(T("panelcfg.cn.aplicar"))}</button>`
+    : `<div class="sub">${esc(T(c.electrum || c.monero ? "panelcfg.cn.ya_usa" : "panelcfg.cn.sin_nodos"))}</div>`}`;
+}
+function cnRepaint(html = "") { const el = $("#cncard"); if (!el) return; el.innerHTML = cnBox(); $("#m-cn").innerHTML = html; }
+async function cnPost(body, done) {
+  if (CNBUSY) return;
+  CNBUSY = true; cnRepaint();
+  let html;
+  try { const j = await post(body); D = { ...D, ...j }; html = done(j); }
+  catch (err) { html = `<span class="bad">${esc(err.message)}</span>`; }
+  CNBUSY = false; cnRepaint(html);
+}
+document.addEventListener("submit", (e) => {
+  if (e.target.id !== "cnform") return;
+  e.preventDefault();
+  const url = CNF ?? (D.cripto ? D.cripto.url : "");
+  cnPost({ action: "cripto_read", url }, (j) => {
+    CNF = null; CNOFF.clear();
+    const val = (v) => v == null ? "—" : v;
+    if (j.diff && j.diff.length) return `<div class="alert"><b>${esc(T("panelcfg.cn.cambios"))}</b><ul class="cnlist">${j.diff.map(d => `<li data-no-i18n><code>${esc(d.key)}</code>: ${esc(val(d.old))} → ${esc(val(d.new))}</li>`).join("")}</ul></div>`;
+    return `<span class="msg-ok">${esc(T(j.diff ? "panelcfg.cn.sin_cambios" : "panelcfg.cn.leido_ok"))}</span>`;
+  });
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id === "cnurl") {
+    CNF = e.target.value;
+    $("#cnread").textContent = T(D.cripto && CNF.trim() === D.cripto.url ? "panelcfg.cn.volver" : "panelcfg.cn.leer");
+  }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "cnscheme") { CNS = e.target.value; cnRepaint(); }
+  const k = e.target.dataset && e.target.dataset.cnkey;
+  if (k) { e.target.checked ? CNOFF.delete(k) : CNOFF.add(k); cnRepaint(); }
+});
+document.addEventListener("click", (e) => {
+  if (e.target.id === "cnex") cnPost({ action: "cripto_explorers", scheme: $("#cnscheme").value, id: D.cripto.id }, () => {
+    EXF = null; exRepaint();   // los campos de abajo, con lo recién guardado
+    return `<span class="msg-ok">${esc(T("panelcfg.cn.ex_ok"))}</span>`;
+  });
+  if (e.target.id === "cnconf") cnPost({ action: "cripto_config", keys: D.cripto.config.filter(x => x.ok && !CNOFF.has(x.key)).map(x => x.key), id: D.cripto.id },
+    (j) => `<span class="msg-ok">${T("panelcfg.cn.conf_ok_html", { copia: esc(j.backup) })}</span>`);
 });
 
 // ------------------------------------------------------ exploradores de bloques ---

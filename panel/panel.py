@@ -3527,11 +3527,13 @@ NYM.restart_hook = nym_restart_asb
 import retiradas as RT  # noqa: E402
 WD = RT.Rules(HERE)
 import ajustes as AJ  # noqa: E402
+import criptonodo as CN  # noqa: E402
 import exploradores as EX  # noqa: E402
 PS = AJ.Settings(HERE)
 import i18n as I18N  # noqa: E402  (idiomas del panel web: panel/i18n/*.json; ver panel/i18n/README.md)
 I18N.setup(HERE / "i18n", lambda: PS.get()["lang"])
 EXPLORERS = EX.Explorers(HERE / "exploradores.json", lambda: {"btc": btc_network(), "xmr": xmr_network()})
+CRIPTO_FILE = HERE / "cripto-nodo.json"
 import xmr_retiro as XR  # noqa: E402
 import pasos as PASOS  # noqa: E402
 import btc_spend as BS  # noqa: E402
@@ -6220,6 +6222,8 @@ def needs_panel_password(path, data):
         return isinstance(ch, dict) and any("redeem_address" in str(k) for k in ch)
     if path == "/api/config/raw":
         return a == "save" and _raw_changes_redeem(data)
+    if path == "/api/ajustes" and a == "cripto_config":
+        return True  # cambia los nodos del atomic_xmr con lo que dice otro equipo
     if path == "/api/ajustes" and a == "panel_password":
         return True  # la contraseña actual («current») es la confirmación
     if path == "/api/ajustes" and a == "set":
@@ -6233,7 +6237,78 @@ def ajustes_data():
     return {**st, "has_panel_password": PANEL_PASSWORD_FILE.exists() and bool(PANEL_PASSWORD_FILE.read_text().strip()),
             "has_rpc_password": PASSWORD_FILE.exists(), "auth_file": str(asb_auth_file() or ""),
             "rotation": dict(_rot), "sessions": sum(1 for e in _sessions.values() if e > time.time()),
-            "backup": backup_info(), "tls": tls_data(), "web": web_admin_data(), "explorers": EXPLORERS.get()}
+            "backup": backup_info(), "tls": tls_data(), "web": web_admin_data(), "explorers": EXPLORERS.get(),
+            "cripto": cripto_data()}
+
+
+# ---- cripto-nodo (criptonodo.py): Configuración → Panel → Explorador de bloques
+def cripto_saved():
+    try:
+        d = json.loads(CRIPTO_FILE.read_text())
+        CN.check(d["datos"])
+        return d if isinstance(d.get("url"), str) and isinstance(d.get("leido"), int) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def cripto_proposal(v):
+    """Cambios de config.toml para usar los nodos del cripto-nodo: [{"key", "old", "new", "ok"}], sin credenciales."""
+    flat, out = flatten(effective_config() or {}), []
+    if v["electrum"]:
+        old = [str(u) for u in flat.get("bitcoin.electrum_rpc_urls") or []]
+        # El propio, el primero; los que ya hubiera quedan detrás, de reserva.
+        new = [v["electrum"]] + [u for u in old if u.rstrip("/").lower() != v["electrum"].lower()]
+        if new != old:
+            out.append({"key": "bitcoin.electrum_rpc_urls", "old": old, "new": new, "ok": CN.usable(v, "btc")})
+    if v["monero"]:
+        old = active_daemon_url()
+        if (split_url(old)[0] or "").rstrip("/").lower() != v["monero"].lower():   # el mismo con usuario y contraseña: se queda
+            out.append({"key": "monero.daemon_url", "old": scrub(old) if old else None, "new": v["monero"], "ok": CN.usable(v, "xmr")})
+    return out
+
+
+def cripto_data():
+    """Lo último leído del cripto-nodo y lo que se puede aplicar, o None. id: identifica la propuesta que se enseña."""
+    d = cripto_saved()
+    if not d:
+        return None
+    v = CN.view(d["datos"], {"btc": btc_network(), "xmr": xmr_network()})
+    prop = cripto_proposal(v)
+    return {**v, "url": d["url"], "t": d["leido"], "config": prop, "id": _sha(json.dumps([v["explorers"], prop], sort_keys=True))}
+
+
+def cripto_action(a, data):
+    if a == "cripto_read":
+        url = str(data.get("url") or "")
+        before = cripto_saved()
+        try:
+            doc = CN.fetch(url)
+        except CN.CriptoError as e:
+            raise EditError(I18N.tr("panelcfg.cn.err." + e.key, **e.params)) from None
+        diff = CN.changes(before["datos"], doc) if before and before["url"] == url.strip() else None
+        AJ.write_secret(CRIPTO_FILE, json.dumps(CN.record(url, doc), ensure_ascii=False))
+        return {"ok": True, "diff": diff, **ajustes_data()}
+    cur = cripto_data()
+    if not cur or data.get("id") != cur["id"]:   # se aplica justo lo que se ha visto
+        raise EditError(I18N.tr("panelcfg.cn.err.cambiado"))
+    if a == "cripto_explorers":
+        ex = cur["explorers"].get(data.get("scheme")) if isinstance(data.get("scheme"), str) else None
+        if not ex:
+            raise EditError(I18N.tr("panelcfg.cn.err.sin_exploradores"))
+        try:
+            got = EXPLORERS.set(ex)
+        except ValueError as e:
+            raise EditError(str(e)) from None
+        _log_change({"exploradores": got})
+        return {"ok": True, **ajustes_data()}
+    if a == "cripto_config":
+        keys = data.get("keys")
+        ch = {c["key"]: c["new"] for c in cur["config"] if c["ok"] and isinstance(keys, list) and c["key"] in keys}
+        if not ch:
+            raise EditError(I18N.tr("config.srv.no_cambios"))
+        r = save_config(ch)
+        return {"ok": True, "backup": r["backup"], "applied": list(ch), **ajustes_data()}
+    raise EditError(I18N.tr("panelcfg.srv.accion_desconocida"))
 
 
 def asb_cmdline(pid):
@@ -6412,6 +6487,8 @@ def ajustes_action(data):
             raise EditError(str(e)) from e
         _log_change({"exploradores": ex})
         return {"ok": True, **ajustes_data()}
+    if isinstance(a, str) and a.startswith("cripto_"):
+        return cripto_action(a, data)
     if a == "tls_renew":
         return tls_renew(data.get("names"), bool(data.get("new_ca")))
     raise EditError(I18N.tr("panelcfg.srv.accion_desconocida"))
