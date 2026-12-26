@@ -3,6 +3,7 @@
 
   python3 scripts/servidor-updates.py                  hace el paquete, lo firma y lo sirve (Ctrl+C lo para)
   python3 scripts/servidor-updates.py --sin-compilar   sirve lo último que se preparó
+  Mientras sirve, mira si hay una versión nueva en esta carpeta (deploy/VERSION en un commit de main) y la prepara sola.
   python3 scripts/servidor-updates.py clave            crea la clave de firma (una vez) y la pone en el panel
 
 Opciones: --ip (por defecto, la de la red local), --puerto (8000), --notas ARCHIVO (por defecto, los commits desde la
@@ -21,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
@@ -30,6 +32,7 @@ KEY = Path.home() / ".config/atomic-market/updates-ed25519.pem"
 OUT = Path.home() / ".local/share/atomic-market/servidor-updates"
 FILES = (OU.ASSET, OU.ASSET + ".sha256", "install.sh")
 SERVED = ("latest.json", "latest.json.sig", *FILES)
+WATCH = 10  # segundos entre miradas a la carpeta
 SKIP_IF = ("lo", "docker", "veth", "br-", "virbr", "tun", "tap", "wg", "nym", "tailscale")
 
 
@@ -127,6 +130,48 @@ def handler(out):
     return Handler
 
 
+def served(out):
+    try:
+        return json.loads((out / "latest.json").read_text())["version"]
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
+def pending(out):
+    """(versión, commit) si el último commit de main trae una versión mayor que la que se sirve. Con cambios a medias en los
+    archivos de git, nada: el paquete se hace con los archivos de la carpeta."""
+    def git(*args):
+        return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=True).stdout.strip()
+    num = lambda v: tuple(map(int, v[1:].split("."))) if re.fullmatch(r"v\d+\.\d+\.\d+", v) else ()  # noqa: E731
+    try:
+        if git("rev-parse", "--abbrev-ref", "HEAD") != "main":
+            return None
+        version = git("show", "HEAD:deploy/VERSION")
+        if num(version) > num(served(out)) and not git("status", "--porcelain", "--untracked-files=no"):
+            return version, git("rev-parse", "HEAD")
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return None
+
+
+def watch(out, key, stop, every=WATCH):
+    """Prepara sola cada versión nueva, sin parar de servir. En otro proceso, para que use el código de esa versión.
+    Si falla, sigue la anterior y no se reintenta hasta otro commit."""
+    failed = None
+    while not stop.wait(every):
+        new = pending(out)
+        if not new or new == failed:
+            continue
+        print(f"Versión nueva en la carpeta: preparando {new[0]}…", flush=True)
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/servidor-updates.py"), "--solo-preparar", "--carpeta", str(out),
+                            "--clave", str(key)], capture_output=True, text=True)
+        if r.returncode == 0 and served(out) == new[0]:
+            print(f"Ahora ofrece {new[0]}.", flush=True)
+        else:
+            failed = new
+            print(f"No se pudo preparar {new[0]}: {r.stderr.strip()[-500:]}\nSe sigue ofreciendo {served(out)}.", flush=True)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("orden", nargs="?", choices=["servir", "clave"], default="servir")
@@ -161,10 +206,15 @@ def main(argv=None):
     except OSError as exc:
         sys.exit(f"No se puede abrir {ip}:{a.puerto} ({exc.strerror}). Si lo usa otro programa, para ese o elige otro con --puerto.")
     print(f"En el panel: Updates → engranaje → Servidor local → {ip}:{httpd.server_port}\nCtrl+C para parar.", flush=True)
+    stop = threading.Event()
+    if not a.sin_compilar:
+        threading.Thread(target=watch, args=(a.carpeta, a.clave, stop), daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        stop.set()
 
 
 if __name__ == "__main__":

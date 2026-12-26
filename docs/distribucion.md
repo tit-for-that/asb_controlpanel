@@ -19,7 +19,7 @@ En el equipo servidor, desde la raíz del repositorio:
 python3 scripts/servidor-updates.py
 ```
 
-Prepara el paquete de `deploy/VERSION`, lo firma y lo sirve por HTTP en la IP de la red local, puerto 8000. Al arrancar escribe la dirección que hay que poner en el panel. Se para con Ctrl+C. Opciones: `--sin-compilar` (sirve lo último preparado), `--puerto`, `--ip`, `--notas ARCHIVO` y `--solo-preparar`. Los archivos quedan en `~/.local/share/atomic-market/servidor-updates`.
+Prepara el paquete de `deploy/VERSION`, lo firma y lo sirve por HTTP en la IP de la red local, puerto 8000. Al arrancar escribe la dirección que hay que poner en el panel. Mientras está en marcha, cuando un commit de main sube `deploy/VERSION` prepara y ofrece esa versión sola, sin reiniciarlo (con cambios sin guardar en git espera; con `--sin-compilar` no lo hace). Se para con Ctrl+C. Opciones: `--sin-compilar` (sirve lo último preparado), `--puerto`, `--ip`, `--notas ARCHIVO` y `--solo-preparar`. Los archivos quedan en `~/.local/share/atomic-market/servidor-updates`.
 
 Los paneles solo instalan una versión mayor que la que tienen: para repartir un cambio hay que subir antes `deploy/VERSION`.
 

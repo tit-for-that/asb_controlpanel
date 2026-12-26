@@ -287,6 +287,64 @@ class Script(unittest.TestCase):
         self.assertEqual(files[OU.ASSET].decode().split(), ["bueno", "deploy", "dist"])
         self.assertFalse((d / "dist").exists())
 
+    @unittest.skipUnless(shutil.which("git"), "sin git")
+    def test_new_version_is_prepared_while_serving(self):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        out = d / "out"
+        out.mkdir()
+        repo = d / "repo"
+        (repo / "deploy").mkdir(parents=True)
+        run = servidor.subprocess.run
+
+        def git(*args):
+            run(["git", "-C", str(repo), "-c", "user.name=x", "-c", "user.email=x@example.invalid", *args], check=True, capture_output=True)
+
+        def version(v):
+            (repo / "deploy/VERSION").write_text(v + "\n")
+
+        def serve(v):
+            (out / "latest.json").write_text(json.dumps({"version": v}))
+        git("init", "-q", "-b", "main")
+        version("v1.0.9")
+        git("add", ".")
+        git("commit", "-qm", "a")
+        serve("v1.0.9")
+        with patch.object(servidor, "ROOT", repo):
+            self.assertIsNone(servidor.pending(out))
+            version("v1.0.10")
+            self.assertIsNone(servidor.pending(out))      # sin commit, no
+            git("commit", "-qam", "b")
+            (repo / "suelto").write_text("x")             # lo que no es de git no estorba
+            self.assertEqual(servidor.pending(out)[0], "v1.0.10")
+            git("checkout", "-qb", "otra")
+            self.assertIsNone(servidor.pending(out))      # solo main
+            git("checkout", "-q", "main")
+            (repo / "deploy/VERSION").write_text("a medias")
+            self.assertIsNone(servidor.pending(out))
+            version("v1.0.10")
+
+            calls, ok = [], False
+
+            def prepare(cmd, **kw):
+                if cmd[0] == "git":
+                    return run(cmd, **kw)
+                calls.append(cmd)
+                if ok:
+                    serve("v1.0.10")
+                return Mock(returncode=0 if ok else 1, stderr="roto")
+
+            def turns(n):
+                return Mock(wait=Mock(side_effect=[False] * n + [True]))
+            with patch.object(servidor.subprocess, "run", prepare), patch("builtins.print"):
+                servidor.watch(out, d / "clave", turns(3))
+                self.assertEqual((len(calls), servidor.served(out)), (1, "v1.0.9"))   # un fallo no se repite sin parar
+                ok = True
+                servidor.watch(out, d / "clave", turns(3))
+            self.assertEqual((len(calls), servidor.served(out)), (2, "v1.0.10"))
+            self.assertIn("--solo-preparar", calls[1])
+            serve("v1.0.11")
+            self.assertIsNone(servidor.pending(out))      # nunca hacia atrás
+
     @unittest.skipUnless(shutil.which("openssl"), "sin openssl")
     def test_key(self):
         d = Path(self.enterContext(tempfile.TemporaryDirectory()))
