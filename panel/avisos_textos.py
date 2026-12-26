@@ -310,7 +310,8 @@ class Textos:
         if not self.path:
             return {}
         try:
-            m = self.path.stat().st_mtime_ns
+            st = self.path.stat()
+            m = (st.st_mtime_ns, st.st_size)
         except OSError:
             return {}
         with self.lock:
@@ -330,6 +331,8 @@ class Textos:
         with os.fdopen(fd, "w") as f:
             json.dump({"version": 1, "texts": texts}, f, ensure_ascii=False, indent=1)
         os.replace(tmp, self.path)
+        with self.lock:
+            self._mtime = None   # dos escrituras muy seguidas pueden tener la misma fecha: se vuelve a leer siempre
 
     def save(self, changes, lang=None):
         """changes: {clave: texto o None (restaurar)}. Valida todo antes de escribir nada. → {clave: texto guardado}

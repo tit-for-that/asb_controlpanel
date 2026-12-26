@@ -699,6 +699,17 @@ class Compra:
         except OSError:
             pass
 
+    @staticmethod
+    def _wait_exit(proc, pid):
+        """Tras _kill: espera a que el sistema dé la orden por terminada. Al morir, el proceso deja de verse en /proc
+        un instante antes, y _reap la seguiría viendo en marcha."""
+        if proc is None or proc.pid != pid:
+            return
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            pass
+
     def _reap(self):
         """Una orden que figura en marcha pero cuyo proceso ya no existe (p. ej. el panel se reinició)."""
         j = self.st["job"]
@@ -1159,8 +1170,9 @@ class Compra:
                 return {"watch": watch, "job": None}
             j["stopping"], j["paused"] = True, True
             self._save()
-            pid, kind = j["pid"], j["kind"]
+            pid, kind, proc = j["pid"], j["kind"], self.proc
         self._kill(pid)
+        self._wait_exit(proc, pid)
         with self.lock:
             self._reap()
         return {"watch": watch, "job": kind}
@@ -1306,8 +1318,9 @@ class Compra:
             if j.get("kind") in LONG and j.get("swap_id") and j["swap_id"] not in self.st["stopped"]:
                 self.st["stopped"].append(j["swap_id"])
             self._save()
-            pid = j["pid"]
+            pid, proc = j["pid"], self.proc
         self._kill(pid)
+        self._wait_exit(proc, pid)
         with self.lock:
             self._reap()
         return {"ok": True}
