@@ -33,7 +33,7 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   apt-get install -y --no-install-recommends curl ca-certificates openssl iproute2 python3 python3-tomlkit python3-cryptography supervisor xz-utils procps gpg </dev/null
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  base="https://github.com/$repo/releases/download/v1.0.84"
+  base="https://github.com/$repo/releases/download/v1.0.85"
   msg '[2/4] Descargando y comprobando Atomic Market…' '[2/4] Downloading and checking Atomic Market…'
   if [ "$#" -eq 1 ]; then
     cp "$1" "$tmp/atomic-market-amd64.tar.gz"
@@ -71,7 +71,7 @@ f9e7b644bd61b4294975a0a3000a820f41bc0231526dbe427879b4b7f33fb15c  panel/nav.js
 7a37b86b96ede986e161d16fe50eade8a61e703a78ce9da416a1d76a9f79258f  panel/conexiones.html
 1a446d70961b7c1bdeb1332581a22eb7a7904984dcf84cbb79d063bbacf47015  panel/logs.html
 08acfdb9a1ea5d06e53dfde4284802546f36971b2d61af41ec4b03d85ef13415  panel/index.html
-5e9dd64d04f6f82210d54783bc9f840326ad24bf4b7d6348d01fdedb1a067185  deploy/VERSION
+73f2501642a6dc66bf1e154ebb53013a7410ee3563be68b9b4f3cd83233fb9c9  deploy/VERSION
 f832889d33093b60f49621484c9ea2b2556f0ed2622f63dc12177e5275a71e89  deploy/update.py
 1b184f475e3b9fef812bee899571cc9197bf693c30105d8000462abddc7c5b34  deploy/atomic-market-update.path
 5fbc06fde9ea85020508b76a1a384924bee7bb97401da6001f76448cd3254cf0  deploy/atomic-market-update.service
@@ -128,8 +128,8 @@ fded2dbc2c8442ab7a1402a52e992ed077dc1eabfb92407a4f5088cccc4f7cff  deploy/tor-sta
 80756f4565c05f73d09326ae0ddeae828a1382ec8741382a831632cc96792f7d  deploy/torrc
 f49feedd16117a796684e8903e689714851f2e363a14006eeea21a48ab5d4338  panel/i18n.js
 762de0e3358b28ca705315404279baaedd9638ab64bfe28821f4f84ccc6969aa  panel/i18n.py
-3d8170a21e3d8936ddf99d519cd0120218263c4f3a06b6e49e0d48aa63c5ddcd  panel/i18n/es.json
-c253ce33fe78e4d63b74cd8acab1bddf0ff969144ef75271d4eb7588d0f75f4c  panel/i18n/en.json
+87ada127dbc4fff4b6d8f5bdc6fc71a99339139b2336b35971087c7ead200a85  panel/i18n/es.json
+627b00af5ce8934cd976d493f911718dc1a720211ec896edc4e96c071b54aac9  panel/i18n/en.json
 3d5788c4cc6d542cbf9eed5a5a62f56e0d6834d9659fb5df9dbfe56e4761e953  panel/btc_spend.py
 8b3886fd2fdada09d9d8271f17803a9e567ec7625e7702cc448b00ac31c9d707  panel/captcha.py
 e09f7b5571917e8e24d042ec159025ef3132848a7589db191a0d89ac9d430ff9  panel/criptonodo.py
@@ -142,7 +142,7 @@ eb16ca4dfb2f449ca65bd47a2120fde207667f11b0ac756ed31c39192486f186  panel/vanity_w
 43018fc69c77ee0f863254eb593b1ed3d97a4a51ee23a452583ed26334ac8e2a  panel/tls/generar-certs.sh
 527f3541bacd91d299471898ec79367c20ed1a4a5be277c4045b36a31b4cc864  scripts/restaurar-backup.sh
 a64adeea2335242bcc864685f2acaa8eee99eb49bf8c6173cf652b9cdf2ee0e8  scripts/importar-btc-macos.sh
-afe9b2c016e1f7f03a1da0c159e6732090dc8a8c892dfccfbcef4764bd741441  panel/logos.py
+091f43d2ba46e72633363e4f5c13529bd2e5c49ddf90de01ff4c7a8a6871363b  panel/logos.py
 ba70feb960cb7ff3500f4007e73f271acebf8fe04b4ca1cb329956ebfc9de019  panel/favicon.svg
 ca495c4f86be8e324f06580086147507b696c4b6b6324ffe33daf84db66904eb  panel/icono-atomo-32.png
 e43e534fc912f30524b20c6e4e9f79c466f39685396d4bc2fbec83f523263d5c  panel/icono-atomo-180.png
@@ -150,16 +150,18 @@ fc3a430cdcd717f83c400c8620647f94cfd151cd333a15869212a42d4d893038  panel/icono-in
 ec4883a596042f381bfaf2e91a26e1b36b12991093ece903d7a1485532eadb7d  panel/icono-intercambio-180.png
 e4c383d7d7907abec554c0c46fcdf282c1428d74d05e50aefa260a3b93ac7b49  panel/icono-hexagono-32.png
 9634fa38c02e1aad61d95290c7c84b131f18e9585796bfb46a311238d2db5436  panel/icono-hexagono-180.png
+60484fb9ec288a3d2ba5ec52e382fa50b0cf443742b4b301074ef9a61f46b0fc  panel/icono-monero-32.png
+d7fb5b8f940bb4572ba62951fd215c47f22f9af99f2554ebeec4cf6e71bcb98f  panel/icono-monero-180.png
 60484fb9ec288a3d2ba5ec52e382fa50b0cf443742b4b301074ef9a61f46b0fc  panel/icono-ninguno-32.png
 d7fb5b8f940bb4572ba62951fd215c47f22f9af99f2554ebeec4cf6e71bcb98f  panel/icono-ninguno-180.png
 c7818a7d04d4c7e2c23e1020ae936bc262e56bd737adced03888b8836e973625  panel/origen_updates.py'
-  files="deploy/setup.html deploy/firstboot.py panel/service.py panel/config.html panel/conexiones.py panel/panel.py panel/precios.py panel/mercado.html scripts/instalar-asb.sh panel/updates.html panel/nav.js panel/conexiones.html panel/logs.html panel/index.html deploy/VERSION deploy/update.py deploy/atomic-market-update.path deploy/atomic-market-update.service panel/datos.py panel/web_publica.py panel/red_info.py deploy/default.toml deploy/atomic_xmr-start deploy/simplex-start deploy/asb-start panel/panel.html panel/compra_xmr.py panel/compra.html bin/atomic_btc-5.1.0.xz bin/atomic_btc-5.1.0.sha256 panel/style.css panel/nym.py scripts/nym-helper.py scripts/instalar-nym.sh deploy/start panel/avisos.py panel/avisos_textos.py panel/avisos_panel.py panel/avisos-panel.html panel/backup.py panel/nas.py panel/restoration.py panel/retiradas.py panel/status_cache.py panel/withdrawals.py panel/avisos.html panel/identity.html panel/login.html panel/node.html panel/swaps.html panel/wallets.html panel/precios.html panel/exportar.py panel/wallet_export.py panel/rendezvous.py panel/ajustes.py panel/xmr_retiro.py panel/pasos.py panel/recogida.py panel/swap_detalle.py panel/timeline.js panel/charts.js panel/swap_stats.py panel/swaps-estadisticas.html panel/rotacion.py panel/autoprueba.py panel/tor_panel.py deploy/tor-start deploy/torrc panel/i18n.js panel/i18n.py panel/i18n/es.json panel/i18n/en.json panel/btc_spend.py panel/captcha.py panel/criptonodo.py panel/exploradores.py panel/gpu_remote.py panel/simplex_client.py panel/tls_cert.py panel/vanity_core.py panel/vanity_worker.py panel/tls/generar-certs.sh scripts/restaurar-backup.sh scripts/importar-btc-macos.sh panel/logos.py panel/favicon.svg panel/icono-atomo-32.png panel/icono-atomo-180.png panel/icono-intercambio-32.png panel/icono-intercambio-180.png panel/icono-hexagono-32.png panel/icono-hexagono-180.png panel/icono-ninguno-32.png panel/icono-ninguno-180.png panel/origen_updates.py"
+  files="deploy/setup.html deploy/firstboot.py panel/service.py panel/config.html panel/conexiones.py panel/panel.py panel/precios.py panel/mercado.html scripts/instalar-asb.sh panel/updates.html panel/nav.js panel/conexiones.html panel/logs.html panel/index.html deploy/VERSION deploy/update.py deploy/atomic-market-update.path deploy/atomic-market-update.service panel/datos.py panel/web_publica.py panel/red_info.py deploy/default.toml deploy/atomic_xmr-start deploy/simplex-start deploy/asb-start panel/panel.html panel/compra_xmr.py panel/compra.html bin/atomic_btc-5.1.0.xz bin/atomic_btc-5.1.0.sha256 panel/style.css panel/nym.py scripts/nym-helper.py scripts/instalar-nym.sh deploy/start panel/avisos.py panel/avisos_textos.py panel/avisos_panel.py panel/avisos-panel.html panel/backup.py panel/nas.py panel/restoration.py panel/retiradas.py panel/status_cache.py panel/withdrawals.py panel/avisos.html panel/identity.html panel/login.html panel/node.html panel/swaps.html panel/wallets.html panel/precios.html panel/exportar.py panel/wallet_export.py panel/rendezvous.py panel/ajustes.py panel/xmr_retiro.py panel/pasos.py panel/recogida.py panel/swap_detalle.py panel/timeline.js panel/charts.js panel/swap_stats.py panel/swaps-estadisticas.html panel/rotacion.py panel/autoprueba.py panel/tor_panel.py deploy/tor-start deploy/torrc panel/i18n.js panel/i18n.py panel/i18n/es.json panel/i18n/en.json panel/btc_spend.py panel/captcha.py panel/criptonodo.py panel/exploradores.py panel/gpu_remote.py panel/simplex_client.py panel/tls_cert.py panel/vanity_core.py panel/vanity_worker.py panel/tls/generar-certs.sh scripts/restaurar-backup.sh scripts/importar-btc-macos.sh panel/logos.py panel/favicon.svg panel/icono-atomo-32.png panel/icono-atomo-180.png panel/icono-intercambio-32.png panel/icono-intercambio-180.png panel/icono-hexagono-32.png panel/icono-hexagono-180.png panel/icono-monero-32.png panel/icono-monero-180.png panel/icono-ninguno-32.png panel/icono-ninguno-180.png panel/origen_updates.py"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   if ! (cd "$target" && printf '%s\n' "$setup_hashes" | sha256sum --check --status); then
     mkdir "$tmp/deploy" "$tmp/panel" "$tmp/panel/i18n" "$tmp/panel/tls" "$tmp/scripts" "$tmp/bin"
     for file in $files; do
-      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.84/$file" -o "$tmp/$file"
+      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.85/$file" -o "$tmp/$file"
     done
     (cd "$tmp" && printf '%s\n' "$setup_hashes" | sha256sum --check --status)
     install -d -m 755 "$target/panel/i18n" "$target/panel/tls"
@@ -172,7 +174,7 @@ c7818a7d04d4c7e2c23e1020ae936bc262e56bd737adced03888b8836e973625  panel/origen_u
     refresh_setup=1
   fi
   runuser -u atomic-market -- install -d -m 700 /var/lib/atomic-market/panel/i18n
-  for file in service.py config.html conexiones.py nym.py panel.py precios.py mercado.html updates.html nav.js conexiones.html logs.html index.html datos.py web_publica.py red_info.py panel.html compra_xmr.py compra.html style.css avisos.py avisos_textos.py avisos_panel.py avisos-panel.html backup.py nas.py restoration.py retiradas.py status_cache.py withdrawals.py avisos.html identity.html login.html node.html swaps.html wallets.html precios.html exportar.py wallet_export.py rendezvous.py ajustes.py xmr_retiro.py pasos.py recogida.py swap_detalle.py timeline.js charts.js swap_stats.py swaps-estadisticas.html rotacion.py autoprueba.py tor_panel.py i18n.js i18n.py i18n/es.json i18n/en.json btc_spend.py captcha.py criptonodo.py exploradores.py gpu_remote.py simplex_client.py tls_cert.py vanity_core.py vanity_worker.py logos.py favicon.svg icono-atomo-32.png icono-atomo-180.png icono-intercambio-32.png icono-intercambio-180.png icono-hexagono-32.png icono-hexagono-180.png icono-ninguno-32.png icono-ninguno-180.png origen_updates.py; do
+  for file in service.py config.html conexiones.py nym.py panel.py precios.py mercado.html updates.html nav.js conexiones.html logs.html index.html datos.py web_publica.py red_info.py panel.html compra_xmr.py compra.html style.css avisos.py avisos_textos.py avisos_panel.py avisos-panel.html backup.py nas.py restoration.py retiradas.py status_cache.py withdrawals.py avisos.html identity.html login.html node.html swaps.html wallets.html precios.html exportar.py wallet_export.py rendezvous.py ajustes.py xmr_retiro.py pasos.py recogida.py swap_detalle.py timeline.js charts.js swap_stats.py swaps-estadisticas.html rotacion.py autoprueba.py tor_panel.py i18n.js i18n.py i18n/es.json i18n/en.json btc_spend.py captcha.py criptonodo.py exploradores.py gpu_remote.py simplex_client.py tls_cert.py vanity_core.py vanity_worker.py logos.py favicon.svg icono-atomo-32.png icono-atomo-180.png icono-intercambio-32.png icono-intercambio-180.png icono-hexagono-32.png icono-hexagono-180.png icono-monero-32.png icono-monero-180.png icono-ninguno-32.png icono-ninguno-180.png origen_updates.py; do
     live=/var/lib/atomic-market/panel/$file
     if ! cmp -s "$target/panel/$file" "$live"; then
       runuser -u atomic-market -- install -m 600 "$target/panel/$file" "$live.new"
@@ -182,7 +184,7 @@ c7818a7d04d4c7e2c23e1020ae936bc262e56bd737adced03888b8836e973625  panel/origen_u
   done
   asb_hash='826c2f79aebef0bcac40ef6bbf2696f982480cdbd968a12c0d29fbd6305d8318  atomic_xmr'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
-    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.84/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
+    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.85/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
     xz -dc "$tmp/atomic_xmr.xz" > "$tmp/atomic_xmr"
     (cd "$tmp" && printf '%s\n' "$asb_hash" | sha256sum --check --status)
     install -m 755 "$tmp/atomic_xmr" "$target/bin/atomic_xmr.new"
