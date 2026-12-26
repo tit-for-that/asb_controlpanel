@@ -7829,5 +7829,5 @@ if __name__ == "__main__":
     # El saludo TLS se hace en el hilo de cada conexión (no en el bucle que acepta), así nadie lo bloquea.
     httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True, do_handshake_on_connect=False)
     threading.Thread(target=ThreadingHTTPServer((BIND, PORT), RedirectHandler).serve_forever, daemon=True).start()
-    print(f"Panel atomic_xmr en https://{BIND}:{TLS_PORT} (http://{BIND}:{PORT} redirige)", flush=True)
+    print(f"Atomic Market en https://{BIND}:{TLS_PORT} (http://{BIND}:{PORT} redirige)", flush=True)
     httpd.serve_forever()

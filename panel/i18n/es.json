@@ -625,7 +625,7 @@
     }
   },
   "swaps": {
-    "titulo": "Swaps · Panel atomic_xmr",
+    "titulo": "Swaps · Atomic Market",
     "dirtabs": {
       "aria": "Tipo de swap",
       "clientes": "clientes de tu atomic_xmr",
@@ -887,7 +887,7 @@
     "sin_confirmar": ", sin confirmar"
   },
   "stats": {
-    "titulo": "Estadísticas de swaps · Panel atomic_xmr",
+    "titulo": "Estadísticas de swaps · Atomic Market",
     "dir": {
       "aria": "Tipo de swap",
       "clientes": "clientes de tu atomic_xmr",
@@ -1128,7 +1128,7 @@
       "boton": "No disponible con el atomic_xmr apagado",
       "historial": "(parada al apagar el atomic_xmr)"
     },
-    "titulo": "Comprar XMR · Panel atomic_xmr",
+    "titulo": "Comprar XMR · Atomic Market",
     "dirtabs_aria": "Tipo de swap",
     "dirtab_maker": "clientes de tu atomic_xmr",
     "dirtab_compra": "comprar para tu atomic_xmr",
@@ -1463,7 +1463,7 @@
     }
   },
   "panelcfg": {
-    "titulo": "Panel · Panel atomic_xmr",
+    "titulo": "Panel · Atomic Market",
     "sesiones": {
       "one": "{n} sesión(es) abierta(s)",
       "other": "{n} sesión(es) abierta(s)"
@@ -2060,7 +2060,7 @@
     }
   },
   "config": {
-    "titulo": "Configuración · Panel atomic_xmr",
+    "titulo": "Configuración · Atomic Market",
     "tab": {
       "ver": "Configuración",
       "editar": "Editar configuración",
@@ -2365,7 +2365,7 @@
     }
   },
   "logs": {
-    "titulo": "Logs · Panel atomic_xmr",
+    "titulo": "Logs · Atomic Market",
     "buscar": "Buscar texto (p. ej. health check, swap, rendezvous)…",
     "buscar_aria": "Buscar en el log",
     "limite": "Cuántas entradas",
@@ -2394,7 +2394,7 @@
     "error_carga": "No se pudo cargar: {error}"
   },
   "updates": {
-    "titulo": "Updates · Panel atomic_xmr",
+    "titulo": "Updates · Atomic Market",
     "h2": "Actualizaciones",
     "comprobando": "Comprobando…",
     "instalada": "Versión instalada",
@@ -2529,8 +2529,8 @@
     }
   },
   "avisos": {
-    "titulo": "Avisos SimpleX · Panel atomic_xmr",
-    "titulo_panel": "Avisos del panel · Panel atomic_xmr",
+    "titulo": "Avisos SimpleX · Atomic Market",
+    "titulo_panel": "Avisos del panel · Atomic Market",
     "canal": "Canal de avisos",
     "tab_simplex": "Avisos SimpleX",
     "tab_simplex_sub": "bot en el móvil",
@@ -3137,8 +3137,8 @@
     }
   },
   "login": {
-    "titulo": "Entrar · Panel atomic_xmr",
-    "h1_html": "Panel <span>atomic_xmr</span>",
+    "titulo": "Entrar · Atomic Market",
+    "h1_html": "Atomic <span>Market</span>",
     "sub": "Escribe la contraseña del panel.",
     "pw_ph": "Contraseña",
     "guardar": "Guardar la contraseña en este navegador",
@@ -3147,7 +3147,7 @@
     "error": "Error"
   },
   "mercado": {
-    "titulo": "Mercado · Panel atomic_xmr",
+    "titulo": "Mercado · Atomic Market",
     "tabs_aria": "Mercado",
     "tab": {
       "makers": "Makers",
@@ -3281,7 +3281,7 @@
     }
   },
   "precios": {
-    "titulo": "Precios · Panel atomic_xmr",
+    "titulo": "Precios · Atomic Market",
     "tab": {
       "precios": "Precios",
       "config": "Configuración"
@@ -3471,7 +3471,7 @@
     }
   },
   "nodo": {
-    "titulo": "Nodo Monero · Panel atomic_xmr",
+    "titulo": "Nodo Monero · Atomic Market",
     "meta": "Actualizado {hora} · se refresca cada 60 s",
     "error_carga": "No se pudo cargar: {error}",
     "pill": {
@@ -3553,7 +3553,7 @@
     }
   },
   "identidad": {
-    "titulo": "Identidad · Panel atomic_xmr",
+    "titulo": "Identidad · Atomic Market",
     "q_html": "«{x}»",
     "borrar": "Borrar",
     "cancelar": "Cancelar",
@@ -3991,7 +3991,7 @@
     }
   },
   "red": {
-    "titulo": "Red · Panel atomic_xmr",
+    "titulo": "Red · Atomic Market",
     "tabs": {
       "cx": "Conexiones",
       "logs": "Logs de conexión",
@@ -4659,7 +4659,7 @@
     }
   },
   "wallets": {
-    "titulo": "Wallets · Panel atomic_xmr",
+    "titulo": "Wallets · Atomic Market",
     "copiar": "Copiar",
     "copiado": "Copiado ✓",
     "error": "error",
