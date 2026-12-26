@@ -126,7 +126,7 @@ function rendezvous() {
 // CPU teniendo GPU…). /api/ajustes lleva además login y lang, que usan las demás páginas.
 function ajustes(lang) {
   return {
-    logo: "intercambio", logos: ["atomo", "intercambio", "hexagono", "ninguno"].map(id => ({ id, svg: "" })),
+    logo: "intercambio", logos: ["atomo", "intercambio", "hexagono", "monero", "ninguno"].map(id => ({ id, svg: "" })),
     login: true, lang, xmr_sync: true, withdraw_btc: true, withdraw_xmr: false, withdraw_locked: true,
     has_panel_password: true, has_rpc_password: true, auth_file: "/home/asb/rpc-auth", sessions: 2,
     rotation: { state: "idle" },

@@ -147,7 +147,7 @@ class PackageContents(unittest.TestCase):
 
     def test_logo_icons_are_packaged_and_synced(self):
         files, live, hashes = install_lists()
-        names = [f"icono-{i}-{n}.png" for i in ("atomo", "intercambio", "hexagono", "ninguno") for n in (32, 180)]
+        names = [f"icono-{i}-{n}.png" for i in ("atomo", "intercambio", "hexagono", "monero", "ninguno") for n in (32, 180)]
         self.assertEqual(sorted(names), sorted(p.name for p in PANEL.glob("*.png")))
         for name in [*names, "favicon.svg"]:
             rel = f"panel/{name}"

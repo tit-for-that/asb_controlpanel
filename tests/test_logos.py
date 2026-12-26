@@ -21,7 +21,7 @@ import panel as app  # noqa: E402
 
 class LogosTest(unittest.TestCase):
     def test_drawings_are_valid_and_follow_the_theme(self):
-        for i in logos.IDS[:-1]:
+        for i in logos._DRAW:
             s = logos.svg(i)
             ET.fromstring(s)
             self.assertIn("var(--accent)", s)
@@ -33,6 +33,18 @@ class LogosTest(unittest.TestCase):
             self.assertNotRegex(f, r"var\(|currentColor")
         self.assertEqual(logos.svg("ninguno"), "")
         self.assertEqual(logos.favicon("ninguno"), (ROOT / "panel/favicon.svg").read_text())
+
+    def test_monero_is_the_classic_icon(self):
+        """El dibujo de favicon.svg con sus colores, en la cabecera y en la pestaña."""
+        f = (ROOT / "panel/favicon.svg").read_text()
+        self.assertEqual(logos.favicon("monero"), f)
+        s = logos.svg("monero")
+        self.assertTrue(s.startswith('<svg class="logo" aria-hidden="true" viewBox="-1 -1 26 26">'))
+        self.assertNotRegex(s, r"<!--|\n|var\(|currentColor")
+        shapes = [[(e.tag.split("}")[-1], e.attrib) for e in ET.fromstring(x)] for x in (s, f)]
+        self.assertEqual(*shapes)
+        self.assertEqual(len(shapes[0]), 4)
+        self.assertEqual(logos.DEFAULT, "intercambio")
 
     def test_png_sizes(self):
         for i in logos.IDS:
@@ -97,7 +109,7 @@ class ServerTest(unittest.TestCase):
         return r.status, r.read(), r.headers
 
     def test_choose_and_see_it_everywhere(self):
-        for logo in ("atomo", "hexagono", "ninguno", "intercambio"):
+        for logo in ("atomo", "hexagono", "monero", "ninguno", "intercambio"):
             code, body, _ = self.req("POST", "/api/ajustes", {"action": "logo", "logo": logo})
             d = json.loads(body)
             self.assertEqual((code, d["logo"], [x["id"] for x in d["logos"]]), (200, logo, list(logos.IDS)))

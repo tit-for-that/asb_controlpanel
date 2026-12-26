@@ -14,7 +14,7 @@ const icons = JSON.parse(execFileSync("python3", ["-c",
     await p.goto("about:blank");
     for (const [id, svg] of Object.entries(icons)) for (const size of [32, 180]) {
       // iOS redondea él las esquinas: el de 180 va a sangre, sin transparencia.
-      const bg = size !== 180 ? null : id === "ninguno" ? "#fff" : "#12151c";
+      const bg = size !== 180 ? null : ["monero", "ninguno"].includes(id) ? "#fff" : "#12151c";
       const sized = svg.replace("<svg ", `<svg width="${size}" height="${size}" `);
       const url = await p.eval(`(async () => {
         const img = new Image(); img.src = "data:image/svg+xml;base64,${Buffer.from(sized).toString("base64")}"; await img.decode();

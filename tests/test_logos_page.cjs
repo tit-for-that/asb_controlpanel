@@ -18,7 +18,7 @@ async function until(page, expr, ms = 8000) {
   for (let t = 0; t < ms; t += 100) { if (await page.eval(expr)) return; await wait(100); }
   assert.fail("no llega: " + expr);
 }
-const LOGOS = ["atomo", "intercambio", "hexagono", "ninguno"];
+const LOGOS = ["atomo", "intercambio", "hexagono", "monero", "ninguno"];
 const COLORS = { dark: { market: "rgb(230, 232, 236)", pref: 0 }, light: { market: "rgb(28, 31, 36)", pref: 1 } };
 const HEAD = `(() => { const h = document.querySelector("h1"), s = h.querySelector("svg.logo"), b = s && s.getBoundingClientRect();
   const icon = document.querySelector('link[type="image/svg+xml"]').getAttribute("href");
@@ -37,7 +37,7 @@ function check(d, logo, mode, where) {
   assert.ok(d.lines < 45, w + ": el título ocupa una línea");
   if (logo === "ninguno") return assert.equal(d.n, 0, w);
   assert.deepEqual([d.n, d.w, d.h, d.left], [1, 30, 30, true], w);
-  assert.equal(d.stroke, "rgb(242, 104, 34)", w);
+  assert.equal(d.stroke, logo === "monero" ? "rgb(0, 0, 0)" : "rgb(242, 104, 34)", w);
 }
 
 for (const [lang, mode] of [["es", "dark"], ["en", "light"]]) {
@@ -71,11 +71,11 @@ for (const [lang, mode] of [["es", "dark"], ["en", "light"]]) {
     try {
       const page = await browser.page({ width: 1360, height: 900 }, SHOTS ? 2 : 1);
       await page.goto(base + "/panel#general");
-      await until(page, "document.querySelectorAll('input[name=logo]').length === 4");
+      await until(page, "document.querySelectorAll('input[name=logo]').length === 5");
       assert.equal(await page.eval("document.querySelector('input[name=logo]:checked').value"), "intercambio");
       check(await page.eval(HEAD), "intercambio", mode, "panel");
       const names = await page.eval("[...document.querySelectorAll('.logos label')].map(l => l.innerText.trim())");
-      assert.deepEqual(names, lang === "es" ? ["Átomo", "Intercambio", "Hexágono", "—\nSin logo"] : ["Atom", "Swap", "Hexagon", "—\nNo logo"]);
+      assert.deepEqual(names, lang === "es" ? ["Átomo", "Intercambio", "Hexágono", "Monero (clásico)", "—\nSin logo"] : ["Atom", "Swap", "Hexagon", "Monero (classic)", "—\nNo logo"]);
       const card = await page.eval("document.querySelector('.logos').closest('.card').innerText");
       if (lang === "en") assert.ok(!spanishIn(card), card);
       for (const logo of LOGOS) {

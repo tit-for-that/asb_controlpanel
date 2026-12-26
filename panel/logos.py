@@ -5,13 +5,16 @@
 - favicon(id): el de la pestaña del navegador, con colores fijos sobre un cuadrado oscuro y sin los detalles que no
   se leen a 16 px. Sus PNG (icono-<id>-32.png para los navegadores sin favicon SVG e icono-<id>-180.png para iOS) se
   hacen con scripts/logos-png.cjs: hay que repetirlo si se cambia el dibujo.
+- «monero»: el clásico, con el símbolo de Monero. Es favicon.svg tal cual, con sus colores en la cabecera y en la pestaña.
 - «ninguno»: sin logo en la cabecera; la pestaña lleva el icono de siempre (favicon.svg).
 El asistente (deploy/setup.html) lleva dentro una copia del logo por defecto (tests/test_logos.py la compara).
 """
+import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DEFAULT = "intercambio"
+MONERO = "monero"
 NONE = "ninguno"
 ORANGE, LIGHT, DARK = "#F26822", "#F4F5F7", "#12151c"
 
@@ -58,7 +61,7 @@ _ICON = {
         '<path d="M31 75 L50 25 L69 75" fill="none" stroke="{t}" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>'
         '<path d="M31 63 L69 51" fill="none" stroke="{o}" stroke-width="9" stroke-linecap="round"/>'),
 }
-IDS = (*_DRAW, NONE)
+IDS = (*_DRAW, MONERO, NONE)
 
 
 def valid(logo):
@@ -67,6 +70,9 @@ def valid(logo):
 
 def svg(logo):
     """El logo para meterlo en la página («» sin logo)."""
+    if logo == MONERO:
+        s = re.sub(r"<!--.*?-->|\n\s*", "", favicon(MONERO), flags=re.S).strip()
+        return s.replace('<svg xmlns="http://www.w3.org/2000/svg"', '<svg class="logo" aria-hidden="true"', 1)
     if logo not in _DRAW:
         return ""
     return ('<svg class="logo" viewBox="0 0 100 100" aria-hidden="true">'
