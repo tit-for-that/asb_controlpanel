@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="panelcfg.titulo">Panel · Atomic Market</title>
-<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=5">
 <link rel="stylesheet" href="/style.css">
 <style>
   .opt { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); }
@@ -57,6 +57,12 @@
   .side a:hover { color: var(--text); background: var(--bg); text-decoration: none; }
   .side a.on { color: var(--text); background: var(--bg); box-shadow: inset 3px 0 0 var(--accent); }
   .side small { font-weight: 500; font-size: 11px; color: var(--muted); }
+  .logos { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; margin-top: 10px; }
+  .logos label { position: relative; display: grid; justify-items: center; gap: 6px; padding: 12px 6px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; text-align: center; cursor: pointer; }
+  .logos label:has(:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .logos label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .logos input { position: absolute; opacity: 0; pointer-events: none; }
+  .logos .prev { height: 48px; line-height: 48px; color: var(--text); } .logos .prev svg { width: 48px; height: 48px; display: block; }
   .side .dot, .sdot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
   .side .dot { animation: pulse 1.4s infinite; }
   .sdot.s-ok { background: var(--ok); } .sdot.s-bad { background: var(--bad); } .sdot.s-warn { background: var(--warn); }
@@ -129,7 +135,7 @@
 </head>
 <body>
 <header>
-  <h1>Atomic <span>Market</span></h1>
+  <h1><!--logo--><span>Atomic</span> Market</h1>
   <nav id="nav"></nav><script src="/nav.js"></script>
   <div class="meta" id="meta" data-i18n="comun.cargando">Cargando…</div>
 </header>
@@ -208,6 +214,12 @@ function render() {
   h += `<section class="card"><h2>${esc(T("panelcfg.sync.titulo"))}</h2>
     ${opt("xmr_sync", esc(T("panelcfg.sync.t")), esc(T("panelcfg.sync.d")))}
     <div class="msg" id="m-sync"></div></section>`;
+
+  h += `<section class="card"><h2 id="logo-t">${esc(T("panelcfg.logo.titulo"))}</h2>
+    <div class="sub">${esc(T("panelcfg.logo.d"))}</div>
+    <div class="logos" role="radiogroup" aria-labelledby="logo-t">${(D.logos || []).map(l => `<label><input type="radio" name="logo" value="${esc(l.id)}"${l.id === D.logo ? " checked" : ""}>
+      <span class="prev">${l.svg || "—"}</span><span>${esc(T("panelcfg.logo." + l.id))}</span></label>`).join("")}</div>
+    <div class="msg" id="m-logo"></div></section>`;
 
   h += `<section class="card" id="gpucard"><h2>${esc(T("panelcfg.gpu.titulo"))}</h2>${gpuBox()}</section>`;
 
@@ -335,6 +347,32 @@ document.addEventListener("click", async (e) => {
     try { const j = await post({ action: "gpu_unlink" }); if (j) { GPU = j; await gpuLoad(); $("#m-gpu").innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`; } }
     catch (err) { $("#m-gpu").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
   }
+});
+
+// ------------------------------------------------------------------ logo ---
+// Se guarda al elegirlo y se cambia aquí mismo en la cabecera y en la pestaña; las demás páginas lo traen del servidor.
+function logoShow() {
+  const h1 = document.querySelector("header h1"), l = (D.logos || []).find(x => x.id === D.logo);
+  h1.querySelector(".logo")?.remove();
+  if (l) h1.insertAdjacentHTML("afterbegin", l.svg);
+  document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(old => {
+    const n = old.cloneNode();   // una etiqueta nueva: hay navegadores que no miran el cambio de href
+    n.href = old.getAttribute("href").replace(/\?.*/, "") + "?l=" + encodeURIComponent(D.logo);
+    old.replaceWith(n);
+  });
+}
+document.addEventListener("change", async (e) => {
+  if (e.target.name !== "logo") return;
+  const m = $("#m-logo"), all = document.querySelectorAll('input[name="logo"]');
+  all.forEach(i => { i.disabled = true; });
+  try {
+    const j = await post({ action: "logo", logo: e.target.value });
+    D.logo = j.logo; D.logos = j.logos;
+    logoShow();
+    m.innerHTML = `<span class="msg-ok">${esc(T("panelcfg.guardado"))}</span>`;
+  } catch (err) { m.innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+  all.forEach(i => { i.disabled = false; i.checked = i.value === D.logo; });
+  if (document.activeElement === document.body) e.target.focus();
 });
 
 // ------------------------------------------------------------------ cripto-nodo ---

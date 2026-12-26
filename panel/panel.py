@@ -3529,6 +3529,7 @@ WD = RT.Rules(HERE)
 import ajustes as AJ  # noqa: E402
 import criptonodo as CN  # noqa: E402
 import exploradores as EX  # noqa: E402
+import logos as LOGOS  # noqa: E402
 PS = AJ.Settings(HERE)
 import i18n as I18N  # noqa: E402  (idiomas del panel web: panel/i18n/*.json; ver panel/i18n/README.md)
 I18N.setup(HERE / "i18n", lambda: PS.get()["lang"])
@@ -6238,7 +6239,7 @@ def ajustes_data():
             "has_rpc_password": PASSWORD_FILE.exists(), "auth_file": str(asb_auth_file() or ""),
             "rotation": dict(_rot), "sessions": sum(1 for e in _sessions.values() if e > time.time()),
             "backup": backup_info(), "tls": tls_data(), "web": web_admin_data(), "explorers": EXPLORERS.get(),
-            "cripto": cripto_data()}
+            "cripto": cripto_data(), "logos": LOGOS.choices()}
 
 
 # ---- cripto-nodo (criptonodo.py): Configuración → Panel → Explorador de bloques
@@ -6472,6 +6473,12 @@ def ajustes_action(data):
             raise EditError(I18N.tr("comun.err.idioma", "Idioma no disponible: {code}", code=str(code)[:20]))
         STATUS.invalidate()   # los textos del estado que genera el servidor, ya en el idioma nuevo
         return {"ok": True, **PS.set({"lang": code})}
+    if a == "logo":
+        if not LOGOS.valid(data.get("logo")):
+            raise EditError(I18N.tr("panelcfg.logo.err"))
+        if data["logo"] != PS.get()["logo"]:
+            _log_change({"ajustes_panel": {"logo": data["logo"]}})
+        return {"ok": True, **PS.set({"logo": data["logo"]}), "logos": LOGOS.choices()}
     if a == "panel_password":
         return change_panel_password(str(data.get("current") or ""), str(data.get("new") or ""), str(data.get("new2") or ""))
     if a == "rotate_asb":
@@ -6820,7 +6827,8 @@ def blocked(ip):
     return len(lst) >= 5
 
 
-PUBLIC = {"/login", "/style.css", "/favicon.ico", "/favicon.svg", "/ca.crt", "/i18n.js"}
+ICONS = {"/favicon.svg": None, "/favicon.ico": 32, "/favicon-32.png": 32, "/apple-touch-icon.png": 180, "/apple-touch-icon-precomposed.png": 180}
+PUBLIC = {"/login", "/style.css", "/ca.crt", "/i18n.js", *ICONS}
 PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html", "/panel": "panel.html", "/wallets": "wallets.html",
          "/swaps": "swaps.html", "/nodo": "node.html", "/logs": "logs.html", "/login": "login.html",
          "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html",
@@ -6832,6 +6840,7 @@ PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html
 # llevan <html lang="es" data-i18n-ready>: se les pone el lang del idioma elegido (tests/test_i18n_paginas.cjs exige
 # que todas las de PAGES estén traducidas).
 _I18N_TAG = '<script src="/i18n.js"></script>'
+_ICON_TAG = '<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=5">'   # en su sitio van los del logo elegido
 
 
 def page_html(file, lang=None):
@@ -6844,6 +6853,8 @@ def page_html(file, lang=None):
         html = html.replace("<head>", "<head>\n" + tag, 1)
     if 'data-i18n-ready' in html:
         html = html.replace('<html lang="es" data-i18n-ready>', f'<html lang="{lang or I18N.current()}" data-i18n-ready>', 1)
+    logo = PS.get()["logo"]
+    html = html.replace(_ICON_TAG, LOGOS.links(logo), 1).replace("<!--logo-->", LOGOS.svg(logo), 1)
     return html.encode()
 
 
@@ -7415,9 +7426,14 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
         if path == "/ca.crt" and (TLS_DIR / "ca.crt").exists():
             return self._send(200, (TLS_DIR / "ca.crt").read_bytes(), "application/x-x509-ca-cert",
                               {"Content-Disposition": 'attachment; filename="panel-asb-ca.crt"'})
-        if path in ("/favicon.ico", "/favicon.svg"):
-            return self._send(200, (HERE / "favicon.svg").read_bytes(), "image/svg+xml",
-                              {"Cache-Control": "max-age=86400"})
+        if path in ICONS:
+            # ?l=<logo> lo ponen las páginas; sin él (el navegador lo pide por su cuenta), el elegido y sin guardarlo.
+            asked = parse_qs(u.query).get("l", [None])[0]
+            fixed = LOGOS.valid(asked)
+            logo, size = asked if fixed else PS.get()["logo"], ICONS[path]
+            body = LOGOS.png(logo, size) if size else LOGOS.favicon(logo).encode()
+            return self._send(200, body, "image/png" if size else "image/svg+xml",
+                              {"Cache-Control": "max-age=86400"} if fixed else None)
         if path == "/login" and not PS.get()["login"]:
             return self._send(302, b"", "text/plain", {"Location": "/"})
         if path not in PUBLIC and not self._session():

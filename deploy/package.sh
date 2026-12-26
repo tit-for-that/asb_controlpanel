@@ -6,7 +6,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 p="$out/package"
 mkdir -p "$p/panel/tls" "$p/bin" "$p/deploy" "$p/scripts"
-cp panel/*.py panel/*.html panel/*.css panel/*.js panel/*.svg "$p/panel/"
+cp panel/*.py panel/*.html panel/*.css panel/*.js panel/*.svg panel/*.png "$p/panel/"
 cp -R panel/lib "$p/panel/"
 mkdir -p "$p/panel/i18n"
 cp panel/i18n/*.json panel/i18n/README.md "$p/panel/i18n/"

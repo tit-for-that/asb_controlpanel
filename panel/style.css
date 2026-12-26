@@ -11,6 +11,7 @@
   header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; padding: 20px 24px 8px; }
   h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
   h1 span { color: var(--accent); }
+  h1 .logo { width: 30px; height: 30px; margin-right: 8px; vertical-align: -9px; }
   .meta { color: var(--muted); font-size: 12px; }
   header, main { max-width: 1400px; margin: 0 auto; }
   main { padding: 8px 24px 32px; display: grid; gap: 16px; align-items: start;

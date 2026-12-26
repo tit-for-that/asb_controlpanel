@@ -1500,6 +1500,15 @@
       "t": "Sincronizar las carteras Monero en segundo plano",
       "d": "Para ver el saldo de todas (la del atomic_xmr y las minadas) en Wallets y poder retirar de cualquiera. Usa el nodo Monero del atomic_xmr: no descarga la cadena, solo los bloques nuevos de cada wallet, cada 10 minutos."
     },
+    "logo": {
+      "titulo": "Logo",
+      "d": "Sale a la izquierda del título, en la página de entrar y en la pestaña del navegador. El cambio se ve al momento.",
+      "atomo": "Átomo",
+      "intercambio": "Intercambio",
+      "hexagono": "Hexágono",
+      "ninguno": "Sin logo",
+      "err": "Logo no disponible."
+    },
     "gpu": {
       "titulo": "GPU para el minado",
       "consultando": "Consultando la GPU…",
@@ -2990,7 +2999,7 @@
   },
   "setup": {
     "titulo": "Configurar Atomic Market",
-    "h1_html": "Configurar Atomic <span>Market</span>",
+    "h1_html": "Configurar <span>Atomic</span> Market",
     "sub": "Crea tu contraseña y elige cómo empieza a vender el maker. Todo se puede cambiar después en el panel.",
     "idioma": "Idioma",
     "pw": {
@@ -3138,7 +3147,6 @@
   },
   "login": {
     "titulo": "Entrar · Atomic Market",
-    "h1_html": "Atomic <span>Market</span>",
     "sub": "Escribe la contraseña del panel.",
     "pw_ph": "Contraseña",
     "guardar": "Guardar la contraseña en este navegador",

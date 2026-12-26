@@ -3,6 +3,7 @@
 - login: pedir la contraseña para entrar al panel.
 - xmr_sync: sincronizar en segundo plano las carteras Monero (saldo en Wallets), con el nodo del ASB.
 - lang: idioma del panel web (código de panel/i18n/<código>.json; por defecto «es»). Los avisos SimpleX no cambian.
+- logo: logo de la cabecera, la página de entrar y la pestaña del navegador (ver logos.py).
 - withdraw_btc / withdraw_xmr: retiradas desde el panel. Sin valor guardado se usa PANEL_WITHDRAW;
   con PANEL_WITHDRAW=0 en el servicio quedan bloqueadas y la página no puede activarlas.
 """
@@ -16,6 +17,8 @@ import shlex
 import string
 import threading
 from pathlib import Path
+
+import logos
 
 SYMBOLS = "!#%+-.:=?@^_~"
 _TRUE = ("1", "true", "si", "sí", "yes")
@@ -46,7 +49,8 @@ class Settings:
         out = {"login": d.get("login") is not False,
                "xmr_sync": d.get("xmr_sync") is not False,
                "withdraw_locked": env is False,
-               "lang": d.get("lang") if isinstance(d.get("lang"), str) and LANG_RE.match(d.get("lang")) else "es"}
+               "lang": d.get("lang") if isinstance(d.get("lang"), str) and LANG_RE.match(d.get("lang")) else "es",
+               "logo": d["logo"] if logos.valid(d.get("logo")) else logos.DEFAULT}
         for k in ("withdraw_btc", "withdraw_xmr"):
             v = d.get(k)
             out[k] = False if env is False else (v if isinstance(v, bool) else env is True)
@@ -65,6 +69,8 @@ class Settings:
                     d[k] = changes[k]
             if isinstance(changes.get("lang"), str) and LANG_RE.match(changes["lang"]):
                 d["lang"] = changes["lang"]
+            if logos.valid(changes.get("logo")):
+                d["logo"] = changes["logo"]
             tmp = self.file.with_suffix(".tmp")
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w") as f:

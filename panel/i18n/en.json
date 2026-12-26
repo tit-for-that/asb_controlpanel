@@ -1500,6 +1500,15 @@
       "t": "Sync the Monero wallets in the background",
       "d": "To see the balance of all of them (the atomic_xmr one and the mined ones) in Wallets and be able to withdraw from any. It uses the atomic_xmr's Monero node: it does not download the chain, only each wallet's new blocks, every 10 minutes."
     },
+    "logo": {
+      "titulo": "Logo",
+      "d": "Shown to the left of the title, on the login page and in the browser tab. The change is immediate.",
+      "atomo": "Atom",
+      "intercambio": "Swap",
+      "hexagono": "Hexagon",
+      "ninguno": "No logo",
+      "err": "Logo not available."
+    },
     "gpu": {
       "titulo": "GPU for mining",
       "consultando": "Checking the GPU…",
@@ -2990,7 +2999,7 @@
   },
   "setup": {
     "titulo": "Set up Atomic Market",
-    "h1_html": "Set up Atomic <span>Market</span>",
+    "h1_html": "Set up <span>Atomic</span> Market",
     "sub": "Create your password and choose how the maker starts selling. Everything can be changed later in the panel.",
     "idioma": "Language",
     "pw": {
@@ -3138,7 +3147,6 @@
   },
   "login": {
     "titulo": "Sign in · Atomic Market",
-    "h1_html": "Atomic <span>Market</span>",
     "sub": "Enter the panel password.",
     "pw_ph": "Password",
     "guardar": "Save the password in this browser",

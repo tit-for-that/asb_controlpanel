@@ -2,6 +2,12 @@
 
 En **Configuración → Panel** están los ajustes del propio panel. Los cambios de esta página quedan en `panel/backups/cambios.log` y se avisa por SimpleX si tienes el bot vinculado. Se guardan en `panel/ajustes.json`, con permisos 600.
 
+## Logo
+
+En **General → Logo** se elige el logo de Atomic Market: Átomo, Intercambio (el de fábrica), Hexágono o sin logo. Sale a la izquierda del título, en la página de entrar y en la pestaña del navegador, y cambia al momento. Va en `ajustes.json` (`logo`), así que entra en los backups. Sin logo, la pestaña lleva el icono de siempre.
+
+Los dibujos están en `panel/logos.py`; si se cambian, `node scripts/logos-png.cjs` rehace los PNG (`panel/icono-*.png`).
+
 ## Acceso
 
 - **Pedir contraseña para entrar al panel.** Si lo desactivas, cualquiera que llegue al panel desde tu red local lo ve sin contraseña. El filtro de red (`PANEL_ALLOW`) sigue funcionando.

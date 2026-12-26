@@ -145,6 +145,17 @@ class PackageContents(unittest.TestCase):
             self.assertIn(rel[len("panel/"):], live)
             self.assertTrue(rel in hashes, rel)
 
+    def test_logo_icons_are_packaged_and_synced(self):
+        files, live, hashes = install_lists()
+        names = [f"icono-{i}-{n}.png" for i in ("atomo", "intercambio", "hexagono", "ninguno") for n in (32, 180)]
+        self.assertEqual(sorted(names), sorted(p.name for p in PANEL.glob("*.png")))
+        for name in [*names, "favicon.svg"]:
+            rel = f"panel/{name}"
+            self.assertTrue(packaged(rel), rel)
+            self.assertIn(rel, files)
+            self.assertIn(name, live)
+            self.assertTrue(rel in hashes, rel)
+
     def test_files_list_and_hashes_match_the_tree(self):
         files, live, hashes = install_lists()
         self.assertEqual(len(files), len(set(files)))
