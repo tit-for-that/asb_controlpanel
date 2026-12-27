@@ -418,10 +418,18 @@ let NADD = {}, NERR = {}, NFOCUS = null;   // lo escrito en cada «añadir», su
 const noCred = (u) => String(u).replace(/\/\/[^/@]*@/, "//");
 const nodeHost = (u) => (noCred(u).match(/^[a-z]+:\/\/(\[[^\]]+\]|[^/:]+)/i) || [])[1] || String(u);
 const isOnion = (v) => String(v).startsWith("/") ? String(v).startsWith("/onion3/") : /\.onion$/i.test(nodeHost(v));
+// Lo mismo que compra_xmr.is_local: a estos se llega sin Tor aunque esté marcado «Usar Tor para todo».
+function isLocal(v) {
+  const m = String(v).match(/^\/(?:dns4|dns6|dns|ip4|ip6)\/([^/]+)/), h = (m ? m[1] : nodeHost(v)).replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
+  return /^(::ffff:)?(10|127|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d{1,3}){2,3}$/.test(h) && h.replace("::ffff:", "").split(".").length === 4
+    || h.includes(":") && /^(f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:|::1$)/.test(h) || h === "localhost" || /\.(lan|local|home\.arpa|m4k)$/.test(h);
+}
+// Por dónde se llega: a los puntos de encuentro, por el Tor de la herramienta.
+const nodeVia = (d, k, v) => T(isOnion(v) ? "compra.aj.via_tor" : isLocal(v) && (d.tor_all || k !== "rendezvous") ? "compra.aj.via_local" : d.tor_all || k === "rendezvous" ? "compra.aj.via_tor" : "compra.aj.via_directo");
 function setSaved() {
   const s = (C && C.settings) || {};
   return { auto_resume: s.auto_resume !== false, margin_pct: String(s.margin_pct ?? 0.5), rendezvous: [...(s.rendezvous || [])], electrum: [...(s.electrum || [])], monero: [...(s.monero || [])],
-    own: { electrum: !!(s.electrum || []).length, monero: !!(s.monero || []).length }, only_onion: !!s.only_onion, only_onion_makers: !!s.only_onion_makers };
+    own: { electrum: !!(s.electrum || []).length, monero: !!(s.monero || []).length }, only_onion_rendezvous: !!s.only_onion_rendezvous, only_onion_makers: !!s.only_onion_makers, tor_all: !!s.tor_all };
 }
 const setCur = () => SDRAFT || setSaved();
 function setEdit(fn) { const d = JSON.parse(JSON.stringify(setCur())); fn(d); SDRAFT = JSON.stringify(d) === JSON.stringify(setSaved()) ? null : d; }
@@ -429,12 +437,12 @@ const asbNodes = (k) => { const v = ((C && C.nodes) || {})[k]; return Array.isAr
 const nodeList = (d, k) => k === "rendezvous" || (d.own[k] && d[k].length) ? d[k] : asbNodes(k);
 // Las que se usan de una lista (lo mismo que compra_xmr.pick_nodes).
 function nodesUsed(d, k) {
-  const all = nodeList(d, k).filter(u => !(k === "monero" && isOnion(u) && /^https/i.test(u))), onion = all.filter(isOnion);
-  if (k === "rendezvous") return d.only_onion ? onion : all;
-  const clear = all.filter(u => !isOnion(u)), use = d.only_onion ? onion : clear.length ? clear : onion;
+  const all = nodeList(d, k).filter(u => !(k === "monero" && isOnion(u) && /^https/i.test(u))), clear = all.filter(u => !isOnion(u));
+  if (k === "rendezvous") return d.only_onion_rendezvous ? all.filter(isOnion) : all;
+  const use = clear.length ? clear : all;
   return k === "monero" ? use.slice(0, 1) : use;
 }
-const nodesMissing = (d) => d.only_onion ? Object.keys(NODES).filter(k => !nodesUsed(d, k).length) : [];
+const rvMissing = (d) => d.only_onion_rendezvous && !nodesUsed(d, "rendezvous").length;
 function nodeCheck(k, v, items) {
   const ej = T("compra.aj." + NODES[k].ej);
   if (!v || v.length > 300 || /[\s"'\\]/.test(v)) return T("compra.val.formato", { ej });
@@ -457,8 +465,8 @@ function nodeRows(d, k) {
   return list.map((v, i) => {
     const on = used.includes(v), shown = noCred(v), onion = isOnion(v);
     const title = k === "rendezvous" ? rvShort(v) : onion ? nodeHost(v).slice(0, 8) + "….onion" : nodeHost(v);
-    const why = on ? "" : d.only_onion && !onion ? T("compra.aj.ignorado") : !d.only_onion && onion && k !== "rendezvous" ? T("compra.aj.sin_usar_onion") : T("compra.aj.sin_usar_primero");
-    const tags = [why, mine ? (saved.includes(v) ? "" : T("compra.aj.nueva")) : T(k === "monero" && (C.nodes || {}).monero_from === "panel" ? "compra.aj.de_panel" : "compra.aj.de_asb"),
+    const why = on ? "" : k === "rendezvous" ? T("compra.aj.ignorado") : onion ? T("compra.aj.sin_usar_onion") : T("compra.aj.sin_usar_primero");
+    const tags = [why, on ? nodeVia(d, k, v) : "", mine ? (saved.includes(v) ? "" : T("compra.aj.nueva")) : T(k === "monero" && (C.nodes || {}).monero_from === "panel" ? "compra.aj.de_panel" : "compra.aj.de_asb"),
       k === "monero" && (login.includes(shown) || shown !== v) ? T("compra.aj.con_clave") : ""].filter(Boolean);
     return `<li class="lrow${on ? "" : " off"}" title="${esc(shown)}"><span class="ltit">${esc(title)}</span><code class="lval">${esc(shown)}</code>${tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}${mine
       ? `<button type="button" class="ldel" data-ndel="${k}" data-i="${i}" aria-label="${esc(T("compra.aj.quitar_aria", { valor: shown }))}" title="${esc(T("compra.aj.quitar"))}">${TRASH}</button>` : ""}</li>`;
@@ -471,10 +479,10 @@ function nodeCard(d, k) {
   const own = k === "rendezvous" || d.own[k], list = nodeList(d, k), err = NERR[k] || "", name = T("compra.aj." + NODES[k].n), n = C.nodes || {};
   const rows = nodeRows(d, k);
   let notes = "";
-  if (nodesMissing(d).includes(k)) notes += `<div class="notice" role="alert">${esc(T("compra.aj.falta"))}</div>`;
+  if (k === "rendezvous" && rvMissing(d) && d[k].length) notes += `<div class="notice" role="alert">${esc(T("compra.aj.falta"))}</div>`;
   if (own && k !== "rendezvous" && !d[k].length) notes += `<div class="note">${esc(T("compra.aj.lista_vacia"))}</div>`;
   if (own && k === "rendezvous" && !d[k].length) notes += `<div class="notice">${esc(T("compra.aj.rv_vacia"))}</div>`;
-  if (k === "monero" && !d.only_onion && !nodesUsed(d, k).length) notes += `<div class="note">${esc(T(n.monero_why_not === "formato" ? "compra.aj.why_formato" : "compra.aj.why_sin_nodo"))}. ${esc(T("compra.aj.publicos_nota"))}</div>`;
+  if (k === "monero" && !nodesUsed(d, k).length) notes += `<div class="note">${esc(T(n.monero_why_not === "formato" ? "compra.aj.why_formato" : "compra.aj.why_sin_nodo"))}. ${esc(T("compra.aj.publicos_nota"))}</div>`;
   const value = `<div class="lst">${k === "rendezvous" ? "" : `<label class="chk"><input type="checkbox" data-nasb="${k}" ${own ? "" : "checked"}> ${esc(T(k === "monero" ? "compra.aj.usar_asb_uno" : "compra.aj.usar_asb"))}</label>`}
     ${list.length ? `<ul class="lrows" aria-label="${esc(name)}">${rows}</ul>` : ""}
     ${own ? `<div class="laddrow"><input class="edit${err ? " bad" : ""}" data-nadd="${k}" value="${esc(NADD[k] || "")}" placeholder="${esc(T("compra.aj." + NODES[k].ej))}" spellcheck="false" autocomplete="off" autocapitalize="off"
@@ -485,7 +493,7 @@ function nodeCard(d, k) {
   return `<section class="card" data-ncard="${k}"><h2>${esc(T("compra.aj.g." + k))}</h2><div class="cfg">${cfgRow(k, name, T("compra.aj." + NODES[k].d), value)}</div></section>`;
 }
 function setBar(d) {
-  const bad = nodesMissing(d).length || !d.rendezvous.length;
+  const bad = rvMissing(d) || !d.rendezvous.length;
   return `<div class="savebar${SDRAFT ? " dirty" : ""}"><b>${esc(T(!SDRAFT ? "compra.aj.sin_cambios" : bad ? "compra.aj.corrige" : "compra.aj.cambios"))}</b><span class="note">${esc(T("compra.aj.reinicia"))}</span><span style="flex:1"></span>
     <button class="btn primary" data-cp="ajustes" ${SDRAFT && !bad ? "" : "disabled"}>${esc(T("compra.guardar"))}</button><button class="btn" data-cp="descartar" ${SDRAFT ? "" : "disabled"}>${esc(T("compra.aj.descartar"))}</button></div>`;
 }
@@ -493,7 +501,8 @@ function secAjustes(c) {
   const d = setCur();
   const chk = (id, on, text) => `<label class="chk"><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${esc(text)}</label>`;
   return `<section class="card"><h2>${esc(T("compra.aj.g.onion"))}</h2><div class="cfg">
-      ${cfgRow("oo", T("compra.aj.only_onion"), T("compra.aj.only_onion_d"), chk("sonion", d.only_onion, T("compra.aj.only_onion")))}
+      ${cfgRow("oo", T("compra.aj.only_rv"), T("compra.aj.only_rv_d"), chk("sonion", d.only_onion_rendezvous, T("compra.aj.only_rv")))}
+      ${cfgRow("ta", T("compra.aj.tor_all"), T("compra.aj.tor_all_d"), chk("storall", d.tor_all, T("compra.aj.tor_all")))}
       ${cfgRow("om", T("compra.aj.only_makers"), T("compra.aj.only_makers_d"), chk("smakers", d.only_onion_makers, T("compra.aj.only_makers")))}</div>
       ${!SDRAFT && c.nodes_problem ? `<div class="notice" role="alert">${esc(c.nodes_problem)}</div>` : ""}</section>
     ${nodeCard(d, "rendezvous")}${nodeCard(d, "electrum")}${nodeCard(d, "monero")}
@@ -580,7 +589,7 @@ document.addEventListener("change", e => {
   if (e.target.id === "cdst") { CDST = e.target.value; render(true); }
   if (e.target.id === "caddr") { TP = null; compraPost({ action: "elegir_direccion", address: e.target.value }); }
   if (e.target.id === "mper") { MPER = Number(e.target.value) || 10; LSset("cp_per", String(MPER)); MPAGE = 0; render(true); }
-  const box = { sauto: "auto_resume", sonion: "only_onion", smakers: "only_onion_makers" }[e.target.id];
+  const box = { sauto: "auto_resume", sonion: "only_onion_rendezvous", smakers: "only_onion_makers", storall: "tor_all" }[e.target.id];
   if (box) { setEdit(d => { d[box] = e.target.checked; }); render(true); }
   if (e.target.dataset?.nasb) nodeOwn(e.target.dataset.nasb, !e.target.checked);
 });
@@ -645,9 +654,9 @@ document.addEventListener("click", async e => {
     const pend = Object.keys(NODES).find(k => String(NADD[k] || "").trim() && !NERR[k] && (k === "rendezvous" || setCur().own[k]));
     if (pend) { nodeAdd(pend); if (NERR[pend]) return; }     // escrito y sin pulsar «Añadir»
     const d = setCur();
-    if (nodesMissing(d).length) return void render(true);
+    if (rvMissing(d)) return void render(true);
     const r = await compraPost({ action: "ajustes", auto_resume: d.auto_resume, margin_pct: d.margin_pct, rendezvous: d.rendezvous, electrum: d.own.electrum ? d.electrum : [],
-      monero: d.own.monero ? d.monero : [], only_onion: d.only_onion, only_onion_makers: d.only_onion_makers });
+      monero: d.own.monero ? d.monero : [], only_onion_rendezvous: d.only_onion_rendezvous, only_onion_makers: d.only_onion_makers, tor_all: d.tor_all });
     if (r) { resetSet(); CMAX = ""; render(true); $("#cmsg").innerHTML = `<span class="msg-ok">${esc(T("compra.aj.guardados"))}</span>`; }
     return;
   }

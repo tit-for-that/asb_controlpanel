@@ -31,6 +31,7 @@ orden se prepara (self.launching) la búsqueda no puede volver a arrancar; hasta
 la cartera Monero de vigilancia. Un proceso suelto de antes (_strays) se cierra si solo consulta; si lleva un swap o
 mueve fondos no se toca nunca: la orden espera BUSY_WAIT y, si sigue, se rechaza con un mensaje claro.
 """
+import ipaddress
 import json
 import os
 import re
@@ -94,12 +95,17 @@ ELECTRUM_RE = re.compile(r"^(tcp|ssl)://(\[[0-9A-Fa-f:.]+\]|[^\s\"'\\/:\[\]@]+):
 MONERO_RE = re.compile(r"^(https?)://(?:([^\s/@]+)@)?(\[[0-9A-Fa-f:.]+\]|[^\s\"'\\/:\[\]@]+):(\d{1,5})/?$")
 ONION_RE = re.compile(r"^[a-z2-7]{56}\.onion$")
 NODES_MAX = {"electrum": 20, "monero": 10}
-# Solo .onion: la herramienta llega a los nodos .onion por el SOCKS del Tor del panel (swap/src/cli/onion.rs).
-SOCKS_ENV, ONLY_ONION_ENV, ONLY_MAKERS_ENV = "ATOMIC_BTC_TOR_SOCKS", "ATOMIC_BTC_ONLY_ONION", "ATOMIC_BTC_ONLY_ONION_MAKERS"
+# .onion (swap/src/cli/onion.rs): a un Electrum o nodo Monero .onion se llega por el SOCKS del Tor del panel; a los demás,
+# directo salvo con «Usar Tor para todo» (entonces, solo los de la red local van directos). A los puntos de encuentro y a los
+# makers se llega por el Tor propio de la herramienta. Lo que no puede ir por Tor falla: la herramienta no lo manda directo.
+SOCKS_ENV, ONLY_RV_ENV, ONLY_MAKERS_ENV = "ATOMIC_BTC_TOR_SOCKS", "ATOMIC_BTC_ONLY_ONION_RENDEZVOUS", "ATOMIC_BTC_ONLY_ONION_MAKERS"
+TOR_ALL_ENV = "ATOMIC_BTC_TOR_ALL"
+LOCAL_NETS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "fc00::/7", "fe80::/10", "::1/128")]
+LOCAL_NAMES = (".lan", ".local", ".home.arpa", ".m4k")      # la herramienta comprueba que llevan a una IP local
 RV_STATES = ("connecting", "connected", "disconnected", "failed", "discover_failed")
 SETTINGS = {"auto_resume": True, "margin_pct": 0.5, "rendezvous": list(DEFAULT_RENDEZVOUS),
             "electrum": [], "monero": [],          # vacías: los nodos del atomic_xmr
-            "only_onion": False, "only_onion_makers": False}   # Ajustes de la pestaña
+            "only_onion_rendezvous": False, "only_onion_makers": False, "tor_all": False}   # Ajustes de la pestaña
 ORDER_MAX_FAILS = 8                      # una compra que no llega a empezar se deja tras 8 fallos seguidos (~3 h)
 # Logs. La herramienta escribe en datos/<red>/logs/ (tracing*.log cada hora, swap-all*.log cada día) y el panel guarda
 # en registros/ la salida de cada orden. Hasta v1.0.55 la búsqueda de makers llegaba a ~350 MB por hora en cada uno
@@ -235,11 +241,22 @@ def is_onion(v):
     return bool(m and m.group(1).lower().endswith(".onion"))
 
 
-def pick_nodes(urls, only_onion):
-    """Los nodos (Electrum o Monero) que se usan de una lista: con only_onion, los .onion; si no, los demás, y los
+def is_local(url):
+    """¿Es de la red local la URL de un nodo? Lo mismo que is_local_host de la herramienta (swap/src/cli/onion.rs)."""
+    m = re.match(r"^[a-z]+://(?:[^/@]*@)?(\[[^\]]+\]|[^/:]+)", str(url or ""), re.I)
+    host = m.group(1).strip("[]").rstrip(".").lower() if m else ""
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host == "localhost" or host.endswith(LOCAL_NAMES)
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return any(ip in n for n in LOCAL_NETS)
+
+
+def pick_nodes(urls):
+    """Los nodos (Electrum o Monero) que se usan de una lista: los que no son .onion (también los de la red local), y los
     .onion solo cuando no hay otros."""
-    onion = [u for u in urls if is_onion(u)]
-    return onion if only_onion else [u for u in urls if not is_onion(u)] or onion
+    return [u for u in urls if not is_onion(u)] or list(urls)
 
 
 def split_node(url):
@@ -496,6 +513,9 @@ class Compra:
             self.st.update(json.loads((self.dir / "estado.json").read_text()))
         except (OSError, ValueError):
             pass
+        old = self.st["settings"].pop("only_onion", None)         # v1.0.90: valía para todos los nodos; ahora, solo rendezvous
+        if old is not None:
+            self.st["settings"].setdefault("only_onion_rendezvous", old is True)
         if self.st["deposit"] and not self.st["addresses"]:      # antes había una sola dirección
             self.st["addresses"] = [{"index": None, "address": self.st["deposit"], "created_at": self.st.get("deposit_at")}]
         for x in self.st["sellers"] or []:                        # las de una búsqueda suelta: vistas entonces
@@ -545,11 +565,11 @@ class Compra:
     # --------------------------------------------------------------- nodos ---
     def rendezvous(self, s=None):
         s = s or self.settings()
-        return [a for a in s["rendezvous"] if is_onion(a)] if s["only_onion"] else list(s["rendezvous"])
+        return [a for a in s["rendezvous"] if is_onion(a)] if s["only_onion_rendezvous"] else list(s["rendezvous"])
 
     def electrum(self, s=None):
         s = s or self.settings()
-        return pick_nodes(s["electrum"] or list(self.electrum_urls() or []), s["only_onion"])
+        return pick_nodes(s["electrum"] or list(self.electrum_urls() or []))
 
     def _asb_node(self):
         """(url sin credenciales, login o None) del nodo del atomic_xmr, o (None, None) si no vale.
@@ -564,32 +584,24 @@ class Compra:
         """(url sin credenciales, «usuario:contraseña» o None) del nodo Monero que se usa, o (None, None)."""
         s = s or self.settings()
         if s["monero"]:
-            return split_node((pick_nodes(s["monero"], s["only_onion"]) or [None])[0])
-        url, login = self._asb_node()
-        return (None, None) if s["only_onion"] and not is_onion(url) else (url, login)
+            return split_node(pick_nodes(s["monero"])[0])
+        return self._asb_node()
 
-    def _missing(self, s=None):
-        """Con «solo nodos .onion», los tipos de nodo que no tienen ninguno: ["rendezvous", "electrum", "monero"]."""
-        s = s or self.settings()
-        if not s["only_onion"]:
-            return []
-        return [k for k, v in (("rendezvous", self.rendezvous(s)), ("electrum", self.electrum(s)), ("monero", self._node(s)[0])) if not v]
-
-    @staticmethod
-    def _missing_text(kinds):
-        return i18n.tr("compra.err.sin_onion", tipos=", ".join(i18n.tr("compra.aj.g." + k) for k in kinds))
+    def _needs_tor(self, kind):
+        """¿Llega esa orden por el Tor del panel a algún Electrum o al nodo Monero? A los .onion siempre; con «Usar Tor
+        para todo», a los que no son de la red local."""
+        node = self._node()[0]
+        urls = self.electrum() + ([node] if kind in LONG and node else [])
+        every = self.settings()["tor_all"]
+        return any(is_onion(u) or (every and not is_local(u)) for u in urls)
 
     def nodes_problem(self, kind="compra"):
         """Por qué no se puede lanzar una orden de ese tipo con los nodos de Ajustes, o None."""
-        s = self.settings()
-        need = {"electrum"} | ({"rendezvous"} if kind in ("compra", "makers") else set()) | ({"monero"} if kind in LONG else set())
-        miss = [k for k in self._missing(s) if k in need]
-        if miss:
-            return self._missing_text(miss)
-        urls = self.electrum(s)
-        if not urls:
+        if kind in ("compra", "makers") and not self.rendezvous():
+            return i18n.tr("compra.err.sin_rv_onion")
+        if not self.electrum():
             return i18n.tr("compra.err.sin_electrum")
-        if any(is_onion(u) for u in urls) or (kind in LONG and is_onion(self._node(s)[0])):
+        if self._needs_tor(kind):
             proxy = self.tor_proxy()
             try:
                 if not proxy:
@@ -606,15 +618,18 @@ class Compra:
     def _env(self, kind):
         """Entorno de la herramienta. El usuario y la contraseña del nodo van en MONERO_DAEMON_LOGIN y no en
         la orden: la línea de órdenes la ve cualquier usuario con ps; el entorno, solo el dueño del proceso y root."""
-        env = {k: v for k, v in os.environ.items() if k not in (LOGIN_ENV, SOCKS_ENV, ONLY_ONION_ENV, ONLY_MAKERS_ENV)}
-        s, proxy = self.settings(), self.tor_proxy()
+        env = {k: v for k, v in os.environ.items() if k not in (LOGIN_ENV, SOCKS_ENV, ONLY_RV_ENV, ONLY_MAKERS_ENV, TOR_ALL_ENV)}
+        s = self.settings()
+        proxy = self.tor_proxy() if s["tor_all"] or self._needs_tor(kind) else None
         if proxy:
             try:
                 env[SOCKS_ENV] = f"{socket.gethostbyname(proxy[0])}:{proxy[1]}"
             except OSError:
                 pass
-        if s["only_onion"]:
-            env[ONLY_ONION_ENV] = "1"
+        if s["only_onion_rendezvous"]:
+            env[ONLY_RV_ENV] = "1"
+        if s["tor_all"]:
+            env[TOR_ALL_ENV] = "1"
         if s["only_onion_makers"] and kind in ("compra", "makers"):     # un swap ya empezado se termina con su maker
             env[ONLY_MAKERS_ENV] = "1"
         login = self._node()[1]
@@ -1512,7 +1527,7 @@ class Compra:
     def set_settings(self, data):
         s = self.settings()
         s.pop("rendezvous_default", None)
-        net = ("rendezvous", "electrum", "monero", "only_onion", "only_onion_makers")
+        net = ("rendezvous", "electrum", "monero", "only_onion_rendezvous", "only_onion_makers", "tor_all")
         old = {k: s[k] for k in net}
         if data.get("rendezvous_restore"):
             s["rendezvous"] = list(DEFAULT_RENDEZVOUS)
@@ -1527,15 +1542,11 @@ class Compra:
                 if login:       # el del atomic_xmr copiado a la lista propia conserva su contraseña
                     saved.append(url.replace("://", "://" + ":".join(quote(x, safe="") for x in login.split(":", 1)) + "@", 1).rstrip("/"))
                 s[k] = parse_nodes(k, data[k], saved)
-        for k in ("only_onion", "only_onion_makers"):
+        for k in ("only_onion_rendezvous", "only_onion_makers", "tor_all"):
             if k in data:
                 s[k] = data[k] is True
-        if s["only_onion"]:
-            miss = self._missing(s)
-            if miss:
-                raise CompraError(self._missing_text(miss))
-            if not self.tor_proxy():
-                raise CompraError(i18n.tr("compra.err.sin_tor"))
+        if not self.rendezvous(s):
+            raise CompraError(i18n.tr("compra.err.sin_rv_onion"))
         try:
             if "margin_pct" in data:
                 v = float(str(data["margin_pct"]).replace(",", "."))

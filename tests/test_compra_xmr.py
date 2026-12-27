@@ -809,7 +809,7 @@ M_ONION, M_CLEAR = "/onion3/" + "b" * 56 + ":9939/p2p/" + PEER, "/dns4/m.example
 
 
 class OnionTest(CompraTest):
-    """Listas propias de nodos, «solo nodos .onion» y «solo makers .onion»."""
+    """Listas propias de nodos, «Sólo rendezvous .onion», «Usar Tor para todo» y «Sólo makers .onion»."""
     def setUp(self):
         super().setUp()
         srv = socket.create_server(("127.0.0.1", 0))
@@ -828,12 +828,9 @@ class OnionTest(CompraTest):
     def save(self, **kw):
         return self.c.act({"action": "ajustes", **kw})["settings"]
 
-    def onion(self, **kw):
-        return self.save(only_onion=True, electrum=[E_CLEAR, E_ONION], monero=["http://lan.example:18081", X_ONION], **kw)
-
     def test_defaults_are_off_and_use_the_asb_nodes(self):
         s = self.c.settings()
-        self.assertEqual((s["only_onion"], s["only_onion_makers"], s["electrum"], s["monero"]), (False, False, [], []))
+        self.assertEqual((s["only_onion_rendezvous"], s["tor_all"], s["only_onion_makers"], s["electrum"], s["monero"]), (False, False, False, [], []))
         self.electrum = [E_ONION, E_CLEAR]
         self.assertEqual(self.c.electrum(), [E_CLEAR])         # como antes: los .onion, solo si no hay otros
         self.electrum = [E_ONION]
@@ -878,35 +875,81 @@ class OnionTest(CompraTest):
         self.save(monero=["http://asb.example:18081"])
         self.assertEqual(self.c._node(), ("http://asb.example:18081", "asb:cl:ave"))
 
-    def test_only_onion_uses_nothing_else(self):
-        self.onion()
-        self.c.act({"action": "compra", "peer_id": PEER, "multiaddr": M_CLEAR, "max_price": "0.0069"})
+    LAN = {"electrum": ["tcp://192.168.10.11:50001"], "monero": ["http://192.168.10.11:18081"]}
+
+    def buy(self, maker=M_CLEAR):
+        self.c.act({"action": "compra", "peer_id": PEER, "multiaddr": maker, "max_price": "0.0069"})
         self.wait()
-        self.assertEqual(self.opts("--electrum-rpc"), [E_ONION])
-        self.assertEqual(self.opts("--monero-node-address"), [X_ONION])
-        self.assertEqual(self.opts("--rendezvous-point"), RV_ONION)
-        self.assertEqual(self.last_env(), {CX.SOCKS_ENV: "%s:%s" % self.tor, CX.ONLY_ONION_ENV: "1"})
 
-    def test_only_onion_is_refused_without_nodes_of_every_type(self):
-        for kw, kind in (({"electrum": [E_CLEAR], "monero": [X_ONION]}, "electrum"), ({"electrum": [E_ONION], "monero": ["http://x:1"]}, "monero"),
-                         ({"electrum": [E_ONION], "monero": [X_ONION], "rendezvous": [CX.DEFAULT_RENDEZVOUS[0]]}, "rendezvous")):
-            with self.assertRaises(CX.CompraError) as e:
-                self.save(only_onion=True, **kw)
-            self.assertIn(CX.i18n.tr("compra.aj.g." + kind), str(e.exception))
-        self.assertFalse(self.c.settings()["only_onion"])
-        self.tor = None
+    def test_only_onion_rendezvous_leaves_the_other_nodes_alone(self):
+        self.tor = None                                       # el Tor del panel no hace falta: a los rendezvous va el de la herramienta
+        for own in (self.LAN, {"electrum": [E_CLEAR], "monero": ["http://node.example:18081"]}):
+            self.save(only_onion_rendezvous=True, **own)
+            self.assertIsNone(self.c.state()["nodes_problem"])
+            self.c.st["order"] = None
+            self.buy()
+            self.assertEqual((self.opts("--electrum-rpc"), self.opts("--monero-node-address")), (own["electrum"], own["monero"]))
+            self.assertEqual(self.opts("--rendezvous-point"), RV_ONION)
+            self.assertEqual(self.last_env(), {CX.ONLY_RV_ENV: "1"})
+
+    def test_only_onion_rendezvous_needs_one(self):
+        with self.assertRaises(CX.CompraError) as e:
+            self.save(only_onion_rendezvous=True, rendezvous=[CX.DEFAULT_RENDEZVOUS[0]])
+        self.assertEqual(str(e.exception), CX.i18n.tr("compra.err.sin_rv_onion"))
+        self.assertFalse(self.c.settings()["only_onion_rendezvous"])
+        self.save(only_onion_rendezvous=True)
         with self.assertRaises(CX.CompraError):
-            self.onion()
+            self.save(rendezvous=[CX.DEFAULT_RENDEZVOUS[0]])
 
-    def test_nothing_starts_when_the_onion_nodes_or_tor_go_away(self):
-        self.electrum, self.node = [E_ONION], (X_ONION, None)
-        self.save(only_onion=True)                                          # los del atomic_xmr también valen
-        self.electrum = [E_CLEAR]                                           # y luego se cambian allí
-        for a in ("saldo", "buscar"):
-            with self.assertRaises(CX.CompraError):
-                self.c.act({"action": a})
-        self.assertIn("Electrum", self.c.state(view=True)["nodes_problem"])
-        self.assertFalse(self.c.state()["watch"]["running"])
+    def test_the_setting_of_v1_0_90_is_migrated(self):
+        for old in (True, False):
+            self.c.st["settings"] = {"only_onion": old, "only_onion_makers": True, "margin_pct": 2}
+            self.c._save()
+            c = self.new()
+            s = c.settings()
+            self.assertEqual((s["only_onion_rendezvous"], s["tor_all"], s["only_onion_makers"], s["margin_pct"]), (old, False, True, 2))
+            self.assertNotIn("only_onion", s)
+            c.act({"action": "ajustes", "margin_pct": "3"})
+            saved = json.loads((self.tmp / "compra" / "estado.json").read_text())["settings"]
+            self.assertEqual((saved["only_onion_rendezvous"], "only_onion" in saved), (old, False))
+            self.assertEqual(self.new().settings()["only_onion_rendezvous"], old)
+
+    def test_local_network(self):
+        for h in ("10.0.0.1", "172.16.0.1", "172.31.9.9", "192.168.10.11", "127.0.0.1", "[::1]", "[fd00::1]", "[fe80::1]", "[::ffff:10.0.0.1]",
+                  "localhost", "nodo.lan", "Nodo.LOCAL", "a.home.arpa", "x.m4k"):
+            self.assertTrue(CX.is_local(f"http://u:p@{h}:1"), h)
+        for h in ("8.8.8.8", "172.32.0.1", "192.169.0.1", "169.254.1.1", "[2001:db8::1]", "[::ffff:8.8.8.8]", "milan", "nodo.lan.example", H):
+            self.assertFalse(CX.is_local(f"tcp://{h}:1"), h)
+
+    def test_tor_for_everything_with_local_nodes(self):
+        self.save(tor_all=True, **self.LAN)
+        self.buy()
+        self.assertEqual((self.opts("--electrum-rpc"), self.opts("--monero-node-address")), (self.LAN["electrum"], self.LAN["monero"]))
+        self.assertEqual(self.opts("--rendezvous-point"), list(CX.DEFAULT_RENDEZVOUS))
+        self.assertIn("--enable-tor", self.last_args())
+        self.assertEqual(self.last_env(), {CX.TOR_ALL_ENV: "1", CX.SOCKS_ENV: "%s:%s" % self.tor})
+        self.assertTrue(self.new().settings()["tor_all"])
+        self.srv.close()                                      # sin el Tor del panel, los locales siguen valiendo
+        self.assertIsNone(self.c.state()["nodes_problem"])
+
+    def test_tor_for_everything_never_starts_without_tor(self):
+        self.save(tor_all=True, electrum=[E_CLEAR], monero=["http://node.example:18081"])
+        self.c.act({"action": "saldo"})
+        self.wait()
+        self.assertEqual(self.last_env(), {CX.TOR_ALL_ENV: "1", CX.SOCKS_ENV: "%s:%s" % self.tor})
+        n = len(self.args.read_text().splitlines())
+        self.srv.close()
+        for tor in (self.tor, None):
+            self.tor = tor
+            for a in ({"action": "saldo"}, {"action": "buscar"}, {"action": "compra", "peer_id": PEER, "multiaddr": M_ONION, "max_price": "0.0069"}):
+                with self.assertRaisesRegex(CX.CompraError, "Tor"):
+                    self.c.act(a)
+        self.assertEqual(len(self.args.read_text().splitlines()), n)
+        self.save(electrum=self.LAN["electrum"])              # el Monero de fuera solo se usa al comprar y al reanudar
+        self.assertIsNone(self.c.nodes_problem("saldo"))
+        self.assertIn("Tor", self.c.nodes_problem("reanudar"))
+
+    def test_nothing_starts_when_tor_for_an_onion_node_goes_away(self):
         self.electrum = [E_ONION]
         self.assertIsNone(self.c.state()["nodes_problem"])
         self.srv.close()
@@ -917,10 +960,8 @@ class OnionTest(CompraTest):
     def test_a_pending_swap_without_nodes_is_notified_once(self):
         sent = []
         self.c.notify = sent.append
-        self.electrum, self.node = [E_ONION], (X_ONION, None)
-        self.save(only_onion=True)
         self._db({"Bob": {"BtcLocked": {}}})
-        self.electrum = [E_CLEAR]
+        self.electrum = []
         for _ in range(3):
             self.assertIsNone(self.c.resume_pending(time.time() + 9999))
         self.assertEqual(len(sent), 1)

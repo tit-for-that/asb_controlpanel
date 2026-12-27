@@ -1,5 +1,5 @@
 diff --git a/bitcoin-wallet/src/wallet.rs b/bitcoin-wallet/src/wallet.rs
-index a0dacb4..a268880 100644
+index a0dacb4..dfccac7 100644
 --- a/bitcoin-wallet/src/wallet.rs
 +++ b/bitcoin-wallet/src/wallet.rs
 @@ -159,6 +159,15 @@ pub struct ApolloOutputShape {
@@ -68,6 +68,86 @@ index a0dacb4..a268880 100644
      /// Builds a partially signed transaction that sends
      /// the given amount to the given address.
      /// The fee is calculated based on the weight of the transaction
+@@ -3375,6 +3427,8 @@ pub fn estimate_fee(
+     Ok(recommended_fee_absolute_sats)
+ }
+ 
++pub use mempool_client::set_mempool_space_proxy;
++
+ mod mempool_client {
+     static HTTP_TIMEOUT: Duration = Duration::from_secs(15);
+     static BASE_URL: &str = "https://mempool.space";
+@@ -3383,8 +3437,17 @@ mod mempool_client {
+     use anyhow::{Context, Result, bail};
+     use bitcoin::{FeeRate, Network};
+     use serde::Deserialize;
++    use std::sync::Mutex;
+     use std::time::Duration;
+ 
++    /// The proxy of the clients created from now on.
++    static PROXY: Mutex<Option<String>> = Mutex::new(None);
++
++    /// Ask mempool.space through this proxy (`socks5h://ip:port`), and never without it.
++    pub fn set_mempool_space_proxy(proxy: Option<String>) {
++        *PROXY.lock().unwrap_or_else(|e| e.into_inner()) = proxy;
++    }
++
+     /// A client for the mempool.space API.
+     ///
+     /// This client is used to estimate the fee rate for a transaction.
+@@ -3412,8 +3475,12 @@ mod mempool_client {
+                 _ => bail!("mempool.space fee estimation unsupported for network"),
+             };
+ 
+-            let client = reqwest::Client::builder()
+-                .timeout(HTTP_TIMEOUT)
++            let mut builder = reqwest::Client::builder().timeout(HTTP_TIMEOUT);
++            if let Some(proxy) = &*PROXY.lock().unwrap_or_else(|e| e.into_inner()) {
++                let proxy = reqwest::Proxy::all(proxy).context("Invalid mempool.space proxy")?;
++                builder = builder.no_proxy().proxy(proxy);
++            }
++            let client = builder
+                 .build()
+                 .context("Failed to build mempool.space HTTP client")?;
+ 
+@@ -3459,6 +3526,37 @@ mod mempool_client {
+                 .context("Failed to parse mempool min relay fee (out of range)")
+         }
+     }
++
++    #[cfg(test)]
++    mod tests {
++        use super::*;
++        use tokio::io::{AsyncReadExt, AsyncWriteExt};
++
++        #[tokio::test]
++        async fn asks_through_the_proxy_by_name() {
++            let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
++            let addr = proxy.local_addr().unwrap();
++            let server = tokio::spawn(async move {
++                let (mut s, _) = proxy.accept().await.unwrap();
++                let mut hello = [0; 2];
++                s.read_exact(&mut hello).await.unwrap();
++                s.read_exact(&mut vec![0; hello[1] as usize]).await.unwrap();
++                s.write_all(&[5, 0]).await.unwrap();
++                let mut head = [0; 5];
++                s.read_exact(&mut head).await.unwrap();
++                let mut host = vec![0; head[4] as usize];
++                s.read_exact(&mut host).await.unwrap();
++                (head[3], String::from_utf8(host).unwrap())
++            });
++
++            set_mempool_space_proxy(Some(format!("socks5h://{addr}")));
++            let client = MempoolClient::new(Network::Bitcoin).unwrap();
++            set_mempool_space_proxy(None);
++            // The proxy hangs up: an error, not a direct request.
++            assert!(client.fetch_fees().await.is_err());
++            assert_eq!(server.await.unwrap(), (3, "mempool.space".to_string()));
++        }
++    }
+ }
+ 
+ pub mod pre_1_0_0_bdk {
 diff --git a/electrum-pool/src/lib.rs b/electrum-pool/src/lib.rs
 index 3040beb..6453cd8 100644
 --- a/electrum-pool/src/lib.rs
@@ -94,6 +174,149 @@ index 6f8cb85..321fa62 100644
              }
          };
  
+diff --git a/monero-rpc-pool/src/config.rs b/monero-rpc-pool/src/config.rs
+index 77d02ce..e660471 100644
+--- a/monero-rpc-pool/src/config.rs
++++ b/monero-rpc-pool/src/config.rs
+@@ -9,6 +9,9 @@ pub struct Config {
+     pub port: u16,
+     pub data_dir: PathBuf,
+     pub tor_client: Option<TorClientArc>,
++    /// Never connect to a node without Tor: not while it bootstraps, nor for the large requests that
++    /// otherwise go over clearnet.
++    pub tor_only: bool,
+     pub network: Network,
+ }
+ 
+@@ -19,6 +22,7 @@ impl std::fmt::Debug for Config {
+             .field("port", &self.port)
+             .field("data_dir", &self.data_dir)
+             .field("tor_client", &self.tor_client.is_some())
++            .field("tor_only", &self.tor_only)
+             .field("network", &self.network)
+             .finish()
+     }
+@@ -41,6 +45,7 @@ impl Config {
+             port,
+             data_dir,
+             tor_client: tor_client.into(),
++            tor_only: false,
+             network,
+         }
+     }
+diff --git a/monero-rpc-pool/src/lib.rs b/monero-rpc-pool/src/lib.rs
+index 54b64a3..8e1ddd2 100644
+--- a/monero-rpc-pool/src/lib.rs
++++ b/monero-rpc-pool/src/lib.rs
+@@ -31,9 +31,21 @@ use proxy::{proxy_handler, stats_handler};
+ pub struct AppState {
+     pub node_pool: Arc<NodePool>,
+     pub tor_client: Option<TorClientArc>,
++    pub tor_only: bool,
+     pub connection_pool: crate::connection_pool::ConnectionPool,
+ }
+ 
++impl AppState {
++    /// Whether this request goes through Tor. With `tor_only` it always does, or fails.
++    fn uses_tor(&self, clearnet_whitelisted: bool) -> bool {
++        self.tor_only
++            || self
++                .tor_client
++                .as_ref()
++                .is_some_and(|tc| tc.bootstrap_status().ready_for_traffic() && !clearnet_whitelisted)
++    }
++}
++
+ /// Manages background tasks for the RPC pool
+ pub struct PoolHandle {
+     pub status_update_handle: JoinHandle<()>,
+@@ -109,6 +121,7 @@ pub async fn create_app_with_receiver(
+     let app_state = AppState {
+         node_pool,
+         tor_client: config.tor_client,
++        tor_only: config.tor_only,
+         connection_pool: crate::connection_pool::ConnectionPool::new(),
+     };
+ 
+diff --git a/monero-rpc-pool/src/proxy.rs b/monero-rpc-pool/src/proxy.rs
+index 42245f3..d335b10 100644
+--- a/monero-rpc-pool/src/proxy.rs
++++ b/monero-rpc-pool/src/proxy.rs
+@@ -149,14 +149,7 @@ async fn proxy_to_multiple_nodes(
+ 
+     // Sort nodes to prioritize those with available connections
+     // Check if we're using Tor for this request
+-    let use_tor = match &state.tor_client {
+-        Some(tc)
+-            if tc.bootstrap_status().ready_for_traffic() && !request.clearnet_whitelisted() =>
+-        {
+-            true
+-        }
+-        _ => false,
+-    };
++    let use_tor = state.uses_tor(request.clearnet_whitelisted());
+ 
+     // Create a vector of (node, has_connection) pairs
+     let mut nodes_with_availability = Vec::new();
+@@ -461,18 +454,11 @@ async fn proxy_to_single_node(
+ ) -> Result<Response, SingleRequestError> {
+     use crate::connection_pool::GuardedSender;
+ 
+-    if request.clearnet_whitelisted() {
++    if request.clearnet_whitelisted() && !state.tor_only {
+         tracing::trace!("Request is whitelisted, sending over clearnet");
+     }
+ 
+-    let use_tor = match &state.tor_client {
+-        Some(tc)
+-            if tc.bootstrap_status().ready_for_traffic() && !request.clearnet_whitelisted() =>
+-        {
+-            true
+-        }
+-        _ => false,
+-    };
++    let use_tor = state.uses_tor(request.clearnet_whitelisted());
+ 
+     let key = (node.0.clone(), node.1.clone(), node.2, use_tor);
+ 
+@@ -927,6 +913,7 @@ mod tests {
+         let state = AppState {
+             node_pool: Arc::new(node_pool),
+             tor_client: None,
++            tor_only: false,
+             connection_pool: ConnectionPool::new(),
+         };
+         (dir, state)
+@@ -955,6 +942,7 @@ mod tests {
+         let state = AppState {
+             node_pool: Arc::new(node_pool),
+             tor_client: None,
++            tor_only: false,
+             connection_pool: ConnectionPool::new(),
+         };
+         (dir, db, state)
+@@ -1239,6 +1227,21 @@ mod tests {
+         );
+     }
+ 
++    #[tokio::test]
++    async fn tor_only_never_connects_directly() {
++        let (port, accepted_connections) = spawn_node_closing_connections(true).await;
++        let (_dir, _db, mut state) = app_state_with_node("127.0.0.1", port).await;
++        let node = ("http".to_string(), "127.0.0.1".to_string(), port);
++
++        // Without a Tor client these are errors, also for what may otherwise use clearnet.
++        state.tor_only = true;
++        for uri in ["/json_rpc", "/getblocks.bin"] {
++            let request = cloneable_request(uri, b"").await;
++            assert!(proxy_to_single_node(&state, request, &node).await.is_err());
++        }
++        assert_eq!(accepted_connections.load(Ordering::SeqCst), 0);
++    }
++
+     #[tokio::test]
+     async fn proxy_returns_upstream_response_and_records_the_success() {
+         const NODE_RESPONSE: &str = r#"{"jsonrpc":"2.0","result":{"height":1},"id":0}"#;
 diff --git a/monero-sys/Cargo.toml b/monero-sys/Cargo.toml
 index dbfbcf6..1dd1ede 100644
 --- a/monero-sys/Cargo.toml
@@ -558,6 +781,19 @@ index b5ccf1c..be8207f 100644
          self.connection_tracker.handle_swarm_event(event);
          self.inner.on_swarm_event(event);
      }
+diff --git a/swap/Cargo.toml b/swap/Cargo.toml
+index 5d3bd42..2d88b6c 100644
+--- a/swap/Cargo.toml
++++ b/swap/Cargo.toml
+@@ -45,6 +45,8 @@ data-encoding = { workspace = true }
+ ecdsa_fun = { workspace = true, features = ["libsecp_compat", "serde", "adaptor"] }
+ hex = { workspace = true }
+ rustls = { version = "0.23", default-features = false, features = ["ring"] }
++tokio-rustls = "0.26"
++webpki-root-certs = "1"
+ 
+ # Randomness
+ rand = { workspace = true }
 diff --git a/swap/src/cli.rs b/swap/src/cli.rs
 index 2631ebb..d575ef0 100644
 --- a/swap/src/cli.rs
@@ -571,7 +807,7 @@ index 2631ebb..d575ef0 100644
  pub mod watcher;
  
 diff --git a/swap/src/cli/api.rs b/swap/src/cli/api.rs
-index 46c860b..1af48c2 100644
+index 46c860b..0ebcb50 100644
 --- a/swap/src/cli/api.rs
 +++ b/swap/src/cli/api.rs
 @@ -440,9 +440,14 @@ mod context {
@@ -632,7 +868,7 @@ index 46c860b..1af48c2 100644
          /// Initializes the context by populating it with all configured components.
          ///
          /// Context fields are set as early as possible for availability to other parts of the system.
-@@ -582,6 +607,21 @@ mod builder {
+@@ -582,6 +607,18 @@ mod builder {
              let base_data_dir = &data::data_dir_from(self.data, self.is_testnet)?;
              let log_dir = base_data_dir.join("logs");
              let env_config = config::env_config_from(self.is_testnet);
@@ -645,16 +881,13 @@ index 46c860b..1af48c2 100644
 +            let needs_monero = self.monero_wallet || self.tauri_handle.is_some();
 +            let onion = crate::cli::onion::OnionPolicy::from_env()?;
 +            onion.check_rendezvous(&self.rendezvous_points)?;
-+            if onion.only_nodes
-+                && needs_monero
-+                && !matches!(self.monero_config, Some(MoneroNodeConfig::SingleNode { .. }))
-+            {
-+                bail!("Only .onion nodes are allowed and no Monero node was given");
++            if onion.all && !self.tor && (self.event_loop || needs_monero) {
++                bail!("Everything must go through Tor, but --enable-tor is not set");
 +            }
  
              // Initialize logging
              let format = if self.json { Format::Json } else { Format::Raw };
-@@ -592,7 +632,10 @@ mod builder {
+@@ -592,7 +629,10 @@ mod builder {
                      log_dir.clone(),
                      GeneralLogRetention::Days(GENERAL_LOG_RETENTION_DAYS),
                      self.tauri_handle.clone(),
@@ -666,7 +899,7 @@ index 46c860b..1af48c2 100644
                  );
                  tracing::info!(
                      binary = "cli",
-@@ -633,19 +676,21 @@ mod builder {
+@@ -633,23 +673,27 @@ mod builder {
                  let tauri_handle = self.tauri_handle.clone();
                  async move {
                      let unbootstrapped_tor_client = if self.tor {
@@ -694,11 +927,22 @@ index 46c860b..1af48c2 100644
 +                    let pool = if needs_monero {
 +                        Some(
                          monero_rpc_pool::start_server_with_random_port(
-                             monero_rpc_pool::config::Config::new_random_port_with_tor_client(
+-                            monero_rpc_pool::config::Config::new_random_port_with_tor_client(
++                            monero_rpc_pool::config::Config {
++                                tor_only: onion.all,
++                                ..monero_rpc_pool::config::Config::new_random_port_with_tor_client(
                                  base_data_dir.join("monero-rpc-pool"),
-@@ -660,7 +705,11 @@ mod builder {
+-                                if self.enable_monero_tor {
++                                if self.enable_monero_tor || onion.all {
+                                     unbootstrapped_tor_client.clone()
+                                 } else {
+                                     None
+@@ -658,9 +702,13 @@ mod builder {
+                                     true => monero::Network::Stagenet,
+                                     false => monero::Network::Mainnet,
                                  },
-                             ),
+-                            ),
++                            )},
                          )
 -                        .await?;
 +                        .await?,
@@ -709,7 +953,7 @@ index 46c860b..1af48c2 100644
  
                      // Bootstrap Tor client in background
                      let bootstrap_tor_client_task = AbortOnDropHandle::new(tokio::spawn({
-@@ -671,20 +720,16 @@ mod builder {
+@@ -671,20 +719,16 @@ mod builder {
                              if let Some(tor_client) = unbootstrapped_tor_client {
                                  bootstrap_tor_client(tor_client.clone(), tauri_handle.clone())
                                      .await
@@ -733,7 +977,7 @@ index 46c860b..1af48c2 100644
                      ))
                  }
              };
-@@ -694,9 +739,7 @@ mod builder {
+@@ -694,9 +738,7 @@ mod builder {
                  (
                      unbootstrapped_tor_client,
                      bootstrap_tor_client_task,
@@ -744,7 +988,7 @@ index 46c860b..1af48c2 100644
                  ),
              ) = tokio::try_join!(
                  future_seed_choice_and_database,
-@@ -705,74 +748,76 @@ mod builder {
+@@ -705,74 +747,76 @@ mod builder {
  
              *context.tor_client.write().await = unbootstrapped_tor_client.clone();
  
@@ -879,7 +1123,7 @@ index 46c860b..1af48c2 100644
                  let manager = Arc::new(
                      monero::Wallets::new_with_existing_wallet(
                          eigenwallet_data_dir.to_path_buf(),
-@@ -781,7 +826,7 @@ mod builder {
+@@ -781,7 +825,7 @@ mod builder {
                          false,
                          self.tauri_handle.clone().map(|th| th.into()),
                          wallet,
@@ -888,7 +1132,7 @@ index 46c860b..1af48c2 100644
                          env_config.monero_lock_construction_cooldown,
                      )
                      .await
-@@ -790,9 +835,19 @@ mod builder {
+@@ -790,9 +834,19 @@ mod builder {
  
                  *context.monero_manager.write().await = Some(manager);
  
@@ -911,23 +1155,28 @@ index 46c860b..1af48c2 100644
  
              // Initialize swap database
              let db = async {
-@@ -825,6 +880,7 @@ mod builder {
+@@ -825,6 +879,12 @@ mod builder {
                  let wallet = match self.bitcoin {
                      Some(bitcoin) => {
                          let (urls, target_block) = bitcoin.apply_defaults(self.is_testnet)?;
 +                        let urls = onion.route_all(urls).await?;
++                        // Without a proxy, only the Electrum servers give the fees.
++                        let mempool_proxy = onion.socks.filter(|_| onion.all);
++                        bitcoin_wallet::set_mempool_space_proxy(
++                            mempool_proxy.map(|socks| format!("socks5h://{socks}")),
++                        );
  
                          let bitcoin_progress_handle = tauri_handle
                              .new_background_process_with_initial_progress(
-@@ -838,6 +894,7 @@ mod builder {
+@@ -838,6 +898,7 @@ mod builder {
                              &data_dir,
                              env_config,
                              target_block,
-+                            !onion.only_nodes,
++                            !onion.all || onion.socks.is_some(),
                              self.tauri_handle.clone(),
                          )
                          .await?;
-@@ -919,8 +976,11 @@ mod builder {
+@@ -919,8 +980,11 @@ mod builder {
                  }
              }
  
@@ -940,15 +1189,16 @@ index 46c860b..1af48c2 100644
                  let namespace = XmrBtcNamespace::from_is_testnet(self.is_testnet);
                  let tor_client_for_swarm = unbootstrapped_tor_client.clone();
                  let db_for_swarm = db.clone();
-@@ -934,6 +994,7 @@ mod builder {
+@@ -934,6 +998,8 @@ mod builder {
                      identity.clone(),
                      tor_client_for_swarm,
                      self.allow_onion_dials,
 +                    onion.dial_rules(rendezvous_peer_ids.iter().copied()),
++                    onion.all,
                      |relay, tor_priority_tracker| {
                          crate::cli::Behaviour::new(
                              env_config,
-@@ -989,9 +1050,6 @@ mod builder {
+@@ -989,9 +1055,6 @@ mod builder {
                      Some(EventLoopState::new(event_loop_handle, event_loop_task));
              }
  
@@ -958,7 +1208,7 @@ index 46c860b..1af48c2 100644
              Ok(())
          }
      }
-@@ -1008,6 +1066,7 @@ mod wallet {
+@@ -1008,6 +1071,7 @@ mod wallet {
          data_dir: &Path,
          env_config: EnvConfig,
          bitcoin_target_block: u16,
@@ -966,7 +1216,7 @@ index 46c860b..1af48c2 100644
          tauri_handle_option: Option<TauriHandle>,
      ) -> Result<bitcoin_wallet::Wallet<bdk_wallet::rusqlite::Connection, bitcoin_wallet::Client>>
      {
-@@ -1020,7 +1079,8 @@ mod wallet {
+@@ -1020,7 +1084,8 @@ mod wallet {
              })
              .finality_confirmations(env_config.bitcoin_finality_confirmations)
              .target_block(bitcoin_target_block)
@@ -976,7 +1226,7 @@ index 46c860b..1af48c2 100644
  
          if let Some(handle) = tauri_handle_option {
              builder = builder.tauri_handle(handle.clone());
-@@ -1064,6 +1124,66 @@ pub mod eigenwallet_data {
+@@ -1064,6 +1129,66 @@ pub mod eigenwallet_data {
      }
  }
  
@@ -1729,47 +1979,66 @@ index 701cda2..fe151dd 100644
  
 diff --git a/swap/src/cli/onion.rs b/swap/src/cli/onion.rs
 new file mode 100644
-index 0000000..c12219e
+index 0000000..5d18dce
 --- /dev/null
 +++ b/swap/src/cli/onion.rs
-@@ -0,0 +1,377 @@
-+//! `.onion` nodes and the "only .onion" modes of the command line.
+@@ -0,0 +1,718 @@
++//! `.onion` nodes, the "only .onion" modes and the "Tor for everything" mode of the command line.
 +//!
-+//! The Electrum and Monero clients have no SOCKS support in common, so a `.onion` node is reached
-+//! through a forwarder: a listener on 127.0.0.1 that opens each connection with the SOCKS5 proxy of
-+//! a Tor client. The proxy resolves the name; nothing about it reaches the system resolver.
++//! The Electrum and Monero clients have no SOCKS support in common, so a node that needs Tor is
++//! reached through a forwarder: a listener on 127.0.0.1 that opens each connection with the SOCKS5
++//! proxy of a Tor client. The proxy resolves the name; nothing about it reaches the system resolver.
++//! For `ssl://` and `https://` nodes the forwarder does the TLS part and checks the certificate, so
++//! that a Tor exit cannot impersonate the node.
++//!
++//! With "Tor for everything", the only direct connections are those to the local network. What cannot
++//! go through Tor fails; there is no fallback to a direct connection.
 +//!
 +//! The panel sets these with environment variables:
-+//! - `ATOMIC_BTC_TOR_SOCKS`: `ip:port` of the proxy. Used for `.onion` nodes only.
-+//! - `ATOMIC_BTC_ONLY_ONION=1`: refuse Electrum, Monero and rendezvous nodes that are not `.onion`,
-+//!   and do not ask mempool.space for fees.
++//! - `ATOMIC_BTC_TOR_SOCKS`: `ip:port` of the proxy. Used for `.onion` nodes, and for every node
++//!   outside the local network with `ATOMIC_BTC_TOR_ALL`.
++//! - `ATOMIC_BTC_ONLY_ONION_RENDEZVOUS=1`: refuse rendezvous points that are not `.onion`. Electrum and
++//!   Monero nodes are used as given, for example those of the local network.
 +//! - `ATOMIC_BTC_ONLY_ONION_MAKERS=1`: dial makers at `/onion3` addresses only.
++//! - `ATOMIC_BTC_TOR_ALL=1`: every connection outside the local network goes through Tor.
 +
 +use anyhow::{Context, Result, bail};
++use futures::future::BoxFuture;
++use futures::FutureExt as _;
 +use libp2p::core::transport::{DialOpts, ListenerId, TransportError, TransportEvent};
-+use libp2p::{Multiaddr, PeerId, Transport, multiaddr::Protocol};
++use libp2p::{Multiaddr, PeerId, Transport, multiaddr::Protocol, tcp};
 +use std::collections::HashSet;
-+use std::net::{Ipv4Addr, SocketAddr};
++use std::io;
++use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 +use std::pin::Pin;
-+use std::sync::{LazyLock, Mutex};
++use std::sync::{Arc, LazyLock, Mutex};
 +use std::task::{Context as TaskContext, Poll};
 +use std::time::Duration;
 +use swap_p2p::libp2p_ext::MultiAddrExt;
-+use tokio::io::{AsyncReadExt, AsyncWriteExt};
++use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 +use tokio::net::{TcpListener, TcpStream};
++use tokio_rustls::TlsConnector;
++use tokio_rustls::rustls::pki_types::ServerName;
++use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 +use url::Url;
 +
 +pub const TOR_SOCKS_ENV: &str = "ATOMIC_BTC_TOR_SOCKS";
-+pub const ONLY_ONION_ENV: &str = "ATOMIC_BTC_ONLY_ONION";
++pub const ONLY_ONION_RENDEZVOUS_ENV: &str = "ATOMIC_BTC_ONLY_ONION_RENDEZVOUS";
 +pub const ONLY_ONION_MAKERS_ENV: &str = "ATOMIC_BTC_ONLY_ONION_MAKERS";
++pub const TOR_ALL_ENV: &str = "ATOMIC_BTC_TOR_ALL";
++
++/// Names that only exist in a local network. They are resolved here, and used only if they lead there.
++const LOCAL_SUFFIXES: [&str; 4] = [".lan", ".local", ".home.arpa", ".m4k"];
 +
 +const CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
 +
 +#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 +pub struct OnionPolicy {
 +    pub socks: Option<SocketAddr>,
-+    pub only_nodes: bool,
++    pub only_rendezvous: bool,
 +    pub only_makers: bool,
++    /// Everything outside the local network goes through Tor.
++    pub all: bool,
 +}
 +
 +impl OnionPolicy {
@@ -1787,20 +2056,29 @@ index 0000000..c12219e
 +
 +        Ok(Self {
 +            socks,
-+            only_nodes: flag(ONLY_ONION_ENV),
++            only_rendezvous: flag(ONLY_ONION_RENDEZVOUS_ENV),
 +            only_makers: flag(ONLY_ONION_MAKERS_ENV),
++            all: flag(TOR_ALL_ENV),
 +        })
 +    }
 +
-+    /// The URL to connect to for a node: itself, or the forwarder of a `.onion` node.
++    /// The URL to connect to for a node: itself, or the forwarder of a node that needs Tor.
 +    pub async fn route(&self, url: &str) -> Result<String> {
 +        let mut parsed = Url::parse(url).context("Failed to parse the node URL")?;
-+        let host = parsed.host_str().unwrap_or_default().to_string();
++        let host = parsed
++            .host_str()
++            .unwrap_or_default()
++            .trim_matches(['[', ']'])
++            .to_string();
++        let onion = is_onion_host(&host);
 +
-+        if !is_onion_host(&host) {
-+            if self.only_nodes {
-+                bail!("Only .onion nodes are allowed and {host} is not one");
-+            }
++        if !onion && !self.all {
++            return Ok(url.to_string());
++        }
++        if !onion && is_local_host(&host) {
++            // Not just a name that looks local: one that leads elsewhere is an error, not a leak.
++            resolve_local(&host, parsed.port().unwrap_or_default()).await?;
++            tracing::info!(%host, "Reaching the node directly: it is in the local network");
 +            return Ok(url.to_string());
 +        }
 +
@@ -1810,8 +2088,21 @@ index 0000000..c12219e
 +        let port = parsed
 +            .port()
 +            .with_context(|| format!("No port in the URL of {host}"))?;
-+        let local = forward(socks, host.clone(), port).await?;
-+        tracing::info!(%host, port, %local, "Reaching the .onion node through Tor");
++        // The onion address already authenticates its server, whose certificate cannot name it.
++        let plain = match parsed.scheme() {
++            "ssl" if !onion => Some("tcp"),
++            "https" if !onion => Some("http"),
++            _ => None,
++        };
++        let tls = plain.map(|_| tls_name(&host)).transpose()?;
++        let local = forward(socks, host.clone(), port, tls).await?;
++        tracing::info!(%host, port, %local, "Reaching the node through Tor");
++        if let Some(scheme) = plain {
++            parsed
++                .set_scheme(scheme)
++                .ok()
++                .context("Failed to set the forwarder scheme")?;
++        }
 +
 +        parsed
 +            .set_host(Some(&local.ip().to_string()))
@@ -1832,12 +2123,12 @@ index 0000000..c12219e
 +    }
 +
 +    pub fn check_rendezvous(&self, points: &[(PeerId, Vec<Multiaddr>)]) -> Result<()> {
-+        if !self.only_nodes {
++        if !self.only_rendezvous {
 +            return Ok(());
 +        }
 +        for addr in points.iter().flat_map(|(_, addrs)| addrs) {
 +            if !is_onion_addr(addr) {
-+                bail!("Only .onion nodes are allowed and {addr} is not one");
++                bail!("Only .onion rendezvous points are allowed and {addr} is not one");
 +            }
 +        }
 +        Ok(())
@@ -1845,10 +2136,11 @@ index 0000000..c12219e
 +
 +    /// The rules for libp2p dials, if any address must be refused.
 +    pub fn dial_rules(&self, rendezvous: impl IntoIterator<Item = PeerId>) -> Option<DialRules> {
-+        (self.only_nodes || self.only_makers).then(|| DialRules {
++        (self.only_rendezvous || self.only_makers || self.all).then(|| DialRules {
 +            rendezvous: rendezvous.into_iter().collect(),
-+            only_nodes: self.only_nodes,
++            only_rendezvous: self.only_rendezvous,
 +            only_makers: self.only_makers,
++            all: self.all,
 +        })
 +    }
 +}
@@ -1861,11 +2153,65 @@ index 0000000..c12219e
 +    matches!(addr.iter().next(), Some(Protocol::Onion3(_)))
 +}
 +
++/// The ranges that "Tor for everything" reaches directly.
++fn is_local_ip(ip: IpAddr) -> bool {
++    match ip.to_canonical() {
++        IpAddr::V4(ip) => ip.is_private() || ip.is_loopback(),
++        IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local() || ip.is_loopback(),
++    }
++}
++
++/// An IP of the local network, or a name that must lead to one ([`resolve_local`] checks it).
++fn is_local_host(host: &str) -> bool {
++    if let Ok(ip) = host.parse::<IpAddr>() {
++        return is_local_ip(ip);
++    }
++    let host = host.trim_end_matches('.').to_ascii_lowercase();
++    host == "localhost" || LOCAL_SUFFIXES.iter().any(|suffix| host.ends_with(suffix))
++}
++
++/// The addresses of a local host. Fails if any of them is outside the local network.
++async fn resolve_local(host: &str, port: u16) -> Result<Vec<SocketAddr>> {
++    let addrs: Vec<SocketAddr> = match host.parse::<IpAddr>() {
++        Ok(ip) => vec![SocketAddr::new(ip, port)],
++        Err(_) => tokio::net::lookup_host((host, port))
++            .await
++            .with_context(|| format!("Failed to resolve {host} in the local network"))?
++            .collect(),
++    };
++    if addrs.is_empty() || !addrs.iter().all(|addr| is_local_ip(addr.ip())) {
++        bail!("{host} is not in the local network, and only that is reached without Tor");
++    }
++    Ok(addrs)
++}
++
++fn tls_name(host: &str) -> Result<(TlsConnector, ServerName<'static>)> {
++    static CONFIG: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| {
++        let mut roots = RootCertStore::empty();
++        roots.add_parsable_certificates(webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter().cloned());
++        let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
++        let config = ClientConfig::builder_with_provider(provider)
++            .with_safe_default_protocol_versions()
++            .expect("ring supports the default TLS versions")
++            .with_root_certificates(roots)
++            .with_no_client_auth();
++        Arc::new(config)
++    });
++    let name = ServerName::try_from(host.to_string())
++        .with_context(|| format!("{host} is not a valid TLS server name"))?;
++    Ok((TlsConnector::from(CONFIG.clone()), name))
++}
++
 +/// Listens on a free port of 127.0.0.1 for as long as the process runs.
-+async fn forward(socks: SocketAddr, host: String, port: u16) -> Result<SocketAddr> {
++async fn forward(
++    socks: SocketAddr,
++    host: String,
++    port: u16,
++    tls: Option<(TlsConnector, ServerName<'static>)>,
++) -> Result<SocketAddr> {
 +    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
 +        .await
-+        .context("Failed to open the forwarder for a .onion node")?;
++        .context("Failed to open the forwarder for a node")?;
 +    let local = listener.local_addr()?;
 +
 +    tokio::spawn(async move {
@@ -1873,22 +2219,32 @@ index 0000000..c12219e
 +            let mut client = match listener.accept().await {
 +                Ok((client, _)) => client,
 +                Err(error) => {
-+                    tracing::warn!(%error, "Failed to accept a connection to a .onion node");
++                    tracing::warn!(%error, "Failed to accept a connection to a node");
 +                    tokio::time::sleep(Duration::from_secs(1)).await;
 +                    continue;
 +                }
 +            };
-+            let host = host.clone();
++            let (host, tls) = (host.clone(), tls.clone());
 +            tokio::spawn(async move {
-+                let connect = tokio::time::timeout(CONNECT_TIMEOUT, socks5(socks, &host, port));
-+                let mut remote = match connect.await {
++                let connect = async {
++                    let stream = socks5(socks, &host, port).await?;
++                    let Some((connector, name)) = tls else {
++                        return anyhow::Ok(Box::new(stream) as Box<dyn Stream>);
++                    };
++                    let stream = connector
++                        .connect(name, stream)
++                        .await
++                        .context("The TLS connection failed")?;
++                    Ok(Box::new(stream) as Box<dyn Stream>)
++                };
++                let mut remote = match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
 +                    Ok(Ok(remote)) => remote,
 +                    Ok(Err(error)) => {
-+                        tracing::warn!(%host, error = format!("{error:#}"), "Failed to reach the .onion node");
++                        tracing::warn!(%host, error = format!("{error:#}"), "Failed to reach the node through Tor");
 +                        return;
 +                    }
 +                    Err(_) => {
-+                        tracing::warn!(%host, "Timed out reaching the .onion node");
++                        tracing::warn!(%host, "Timed out reaching the node through Tor");
 +                        return;
 +                    }
 +                };
@@ -1900,7 +2256,10 @@ index 0000000..c12219e
 +    Ok(local)
 +}
 +
-+/// A SOCKS5 connection by name (RFC 1928, no authentication).
++trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
++impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
++
++/// A SOCKS5 connection, by name unless the host is an IP (RFC 1928, no authentication).
 +async fn socks5(proxy: SocketAddr, host: &str, port: u16) -> Result<TcpStream> {
 +    let mut stream = TcpStream::connect(proxy)
 +        .await
@@ -1912,8 +2271,22 @@ index 0000000..c12219e
 +        bail!("The proxy is not a SOCKS5 proxy without authentication");
 +    }
 +
-+    let mut request = vec![5, 1, 0, 3, u8::try_from(host.len()).context("Host name too long")?];
-+    request.extend_from_slice(host.as_bytes());
++    let mut request = vec![5, 1, 0];
++    match host.parse::<IpAddr>() {
++        Ok(IpAddr::V4(ip)) => {
++            request.push(1);
++            request.extend_from_slice(&ip.octets());
++        }
++        Ok(IpAddr::V6(ip)) => {
++            request.push(4);
++            request.extend_from_slice(&ip.octets());
++        }
++        Err(_) => {
++            request.push(3);
++            request.push(u8::try_from(host.len()).context("Host name too long")?);
++            request.extend_from_slice(host.as_bytes());
++        }
++    }
 +    request.extend_from_slice(&port.to_be_bytes());
 +    stream.write_all(&request).await?;
 +
@@ -1936,8 +2309,24 @@ index 0000000..c12219e
 +#[derive(Debug, Clone)]
 +pub struct DialRules {
 +    rendezvous: HashSet<PeerId>,
-+    only_nodes: bool,
++    only_rendezvous: bool,
 +    only_makers: bool,
++    all: bool,
++}
++
++/// The host and TCP port that an address starts with.
++fn host_and_port(addr: &Multiaddr) -> Option<(String, u16)> {
++    let mut parts = addr.iter();
++    let host = match parts.next()? {
++        Protocol::Ip4(ip) => ip.to_string(),
++        Protocol::Ip6(ip) => ip.to_string(),
++        Protocol::Dns(name) | Protocol::Dns4(name) | Protocol::Dns6(name) => name.to_string(),
++        _ => return None,
++    };
++    match parts.next()? {
++        Protocol::Tcp(port) => Some((host, port)),
++        _ => None,
++    }
 +}
 +
 +impl DialRules {
@@ -1948,7 +2337,15 @@ index 0000000..c12219e
 +        let is_rendezvous = addr
 +            .extract_peer_id()
 +            .is_some_and(|peer| self.rendezvous.contains(&peer));
-+        !if is_rendezvous { self.only_nodes } else { self.only_makers }
++        // Local addresses are dialed directly, so only at the points that the user chose: makers
++        // announce any address they like, also those of this network.
++        if self.all
++            && !is_rendezvous
++            && host_and_port(addr).is_some_and(|(host, _)| is_local_host(&host))
++        {
++            return false;
++        }
++        !if is_rendezvous { self.only_rendezvous } else { self.only_makers }
 +    }
 +}
 +
@@ -2005,7 +2402,7 @@ index 0000000..c12219e
 +            }
 +        }
 +        if !allowed {
-+            tracing::debug!(%addr, "Not dialing: only .onion addresses are allowed");
++            tracing::debug!(%addr, "Not dialing: the address is not allowed");
 +            return Err(TransportError::MultiaddrNotSupported(addr));
 +        }
 +        self.inner.dial(addr, opts)
@@ -2019,6 +2416,54 @@ index 0000000..c12219e
 +    }
 +}
 +
++/// Direct TCP connections to the local network, and to nothing else.
++#[derive(Default)]
++pub struct LocalTcp;
++
++impl Transport for LocalTcp {
++    type Output = tcp::tokio::TcpStream;
++    type Error = io::Error;
++    type ListenerUpgrade = futures::future::Pending<io::Result<Self::Output>>;
++    type Dial = BoxFuture<'static, io::Result<Self::Output>>;
++
++    fn listen_on(
++        &mut self,
++        _: ListenerId,
++        addr: Multiaddr,
++    ) -> Result<(), TransportError<Self::Error>> {
++        Err(TransportError::MultiaddrNotSupported(addr))
++    }
++
++    fn remove_listener(&mut self, _: ListenerId) -> bool {
++        false
++    }
++
++    fn dial(
++        &mut self,
++        addr: Multiaddr,
++        _: DialOpts,
++    ) -> Result<Self::Dial, TransportError<Self::Error>> {
++        let Some((host, port)) = host_and_port(&addr).filter(|(host, _)| is_local_host(host))
++        else {
++            return Err(TransportError::MultiaddrNotSupported(addr));
++        };
++        Ok(async move {
++            let addrs = resolve_local(&host, port).await.map_err(io::Error::other)?;
++            let stream = TcpStream::connect(addrs.as_slice()).await?;
++            stream.set_nodelay(true)?;
++            Ok(tcp::tokio::TcpStream(stream))
++        }
++        .boxed())
++    }
++
++    fn poll(
++        self: Pin<&mut Self>,
++        _: &mut TaskContext<'_>,
++    ) -> Poll<TransportEvent<Self::ListenerUpgrade, Self::Error>> {
++        Poll::Pending
++    }
++}
++
 +#[cfg(test)]
 +mod tests {
 +    use super::*;
@@ -2027,26 +2472,28 @@ index 0000000..c12219e
 +    const RV: &str = "12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw";
 +    const MAKER: &str = "12D3KooWMc39w7bZz4RLmJKuUiK9YkbKoEHACZWcL71XNns5dPuD";
 +
-+    fn policy(only_nodes: bool, only_makers: bool) -> OnionPolicy {
-+        OnionPolicy { socks: None, only_nodes, only_makers }
++    fn policy(only_rendezvous: bool, only_makers: bool) -> OnionPolicy {
++        OnionPolicy { only_rendezvous, only_makers, ..Default::default() }
 +    }
 +
 +    #[test]
 +    fn reads_the_environment() {
 +        let env = |name: &str| match name {
 +            TOR_SOCKS_ENV => Some("127.0.0.1:9052".to_string()),
-+            ONLY_ONION_ENV => Some("1".to_string()),
++            ONLY_ONION_RENDEZVOUS_ENV => Some("1".to_string()),
 +            _ => None,
 +        };
 +        let policy = OnionPolicy::parse(env).unwrap();
 +        assert_eq!(policy.socks, Some("127.0.0.1:9052".parse().unwrap()));
-+        assert!(policy.only_nodes && !policy.only_makers);
++        assert!(policy.only_rendezvous && !policy.only_makers && !policy.all);
++        let all = OnionPolicy::parse(|name| (name == TOR_ALL_ENV).then(|| "1".to_string())).unwrap();
++        assert_eq!(all, OnionPolicy { all: true, ..Default::default() });
 +        assert_eq!(OnionPolicy::parse(|_| None).unwrap(), OnionPolicy::default());
 +        assert!(OnionPolicy::parse(|_| Some("tor".to_string())).is_err());
 +    }
 +
 +    #[test]
-+    fn dial_rules_separate_nodes_and_makers() {
++    fn dial_rules_separate_rendezvous_and_makers() {
 +        let addr = |s: String| s.parse::<Multiaddr>().unwrap();
 +        let rv_clear = addr(format!("/dns4/rv.example/tcp/443/wss/p2p/{RV}"));
 +        let maker_clear = addr(format!("/dns4/maker.example/tcp/9939/p2p/{MAKER}"));
@@ -2065,10 +2512,11 @@ index 0000000..c12219e
 +    }
 +
 +    #[tokio::test]
-+    async fn clearnet_nodes_are_kept_or_refused() {
-+        let url = "ssl://electrum.example:50002";
-+        assert_eq!(policy(false, false).route(url).await.unwrap(), url);
-+        assert!(policy(true, false).route(url).await.is_err());
++    async fn only_onion_nodes_need_tor() {
++        for url in ["ssl://electrum.example:50002", "tcp://192.168.1.20:50001", "http://192.168.1.20:18081"] {
++            assert_eq!(policy(false, false).route(url).await.unwrap(), url);
++            assert_eq!(policy(true, true).route(url).await.unwrap(), url);
++        }
 +        // A .onion node never falls back to a direct connection.
 +        assert!(policy(false, false).route(&format!("tcp://{ONION}.onion:50001")).await.is_err());
 +    }
@@ -2094,7 +2542,7 @@ index 0000000..c12219e
 +            (String::from_utf8(host).unwrap(), port, ping)
 +        });
 +
-+        let policy = OnionPolicy { socks: Some(socks), only_nodes: true, only_makers: false };
++        let policy = OnionPolicy { socks: Some(socks), only_rendezvous: true, ..Default::default() };
 +        let url = policy
 +            .route(&format!("http://user:pass@{ONION}.onion:18081"))
 +            .await
@@ -2109,12 +2557,163 @@ index 0000000..c12219e
 +        assert_eq!(&pong, b"pong");
 +        assert_eq!(server.await.unwrap(), (format!("{ONION}.onion"), 18081, *b"ping"));
 +    }
++
++    /// A SOCKS5 proxy that notes the targets and answers each connection with what it receives.
++    async fn fake_tor() -> (SocketAddr, tokio::sync::mpsc::UnboundedReceiver<(String, u16)>) {
++        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let socks = proxy.local_addr().unwrap();
++        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
++        tokio::spawn(async move {
++            loop {
++                let (mut s, _) = proxy.accept().await.unwrap();
++                let tx = tx.clone();
++                tokio::spawn(async move {
++                    s.read_exact(&mut [0; 3]).await.unwrap();
++                    s.write_all(&[5, 0]).await.unwrap();
++                    let mut head = [0; 4];
++                    s.read_exact(&mut head).await.unwrap();
++                    let host = match head[3] {
++                        1 => IpAddr::from(s.read_u32().await.unwrap().to_be_bytes()).to_string(),
++                        4 => IpAddr::from(s.read_u128().await.unwrap().to_be_bytes()).to_string(),
++                        _ => {
++                            let mut name = vec![0; s.read_u8().await.unwrap() as usize];
++                            s.read_exact(&mut name).await.unwrap();
++                            String::from_utf8(name).unwrap()
++                        }
++                    };
++                    tx.send((host, s.read_u16().await.unwrap())).unwrap();
++                    s.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await.unwrap();
++                    let (mut r, mut w) = s.split();
++                    let _ = tokio::io::copy(&mut r, &mut w).await;
++                });
++            }
++        });
++        (socks, rx)
++    }
++
++    fn all(socks: Option<SocketAddr>) -> OnionPolicy {
++        OnionPolicy { socks, all: true, ..Default::default() }
++    }
++
++    #[test]
++    fn knows_the_local_network() {
++        for host in [
++            "10.0.0.1", "172.16.0.1", "172.31.255.1", "192.168.10.11", "127.0.0.1", "::1", "fd00::1",
++            "fe80::1", "::ffff:192.168.1.1", "localhost", "nodo.lan", "Nodo.LOCAL", "a.home.arpa.", "x.m4k",
++        ] {
++            assert!(is_local_host(host), "{host}");
++        }
++        for host in [
++            "8.8.8.8", "172.32.0.1", "172.15.0.1", "192.169.0.1", "11.0.0.1", "169.254.1.1", "0.0.0.0",
++            "2001:db8::1", "::ffff:8.8.8.8", "electrum.example", "lan", "nodo.lan.example", "milan",
++            "192.168.1.1.example", "",
++        ] {
++            assert!(!is_local_host(host), "{host}");
++        }
++    }
++
++    #[tokio::test]
++    async fn tor_for_everything_leaves_only_the_local_network_direct() {
++        let (socks, mut targets) = fake_tor().await;
++        for url in [
++            "tcp://192.168.10.11:50001", "ssl://10.0.0.2:50002", "http://user:pass@172.16.0.3:18081",
++            "http://127.0.0.1:18081", "http://[fd00::1]:18081", "tcp://localhost:50001",
++        ] {
++            assert_eq!(all(Some(socks)).route(url).await.unwrap(), url);
++            assert_eq!(all(None).route(url).await.unwrap(), url, "no Tor needed");
++        }
++
++        for (url, host, port) in [
++            ("tcp://electrum.example:50001", "electrum.example", 50001),
++            ("http://user:pass@node.example:18081", "node.example", 18081),
++            ("tcp://203.0.113.5:50001", "203.0.113.5", 50001),
++            ("http://[2001:db8::5]:18081", "2001:db8::5", 18081),
++        ] {
++            let routed = Url::parse(&all(Some(socks)).route(url).await.unwrap()).unwrap();
++            assert_eq!(routed.host_str(), Some("127.0.0.1"), "{url}");
++            let mut c = TcpStream::connect(("127.0.0.1", routed.port().unwrap())).await.unwrap();
++            c.write_all(b"ping").await.unwrap();
++            let mut echo = [0; 4];
++            c.read_exact(&mut echo).await.unwrap();
++            assert_eq!(&echo, b"ping");
++            assert_eq!(targets.recv().await.unwrap(), (host.to_string(), port));
++            // Without the proxy it is an error, never a direct connection.
++            assert!(all(None).route(url).await.is_err(), "{url}");
++        }
++    }
++
++    #[tokio::test]
++    async fn local_names_that_lead_elsewhere_are_refused() {
++        assert!(resolve_local("203.0.113.5", 1).await.is_err());
++        let (socks, mut targets) = fake_tor().await;
++        assert!(all(Some(socks)).route("tcp://no-such-node.lan:50001").await.is_err());
++        assert!(targets.try_recv().is_err());
++    }
++
++    #[tokio::test]
++    async fn the_forwarder_does_the_tls_part_and_checks_the_server() {
++        for (url, scheme) in [("ssl://electrum.example:50002", "tcp"), ("https://node.example:18089", "http")] {
++            let (socks, mut targets) = fake_tor().await;
++            let routed = Url::parse(&all(Some(socks)).route(url).await.unwrap()).unwrap();
++            assert_eq!((routed.scheme(), routed.host_str()), (scheme, Some("127.0.0.1")));
++            let mut c = TcpStream::connect(("127.0.0.1", routed.port().unwrap())).await.unwrap();
++            c.write_all(b"secret").await.unwrap();
++            // The proxy sends the ClientHello back: not a server with a valid certificate, so nothing
++            // gets through.
++            let mut answer = Vec::new();
++            let _ = c.read_to_end(&mut answer).await;
++            assert!(answer.is_empty());
++            assert!(targets.recv().await.is_some());
++        }
++    }
++
++    #[tokio::test]
++    async fn libp2p_dials_directly_only_in_the_local_network() {
++        let addr = |s: String| s.parse::<Multiaddr>().unwrap();
++        let opts = || DialOpts {
++            role: libp2p::core::Endpoint::Dialer,
++            port_use: libp2p::core::transport::PortUse::Reuse,
++        };
++        for a in [
++            "/dns4/rv.example/tcp/443".to_string(),
++            "/dns4/rv.example/tcp/443/wss".to_string(),
++            "/dnsaddr/rv.example".to_string(),
++            "/ip4/203.0.113.5/tcp/9939".to_string(),
++            "/ip6/2001:db8::5/tcp/9939".to_string(),
++            format!("/onion3/{ONION}:9939"),
++        ] {
++            assert!(
++                matches!(LocalTcp.dial(addr(a.clone()), opts()), Err(TransportError::MultiaddrNotSupported(_))),
++                "{a}"
++            );
++        }
++        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let port = listener.local_addr().unwrap().port();
++        for host in ["ip4/127.0.0.1", "dns4/localhost"] {
++            let dial = LocalTcp.dial(addr(format!("/{host}/tcp/{port}")), opts());
++            dial.ok().unwrap().await.unwrap();
++        }
++
++        // Makers cannot make this machine connect to its own network.
++        let rules = all(None).dial_rules([RV.parse().unwrap()]).unwrap();
++        assert!(rules.allows(&addr(format!("/ip4/192.168.1.5/tcp/8888/p2p/{RV}"))));
++        assert!(!rules.allows(&addr(format!("/ip4/192.168.1.5/tcp/9939/p2p/{MAKER}"))));
++        assert!(rules.allows(&addr(format!("/dns4/maker.example/tcp/9939/p2p/{MAKER}"))));
++    }
 +}
 diff --git a/swap/src/cli/transport.rs b/swap/src/cli/transport.rs
-index d73cd9d..226f09e 100644
+index d73cd9d..c59fe4e 100644
 --- a/swap/src/cli/transport.rs
 +++ b/swap/src/cli/transport.rs
-@@ -65,9 +65,7 @@ fn new_dns_transport(
+@@ -2,6 +2,7 @@ use std::num::NonZeroUsize;
+ use std::sync::Arc;
+ use std::time::Duration;
+ 
++use crate::cli::onion::LocalTcp;
+ use crate::network::transport::{AUTH_AND_MULTIPLEX_TIMEOUT, authenticate_and_multiplex};
+ use anyhow::{Context, Result};
+ use arti_client::TorClient;
+@@ -65,18 +66,36 @@ fn new_dns_transport(
  /// - Establish TCP connections
  /// - Resolve DNS entries
  /// - Dial websocket addresses (ws), including over Tor
@@ -2122,9 +2721,70 @@ index d73cd9d..226f09e 100644
 -///   socks5 port. If the port is not given, we will fall back to the regular
 -///   TCP transport.
 +/// - Dial onion addresses through the embedded Arti client where enabled.
++///
++/// With `tor_only`, the only direct connections are those to the local network: there is no TCP+DNS
++/// transport that could take the addresses that the Tor transport does not support.
  pub fn new(
      identity: &identity::Keypair,
      maybe_tor_client: Option<Arc<TorClient<TokioRustlsRuntime>>>,
+     allow_onion_dials: bool,
++    tor_only: bool,
+ ) -> Result<(Boxed<(PeerId, StreamMuxerBox)>, Option<DialPriorityTracker>)> {
+     let maybe_tor_priority_tracker = maybe_tor_client
+         .is_some()
+         .then(DialPriorityTracker::default);
+ 
++    if tor_only {
++        let client = maybe_tor_client.context("Everything must go through Tor, but it is not enabled")?;
++        let inner = || {
++            LocalTcp.or_transport(TorTransport::from_client(
++                Arc::clone(&client),
++                AddressConversion::IpAndDns,
++            ))
++        };
++        let transport = websocket::WsConfig::new(inner()).or_transport(inner()).boxed();
++        let transport = authenticate_and_multiplex(transport, identity)?;
++        return Ok((
++            limit_dials(transport, &maybe_tor_priority_tracker, allow_onion_dials),
++            maybe_tor_priority_tracker,
++        ));
++    }
++
+     // Build the websocket transport first. WsConfig strips the /ws suffix and
+     // delegates to its inner transport, so we give it a Tor-or-TCP+DNS chain so
+     // that ws connections are routed over Tor when available.
+@@ -113,9 +132,19 @@ pub fn new(
+ 
+     let transport = authenticate_and_multiplex(transport, identity)?;
+ 
+-    // Onion and clearnet dials have separate limiters, so an unreachable onion
+-    // address does not hold back a clearnet dial.
+-    let transport = match &maybe_tor_priority_tracker {
++    let transport = limit_dials(transport, &maybe_tor_priority_tracker, allow_onion_dials);
++
++    Ok((transport, maybe_tor_priority_tracker))
++}
++
++/// Onion and clearnet dials have separate limiters, so an unreachable onion
++/// address does not hold back a clearnet dial.
++fn limit_dials(
++    transport: Boxed<(PeerId, StreamMuxerBox)>,
++    priority_tracker: &Option<DialPriorityTracker>,
++    allow_onion_dials: bool,
++) -> Boxed<(PeerId, StreamMuxerBox)> {
++    match priority_tracker {
+         Some(priority_tracker) => DialLimiterTransport::new(
+             transport,
+             allow_onion_dials.then(|| new_dial_limiter(priority_tracker)),
+@@ -124,7 +153,5 @@ pub fn new(
+         )
+         .boxed(),
+         None => TransportTimeout::new(transport, AUTH_AND_MULTIPLEX_TIMEOUT).boxed(),
+-    };
+-
+-    Ok((transport, maybe_tor_priority_tracker))
++    }
+ }
 diff --git a/swap/src/common/tracing_util.rs b/swap/src/common/tracing_util.rs
 index a25da9f..80a5da7 100644
 --- a/swap/src/common/tracing_util.rs
@@ -2146,21 +2806,24 @@ index a25da9f..80a5da7 100644
      );
  
 diff --git a/swap/src/network/swarm.rs b/swap/src/network/swarm.rs
-index fabf266..3d67f96 100644
+index fabf266..7a42165 100644
 --- a/swap/src/network/swarm.rs
 +++ b/swap/src/network/swarm.rs
-@@ -140,6 +140,7 @@ pub async fn cli<T, B>(
+@@ -140,6 +140,8 @@ pub async fn cli<T, B>(
      identity: identity::Keypair,
      maybe_tor_client: Option<Arc<TorClient<TokioRustlsRuntime>>>,
      allow_onion_dials: bool,
 +    dial_rules: Option<cli::onion::DialRules>,
++    tor_only: bool,
      build_behaviour: B,
  ) -> Result<(Swarm<TorDialFilter<T>>, Option<DialPriorityTracker>)>
  where
-@@ -150,6 +151,10 @@ where
+@@ -149,7 +151,11 @@ where
+     // The transport can dial onion addresses only with a Tor client.
      let tor_enabled = maybe_tor_client.is_some();
  
-     let (transport, tor_priority_tracker) = cli::transport::new(&identity, maybe_tor_client, allow_onion_dials)?;
+-    let (transport, tor_priority_tracker) = cli::transport::new(&identity, maybe_tor_client, allow_onion_dials)?;
++    let (transport, tor_priority_tracker) = cli::transport::new(&identity, maybe_tor_client, allow_onion_dials, tor_only)?;
 +    let transport = match dial_rules {
 +        Some(rules) => cli::onion::Restricted { inner: transport, rules }.boxed(),
 +        None => transport,

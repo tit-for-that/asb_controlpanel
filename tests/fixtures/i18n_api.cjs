@@ -264,7 +264,7 @@ function compra(py) {
     order: null, xmr_address: "4" + "C".repeat(94), electrum: true, withdraw: true,
     xmr: { address: "4" + "C".repeat(94), balance: 5.25e12, unlocked: 4.0e12 },
     settings: { auto_resume: true, margin_pct: 0.5, rendezvous: [`/dns4/rv1.example.org/tcp/443/wss/p2p/${RV1}`, `/onion3/${ONION}:8888/p2p/${RV1}`], rendezvous_default: true,
-                electrum: [], monero: ["http://lan.example.org:18081", `http://${ONION}.onion:18081`], monero_login: [`http://${ONION}.onion:18081`], only_onion: false, only_onion_makers: true },
+                electrum: [], monero: ["http://lan.example.org:18081", `http://${ONION}.onion:18081`], monero_login: [`http://${ONION}.onion:18081`], only_onion_rendezvous: false, only_onion_makers: true, tor_all: true },
     sellers_hidden: 3, nodes_problem: null,
     rules: { enabled: true, allowlist_only: false, daily_limit_btc: 0.5, used_24h_btc: "0.01", book: ["bc1qbooksyntheticaddress000000000000000000000"] },
     sources: [{ key: "btc:hot", label: "Hot wallet", address: "bc1qhotsyntheticaddress00000000000000000000", balance: 2000000, available: 1900000, can_send: true },
