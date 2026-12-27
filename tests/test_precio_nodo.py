@@ -216,6 +216,107 @@ class Order(Base):
         self.assertEqual(self.p.cards(NOW)["xmr"][0]["sats"], 660000)
 
 
+class SwapWay(Base):
+    ORDER = ["wagyu", "changenow", "kraken", "coingecko", "nonkyc"]
+
+    def quote(self, d, k, **change):
+        """Cambia lo que trae un swap: sell/buy en «swaps» y sus pares en «sources»; None lo quita."""
+        w, x = by_id(d["swaps"])[k], by_id(d["sources"])[k]
+        for way, v in change.items():
+            field, sub, pair = {"sell": ("sell_xmr", "btc_per_xmr", "xmr_btc"), "buy": ("buy_xmr", "xmr_per_btc", "btc_xmr")}[way]
+            w[field] = {sub: v} if v else None
+            x["prices"][pair] = v
+        return d
+
+    def test_both_ways(self):
+        self.turn(NOW)
+        self.p.set_node_conf(self.ORDER, [], NOW)
+        st = self.p.node_state(NOW)
+        self.assertEqual((self.p.swap_dir(), st["sats"], st["way"], st["from"]), ("sell", 655000, "sell", "Wagyu · 1 XMR → BTC"))   # como hasta ahora
+        self.p.set_swap_dir("buy", NOW)
+        got, st = json.loads(self.file.read_text()), self.p.node_state(NOW)
+        self.assertEqual((got["sats_per_xmr"], got["observed_at"]), (666223, NOW - 60))   # 1 ÷ 150,1
+        self.assertEqual((st["ok"], st["way"], self.p.offer_timing(NOW)["label"]), (True, "buy", "Wagyu · 1 BTC → XMR (nodo-cripto)"))
+        ns = self.p.node_sources(NOW)
+        w, c = (by_id(ns["list"])[k] for k in ("wagyu", "changenow"))
+        self.assertEqual((ns["swap_dir"], w["chosen"], w["sats"], c["sats"], w["deviation"]), ("buy", True, 666223, 670241, 0.94))   # vale para todos
+        self.assertEqual(w["ways"], {"sell": {"sats": 655000, "btc": "0.00655000", "raw": 0.00655}, "buy": {"sats": 666223, "btc": "0.00666223", "raw": 150.1}})
+        self.assertNotIn("way", by_id(ns["list"])["kraken"])
+        self.assertIn("1 BTC → XMR", by_id(self.p.cards(NOW)["xmr"])["wagyu"]["note"])
+        self.make()                                # se guarda en la base de datos del panel, que va en los backups
+        self.assertEqual((self.p.swap_dir(), self.p.node_ok(NOW)), ("buy", True))
+        self.p.set_node_conf(now=NOW)              # volver al orden del nodo no la cambia
+        self.assertEqual(self.p.swap_dir(), "buy")
+
+    def test_a_missing_way_is_not_replaced_by_the_other(self):
+        self.quote(self.body, "wagyu", buy=None)
+        self.turn(NOW)
+        self.p.set_node_conf(self.ORDER, [], NOW, "buy")
+        self.assertEqual((self.p.node_state(NOW)["sats"], self.src()), (670241, "changenow"))
+        w = by_id(self.p.node_sources(NOW)["list"])["wagyu"]
+        self.assertEqual((w["sats"], w["btc"], w["fresh"], w["recent"], w["ways"]["sell"]["sats"]), (None, None, False, True, 655000))
+        for bad in (None, 0, -5, "150", 1e-320, 1e9):
+            d = doc(NOW + 100)
+            by_id(d["swaps"])["wagyu"]["buy_xmr"] = {"xmr_per_btc": bad}
+            by_id(d["swaps"])["changenow"]["buy_xmr"] = {}
+            self.body = d
+            with self.subTest(bad=bad):
+                self.p.node_st["next"] = 0
+                self.assertEqual((self.turn(NOW + 100)["sats_per_xmr"], self.src()), (660000, "kraken"))
+        self.body = self.quote(doc(NOW + 200), "wagyu", sell=None)   # y al revés
+        self.p.set_swap_dir("sell", NOW + 100)
+        self.p.node_st["next"] = 0
+        self.turn(NOW + 200)
+        self.assertEqual((self.p.node_state(NOW + 200)["sats"], self.src()), (652000, "changenow"))
+
+    def test_only_swaps_without_that_way(self):
+        for k in ("wagyu", "changenow"):
+            self.quote(self.body, k, buy=None)
+        self.turn(NOW)
+        self.p.set_node_conf(self.ORDER, ["kraken", "coingecko", "nonkyc"], NOW)
+        self.p.set_swap_dir("buy", NOW)
+        self.turn(NOW)                             # sin otra fuente: el último, que es de la otra dirección, no cuenta como válido
+        st = self.p.node_state(NOW)
+        self.assertEqual((st["ok"], st["way"], st["sats"], self.events), (False, "sell", 655000, [(False, False)]))
+        self.assertFalse(any(x["chosen"] for x in self.p.node_sources(NOW)["list"]))
+
+    def test_what_the_previous_version_saved(self):
+        self.turn(NOW)
+        self.p.set_node_conf(self.ORDER, [], NOW)
+        old = {k: v for k, v in self.p.node_sample.items() if k != "way"}
+        self.store.set_meta("precio_nodo", old)
+        self.make()
+        self.assertEqual((self.p.node_ok(NOW), self.p.node_state(NOW)["way"]), (True, "sell"))
+        del self.body["swaps"]                     # sin «swaps»: los mismos precios, por pares
+        self.p.set_swap_dir("buy", NOW)
+        self.turn(NOW)
+        self.assertEqual(self.p.node_state(NOW)["sats"], 666223)
+
+    def test_history_and_extremes_follow_the_way(self):
+        asked = []
+        self.p.fetch_history = lambda url, pair, rng, src: asked.append(pair) or {src: [[NOW - 60, 150.0 if pair == "btc_xmr" else 0.0065]]}
+        self.p.fetch_extremes = lambda url, r: {"xmr_btc": {"wagyu": {"max": [1, 0.0066], "min": [2, 0.0064]}, "kraken": {"max": [1, 0.0067], "min": [2, 0.0063]}},
+                                                "btc_xmr": {"wagyu": {"max": [3, 160.0], "min": [4, 125.0]}}}
+        self.turn(NOW)
+        self.assertEqual(self.p.node_history("wagyu", "7d")["points"], [[NOW - 60, 0.0065]])
+        self.p.set_swap_dir("buy", NOW)
+        self.assertEqual(self.p.node_history("wagyu", "7d")["points"], [[NOW - 60, 1 / 150]])
+        self.assertEqual(self.p.node_history("kraken", "7d")["points"], [[NOW - 60, 0.0065]])
+        self.assertEqual([p for p in asked if p.startswith(("xmr_btc", "btc_xmr"))], ["xmr_btc", "btc_xmr", "xmr_btc"])
+        ex = self.p.node_sources(NOW)["extremes"]["24h"]
+        self.assertEqual((ex["wagyu"], ex["kraken"]["max"]), ({"max": [4, 0.008], "min": [3, 0.00625]}, [1, 0.0067]))
+
+    def test_unknown_way_changes_nothing(self):
+        self.turn(NOW)
+        for bad in ("x", "", 5, [], {}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(PR.SourcesError):
+                    self.p.set_swap_dir(bad, NOW)
+                with self.assertRaises(PR.SourcesError):
+                    self.p.set_node_conf(self.ORDER, [], NOW, bad)
+        self.assertEqual((self.p.swap_dir(), self.p.node_conf()["saved"]), ("sell", False))
+
+
 class Everything(Base):
     def test_market_and_cards_come_from_the_node(self):
         self.p.set_url_conf("https://precio.example/x", 900)

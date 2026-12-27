@@ -2507,7 +2507,8 @@ def price_url_action(data):
 
 def price_node_action(n):
     """Estado → Precios con el nodo-cripto: {"use"} (usar sus precios o las fuentes propias), {"reset"} (el orden del nodo) u
-    {"order", "off", "every"}: qué exchange o swap suyo se usa primero, cuáles no y cada cuánto se lee."""
+    {"order", "off", "swap", "every"}: qué exchange o swap suyo se usa primero, cuáles no, en qué dirección se miran los
+    swaps ("sell": 1 XMR → BTC; "buy": 1 BTC → XMR) y cada cuánto se lee."""
     if not isinstance(n, dict) or not PRECIOS.node_url():
         raise EditError(I18N.tr("precios.srv.err.fuente_desconocida"))
     if isinstance(n.get("use"), bool):
@@ -2517,14 +2518,16 @@ def price_node_action(n):
         return {"ok": True, "message": I18N.tr("precios.srv.nodo_usado" if n["use"] else "precios.srv.nodo_quitado"), **precio_fuentes_data()}
     if not PRECIOS.node_on():
         raise EditError(I18N.tr("precios.srv.err.fuente_desconocida"))
-    before, ibefore = PRECIOS.node_conf(), PRECIOS.every(PR.NODE)
+    before, ibefore, way = PRECIOS.node_conf(), PRECIOS.every(PR.NODE), PRECIOS.swap_dir()
     try:
         if n.get("every") is not None:
             PR.check_intervals({PR.NODE: n["every"]})
         if n.get("reset") is True:
             PRECIOS.set_node_conf()
         elif n.get("order") is not None:
-            PRECIOS.set_node_conf(n["order"], n.get("off"))
+            PRECIOS.set_node_conf(n["order"], n.get("off"), way=n.get("swap"))
+        elif n.get("swap") is not None:
+            PRECIOS.set_swap_dir(n["swap"])
         if n.get("every") is not None:
             PRECIOS.set_intervals({PR.NODE: n["every"]})
     except PR.SourcesError as e:
@@ -2533,6 +2536,8 @@ def price_node_action(n):
     if (conf["order"], conf["off"]) != (before["order"], before["off"]):
         names = lambda c: [k + (" (desactivada)" if k in c["off"] else "") for k in c["order"]]  # noqa: E731
         _log_change({"precio_nodo_fuentes": {"antes": names(before), "ahora": names(conf)}})
+    if PRECIOS.swap_dir() != way:
+        _log_change({"precio_nodo_swap": {"antes": PR.SWAP_DIRS[way], "ahora": PR.SWAP_DIRS[PRECIOS.swap_dir()]}})
     if PRECIOS.every(PR.NODE) != ibefore:
         _log_change({"precio_nodo_intervalo": {"antes": ibefore, "ahora": PRECIOS.every(PR.NODE)}})
     out = precio_fuentes_data()

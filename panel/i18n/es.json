@@ -3497,7 +3497,7 @@
         "max_menor": "El máximo en vivo ({vivo} BTC) es menor que el configurado ({conf} BTC): el saldo XMR libre (sin lo reservado en swaps) no da para más.",
         "min_mayor": "El mínimo en vivo ({vivo} BTC) es mayor que el configurado ({conf} BTC): con las comisiones de Bitcoin de ahora, un swap más pequeño no podría pagar su reembolso.",
         "nodo": "de tu nodo-cripto",
-        "nodo_swap": "swap de tu nodo-cripto: lleva comisión"
+        "nodo_swap": "swap de tu nodo-cripto, {way}: lleva comisión"
       },
       "why": {
         "ninguna": "ninguna fuente activada tiene precio todavía",
@@ -3551,7 +3551,8 @@
         "nodo_formato": "El nodo-cripto no devuelve precios con el formato esperado",
         "nodo_apagado": "El nodo-cripto tiene apagada la recogida de precios",
         "nodo_ninguna": "Ninguna de las fuentes elegidas del nodo-cripto tiene un precio reciente",
-        "nodo_una": "Deja activada al menos una fuente del nodo-cripto."
+        "nodo_una": "Deja activada al menos una fuente del nodo-cripto.",
+        "nodo_swap": "La dirección de los swaps no es válida."
       },
       "rpc_inesperada": "respuesta del RPC inesperada",
       "url_guardada": "Guardado: el panel consultará la URL cada {s} s y el atomic_xmr usará ese precio.",
@@ -3628,7 +3629,10 @@
       "vs_mediana": "de la mediana",
       "sin_xmr": "no da XMR",
       "compra_par": "1 BTC = {n} XMR",
-      "swap_nota": "Precio al que compra tu XMR: incluye su comisión y suele estar por debajo del mercado.",
+      "swap_nota_sell": "Lo que paga por 1 XMR: incluye su comisión y suele estar por debajo del mercado.",
+      "swap_nota_buy": "Lo que cuesta cada XMR al comprar con 1 BTC: incluye su comisión y suele estar por encima del mercado.",
+      "swap_dir": "Swap:",
+      "swap_title": "Cada dirección lleva la comisión del servicio en un sentido distinto. 1 XMR → BTC: los BTC que dan por 1 XMR; la comisión baja el precio. 1 BTC → XMR: lo que cuesta cada XMR al comprar con 1 BTC (1 ÷ los XMR que dan); la comisión lo sube. La elegida vale para todos los swaps; si uno no la da, se pasa a la siguiente fuente.",
       "usar_fuente": "Usar",
       "leer_cada": "Leer el nodo cada",
       "guardar": "Guardar",

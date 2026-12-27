@@ -13,6 +13,7 @@
   "from": "Kraken",
   "src": "kraken",
   "swap": false,
+  "way": null,
   "error": null,
   "hold": null,
   "expires": 1800003540,
@@ -119,6 +120,7 @@
   },
   "saved": false,
   "median": 660000,
+  "swap_dir": "sell",
   "extremes": {
    "24h": {
     "kraken": {
@@ -127,7 +129,7 @@
       0.0067
      ],
      "min": [
-      1799991000,
+      1799999910,
       0.0064
      ]
     }
@@ -139,7 +141,7 @@
       0.0067
      ],
      "min": [
-      1799991000,
+      1799999910,
       0.0064
      ]
     }
@@ -151,7 +153,7 @@
       0.0067
      ],
      "min": [
-      1799991000,
+      1799999910,
       0.0064
      ]
     }
@@ -186,6 +188,7 @@
     "enabled": true,
     "new": false,
     "fresh": true,
+    "recent": true,
     "chosen": true,
     "jump": false,
     "deviation": 0.0
@@ -216,6 +219,7 @@
     "enabled": true,
     "new": false,
     "fresh": true,
+    "recent": true,
     "chosen": false,
     "jump": false,
     "deviation": -0.3
@@ -245,6 +249,7 @@
     "enabled": true,
     "new": false,
     "fresh": true,
+    "recent": true,
     "chosen": false,
     "jump": false,
     "deviation": 0.45
@@ -269,11 +274,25 @@
     "at": 1799999940,
     "error": null,
     "error_at": null,
+    "way": "sell",
+    "ways": {
+     "sell": {
+      "sats": 655000,
+      "btc": "0.00655000",
+      "raw": 0.00655
+     },
+     "buy": {
+      "sats": 666223,
+      "btc": "0.00666223",
+      "raw": 150.1
+     }
+    },
     "btc": "0.00655000",
     "age": 60,
     "enabled": true,
     "new": false,
     "fresh": true,
+    "recent": true,
     "chosen": false,
     "jump": false,
     "deviation": -0.76
@@ -298,11 +317,25 @@
     "at": 1799999940,
     "error": null,
     "error_at": null,
+    "way": "sell",
+    "ways": {
+     "sell": {
+      "sats": 652000,
+      "btc": "0.00652000",
+      "raw": 0.00652
+     },
+     "buy": {
+      "sats": 670241,
+      "btc": "0.00670241",
+      "raw": 149.2
+     }
+    },
     "btc": "0.00652000",
     "age": 60,
     "enabled": true,
     "new": false,
     "fresh": true,
+    "recent": true,
     "chosen": false,
     "jump": false,
     "deviation": -1.21
@@ -333,6 +366,7 @@
     "enabled": true,
     "new": false,
     "fresh": false,
+    "recent": true,
     "chosen": false,
     "jump": false,
     "deviation": null
@@ -359,6 +393,7 @@
     "enabled": true,
     "new": false,
     "fresh": false,
+    "recent": false,
     "chosen": false,
     "jump": false,
     "deviation": null

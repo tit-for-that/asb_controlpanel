@@ -3497,7 +3497,7 @@
         "max_menor": "The live maximum ({vivo} BTC) is lower than the configured one ({conf} BTC): the free XMR balance (without what is reserved in swaps) does not allow more.",
         "min_mayor": "The live minimum ({vivo} BTC) is higher than the configured one ({conf} BTC): with the current Bitcoin fees, a smaller swap could not pay for its refund.",
         "nodo": "from your crypto node",
-        "nodo_swap": "swap from your crypto node: fee included"
+        "nodo_swap": "swap from your crypto node, {way}: fee included"
       },
       "why": {
         "ninguna": "no enabled source has a price yet",
@@ -3551,7 +3551,8 @@
         "nodo_formato": "The crypto node does not return prices in the expected format",
         "nodo_apagado": "Price collection is turned off on the crypto node",
         "nodo_ninguna": "None of the chosen crypto node sources has a recent price",
-        "nodo_una": "Leave at least one crypto node source enabled."
+        "nodo_una": "Leave at least one crypto node source enabled.",
+        "nodo_swap": "The swap direction is not valid."
       },
       "rpc_inesperada": "unexpected RPC response",
       "url_guardada": "Saved: the panel will query the URL every {s} s and the atomic_xmr will use that price.",
@@ -3628,7 +3629,10 @@
       "vs_mediana": "from the median",
       "sin_xmr": "no XMR",
       "compra_par": "1 BTC = {n} XMR",
-      "swap_nota": "Price at which it buys your XMR: its fee is included and it is usually below the market.",
+      "swap_nota_sell": "What it pays for 1 XMR: its fee is included and it is usually below the market.",
+      "swap_nota_buy": "What each XMR costs when buying with 1 BTC: its fee is included and it is usually above the market.",
+      "swap_dir": "Swap:",
+      "swap_title": "Each direction carries the service's fee the opposite way. 1 XMR → BTC: the BTC you get for 1 XMR; the fee lowers the price. 1 BTC → XMR: what each XMR costs when buying with 1 BTC (1 ÷ the XMR you get); the fee raises it. The choice applies to every swap; if one does not give it, the next source is used.",
       "usar_fuente": "Use",
       "leer_cada": "Read the node every",
       "guardar": "Save",

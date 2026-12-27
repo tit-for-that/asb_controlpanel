@@ -31,6 +31,8 @@
   .nsrc .ord { display: flex; flex-direction: column; align-items: center; gap: 2px; }
   .nsrc .pr { text-align: right; font-variant-numeric: tabular-nums; }
   .nsrc .pr b { font-size: 17px; }
+  .nsrc .other { white-space: normal; }
+  .hlp { cursor: help; }
   .nsrc .use { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; margin-top: 4px; cursor: pointer; }
   .nsrc .inf .sub { overflow-wrap: anywhere; }
   .tag.on { color: var(--ok); border-color: currentColor; }
@@ -77,7 +79,7 @@ const fmtPct = (f) => f == null ? "—" : pctText(f) + " %";
 const TABS = [["precios", T("precios.tab.precios")], ["config", T("precios.tab.config")]];
 const tabOf = () => { const h = (typeof location !== "undefined" ? location.hash : "").slice(1); return TABS.some(t => t[0] === h) ? h : "precios"; };
 const K = { spread: "maker.ask_spread", min: "maker.min_buy_btc", max: "maker.max_buy_btc", validity: "maker.price_ticker_validity_duration_secs" };
-let D = null, order = null, off = null, dirty = false, rpcPw = "";
+let D = null, order = null, off = null, swap = "sell", dirty = false, rpcPw = "";
 // Borradores de Configuración ({url, iv: {fuente: {n, unit}}, spread, min, max, validity}): mientras haya alguno
 // no se refresca la página, para no perder lo escrito.
 let F = {};
@@ -153,9 +155,25 @@ function nodeCard() {
   return `<section class="card wide" id="nodecard"><h2>${t("nodo.titulo")} <span class="pill ${n.ok ? "ok" : "bad"}">${t(n.ok ? "nodo.en_uso" : "nodo.falla")}</span></h2>
     ${nodeWarn()}<div class="big">${fmtSats(n.sats)} <span class="sub">sats/XMR</span></div>
     <div class="sub">${[n.from && `<b>${esc(n.from)}</b>`, eur, n.age != null && t("nodo.hace", { edad: fmtAge(n.age) })].filter(Boolean).join(" · ")}</div>
-    ${n.swap ? `<div class="sub">${t("nodo.swap_nota")}</div>` : ""}${n.ok && n.error ? `<div class="sub">${t("nodo.ultimo_fallo", { error: n.error })}</div>` : ""}${n.schema ? `<div class="notice" style="margin-top:8px">${t("nodo.formato", { n: n.schema })}</div>` : ""}
+    ${n.swap ? `<div class="sub">${t("nodo.swap_nota_" + (n.way || "sell"))}</div>` : ""}${n.ok && n.error ? `<div class="sub">${t("nodo.ultimo_fallo", { error: n.error })}</div>` : ""}${n.schema ? `<div class="notice" style="margin-top:8px">${t("nodo.formato", { n: n.schema })}</div>` : ""}
     <div class="sub" style="margin-top:8px"><a href="#config">${t("nodo.elegir")}</a> · <a href="/config/nodo-cripto">${t("nodo.cambiar")}</a></div></section>`;
 }
+// Los swaps cotizan distinto en cada dirección. «swap» es la elegida en la página, que puede estar aún sin guardar.
+const WAY = { sell: "1 XMR → BTC", buy: "1 BTC → XMR" };
+const wayRaw = (k, w) => w.raw == null ? "" : k === "buy" ? t("nodo.compra_par", { n: I18N.fixed(w.raw, 4) }) : `1 XMR = ${fmtBtc(w.raw)} BTC`;
+function inWay(r) {
+  if (!r.ways || r.way === swap) return r;
+  const w = r.ways[swap], med = D.node_sources.median;
+  return { ...r, way: swap, sats: w.sats, btc: w.btc, fresh: r.recent && w.sats != null, jump: false,
+    chosen: !!D.node && D.node.src === r.id && D.node.way === swap,
+    deviation: med && w.sats != null && r.recent ? (w.sats / med - 1) * 100 : null };
+}
+function otherWay(r) {
+  if (!r.ways) return "";
+  const k = r.way === "buy" ? "sell" : "buy", w = r.ways[k];
+  return `<div class="sub other">${esc(WAY[k])}: ${w.sats != null ? `${fmtSats(w.sats)} sats/XMR` : t("nodo.est.sin_precio")}</div>`;
+}
+const swapTag = (r) => r.swap ? `<span class="tag hlp" title="${t("nodo.swap_title")}">swap${r.way ? " · " + esc(WAY[r.way]) : ""}</span>` : "";
 function nodeState(r) {
   const pill = (cls, k, p) => `<span class="pill ${cls}">${t("nodo.est." + k, p)}</span>`;
   if (!r.active) return `<span class="tag">${t("nodo.est.apagada")}</span>`;
@@ -171,7 +189,7 @@ function nodeTable() {
   const rows = ns.list.filter(r => r.enabled && r.active);
   return `<section class="card wide"><h2>${t("nodo.fuentes")}</h2><div class="scroll"><table>
     <thead><tr><th>#</th><th>${t("col.fuente")}</th><th class="num">sats / XMR</th><th class="num">BTC / XMR</th><th class="num">${t("col.vs_mediana")}</th><th class="num">${t("col.edad")}</th><th>${t("col.estado")}</th></tr></thead><tbody>
-    ${rows.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b> ${r.chosen ? `<span class="tag on">${t("en_uso")}</span>` : ""}${r.swap ? ` <span class="tag">swap</span>` : ""}</td>
+    ${rows.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b> ${r.chosen ? `<span class="tag on">${t("en_uso")}</span>` : ""} ${swapTag(r)}${otherWay(r)}</td>
       <td class="num">${fmtSats(r.sats)}</td><td class="num">${esc(r.btc || "—")}</td><td class="num">${devHtml(r) || "—"}</td><td class="num">${fmtAge(r.age)}</td>
       <td>${nodeState(r)}${r.error ? `<div class="sub">${esc(r.error)}</div>` : ""}</td></tr>`).join("")}
     </tbody></table></div><p class="sub">${t("nodo.fuentes_ayuda")}</p></section>`;
@@ -188,13 +206,14 @@ function nodeHead() {
     <p class="sub" style="margin-bottom:0">${t("nodo.cab_ayuda")}</p></section>`;
 }
 function nodeMeta(r) {
-  const prices = Object.entries(r.prices).filter(([p]) => p !== "xmr_btc").map(([p, v]) =>
+  const prices = Object.entries(r.prices).filter(([p]) => p !== "xmr_btc" && !(r.ways && p === "btc_xmr")).map(([p, v]) =>
     p === "btc_xmr" ? t("nodo.compra_par", { n: I18N.fixed(v, 4) }) : `${esc(pairName(p))} ${esc(money(p, v))}`);
-  return prices.join(" · ");
+  return [...(r.ways ? Object.keys(WAY).map(k => wayRaw(k, r.ways[k])).filter(Boolean) : []), ...prices].join(" · ");
 }
 function nodeRow(r, i, n) {
+  r = inWay(r);
   const can = D.can_edit !== false, dis = can ? "" : " disabled", on = !off.includes(r.id), listed = i != null;
-  const tags = [r.chosen && `<span class="tag on">${t("en_uso")}</span>`, r.swap && `<span class="tag">swap</span>`, r.new && `<span class="tag att">${t("nodo.nueva")}</span>`,
+  const tags = [r.chosen && `<span class="tag on">${t("en_uso")}</span>`, swapTag(r), r.new && `<span class="tag att">${t("nodo.nueva")}</span>`,
     r.computed && `<span class="tag" title="${t("nodo.calculado_title")}">${t("nodo.calculado")}</span>`].filter(Boolean).join(" ");
   const info = [r.active ? r.priority && t("nodo.prioridad", { n: r.priority }) : t("nodo.apagada"), r.active && t(r.custom ? "nodo.cada_propio" : "nodo.cada", { t: fmtEvery(r.every) }),
     r.at && t("nodo.actualizado", { fecha: I18N.date(r.at), edad: fmtAge(r.age) })].filter(Boolean).join(" · ");
@@ -204,8 +223,8 @@ function nodeRow(r, i, n) {
     <div class="inf"><b>${esc(r.name)}</b> ${tags} ${nodeState(r)}
       <div class="sub">${t("nodo.via")}${r.web ? ` · <a href="${esc(r.web)}" target="_blank" rel="noopener noreferrer">${esc(r.web.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</a>` : ""}${r.note ? " · " + esc(r.note) : ""}</div>
       ${pairs ? `<div>${pairs}</div>` : ""}<div class="sub">${info}</div>
-      ${r.swap && listed ? `<div class="sub">${t("nodo.swap_nota")}</div>` : ""}${r.error ? `<div class="sub msg-bad">${t("nodo.error", { error: r.error })}${r.error_at ? ` (${esc(I18N.date(r.error_at))})` : ""}</div>` : ""}</div>
-    <div class="pr">${r.sats != null ? `<b>${fmtSats(r.sats)}</b> <span class="sub">sats/XMR</span><div class="sub">${esc(r.btc)} BTC</div>${r.deviation != null ? `<div class="sub">${devHtml(r)} ${t("nodo.vs_mediana")}</div>` : ""}` : listed ? "—" : `<span class="sub">${t("nodo.sin_xmr")}</span>`}
+      ${r.swap && listed ? `<div class="sub">${t("nodo.swap_nota_" + (r.way || "sell"))}</div>` : ""}${r.error ? `<div class="sub msg-bad">${t("nodo.error", { error: r.error })}${r.error_at ? ` (${esc(I18N.date(r.error_at))})` : ""}</div>` : ""}</div>
+    <div class="pr">${r.sats != null ? `<b>${fmtSats(r.sats)}</b> <span class="sub">sats/XMR</span><div class="sub">${esc(r.btc)} BTC</div>${r.deviation != null ? `<div class="sub">${devHtml(r)} ${t("nodo.vs_mediana")}</div>` : ""}` : listed ? "—" : `<span class="sub">${t("nodo.sin_xmr")}</span>`}${otherWay(r)}
       ${listed ? `<label class="use"><input type="checkbox" data-on="${esc(r.id)}"${on ? " checked" : ""}${dis}> ${t("nodo.usar_fuente")}</label>` : ""}</div></li>`;
 }
 function nodeList() {
@@ -215,7 +234,9 @@ function nodeList() {
   if (!rows.length) return `<section class="card wide"><h2>${t("nodo.elige")}</h2><div class="sub">${t("nodo.sin_detalle")}</div></section>`;
   return `<section class="card wide" id="nodelist"><h2>${t("nodo.elige")}</h2>
     <div class="form" style="margin:0 0 6px"><label for="sel">${t("nodo.preferida")}</label>
-      <select id="sel" class="field"${dis}>${rows.map(r => `<option value="${esc(r.id)}"${r.id === pref ? " selected" : ""}>${esc(r.name)}${r.swap ? " (swap)" : ""}</option>`).join("")}</select></div>
+      <select id="sel" class="field"${dis}>${rows.map(r => `<option value="${esc(r.id)}"${r.id === pref ? " selected" : ""}>${esc(r.name)}${r.swap ? " (swap)" : ""}</option>`).join("")}</select>
+      ${rows.some(r => r.swap) ? `<label for="swapdir" class="hlp" title="${t("nodo.swap_title")}">${t("nodo.swap_dir")}</label>
+      <select id="swapdir" class="field" title="${t("nodo.swap_title")}"${dis}>${Object.entries(WAY).map(([k, l]) => `<option value="${k}"${k === swap ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}</div>
     <p class="sub" style="margin:0 0 10px">${t("nodo.elige_ayuda")}</p>
     <ol class="nsrc">${rows.map((r, i) => nodeRow(r, i, rows.length)).join("")}</ol>
     ${iv ? `<div class="form ivc"><label>${t("nodo.leer_cada")} <input class="field" data-iv="nodo" inputmode="numeric" value="${esc(v.n)}"${dis}></label>
@@ -267,11 +288,11 @@ function nodeChart() {
   const ns = D.node_sources, all = [...ns.list, ...ns.others].filter(r => r.xmr);
   if (!all.length) return "";
   if (!all.some(r => r.id === H.src)) H = { ...H, src: (all.find(r => r.chosen) || all[0]).id, key: null };
-  return `<section class="card wide"><h2>${t("nodo.graf")}</h2><div class="form" style="margin:0 0 10px"><select class="field" id="hsrc" aria-label="${t("col.fuente")}">${all.map(r => `<option value="${esc(r.id)}"${r.id === H.src ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select>
+  return `<section class="card wide"><h2>${t("nodo.graf")}</h2><div class="form" style="margin:0 0 10px"><select class="field" id="hsrc" aria-label="${t("col.fuente")}">${all.map(r => `<option value="${esc(r.id)}"${r.id === H.src ? " selected" : ""}>${esc(r.name)}${r.way ? ` (${esc(WAY[ns.swap_dir])})` : ""}</option>`).join("")}</select>
     <div class="seg" role="group" aria-label="${t("nodo.graf_periodo")}">${HR.map(r => `<button data-hrng="${r}" class="${r === H.rng ? "on" : ""}">${t("nodo.rango." + r)}</button>`).join("")}</div></div><div id="hbox">${histSvg()}</div></section>`;
 }
 async function loadHist() {
-  const key = H.src + "|" + H.rng;
+  const key = H.src + "|" + H.rng + "|" + D.node_sources.swap_dir;
   if (!H.src || H.key === key) return;
   H = { ...H, key, pts: null, err: null };
   const put = (o) => { if (H.key === key) { Object.assign(H, o); const b = $("#hbox"); if (b) b.innerHTML = histSvg(); } };
@@ -434,7 +455,7 @@ function render() {
 function fresh(j) {
   D = j;
   const l = j.node && (j.node_sources || { list: [] }).list;   // con el nodo, sus fuentes; si no, las propias
-  if (!dirty) { order = l ? l.map(r => r.id) : [...j.order]; off = l ? l.filter(r => !r.enabled).map(r => r.id) : j.off.filter(k => k !== "nodo"); }
+  if (!dirty) { order = l ? l.map(r => r.id) : [...j.order]; off = l ? l.filter(r => !r.enabled).map(r => r.id) : j.off.filter(k => k !== "nodo"); swap = (j.node_sources || {}).swap_dir || "sell"; }
 }
 
 document.addEventListener("click", async (e) => {
@@ -450,7 +471,7 @@ document.addEventListener("click", async (e) => {
   if (t.id === "save" && D.node) {
     const s = ivSecs("nodo"), iv = D.intervals.nodo;
     if (!Number.isInteger(s) || s < iv.min || s > iv.max) { $("#msg").innerHTML = `<span class="msg-bad">${esc(T("precios.cfg.iv_mal", { fuente: T("precios.nodo.cab"), min: fmtEvery(iv.min), max: fmtEvery(iv.max) }))}</span>`; return; }
-    return saveNode(t, { ...(dirty ? { order, off } : {}), every: s }, $("#msg"));
+    return saveNode(t, { ...(dirty ? { order, off, swap } : {}), every: s }, $("#msg"));
   }
   if (t.id === "save") return saveSources(t);
   if (t.id === "nreset") return saveNode(t, { reset: true }, $("#msg"));
@@ -476,6 +497,7 @@ document.addEventListener("change", (e) => {
   if (t.dataset.on) { off = t.checked ? off.filter(k => k !== t.dataset.on) : [...off, t.dataset.on]; dirty = true; render(); }
   if (t.dataset.ivu) { F.iv = F.iv || {}; F.iv[t.dataset.ivu] = { ...ivOf(t.dataset.ivu), unit: t.value }; render(); }
   if (t.id === "hsrc") { H = { ...H, src: t.value }; render(); }
+  if (t.id === "swapdir") { swap = t.value; dirty = true; render(); }
   if (t.id === "sel") { order = [t.value, ...order.filter(k => k !== t.value)]; off = off.filter(k => k !== t.value); dirty = true; render(); }
 });
 

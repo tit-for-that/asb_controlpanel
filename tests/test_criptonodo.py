@@ -421,8 +421,14 @@ class Panel(unittest.TestCase):
                 r = app.price_sources_action({"node": {"order": ["wagyu", "kraken", "coingecko", "nonkyc", "changenow"], "off": ["nonkyc"], "every": 180}})
                 self.assertIn("Wagyu", r["message"])
                 self.assertEqual((r["offer"]["market_sats"], r["intervals"]["nodo"]["every"], log.call_count), (655000, 180, 2))
+                r = app.price_sources_action({"node": {"order": ["wagyu", "kraken", "coingecko", "nonkyc", "changenow"], "off": [], "swap": "buy"}})
+                self.assertEqual((r["offer"]["market_sats"], r["node_sources"]["swap_dir"]), (666223, "buy"))
+                self.assertIn("Wagyu · 1 BTC → XMR", r["message"])
+                self.assertIn("1 BTC → XMR", r["offer"]["label"])
+                self.assertIn({"precio_nodo_swap": {"antes": "1 XMR → BTC", "ahora": "1 BTC → XMR"}}, [c.args[0] for c in log.call_args_list])
+                self.assertEqual(app.price_sources_action({"node": {"swap": "sell"}})["offer"]["market_sats"], 655000)
                 self.assertFalse(app.price_sources_action({"node": {"reset": True}})["node_sources"]["saved"])
-                for bad in ({"order": ["x"], "off": []}, {"every": 5}, {"order": ["kraken"], "off": ["kraken"]}, "x"):
+                for bad in ({"order": ["x"], "off": []}, {"every": 5}, {"order": ["kraken"], "off": ["kraken"]}, {"swap": "x"}, {"swap": []}, "x"):
                     with self.subTest(bad=bad), self.assertRaises(app.EditError):
                         app.price_sources_action({"node": bad})
                 r = app.price_sources_action({"node": {"use": False}})

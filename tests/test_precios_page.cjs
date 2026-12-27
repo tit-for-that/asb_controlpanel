@@ -229,6 +229,37 @@ test("Nodo-cripto, Configuración: todo lo que da, en el orden elegido", () => {
   assert.match(h, /id="save" disabled/);
 });
 
+test("Nodo-cripto, Configuración: la dirección de los swaps", () => {
+  const li = (h, id) => h.split('data-src="').find(x => x.startsWith(id + '"'));
+  const { ctx, app } = load("#config");
+  const d = withNode(d => { d.node_sources.list[3].name = "Wagyu"; d.node_sources.list[4].ways.buy = { sats: null, btc: null, raw: null }; });
+  showNode(ctx, d);
+  let h = app.innerHTML;
+  assert.match(h, /id="sel"[\s\S]*?<\/select>\s*<label for="swapdir"[^>]*title="Cada dirección lleva la comisión[^"]+">Swap:<\/label>/);
+  assert.match(h, /<option value="sell" selected>1 XMR → BTC<\/option><option value="buy">1 BTC → XMR/);
+  assert.match(li(h, "wagyu"), /swap · 1 XMR → BTC[\s\S]*<b>655\.000<\/b>[\s\S]*class="sub other">1 BTC → XMR: 666\.223 sats/);
+  vm.runInContext('swap = "buy"; dirty = true; render()', ctx);   // elegida, sin guardar: se ve cómo quedaría
+  h = app.innerHTML;
+  assert.match(h, /<option value="buy" selected>/); assert.doesNotMatch(h, /id="save" disabled/);
+  assert.match(li(h, "wagyu"), /swap · 1 BTC → XMR[\s\S]*Lo que cuesta cada XMR[\s\S]*<b>666\.223<\/b>[\s\S]*\+0\.94 %[\s\S]*class="sub other">1 XMR → BTC: 655\.000 sats/);
+  assert.match(li(h, "changenow"), /sin precio[\s\S]*class="sub other">1 XMR → BTC: 652\.000/);   // no la da: no se enseña la otra en su lugar
+  assert.match(li(h, "kraken"), /<b>660\.000<\/b>/); assert.doesNotMatch(li(h, "kraken"), /sub other|swap/);
+  showNode(ctx, withNode(d => { d.node_sources.list = d.node_sources.list.filter(r => !r.swap); }));
+  assert.doesNotMatch(app.innerHTML, /id="swapdir"/);
+});
+
+test("Nodo-cripto: qué dirección del swap se usa", () => {
+  const { ctx, app } = load();
+  showNode(ctx, withNode(d => {
+    Object.assign(d.node, { src: "wagyu", from: "Wagyu · 1 BTC → XMR", swap: true, way: "buy", sats: 666223 }); d.offer.label = "Wagyu · 1 BTC → XMR (nodo-cripto)";
+    d.node_sources.swap_dir = "buy"; d.node_sources.list[0].chosen = false;
+    for (const r of d.node_sources.list) if (r.ways) Object.assign(r, { way: "buy", sats: r.ways.buy.sats, btc: r.ways.buy.btc, chosen: r.id === "wagyu" });
+  }));
+  const h = app.innerHTML;
+  assert.match(h, /<b>Wagyu · 1 BTC → XMR<\/b>/); assert.match(h, /suele estar por encima del mercado/); assert.match(h, /Wagyu · 1 BTC → XMR \(nodo-cripto\)/);
+  assert.match(h, /<b>Wagyu<\/b> <span class="tag on">en uso<\/span> <span[^>]*>swap · 1 BTC → XMR<\/span><div class="sub other">1 XMR → BTC: 655\.000/);
+});
+
 test("Nodo-cripto, Configuración: recogida apagada, fuente nueva y campos que faltan", () => {
   const { ctx, app } = load("#config");
   showNode(ctx, withNode(d => {
