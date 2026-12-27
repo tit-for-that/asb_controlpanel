@@ -33,7 +33,7 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   apt-get install -y --no-install-recommends curl ca-certificates openssl iproute2 python3 python3-tomlkit python3-cryptography supervisor xz-utils procps gpg </dev/null
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  base="https://github.com/$repo/releases/download/v1.0.96"
+  base="https://github.com/$repo/releases/download/v1.0.97"
   msg '[2/4] Descargando y comprobando Atomic Market…' '[2/4] Downloading and checking Atomic Market…'
   if [ "$#" -eq 1 ]; then
     cp "$1" "$tmp/atomic-market-amd64.tar.gz"
@@ -71,7 +71,7 @@ e4ee04a430b0f16b8d9734f395003964bd819bddabeaea137786e661eb833815  scripts/instal
 3cc7c492ae3671e0cb340db9e70e003adcc5ff9b38a04a81d1ff0e51437a1d90  panel/conexiones.html
 1a446d70961b7c1bdeb1332581a22eb7a7904984dcf84cbb79d063bbacf47015  panel/logs.html
 03e542657253e7fc7f8a51a99756c3d8f936b679b553f96b147ccc6d90881832  panel/index.html
-526ac15e0688d978208ff553c7a8617fb690c9a2fd9ad655fa6b39b4338e77a8  deploy/VERSION
+9bbf2d170766c5b9ba72196d5062c90c20f8b41fbbe7c96f650f760555bc0f2c  deploy/VERSION
 f832889d33093b60f49621484c9ea2b2556f0ed2622f63dc12177e5275a71e89  deploy/update.py
 1b184f475e3b9fef812bee899571cc9197bf693c30105d8000462abddc7c5b34  deploy/atomic-market-update.path
 5fbc06fde9ea85020508b76a1a384924bee7bb97401da6001f76448cd3254cf0  deploy/atomic-market-update.service
@@ -163,7 +163,7 @@ c7818a7d04d4c7e2c23e1020ae936bc262e56bd737adced03888b8836e973625  panel/origen_u
   if ! (cd "$target" && printf '%s\n' "$setup_hashes" | sha256sum --check --status); then
     mkdir "$tmp/deploy" "$tmp/panel" "$tmp/panel/i18n" "$tmp/panel/tls" "$tmp/scripts" "$tmp/bin"
     for file in $files; do
-      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.96/$file" -o "$tmp/$file"
+      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.97/$file" -o "$tmp/$file"
     done
     (cd "$tmp" && printf '%s\n' "$setup_hashes" | sha256sum --check --status)
     install -d -m 755 "$target/panel/i18n" "$target/panel/tls"
@@ -186,7 +186,7 @@ c7818a7d04d4c7e2c23e1020ae936bc262e56bd737adced03888b8836e973625  panel/origen_u
   done
   asb_hash='aea31cf7cb7097dd88975d513cd62e11b320488752b6206d019bcb98f4479567  atomic_xmr'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
-    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.96/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
+    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.97/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
     xz -dc "$tmp/atomic_xmr.xz" > "$tmp/atomic_xmr"
     (cd "$tmp" && printf '%s\n' "$asb_hash" | sha256sum --check --status)
     install -m 755 "$tmp/atomic_xmr" "$target/bin/atomic_xmr.new"
