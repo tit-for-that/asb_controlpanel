@@ -230,7 +230,15 @@
       "th_vias": "Routes",
       "th_estado": "Status",
       "pausa_notice": "atomic_xmr has no unreserved XMR to offer, so it has unregistered from the rendezvous points. It re-registers automatically, without a restart, as soon as XMR is available. Manually disabled nodes stay disabled.",
-      "nota": "Each node has a web address and an .onion address with the same identity: atomic_xmr registers once with the node, over whichever route connects, and falls back to the other if that one fails. Disabling does not restart atomic_xmr or remove the node from config.toml. Disabled nodes are checked every hour."
+      "nota": "Each node has a web address and an .onion address with the same identity: atomic_xmr registers once with the node, over whichever route connects, and falls back to the other if that one fails. Disabling does not restart atomic_xmr or remove the node from config.toml. Disabled nodes are checked every hour.",
+      "st_conectando": "connecting…",
+      "st_conectando_tor": "connecting over Tor…",
+      "st_reintentando": "retrying… (attempt {n})",
+      "st_reintentando_tor": "retrying over Tor… (attempt {n})",
+      "ultimo_error": "Last error: {error}",
+      "sin_respuesta": "no answer in {s} s",
+      "st_ignorado": "ignored: only onion",
+      "solo_onion": "“Only .onion rendezvous points” is on: addresses that are not .onion are not used."
     },
     "xmr": {
       "confirm_rescan": "Rescan the atomic_xmr wallet?\n\nIt re-reads the chain from the wallet's restore height (a few minutes). No funds are moved. With swaps in progress it does not rescan: it only asks the wallet to catch up.",
@@ -335,7 +343,12 @@
       "pares": "peers connected now",
       "swaps_en_curso": "{n} in progress",
       "swaps_total": "{n} in total",
-      "swaps_ninguno": "in total, none in progress"
+      "swaps_ninguno": "in total, none in progress",
+      "rv_ninguno_activo": "none in use",
+      "rv_ignorados": {
+        "one": "{n} ignored: only onion",
+        "other": "{n} ignored: only onion"
+      }
     },
     "hero": {
       "stale": "The cards show the latest data (from {hora}) and may be out of date. If atomic_xmr has stopped, check the service and the log.",
@@ -541,7 +554,9 @@
         "sin_lista": "{file} has no “disabled” list",
         "no_nodo": "That node is not in network.rendezvous_point in config.toml",
         "solo_desactivados": "Only disabled nodes are checked from the panel",
-        "accion": "Invalid action"
+        "accion": "Invalid action",
+        "sin_onion": "There is no .onion rendezvous point left. With “Only .onion rendezvous points” there must be at least one in network.rendezvous_point.",
+        "no_escribir": "Could not write {file}: {error}"
       },
       "selftest": {
         "unreachable": "Tor cannot reach the .onion",
@@ -2461,7 +2476,13 @@
     "sec_aria": "Settings sections",
     "sec_panel": "Panel",
     "sec_asb": "atomic_xmr",
-    "sec_nodo": "Crypto node"
+    "sec_nodo": "Crypto node",
+    "solo_onion": {
+      "titulo": "Only .onion rendezvous points",
+      "texto": "atomic_xmr registers only at the .onion rendezvous points. The others stay in the list unused and come back when you clear this. It applies right away, without a restart, and asks for the panel password.",
+      "ignorado": "ignored: only onion",
+      "falta": "There is no .onion rendezvous point in the list. Add one and save to be able to turn on “Only .onion rendezvous points”."
+    }
   },
   "logs": {
     "titulo": "Logs · Atomic Market",
@@ -4389,7 +4410,12 @@
       "rv_conexion": "Connection",
       "rv_registro": "Registration",
       "rv_desactivado": "disabled",
-      "rv_pausa": "paused: no XMR to offer"
+      "rv_pausa": "paused: no XMR to offer",
+      "rv_conectando": "connecting…",
+      "rv_conectando_tor": "connecting over Tor…",
+      "rv_reintentando": "retrying… (attempt {n})",
+      "rv_reintentando_tor": "retrying over Tor… (attempt {n})",
+      "rv_ignorado": "ignored: only onion"
     },
     "p2p": {
       "sin_logs": "This atomic_xmr version does not write tracing-libp2p*.log, so the list cannot be shown.",

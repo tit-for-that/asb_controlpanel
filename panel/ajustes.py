@@ -5,6 +5,7 @@
 - lang: idioma del panel web (código de panel/i18n/<código>.json; por defecto «es»). Los avisos SimpleX no cambian.
 - logo: logo de la cabecera, la página de entrar y la pestaña del navegador (ver logos.py).
 - updates_origin: «host:puerto» del servidor local de updates; vacío, GitHub (ver origen_updates.py).
+- rendezvous_only_onion: el atomic_xmr solo usa los rendezvous .onion (ver rendezvous.py).
 - withdraw_btc / withdraw_xmr: retiradas desde el panel. Sin valor guardado se usa PANEL_WITHDRAW;
   con PANEL_WITHDRAW=0 en el servicio quedan bloqueadas y la página no puede activarlas.
 """
@@ -50,6 +51,7 @@ class Settings:
         d, env = self._raw(), env_withdraw()
         out = {"login": d.get("login") is not False,
                "xmr_sync": d.get("xmr_sync") is not False,
+               "rendezvous_only_onion": d.get("rendezvous_only_onion") is True,
                "withdraw_locked": env is False,
                "lang": d.get("lang") if isinstance(d.get("lang"), str) and LANG_RE.match(d.get("lang")) else "es",
                "logo": d["logo"] if logos.valid(d.get("logo")) else logos.DEFAULT,
@@ -67,7 +69,7 @@ class Settings:
     def set(self, changes):
         with self.lock:
             d = self._raw()
-            for k in ("login", "xmr_sync", "withdraw_btc", "withdraw_xmr"):
+            for k in ("login", "xmr_sync", "withdraw_btc", "withdraw_xmr", "rendezvous_only_onion"):
                 if k in changes and isinstance(changes[k], bool):
                     d[k] = changes[k]
             if isinstance(changes.get("lang"), str) and LANG_RE.match(changes["lang"]):

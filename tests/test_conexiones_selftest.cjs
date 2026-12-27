@@ -66,3 +66,17 @@ test("en inglés: estado, tiempos y «Anteriores» con el formato del idioma", (
   assert.match(text, /Earlier: 16:37 –/);
   assert.match(out, /title="[^"]*could not test \(tor_down\)"/);
 });
+
+test("puntos de encuentro sin conexión: conectando o reintentando", () => {
+  const conn = (r, lang) => {
+    const ctx = load(lang);
+    vm.runInContext(html.slice(html.indexOf("function rvConn"), html.indexOf("function p2pCard")), ctx);
+    ctx.r = { address: "/onion3/abc:8888", connection: "Disconnected", ...r };
+    return vm.runInContext("rvConn(r)", ctx);
+  };
+  assert.equal(conn({ dialing: true, failed_dials: 0 }), "conectando por Tor…");
+  assert.equal(conn({ dialing: false, failed_dials: 1 }), "reintentando por Tor… (intento 2)");
+  assert.equal(conn({ dialing: true, address: "/dns4/a.org/tcp/443/wss" }, "en"), "connecting…");
+  assert.equal(conn({ dialing: true, disabled: true }), "Disconnected");
+  assert.equal(conn({}), "Disconnected");   // atomic_xmr anterior
+});

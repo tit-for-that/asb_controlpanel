@@ -716,7 +716,8 @@ def conexiones_data(public=False):
                 "listen": [{"ip": h, "port": p, "what": I18N.tr("red.srv.cx.rpc") if p == rpc_port else I18N.tr("red.srv.cx.p2p"),
                             "local_only": h in ("127.0.0.1", "::1")} for h, p in listen]},
         "rendezvous": [{"address": r.get("address"), "connection": r.get("connection"), "registration": r.get("registration"),
-                        "paused": r.get("paused") is True, "disabled": r.get("disabled") is True} for r in reg],
+                        "paused": r.get("paused") is True, "disabled": r.get("disabled") is True,
+                        "ignored": r.get("ignored") is True, "dialing": r.get("dialing") is True, "failed_dials": r.get("failed_dials") or 0} for r in reg],
         "node": node,
         "servers": servers,
         "p2p": lp2p,
@@ -1267,6 +1268,7 @@ def config_data():
             and not any(k.startswith("maker.") and OBSOLETE_KEY.match(k) for k in flat_eff)):
         # ASB nuevo: su precio de mercado es el del archivo que publica el panel (CoinGecko o la URL configurada).
         out["market"]["average_ask"] = fe["ask"] + " BTC"
+    out["rendezvous_only_onion"] = PS.get()["rendezvous_only_onion"]
     out["can_edit"] = PASSWORD_FILE.exists()
     out["config_backups"] = config_backup_list()
     if PASSWORD_FILE.exists():
@@ -2241,6 +2243,8 @@ def save_config(changes):
         for k, v in clean.items():
             if (k in got) == (v is None) or (v is not None and got[k] != v):
                 raise EditError(I18N.tr("config.srv.no_escribir", clave=k))
+        if "network.rendezvous_point" in clean:
+            check_only_onion_config(new)
         asb_validate(new)
         backups = HERE / "backups"
         backups.mkdir(mode=0o700, exist_ok=True)
@@ -2740,6 +2744,8 @@ def config_raw_check(text, base_sha=None):
     with _edit_lock:
         old, new, changed = _raw_candidate(text, base_sha)
         if new != old:
+            if "network.rendezvous_point" in changed:
+                check_only_onion_config(new)
             asb_validate(new)
     return {"ok": True, "same": new == old, "changed": _shown_tr({k: {"antes": _shown_value(k, a), "ahora": _shown_value(k, b)}
                                                                    for k, (a, b) in changed.items()})}
@@ -2752,6 +2758,8 @@ def config_raw_save(text, base_sha):
         old, new, changed = _raw_candidate(text, base_sha)
         if new == old:
             raise EditError(I18N.tr("config.srv.no_cambios"))
+        if "network.rendezvous_point" in changed:
+            check_only_onion_config(new)
         asb_validate(new)
         backups = HERE / "backups"
         backups.mkdir(mode=0o700, exist_ok=True)
@@ -6103,7 +6111,8 @@ def panel_tor_loop():
 
 
 RENDEZVOUS = RV.Rendezvous(CONFIG_FILE, HERE / "rendezvous-comprobaciones.json", _rendezvous_points,
-                           lambda text: AVISOS.notify("rendezvous", text), tor_problem=panel_tor_problem)
+                           lambda text: AVISOS.notify("rendezvous", text), tor_problem=panel_tor_problem,
+                           only_onion=lambda: PS.get()["rendezvous_only_onion"])
 
 # Prueba propia del .onion: el panel llama por Tor a su .onion:<puerto P2P> (multistream-select + /noise).
 import autoprueba as AP  # noqa: E402
@@ -6132,8 +6141,45 @@ SELFTEST = AP.SelfTest(HERE / "autoprueba-onion.json", own_onion_target,
                        tor_problem=panel_tor_problem)
 
 
+def check_onion_points(points):
+    try:
+        RENDEZVOUS.check_only_onion(points)
+    except RV.RendezvousError as e:
+        raise EditError(str(e)) from None
+
+
+def check_only_onion_config(text):
+    """Un config.toml que deja sin ningún rendezvous .onion no se guarda con «Sólo rendezvous .onion» marcado. Sin la clave
+    valen los de fábrica, que los tienen."""
+    import tomllib
+    points = (tomllib.loads(text).get("network") or {}).get("rendezvous_point")
+    if points is not None and PS.get()["rendezvous_only_onion"]:
+        check_onion_points(points)
+
+
+def rendezvous_only_onion(on):
+    """Casilla «Sólo rendezvous .onion»: el ajuste del panel y el archivo que lee el atomic_xmr."""
+    if not isinstance(on, bool):
+        raise EditError(I18N.tr("estado.srv.rv.accion"))
+    with _edit_lock:   # que no se quite la última .onion de config.toml entre la comprobación y el ajuste
+        before = PS.get()["rendezvous_only_onion"]
+        if on:
+            check_onion_points(_rendezvous_points())
+        PS.set({"rendezvous_only_onion": on})
+        try:
+            RENDEZVOUS.sync_only_onion()
+        except OSError as e:
+            PS.set({"rendezvous_only_onion": before})
+            raise EditError(I18N.tr("estado.srv.rv.no_escribir", file=RV.ONION_FILE, error=e)) from None
+    if on != before:
+        _log_change({"rendezvous_solo_onion": on})
+    return RENDEZVOUS.state()
+
+
 def rendezvous_action(data):
     a, peer = data.get("action"), str(data.get("peer_id") or "").strip()
+    if a == "only_onion":
+        return rendezvous_only_onion(data.get("on"))
     if a not in ("enable", "disable"):
         raise EditError(I18N.tr("estado.srv.rv.accion"))
     try:
@@ -6354,8 +6400,8 @@ NAS_CRITICAL = ("save", "forget", "run", "restore")
 def needs_panel_password(path, data):
     """Acciones críticas, que piden volver a escribir la contraseña del panel:
     enviar o retirar fondos (BTC/XMR) y sus reglas, cambiar a dónde va el BTC cobrado, comprar XMR,
-    ver o exportar claves (Wallets → Exportar, revelar, backups, copia en el NAS), borrar una cartera, restaurar un backup
-    y relajar la seguridad del panel (activar retiradas, quitar el login).
+    ver o exportar claves (Wallets → Exportar, revelar, backups, copia en el NAS), borrar una cartera, restaurar un backup,
+    relajar la seguridad del panel (activar retiradas, quitar el login) y la casilla «Sólo rendezvous .onion».
     Todo lo demás (config, reiniciar/detener/iniciar, rendezvous, nodo, updates, precios…) basta con la sesión."""
     a = data.get("action")
     if path in ("/api/wallets/export", "/api/backup", "/api/backup/restore", "/api/redeem-address", "/api/asb/xmr-rescan"):
@@ -6371,6 +6417,8 @@ def needs_panel_password(path, data):
     if path == "/api/config":
         ch = data.get("changes")
         return isinstance(ch, dict) and any("redeem_address" in str(k) for k in ch)
+    if path == "/api/rendezvous":
+        return a == "only_onion"
     if path == "/api/config/raw":
         return a == "save" and _raw_changes_redeem(data)
     if path == "/api/updates/server":

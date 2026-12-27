@@ -77,6 +77,8 @@
                   white-space: pre; tab-size: 4; overflow: auto; box-sizing: border-box; letter-spacing: normal; word-spacing: normal; }
   .codewrap pre { overflow: hidden; pointer-events: none; color: var(--text); }
   .codewrap textarea { background: transparent; color: transparent; caret-color: var(--text); resize: none; outline: none; }
+  .lrow.ign, ul.vals li.ign { color: var(--muted); } .lrow.ign .ltit, .lrow.ign .lval, ul.vals li.ign span { opacity: .6; }
+  .onlyon { margin-top: 8px; } .onlyon label { display: inline-flex; gap: 7px; align-items: center; font-weight: 600; }
   .codewrap textarea::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: transparent; }
   .t-com { color: var(--muted); font-style: italic; } .t-sec { color: var(--accent); font-weight: 700; }
   .t-key { color: #7cc4ff; } .t-str { color: #9ad07a; } .t-num { color: #e5b567; } .t-bool { color: #d895ee; }
@@ -300,7 +302,7 @@ function listEditor(full, reset) {
   const rows = items.map((v, i) => {
     const { title, sub } = entryLabel(kind, v), isNew = Array.isArray(o) && !o.includes(v);
     const tip = v + (sub ? "\n" + sub : "");
-    return `<li class="lrow${isNew ? " new" : ""}" title="${esc(tip)}"><span class="ltit">${esc(title)}</span><code class="lval">${esc(v)}</code>${isNew ? `<span class="tag newt">${esc(T("config.lista.nueva"))}</span>` : ""}<button type="button" class="ldel" data-ldel="${k}" data-i="${i}" aria-label="${esc(T("config.lista.quitar_aria", { titulo: title, valor: v }))}" title="${esc(T("config.lista.quitar"))}">${TRASH}</button></li>`;
+    return `<li class="lrow${isNew ? " new" : ""}${rvIgnored(full, v) ? " ign" : ""}" title="${esc(tip)}"><span class="ltit">${esc(title)}</span><code class="lval">${esc(v)}</code>${isNew ? `<span class="tag newt">${esc(T("config.lista.nueva"))}</span>` : ""}${rvIgnored(full, v) ? `<span class="tag">${esc(T("config.solo_onion.ignorado"))}</span>` : ""}<button type="button" class="ldel" data-ldel="${k}" data-i="${i}" aria-label="${esc(T("config.lista.quitar_aria", { titulo: title, valor: v }))}" title="${esc(T("config.lista.quitar"))}">${TRASH}</button></li>`;
   }).join("");
   return `<div class="lst" data-list="${k}">
     ${items.length ? `<ul class="lrows${full in changes ? " changed" : ""}" aria-label="${k}">${rows}</ul>` : `<div class="lrows lempty${full in changes ? " changed" : ""}">${esc(T("config.lista.vacia"))}</div>`}
@@ -308,7 +310,7 @@ function listEditor(full, reset) {
       spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="${esc(T("config.lista.anadir_aria", { clave: full }))}"${err ? ` aria-invalid="true" aria-describedby="${eid}"` : ""}>
       <button type="button" class="ladd" data-laddbtn="${k}">${esc(T("config.lista.anadir"))}</button></div>
     ${err ? `<div class="lerr" id="${eid}" role="alert">${esc(err)}</div>` : ""}
-    <div class="lfoot"><span class="sub">${esc(T("config.lista.n_entradas", { n: items.length }))}</span>${reset}</div></div>`;
+    <div class="lfoot"><span class="sub">${esc(T("config.lista.n_entradas", { n: items.length }))}</span>${reset}</div>${full === RVP ? onlyOnionBox(items) : ""}</div>`;
 }
 function listAdd(key) {
   const v = String(listDraft[key] || "").trim(), items = listItems(key);
@@ -326,6 +328,29 @@ function listRemove(key, i) {
   listErr[key] = "";
   const left = items.length - 1;
   listFocus = left ? `[data-ldel="${key}"][data-i="${Math.min(i, left - 1)}"]` : `[data-ladd="${key}"]`;
+  render(DATA);
+}
+
+// «Sólo rendezvous .onion», junto a network.rendezvous_point: un ajuste del panel (no va en config.toml) que el atomic_xmr
+// aplica sin reiniciar. Pide la contraseña del panel (la pide nav.js).
+const RVP = "network.rendezvous_point";
+let onlyMsg = "", onlyBusy = false;
+const rvIgnored = (full, v) => full === RVP && !!DATA.rendezvous_only_onion && !String(v).startsWith("/onion3/");
+function onlyOnionBox(items) {
+  const on = !!DATA.rendezvous_only_onion, none = !(items || []).some(v => String(v).startsWith("/onion3/"));
+  return `<div class="onlyon"><label><input type="checkbox" id="rvonly" ${on ? "checked" : ""} ${DATA.can_edit && !onlyBusy ? "" : "disabled"}> ${esc(T("config.solo_onion.titulo"))}</label>
+    <div class="sub">${esc(T("config.solo_onion.texto"))}</div>
+    ${on && none ? `<div class="lerr" role="alert">${esc(T("config.solo_onion.falta"))}</div>` : ""}<div class="lerr" id="rvonlymsg" role="alert">${esc(onlyMsg)}</div></div>`;
+}
+async function setOnlyOnion(on) {
+  onlyMsg = "";
+  if (on && !(original(RVP) || []).some(v => String(v).startsWith("/onion3/"))) onlyMsg = T("config.solo_onion.falta");
+  else {
+    onlyBusy = true;
+    try { DATA.rendezvous_only_onion = !!(await post("/api/rendezvous", { action: "only_onion", on })).only_onion; }
+    catch (err) { onlyMsg = err.message; }
+    onlyBusy = false;
+  }
   render(DATA);
 }
 
@@ -352,6 +377,8 @@ function kvTable(prefix, obj) {
 function show(full, v) {
   if (PCT.has(full) && v !== null && v !== undefined && fracToPct(v) !== "")
     return `${esc(pctShow(v))} % <span class="sub">(${esc(v)})</span>`;
+  if (full === RVP && Array.isArray(v))
+    return (v.length ? `<ul class="vals">${v.map(x => rvIgnored(full, x) ? `<li class="ign"><span>${esc(x)}</span> <span class="tag">${esc(T("config.solo_onion.ignorado"))}</span></li>` : `<li>${esc(x)}</li>`).join("")}</ul>` : fmt(v)) + onlyOnionBox(v);
   if (full === TIP_ADDR && (v === null || v === undefined || v === "")) return `<span class="nullv">${esc(T("config.tip_devs"))}</span>` + tipDefault();
   return fmt(v);
 }
@@ -788,6 +815,7 @@ async function onClick(e) {
   }
 }
 document.addEventListener("input", onInput);
+document.addEventListener("change", (e) => { if (e.target.id === "rvonly") setOnlyOnion(e.target.checked); });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && e.target.classList && e.target.classList.contains("has-tip")) { e.target.classList.remove("open"); e.target.blur(); return; }
   const k = e.target.dataset && e.target.dataset.ladd;

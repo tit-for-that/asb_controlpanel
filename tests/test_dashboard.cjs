@@ -379,7 +379,42 @@ test("rendezvous rows: disabled nodes are greyed with their last check, apply st
   assert.deepEqual([...onion.vias], ["Tor"]);
   assert.equal(onion.name, "av2jauifny…ehhaad.onion");
   assert.equal(onion.st[0], "sin conexión");
+  // Sin conexión, con lo que dice el atomic_xmr del marcado (v1.0.93+)
+  const dialing = (peer, extra) => {
+    ctx.r = { result: { registrations: [{ peer_id: peer, address: null, connection: "Disconnected", registration: "RegisterOnceConnected", disabled: false, paused: false, ...extra }] } };
+    ctx.row = vm.runInContext("rendezvousRows(r)", ctx).rows.find(x => x.peer === peer);
+    return [ctx.row.st[0], vm.runInContext("rvRow(row)", ctx)];
+  };
+  assert.equal(dialing(C, { dialing: false, failed_dials: 0 })[0], "sin conexión");
+  assert.equal(dialing(C, { dialing: true, failed_dials: 0 })[0], "conectando por Tor…");
+  assert.equal(dialing(A, { dialing: true, failed_dials: 0 })[0], "conectando…");
+  const [again, againHtml] = dialing(C, { dialing: true, failed_dials: 2, last_dial_error: "No answer in 90 s" });
+  assert.equal(again, "reintentando por Tor… (intento 3)");
+  assert.match(againHtml, /Último error: no contestó en 90 s</);
+  assert.match(dialing(A, { failed_dials: 1, last_dial_error: "No answer in 10 s; No answer in 90 s" })[1],
+    /reintentando… \(intento 2\).*Último error: no contestó en 10 s; no contestó en 90 s</s);
+  assert.equal(dialing(C, { dialing: true, failed_dials: 2, paused: true })[0], "En pausa: sin XMR para ofrecer");
   vm.runInContext("RVX.nodes.pop()", ctx);
+
+  // «Sólo rendezvous .onion»: B (solo web) se ignora; A (web y .onion) sigue, por la .onion
+  vm.runInContext("RVX.only_onion = true; RVX.nodes[1].disabled = false; RVX.nodes[1].ignored = true", ctx);
+  const ign = (peer, extra) => { dialing(peer, extra); return ctx.row; };
+  let b = ign(B, { ignored: true });
+  assert.deepEqual([b.st[0], b.st[1], b.ign, b.apply], ["ignorado: sólo onion", "none", true, "done"]);
+  let h = vm.runInContext("rvRow(row)", ctx);
+  assert.match(h, /class="rvoff"/);
+  assert.doesNotMatch(h, /data-rv=|última comprobación|class="bad"/);
+  assert.ok(!vm.runInContext("rendezvousRows(r)", ctx).active.some(x => x.peer === B));   // no cuenta como fallo
+  assert.equal(ign(B, { ignored: false }).apply, "pending");
+  assert.equal(ign(B, {}).apply, "old");
+  const a = ign(A, { ignored: false, dialing: true });
+  assert.deepEqual([a.st[0], a.ign], ["conectando por Tor…", false]);
+  h = vm.runInContext("rvRow(row)", ctx);
+  assert.match(h, /class="rvign"[^>]*>discovery\.eigenwallet\.org <span class="tag">WSS<\/span> · ignorado: sólo onion/);
+  // Al desmarcar vuelve; mientras el atomic_xmr lo ignora todavía, sigue saliendo como ignorado
+  vm.runInContext("RVX.only_onion = false; RVX.nodes[1].ignored = false", ctx);
+  assert.equal(ign(B, { ignored: false }).ign, false);
+  vm.runInContext("RVX.nodes[1].disabled = true", ctx);
 
   // El atomic_xmr todavía no lo ha leído
   ctx.r = reg(v => ({ disabled: false }));

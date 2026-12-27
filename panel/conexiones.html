@@ -218,8 +218,14 @@ function nodeCard(d) {
       <tbody>${srv.map(row).join("") || `<tr><td colspan="4" class="empty">${R("nodo.sin_config")}</td></tr>`}</tbody></table></div>
     ${off.length ? `<p class="note">${R("nodo.desactivadas", { lista: off.map(s => s.label.replace("Precio · ", "")).join(", ") })}</p>` : ""}
     ${(d.rendezvous || []).length ? `<h2 style="margin-top:14px">${R("nodo.rv_titulo")}</h2><div class="scroll"><table><thead><tr><th>${R("nodo.rv_punto")}</th><th>${R("nodo.rv_conexion")}</th><th>${R("nodo.rv_registro")}</th></tr></thead><tbody>
-      ${d.rendezvous.map(r => `<tr><td class="mono">${esc((r.address || "—").replace(/\/p2p\/.*/, ""))}</td><td>${r.connection === "Connected" ? `<span class="pill ok">${R("nodo.conectado")}</span>` : `<span class="pill warn">${esc(r.connection)}</span>`}</td><td>${r.disabled ? R("nodo.rv_desactivado") : r.paused ? R("nodo.rv_pausa") : esc(r.registration)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${d.rendezvous.map(r => `<tr><td class="mono">${esc((r.address || "—").replace(/\/p2p\/.*/, ""))}</td><td>${r.connection === "Connected" ? `<span class="pill ok">${R("nodo.conectado")}</span>` : `<span class="pill warn">${esc(rvConn(r))}</span>`}</td><td>${r.disabled ? R("nodo.rv_desactivado") : r.ignored ? R("nodo.rv_ignorado") : r.paused ? R("nodo.rv_pausa") : esc(r.registration)}</td></tr>`).join("")}</tbody></table></div>` : ""}
   </section>`;
+}
+
+// Un punto sin conexión: marcando o reintentando, si el atomic_xmr lo dice (v1.0.93+).
+function rvConn(r) {
+  const tor = String(r.address || "").startsWith("/onion3/") ? "_tor" : "";
+  return r.disabled || r.paused || r.ignored ? r.connection : r.failed_dials ? T("red.nodo.rv_reintentando" + tor, { n: r.failed_dials + 1 }) : r.dialing ? T("red.nodo.rv_conectando" + tor) : r.connection;
 }
 
 function p2pCard(d) {

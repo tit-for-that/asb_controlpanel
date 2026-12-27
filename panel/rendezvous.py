@@ -15,6 +15,11 @@
   se da de baja de todos los nodos y vuelve a registrarse cuando hay XMR, sin tocar la lista de
   desactivados ni config.toml. Lo apunta en rendezvous-pausa.json, junto a config.toml (lo lee pause()).
   Los nodos en pausa no se comprueban desde el panel ni dan avisos: no están caídos.
+- «Sólo rendezvous .onion» (Configuración → atomic_xmr): se guarda en ajustes.json, que va en los backups, y de ahí se
+  copia a rendezvous-solo-onion.json, junto a config.toml, que el atomic_xmr lee cada 10 s (v1.0.93+). Va en un archivo
+  aparte porque los atomic_xmr anteriores rechazan claves nuevas en el de desactivados. Los nodos sin .onion se ignoran
+  (baja y conexión cerrada) y los que tienen las dos direcciones se usan solo por la .onion. Los ignorados no se
+  comprueban ni dan avisos, y de los desactivados a mano solo se prueba la .onion.
 """
 import base64
 import json
@@ -32,6 +37,7 @@ import precios as PR
 
 FILE_NAME = "rendezvous-desactivados.json"
 PAUSE_FILE = "rendezvous-pausa.json"
+ONION_FILE = "rendezvous-solo-onion.json"
 PAUSE_FRESH = 300        # el atomic_xmr lo reescribe cada minuto; más viejo, no vale (parado o versión anterior)
 CHECK_EVERY = 3600       # los desactivados, cada hora
 DIRECT_TIMEOUT = 20
@@ -46,6 +52,10 @@ class RendezvousError(Exception):
 def peer_of(address):
     p = str(address).split("/")
     return p[p.index("p2p") + 1] if "p2p" in p and p.index("p2p") + 1 < len(p) else None
+
+
+def is_onion(address):
+    return str(address).startswith("/onion3/")
 
 
 def label_of(addresses):
@@ -124,9 +134,11 @@ def probe(address, proxy):
 
 class Rendezvous:
     def __init__(self, config_file, state_file, points, notify, proxy=PR.tor_proxy, probe=probe, clock=time.time,
-                 tor_problem=None):
+                 tor_problem=None, only_onion=lambda: False):
         self.file = Path(config_file).with_name(FILE_NAME)
         self.pause_file = Path(config_file).with_name(PAUSE_FILE)
+        self.onion_file = Path(config_file).with_name(ONION_FILE)
+        self.only_onion = only_onion  # () -> bool: el ajuste del panel
         self.state_file = Path(state_file)
         self.points_src = points      # () -> lista de multiaddrs de config.toml
         self.notify = notify          # (texto) -> None: SimpleX
@@ -175,15 +187,40 @@ class Rendezvous:
         return [str(p) for p in lst]
 
     def _write_disabled(self, peers):
+        self._write(self.file, {"disabled": sorted(peers)})
+
+    @staticmethod
+    def _write(path, data):
         tmp = None
         try:
-            with tempfile.NamedTemporaryFile(mode="w", dir=self.file.parent, delete=False) as f:
+            with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
                 tmp = f.name
-                json.dump({"disabled": sorted(peers)}, f)
-            os.replace(tmp, self.file)
+                json.dump(data, f)
+            os.replace(tmp, path)
         finally:
             if tmp and os.path.exists(tmp):
                 os.unlink(tmp)
+
+    def check_only_onion(self, points=None):
+        """Con «Sólo rendezvous .onion» tiene que quedar alguno en la lista (points; por defecto, la de config.toml)."""
+        if not any(is_onion(a) and peer_of(a) for a in (self.points_src() or [] if points is None else points)):
+            raise RendezvousError(i18n.tr("estado.srv.rv.sin_onion"))
+
+    def sync_only_onion(self):
+        """Pone rendezvous-solo-onion.json como el ajuste del panel (también tras restaurar un backup)."""
+        with self.lock:
+            want = bool(self.only_onion())
+            try:
+                have = json.loads(self.onion_file.read_text()).get("only_onion")
+            except FileNotFoundError:
+                have = False
+            except (OSError, ValueError, AttributeError):
+                have = None
+            if have is not want:
+                self._write(self.onion_file, {"only_onion": want})
+
+    def ignored(self, addresses):
+        return bool(self.only_onion()) and not any(map(is_onion, addresses))
 
     # ------------------------------------------------------------------ acciones
     def set_enabled(self, peer, enabled):
@@ -213,9 +250,12 @@ class Rendezvous:
 
     def check(self, peer):
         addresses = self.nodes().get(peer) or []
+        if self.ignored(addresses):
+            return None
+        probed = [a for a in addresses if is_onion(a)] if self.only_onion() else addresses
         results = []
         proxy = self.proxy() if callable(self.proxy) else self.proxy
-        for a in addresses:
+        for a in probed:
             try:
                 ok, detail = self.probe(a, proxy)
             except RendezvousError as e:
@@ -282,11 +322,15 @@ class Rendezvous:
             return []
         now = self.clock()
         nodes = self.nodes()
-        return [p for p in dis if p in nodes and now - (self.checks.get(p) or {}).get("t", 0) >= CHECK_EVERY]
+        return [p for p in dis if p in nodes and not self.ignored(nodes[p]) and now - (self.checks.get(p) or {}).get("t", 0) >= CHECK_EVERY]
 
     def loop(self):
         time.sleep(30)
         while True:
+            try:
+                self.sync_only_onion()
+            except OSError as e:
+                print("rendezvous: no se pudo escribir", self.onion_file.name, e, flush=True)
             for peer in self.due():
                 self.check_async(peer)
             time.sleep(60)
@@ -305,18 +349,20 @@ class Rendezvous:
                 "checked_at": checked, "fresh": fresh}
 
     def state(self):
-        out = {"file": self.file.name, "check_every": CHECK_EVERY, "nodes": [], "pause": self.pause()}
+        out = {"file": self.file.name, "check_every": CHECK_EVERY, "nodes": [], "pause": self.pause(),
+               "only_onion": bool(self.only_onion())}
         try:
             dis = set(self.disabled())
         except RendezvousError as e:
             dis, out["error"] = set(), str(e)
         with self.lock:
             for peer, addresses in self.nodes().items():
-                c = self.checks.get(peer) if peer in dis else None
+                ignored = self.ignored(addresses)
+                c = self.checks.get(peer) if peer in dis and not ignored else None
                 check = {k: c.get(k) for k in ("t", "ok", "results", "back")} if c else None
                 if check and check.get("results"):   # «Tor del panel no disponible»: se guarda así, sale traducido
                     check["results"] = [dict(r, detail=i18n.tr("red.srv.rv.tor_down")) if r.get("detail") == TOR_DOWN else r
                                         for r in check["results"]]
                 out["nodes"].append({"peer_id": peer, "name": label_of(addresses), "addresses": addresses,
-                                     "disabled": peer in dis, "checking": peer in self.running, "check": check})
+                                     "disabled": peer in dis, "ignored": ignored, "checking": peer in self.running, "check": check})
         return out
