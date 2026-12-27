@@ -545,7 +545,7 @@ index b5ccf1c..be8207f 100644
          self.inner.on_swarm_event(event);
      }
 diff --git a/swap/src/cli/api.rs b/swap/src/cli/api.rs
-index 46c860b..ef12ca0 100644
+index 46c860b..cbbda5b 100644
 --- a/swap/src/cli/api.rs
 +++ b/swap/src/cli/api.rs
 @@ -440,9 +440,14 @@ mod context {
@@ -565,7 +565,64 @@ index 46c860b..ef12ca0 100644
                  }
              };
  
-@@ -633,12 +638,11 @@ mod builder {
+@@ -484,6 +489,7 @@ mod builder {
+         enable_monero_tor: bool,
+         tauri_handle: Option<TauriHandle>,
+         rendezvous_points: Vec<(PeerId, Vec<Multiaddr>)>,
++        monero_wallet: bool,
+     }
+ 
+     impl ContextBuilder {
+@@ -509,6 +515,7 @@ mod builder {
+                 enable_monero_tor: false,
+                 tauri_handle: None,
+                 rendezvous_points: Vec::new(),
++                monero_wallet: true,
+             }
+         }
+ 
+@@ -574,6 +581,15 @@ mod builder {
+             self
+         }
+ 
++        /// For commands that only use the Bitcoin wallet, the database or the network. The Monero
++        /// monitoring wallet stays closed, so they work while another process has it open: wallet2
++        /// allows one program at a time. The first run still opens it, because the data directory
++        /// is named after its address.
++        pub fn without_monero_wallet(mut self) -> Self {
++            self.monero_wallet = false;
++            self
++        }
++
+         /// Initializes the context by populating it with all configured components.
+         ///
+         /// Context fields are set as early as possible for availability to other parts of the system.
+@@ -582,6 +598,12 @@ mod builder {
+             let base_data_dir = &data::data_dir_from(self.data, self.is_testnet)?;
+             let log_dir = base_data_dir.join("logs");
+             let env_config = config::env_config_from(self.is_testnet);
++            let known_identity_dir = if self.monero_wallet || self.tauri_handle.is_some() {
++                None
++            } else {
++                wallet_setup::known_identity_dir(base_data_dir)
++            };
++            let needs_monero = known_identity_dir.is_none();
+ 
+             // Initialize logging
+             let format = if self.json { Format::Json } else { Format::Raw };
+@@ -592,7 +614,10 @@ mod builder {
+                     log_dir.clone(),
+                     GeneralLogRetention::Days(GENERAL_LOG_RETENTION_DAYS),
+                     self.tauri_handle.clone(),
+-                    true,
++                    // TRACE on stderr only for the GUI. The command line (run by the panel,
++                    // which keeps stderr in a file) prints INFO: the verbose logs already go
++                    // to tracing*.log.
++                    self.tauri_handle.is_some(),
+                 );
+                 tracing::info!(
+                     binary = "cli",
+@@ -633,19 +658,19 @@ mod builder {
                  let tauri_handle = self.tauri_handle.clone();
                  async move {
                      let unbootstrapped_tor_client = if self.tor {
@@ -583,7 +640,29 @@ index 46c860b..ef12ca0 100644
                      } else {
                          tracing::warn!("Internal Tor client not enabled, skipping initialization");
                          None
-@@ -671,11 +675,9 @@ mod builder {
+                     };
+ 
+                     // Start Monero RPC pool server
+-                    let (server_info, status_receiver, pool_handle) =
++                    let pool = if needs_monero {
++                        Some(
+                         monero_rpc_pool::start_server_with_random_port(
+                             monero_rpc_pool::config::Config::new_random_port_with_tor_client(
+                                 base_data_dir.join("monero-rpc-pool"),
+@@ -660,7 +685,11 @@ mod builder {
+                                 },
+                             ),
+                         )
+-                        .await?;
++                        .await?,
++                        )
++                    } else {
++                        None
++                    };
+ 
+                     // Bootstrap Tor client in background
+                     let bootstrap_tor_client_task = AbortOnDropHandle::new(tokio::spawn({
+@@ -671,20 +700,16 @@ mod builder {
                              if let Some(tor_client) = unbootstrapped_tor_client {
                                  bootstrap_tor_client(tor_client.clone(), tauri_handle.clone())
                                      .await
@@ -597,10 +676,44 @@ index 46c860b..ef12ca0 100644
                          }
                      }));
  
-@@ -714,22 +716,19 @@ mod builder {
-             });
+                     anyhow::Result::<_>::Ok((
+                         unbootstrapped_tor_client,
+                         bootstrap_tor_client_task,
+-                        server_info,
+-                        status_receiver,
+-                        pool_handle,
++                        pool,
+                     ))
+                 }
+             };
+@@ -694,9 +719,7 @@ mod builder {
+                 (
+                     unbootstrapped_tor_client,
+                     bootstrap_tor_client_task,
+-                    server_info,
+-                    mut status_receiver,
+-                    pool_handle,
++                    pool,
+                 ),
+             ) = tokio::try_join!(
+                 future_seed_choice_and_database,
+@@ -705,74 +728,72 @@ mod builder {
  
-             // Determine Monero daemon to use
+             *context.tor_client.write().await = unbootstrapped_tor_client.clone();
+ 
+-            // Forward pool status updates to frontend
+-            let pool_tauri_handle = self.tauri_handle.clone();
+-            tokio::spawn(async move {
+-                while let Ok(status) = status_receiver.recv().await {
+-                    pool_tauri_handle.emit_pool_status_update(status);
+-                }
+-            });
++            let (data_dir, seed) = if let Some(data_dir) = known_identity_dir {
++                let seed = Seed::from_file_or_generate(base_data_dir)
++                    .await
++                    .context("Failed to read legacy seed from file")?;
+ 
+-            // Determine Monero daemon to use
 -            let (monero_node_address, monero_rpc_pool_handle) = match &self.monero_config {
 -                Some(MoneroNodeConfig::Pool) => {
 -                    let rpc_url = server_info.into();
@@ -610,25 +723,143 @@ index 46c860b..ef12ca0 100644
 -                None => {
 -                    let rpc_url = server_info.into();
 -                    (rpc_url, Some(Arc::new(pool_handle)))
-+            let (daemon, monero_rpc_pool_handle) = match &self.monero_config {
-+                Some(MoneroNodeConfig::SingleNode { url }) => (single_node_daemon(url)?, None),
-+                Some(MoneroNodeConfig::Pool) | None => {
-+                    let rpc_url: String = server_info.into();
-+                    (
-+                        monero_sys::Daemon::try_from(rpc_url)?,
-+                        Some(Arc::new(pool_handle)),
-+                    )
-                 }
-             };
+-                }
+-            };
++                tracing::info!(
++                    data_dir = %data_dir.display(),
++                    "Using the known data directory without opening the Monero wallet"
++                );
  
-             *context.monero_rpc_pool_handle.write().await = monero_rpc_pool_handle.clone();
+-            *context.monero_rpc_pool_handle.write().await = monero_rpc_pool_handle.clone();
++                (data_dir, seed)
++            } else {
++                let (server_info, mut status_receiver, pool_handle) =
++                    pool.context("The Monero RPC pool was not started")?;
  
 -            let daemon = monero_sys::Daemon::try_from(monero_node_address)?;
--
-             // Open or create Monero wallet
-             let (wallet, seed) = wallet_setup::open_monero_wallet(
-                 self.tauri_handle.clone(),
-@@ -919,6 +918,9 @@ mod builder {
++                // Forward pool status updates to frontend
++                let pool_tauri_handle = self.tauri_handle.clone();
++                tokio::spawn(async move {
++                    while let Ok(status) = status_receiver.recv().await {
++                        pool_tauri_handle.emit_pool_status_update(status);
++                    }
++                });
+ 
+-            // Open or create Monero wallet
+-            let (wallet, seed) = wallet_setup::open_monero_wallet(
+-                self.tauri_handle.clone(),
+-                eigenwallet_data_dir,
+-                base_data_dir,
+-                env_config,
+-                &daemon,
+-                seed_choice,
+-                &wallet_database,
+-            )
+-            .await?;
++                // Determine Monero daemon to use
++                let (daemon, monero_rpc_pool_handle) = match &self.monero_config {
++                    Some(MoneroNodeConfig::SingleNode { url }) => (single_node_daemon(url)?, None),
++                    Some(MoneroNodeConfig::Pool) | None => {
++                        let rpc_url: String = server_info.into();
++                        (
++                            monero_sys::Daemon::try_from(rpc_url)?,
++                            Some(Arc::new(pool_handle)),
++                        )
++                    }
++                };
+ 
+-            let primary_address = wallet.main_address().await?;
++                *context.monero_rpc_pool_handle.write().await = monero_rpc_pool_handle.clone();
+ 
+-            // Derive wallet-specific data directory
+-            let data_dir = base_data_dir
+-                .join("identities")
+-                .join(primary_address.to_string());
++                // Open or create Monero wallet
++                let (wallet, seed) = wallet_setup::open_monero_wallet(
++                    self.tauri_handle.clone(),
++                    eigenwallet_data_dir,
++                    base_data_dir,
++                    env_config,
++                    &daemon,
++                    seed_choice,
++                    &wallet_database,
++                )
++                .await?;
+ 
+-            swap_fs::ensure_directory_exists(&data_dir)
+-                .context("Failed to create identity directory")?;
++                let primary_address = wallet.main_address().await?;
+ 
+-            tracing::info!(
+-                primary_address = %primary_address,
+-                data_dir = %data_dir.display(),
+-                "Using wallet-specific data directory"
+-            );
++                // Derive wallet-specific data directory
++                let data_dir = base_data_dir
++                    .join("identities")
++                    .join(primary_address.to_string());
+ 
+-            let wallet_database = Some(Arc::new(wallet_database));
++                swap_fs::ensure_directory_exists(&data_dir)
++                    .context("Failed to create identity directory")?;
+ 
+-            // Initialize config
+-            *context.config.write().await = Some(Config {
+-                namespace: XmrBtcNamespace::from_is_testnet(self.is_testnet),
+-                env_config,
+-                seed: seed.clone().into(),
+-                json: self.json,
+-                is_testnet: self.is_testnet,
+-                data_dir: data_dir.clone(),
+-                log_dir: log_dir.clone(),
+-            });
++                tracing::info!(
++                    primary_address = %primary_address,
++                    data_dir = %data_dir.display(),
++                    "Using wallet-specific data directory"
++                );
+ 
+-            // Initialize Monero wallet manager
+-            async {
++                // Initialize Monero wallet manager
+                 let manager = Arc::new(
+                     monero::Wallets::new_with_existing_wallet(
+                         eigenwallet_data_dir.to_path_buf(),
+@@ -781,7 +802,7 @@ mod builder {
+                         false,
+                         self.tauri_handle.clone().map(|th| th.into()),
+                         wallet,
+-                        wallet_database,
++                        Some(Arc::new(wallet_database)),
+                         env_config.monero_lock_construction_cooldown,
+                     )
+                     .await
+@@ -790,9 +811,19 @@ mod builder {
+ 
+                 *context.monero_manager.write().await = Some(manager);
+ 
+-                Ok::<_, Error>(())
+-            }
+-            .await?;
++                (data_dir, seed)
++            };
++
++            // Initialize config
++            *context.config.write().await = Some(Config {
++                namespace: XmrBtcNamespace::from_is_testnet(self.is_testnet),
++                env_config,
++                seed: seed.clone().into(),
++                json: self.json,
++                is_testnet: self.is_testnet,
++                data_dir: data_dir.clone(),
++                log_dir: log_dir.clone(),
++            });
+ 
+             // Initialize swap database
+             let db = async {
+@@ -919,6 +950,9 @@ mod builder {
                  }
              }
  
@@ -638,7 +869,7 @@ index 46c860b..ef12ca0 100644
              // Initialize persistent EventLoop
              if let Some(wallet) = bitcoin_wallet.clone() {
                  let namespace = XmrBtcNamespace::from_is_testnet(self.is_testnet);
-@@ -989,9 +991,6 @@ mod builder {
+@@ -989,9 +1023,6 @@ mod builder {
                      Some(EventLoopState::new(event_loop_handle, event_loop_task));
              }
  
@@ -648,7 +879,7 @@ index 46c860b..ef12ca0 100644
              Ok(())
          }
      }
-@@ -1064,6 +1063,66 @@ pub mod eigenwallet_data {
+@@ -1064,6 +1095,66 @@ pub mod eigenwallet_data {
      }
  }
  
@@ -816,8 +1047,73 @@ index 072f77d..0a8ab24 100644
                  let tauri_handle_clone = tauri_handle_for_selection.clone();
                  Box::new(async move {
                      let details = SelectMakerDetails {
+diff --git a/swap/src/cli/api/wallet_setup.rs b/swap/src/cli/api/wallet_setup.rs
+index d565b5f..910ea28 100644
+--- a/swap/src/cli/api/wallet_setup.rs
++++ b/swap/src/cli/api/wallet_setup.rs
+@@ -360,6 +360,31 @@ fn legacy_wallet_path(data_dir: &Path) -> PathBuf {
+     data_dir.join(LEGACY_MONITORING_WALLET_NAME)
+ }
+ 
++/// The data directory of the legacy wallet when it is known without opening the wallet: the
++/// wallet and its seed exist and `identities` has exactly one directory, a Monero address.
++/// Anything else is `None`, and the caller opens the wallet as usual.
++pub(super) fn known_identity_dir(data_dir: &Path) -> Option<PathBuf> {
++    let keys = data_dir.join(format!("{LEGACY_MONITORING_WALLET_NAME}.keys"));
++    if !keys.is_file() || !data_dir.join("seed.pem").is_file() {
++        return None;
++    }
++
++    let mut dirs = std::fs::read_dir(data_dir.join("identities"))
++        .ok()?
++        .collect::<std::io::Result<Vec<_>>>()
++        .ok()?
++        .into_iter()
++        .map(|entry| entry.path())
++        .filter(|path| path.is_dir());
++    let dir = dirs.next()?;
++    if dirs.next().is_some() {
++        return None;
++    }
++
++    swap_serde::monero::address::parse(dir.file_name()?.to_str()?).ok()?;
++    Some(dir)
++}
++
+ fn is_legacy_wallet_path(wallet_path: &str, legacy_data_dir: &Path) -> bool {
+     Path::new(wallet_path) == legacy_wallet_path(legacy_data_dir)
+ }
+@@ -407,6 +432,28 @@ mod tests {
+         assert!(!is_legacy_wallet_path(wallet_path, &legacy_data_dir));
+     }
+ 
++    #[test]
++    fn identity_is_known_only_when_unambiguous() {
++        const ADDRESS: &str = "888tNkZrPN6JsEgekjMnABU4TBzc2Dt29EPAvkRxbANsAnjyPbb3iQ1YBRk1UXcdRsiKc9dhwMVgN5S9cQUiyoogDavup3H";
++        let temp_dir = tempfile::tempdir().unwrap();
++        let dir = temp_dir.path();
++        let identities = dir.join("identities");
++        assert_eq!(known_identity_dir(dir), None);
++
++        std::fs::create_dir_all(identities.join(ADDRESS)).unwrap();
++        assert_eq!(known_identity_dir(dir), None);
++
++        std::fs::write(dir.join("seed.pem"), "").unwrap();
++        std::fs::write(dir.join(format!("{LEGACY_MONITORING_WALLET_NAME}.keys")), "").unwrap();
++        assert_eq!(known_identity_dir(dir), Some(identities.join(ADDRESS)));
++
++        std::fs::create_dir(identities.join("other")).unwrap();
++        assert_eq!(known_identity_dir(dir), None);
++
++        std::fs::remove_dir(identities.join(ADDRESS)).unwrap();
++        assert_eq!(known_identity_dir(dir), None);
++    }
++
+     #[tokio::test]
+     async fn legacy_seed_file_keeps_bitcoin_key_stable() {
+         let temp_dir = tempfile::tempdir().unwrap();
 diff --git a/swap/src/cli/command.rs b/swap/src/cli/command.rs
-index 37b338a..1dcfc08 100644
+index 37b338a..967150d 100644
 --- a/swap/src/cli/command.rs
 +++ b/swap/src/cli/command.rs
 @@ -1,12 +1,17 @@
@@ -959,12 +1255,29 @@ index 37b338a..1dcfc08 100644
  /// Represents the result of parsing the command-line parameters.
  
  #[derive(Debug)]
-@@ -200,6 +315,204 @@ async fn apply_defaults(
+@@ -121,6 +236,7 @@ async fn apply_defaults(
+         }
+         CliCommand::Balance { bitcoin } => {
+             ContextBuilder::new(is_testnet)
++                .without_monero_wallet()
+                 .with_bitcoin(bitcoin)
+                 .with_data_dir(data)
+                 .with_json(json)
+@@ -141,6 +257,7 @@ async fn apply_defaults(
+             let address = bitcoin_address::validate(address, is_testnet)?;
+ 
+             ContextBuilder::new(is_testnet)
++                .without_monero_wallet()
+                 .with_bitcoin(bitcoin)
+                 .with_data_dir(data)
+                 .with_json(json)
+@@ -200,6 +317,221 @@ async fn apply_defaults(
  
              MoneroRecoveryArgs { swap_id }.request(context).await?;
          }
 +        CliCommand::DepositAddress { bitcoin } => {
 +            ContextBuilder::new(is_testnet)
++                .without_monero_wallet()
 +                .with_bitcoin(bitcoin)
 +                .with_data_dir(data)
 +                .with_json(json)
@@ -986,6 +1299,7 @@ index 37b338a..1dcfc08 100644
 +
 +            // The event loop (rendezvous discovery and quotes) only exists with a Bitcoin wallet.
 +            ContextBuilder::new(is_testnet)
++                .without_monero_wallet()
 +                .with_tor(tor.enable_tor)
 +                .with_bitcoin(bitcoin)
 +                .with_rendezvous_points(rendezvous_points)
@@ -1012,19 +1326,32 @@ index 37b338a..1dcfc08 100644
 +            }
 +
 +            tracing::info!("Watching for makers until stopped");
++            // The quotes arrive about once a second, mostly unchanged: a line is printed only
++            // when the makers or the rendezvous points change, or every 30 s.
++            let mut last: Option<(Vec<serde_json::Value>, Vec<serde_json::Value>)> = None;
++            let mut last_at = std::time::Instant::now();
 +            loop {
 +                let quotes = quotes_rx.borrow_and_update().clone();
 +                remember_sellers(&db, &quotes, &mut stored).await;
 +                let sellers = sellers_json(&quotes);
-+                tracing::debug!(count = sellers.len(), "Makers with a quote");
-+                print_line(&json!({
-+                    "t": std::time::SystemTime::now()
-+                        .duration_since(std::time::UNIX_EPOCH)
-+                        .map(|d| d.as_secs())
-+                        .unwrap_or_default(),
-+                    "sellers": sellers,
-+                    "rendezvous": rendezvous_json(&rendezvous_for_status),
-+                }));
++                let rendezvous = rendezvous_json(&rendezvous_for_status);
++                let current = (sellers, rendezvous);
++                if last.as_ref() != Some(&current)
++                    || last_at.elapsed() >= std::time::Duration::from_secs(30)
++                {
++                    let (sellers, rendezvous) = &current;
++                    tracing::debug!(count = sellers.len(), "Makers with a quote");
++                    print_line(&json!({
++                        "t": std::time::SystemTime::now()
++                            .duration_since(std::time::UNIX_EPOCH)
++                            .map(|d| d.as_secs())
++                            .unwrap_or_default(),
++                        "sellers": sellers,
++                        "rendezvous": rendezvous,
++                    }));
++                    last = Some(current);
++                    last_at = std::time::Instant::now();
++                }
 +
 +                match tokio::time::timeout(std::time::Duration::from_secs(30), quotes_rx.changed()).await {
 +                    Ok(Ok(())) | Err(_) => {}
@@ -1034,6 +1361,7 @@ index 37b338a..1dcfc08 100644
 +        }
 +        CliCommand::NewAddress { bitcoin } => {
 +            ContextBuilder::new(is_testnet)
++                .without_monero_wallet()
 +                .with_bitcoin(bitcoin)
 +                .with_data_dir(data)
 +                .with_json(json)
@@ -1046,6 +1374,7 @@ index 37b338a..1dcfc08 100644
 +        }
 +        CliCommand::ListAddresses { bitcoin } => {
 +            ContextBuilder::new(is_testnet)
++                .without_monero_wallet()
 +                .with_bitcoin(bitcoin)
 +                .with_data_dir(data)
 +                .with_json(json)
@@ -1164,7 +1493,7 @@ index 37b338a..1dcfc08 100644
      }
      Ok(())
  }
-@@ -320,13 +633,109 @@ enum CliCommand {
+@@ -320,13 +652,109 @@ enum CliCommand {
          #[structopt(flatten)]
          swap_id: SwapId,
      },
@@ -1275,6 +1604,23 @@ index 37b338a..1dcfc08 100644
      )]
      pub monero_node_address: Option<Url>,
  }
+diff --git a/swap/src/cli/event_loop.rs b/swap/src/cli/event_loop.rs
+index 701cda2..fe151dd 100644
+--- a/swap/src/cli/event_loop.rs
++++ b/swap/src/cli/event_loop.rs
+@@ -448,8 +448,11 @@ impl EventLoop {
+                             );
+                         }
+                         SwarmEvent::Behaviour(OutEvent::CachedQuotes { quotes }) => {
++                            // Only the count: the whole list is ~100 KB with every maker's
++                            // addresses and arrives about once a second (`list-sellers --watch`
++                            // wrote ~350 MB per hour to tracing*.log and to stderr).
+                             tracing::trace!(
+-                                ?quotes,
++                                quotes = quotes.len(),
+                                 "Received cached quotes"
+                             );
+ 
 diff --git a/swap/src/cli/transport.rs b/swap/src/cli/transport.rs
 index d73cd9d..226f09e 100644
 --- a/swap/src/cli/transport.rs
@@ -1290,6 +1636,26 @@ index d73cd9d..226f09e 100644
  pub fn new(
      identity: &identity::Keypair,
      maybe_tor_client: Option<Arc<TorClient<TokioRustlsRuntime>>>,
+diff --git a/swap/src/common/tracing_util.rs b/swap/src/common/tracing_util.rs
+index a25da9f..80a5da7 100644
+--- a/swap/src/common/tracing_util.rs
++++ b/swap/src/common/tracing_util.rs
+@@ -105,11 +105,13 @@ pub fn init(
+         Rotation::MINUTELY
+     );
+ 
+-    // Write libp2p to a verbose log file (tracing-libp2p*.log)
++    // Write libp2p to a verbose log file (tracing-libp2p*.log).
++    // DEBUG, not TRACE: at TRACE every read and write of every connection is logged
++    // (~100 KB/s while `list-sellers --watch` talks to the makers).
+     let libp2p_file_layer = json_rolling_layer!(
+         &dir,
+         "tracing-libp2p",
+-        env_filter_with_all_crates(vec![(crates::LIBP2P_CRATES.to_vec(), LevelFilter::TRACE)]),
++        env_filter_with_all_crates(vec![(crates::LIBP2P_CRATES.to_vec(), LevelFilter::DEBUG)]),
+         24
+     );
+ 
 diff --git a/swap/tests/harness/mod.rs b/swap/tests/harness/mod.rs
 index 7858f0e..8bacda1 100644
 --- a/swap/tests/harness/mod.rs

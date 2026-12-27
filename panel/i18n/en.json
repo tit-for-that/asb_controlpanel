@@ -1453,6 +1453,7 @@
       "sin_orden": "There is no order running",
       "sin_direccion": "The tool did not return the address",
       "sin_direcciones": "The tool did not give the addresses",
+      "cartera_ocupada": "Another atomic_btc process has the wallet open, probably a swap in progress. Nothing was stopped: wait for it to finish and try again.",
       "sin_saldo": "The tool did not give the balance",
       "busqueda_cortada": "The maker search was cut off (code {codigo})",
       "orden_en_marcha": "There is already an order running: {orden}",

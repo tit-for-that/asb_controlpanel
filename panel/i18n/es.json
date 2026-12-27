@@ -1453,6 +1453,7 @@
       "sin_orden": "No hay ninguna orden en marcha",
       "sin_direccion": "La herramienta no devolvió la dirección",
       "sin_direcciones": "La herramienta no dio las direcciones",
+      "cartera_ocupada": "Otro proceso de atomic_btc tiene abierta la cartera, seguramente un swap en curso. No se ha parado nada: espera a que termine y vuelve a intentarlo.",
       "sin_saldo": "La herramienta no dio el saldo",
       "busqueda_cortada": "La búsqueda de makers se cortó (código {codigo})",
       "orden_en_marcha": "Ya hay una orden en marcha: {orden}",

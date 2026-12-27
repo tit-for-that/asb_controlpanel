@@ -2,6 +2,7 @@
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
@@ -29,6 +30,15 @@ cmd = next(a for a in args if a in ("deposit-address", "new-address", "list-addr
                                     "cancel-and-refund", "withdraw-btc"))
 d = args[args.index("-d") + 1]
 os.makedirs(d, exist_ok=True)
+if os.environ.get("FAKE_LOCK"):     # como wallet2: la cartera Monero de vigilancia, de uno en uno
+    import fcntl
+    keys = open(os.path.join(d, "monitoring-wallet.keys"), "a")
+    try:
+        fcntl.flock(keys, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("Error: Failed to create wallet\n\nCaused by:\n    5: Experienced wallet error (critical): "
+              '`internal error: "' + keys.name + '" is opened by another wallet program`', file=sys.stderr, flush=True)
+        sys.exit(1)
 n_file = os.path.join(d, "fake-addresses")
 log = lambda msg, **kw: print(json.dumps({"timestamp": "2026-12-03T20:00:00Z", "level": kw.pop("level", "INFO"), "fields": {"message": msg, **kw}}), file=sys.stderr, flush=True)
 if cmd == "deposit-address":
@@ -82,7 +92,7 @@ class CompraTest(unittest.TestCase):
         b.chmod(0o755)
         self.args = self.tmp / "args.jsonl"
         self.env = {CX.BIN_ENV: str(b), "FAKE_ARGS": str(self.args)}
-        self.old = {k: os.environ.get(k) for k in list(self.env) + ["FAKE_SLEEP", "FAKE_FAIL", "FAKE_SNAPS", "FAKE_WATCH_FAIL", "FAKE_RV"]}
+        self.old = {k: os.environ.get(k) for k in list(self.env) + ["FAKE_SLEEP", "FAKE_FAIL", "FAKE_SNAPS", "FAKE_WATCH_FAIL", "FAKE_RV", "FAKE_LOCK"]}
         os.environ.update(self.env)
         self.addCleanup(self._restore)
         self.checked, self.recorded, self.enabled, self.net, self.reserved, self.book = [], [], True, "testnet", {}, []
@@ -373,6 +383,96 @@ class CompraTest(unittest.TestCase):
         c.execute("insert into swap_states (swap_id, entered_at, state) values (?, ?, ?)", (SID, "2026-12-03 20:00:00", json.dumps(state)))
         c.commit()
         c.close()
+
+    def stray(self, *cmd):
+        """Un proceso de la herramienta que el panel no conoce, con la cartera Monero abierta."""
+        d = self.tmp / "compra" / "datos"
+        p = subprocess.Popen([os.environ[CX.BIN_ENV], "--testnet", "-d", str(d), "--json", *cmd], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        self.addCleanup(lambda: (p.kill(), p.wait()))
+        for _ in range(100):
+            if (d / "monitoring-wallet.keys").exists():
+                break
+            time.sleep(0.05)
+        time.sleep(0.1)
+        return p
+
+    def test_page_refresh_does_not_restart_the_search_under_an_order(self):
+        """v1.0.89: con la página refrescándose, la búsqueda volvía a arrancar mientras se preparaba la orden."""
+        os.environ["FAKE_LOCK"] = "1"
+        self.c.act({"action": "nueva_direccion"})
+        self.wait()
+        done = threading.Event()
+
+        def refresh():
+            while not done.is_set():
+                self.c.state(view=True)
+                time.sleep(0.01)
+        pages = [threading.Thread(target=refresh, daemon=True) for _ in range(3)]
+        for t in pages:
+            t.start()
+        try:
+            for _ in range(3):
+                for _ in range(100):
+                    if self.c.state()["watch"]["running"]:
+                        break
+                    time.sleep(0.05)
+                time.sleep(0.2)
+                self.c.act({"action": "nueva_direccion"})
+                st = self.wait()
+                self.assertTrue(st["last"]["ok"], st["last"])
+        finally:
+            done.set()
+            for t in pages:
+                t.join()
+        self.assertEqual(len(self.c.state()["addresses"]), 4)
+
+    def test_two_orders_at_the_same_time_only_one_starts(self):
+        os.environ["FAKE_LOCK"] = "1"
+        res, gate = [], threading.Barrier(2)
+
+        def go():
+            gate.wait()
+            try:
+                res.append(self.c.act({"action": "nueva_direccion"})["ok"])
+            except CX.CompraError as e:
+                res.append(str(e))
+        ts = [threading.Thread(target=go) for _ in range(2)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        self.assertEqual(res.count(True), 1, res)
+        self.assertTrue(self.wait()["last"]["ok"])
+
+    def test_stray_search_is_closed_before_an_order(self):
+        os.environ["FAKE_LOCK"] = "1"
+        p = self.stray("list-sellers", "--watch")
+        self.c.act({"action": "nueva_direccion"})
+        self.assertTrue(self.wait()["last"]["ok"])
+        self.assertIsNotNone(p.poll())
+
+    def test_stray_swap_is_never_killed(self):
+        os.environ.update(FAKE_LOCK="1", FAKE_SLEEP="60")
+        p = self.stray("resume", "--swap-id", SID)
+        with patch.object(CX, "BUSY_WAIT", 0.5):
+            for a in ({"action": "nueva_direccion"}, {"action": "reanudar", "swap_id": SID}):
+                with self.assertRaisesRegex(CX.CompraError, CX.i18n.tr("compra.err.cartera_ocupada")[:40]):
+                    self.c.act(a)
+        self.c.view()
+        self.assertFalse(self.c.state()["watch"]["running"])
+        self.assertIsNone(p.poll())
+        self.assertIsNone(self.c.launching)      # tras el rechazo se puede volver a pedir
+
+    def test_busy_wallet_gives_a_clear_message_and_no_dump(self):
+        os.environ.update(FAKE_LOCK="1", FAKE_SLEEP="60")
+        self.stray("resume", "--swap-id", SID)
+        with patch.object(CX, "_tool_procs", lambda d: []):     # p. ej. sin /proc: choca de verdad
+            self.c.act({"action": "nueva_direccion"})
+            last = self.wait()["last"]
+        self.assertFalse(last["ok"])
+        self.assertEqual(last["error"], CX.i18n.tr("compra.err.cartera_ocupada"))
+        self.assertFalse(last.get("log"))
 
     def test_swaps_from_the_tool_database(self):
         self._db({"Bob": {"Started": {"btc_amount": 1}}})

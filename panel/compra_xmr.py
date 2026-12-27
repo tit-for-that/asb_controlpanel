@@ -26,7 +26,10 @@ Cómo se usa desde el panel:
    solo; «Reanudar» quita esa marca. «Reembolsar» (`cancel-and-refund`) cuando venza el plazo.
 
 Solo un proceso de la herramienta a la vez: abre su base de datos, sus monederos y Tor en exclusiva. Cualquier orden
-para antes la búsqueda de makers, que vuelve a arrancar sola al terminar si la página se sigue mirando.
+para antes la búsqueda de makers, que vuelve a arrancar sola al terminar si la página se sigue mirando. Mientras una
+orden se prepara (self.launching) la búsqueda no puede volver a arrancar; hasta v1.0.89 sí podía, y las dos chocaban en
+la cartera Monero de vigilancia. Un proceso suelto de antes (_strays) se cierra si solo consulta; si lleva un swap o
+mueve fondos no se toca nunca: la orden espera BUSY_WAIT y, si sigue, se rechaza con un mensaje claro.
 """
 import json
 import os
@@ -56,6 +59,10 @@ FREE_ACTIONS = ("buscar", "parar", "nueva_direccion", "elegir_direccion", "saldo
 LOG_TAIL = 40               # líneas del registro que se enseñan
 PEER_RE = re.compile(r"^12D3Koo[1-9A-HJ-NP-Za-km-z]{40,52}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+BUSY_WAIT = 10              # lo que una orden espera a que otro proceso de la herramienta suelte sus carteras
+BUSY_RE = re.compile(r"opened by another wallet program")     # wallet2: la cartera Monero la tiene otro proceso
+# Subcomandos que se pueden cortar sin riesgo: ni llevan un swap ni mueven fondos.
+READ_ONLY_CMDS = ("list-sellers", "deposit-address", "new-address", "list-addresses", "balance")
 LONG = ("compra", "reanudar")          # órdenes que llevan un swap en marcha
 # El atomic_btc va con el atomic_xmr: con el atomic_xmr apagado no se compra, ni se reanuda, ni se buscan makers.
 # Lo que solo toca el monedero BTC (dirección, saldo, retirar) y el reembolso de un swap (salida de emergencia, para no
@@ -280,6 +287,22 @@ def _pid_alive(pid):
     return any(name in cmd for name in (BIN_NAME,) + LEGACY_BIN_NAMES)
 
 
+def _tool_procs(data_dir):
+    """Procesos de la herramienta que usan esa carpeta de datos (-d): [(pid, ¿solo consulta?)]. Sin /proc, ninguno."""
+    out = []
+    for p in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            argv = p.read_bytes().decode(errors="replace").split("\0")
+        except OSError:
+            continue
+        # argv[0] o, si es un script, argv[1]
+        if not any(Path(a).name.startswith((BIN_NAME,) + LEGACY_BIN_NAMES) for a in argv[:2]):
+            continue
+        if ("-d", str(data_dir)) in zip(argv, argv[1:]):
+            out.append((int(p.parent.name), any(a in READ_ONLY_CMDS for a in argv)))
+    return out
+
+
 def _shrink(path, keep):
     """Deja en path solo sus últimos «keep» bytes (desde un salto de línea)."""
     with open(path, "rb") as f:
@@ -394,6 +417,7 @@ class Compra:
         self.wake = threading.Event()     # despierta al vigilante (p. ej. al volver a encender el atomic_xmr)
         self.lock = threading.RLock()
         self.proc = None
+        self.launching = None        # orden que se está preparando: hasta que arranque, ni otra ni la búsqueda
         self.st = {"job": None, "last": None, "deposit": None, "deposit_at": None, "balance_sat": None,
                    "balance_at": None, "sellers": None, "sellers_at": None, "sellers_error": None,
                    "stopped": [], "retries": {},   # swaps detenidos a propósito; {swap_id: [intentos, último]}
@@ -555,7 +579,7 @@ class Compra:
                 job["log"] = self._tail(job["log_file"])
                 job["running"] = True
             last = dict(self.st["last"]) if self.st["last"] else None
-            if last and last.get("log_file"):
+            if last and last.get("log_file") and not last.get("busy"):    # ocupada: basta el mensaje
                 last["log"] = self._tail(last["log_file"], 15)
             b = self.bin()
             return {"available": bool(b), "bin": b, "network": "testnet" if self.testnet() else "mainnet",
@@ -589,13 +613,41 @@ class Compra:
             raise CompraError(i18n.tr("compra.err.sin_electrum"))
         with self.lock:
             self._reap()
-            if self.st["job"]:
-                raise CompraError(i18n.tr("compra.err.orden_en_marcha", orden=kind_title(self.st["job"]["kind"])))
-        self._watch_kill()          # un solo proceso de la herramienta: la búsqueda para y sigue luego
+            if self.launching or self.st["job"]:
+                raise CompraError(i18n.tr("compra.err.orden_en_marcha", orden=kind_title(self.launching or self.st["job"]["kind"])))
+            self.launching = kind
+        try:
+            self._watch_kill()      # un solo proceso de la herramienta: la búsqueda para y sigue luego
+            self._wait_free()
+            return self._launch(b, kind, args, extra)
+        finally:
+            with self.lock:
+                self.launching = None
+
+    def _strays(self):
+        """Procesos de la herramienta con esta carpeta de datos que no son ni la orden ni la búsqueda en marcha."""
         with self.lock:
-            self._reap()
-            if self.st["job"]:
-                raise CompraError(i18n.tr("compra.err.orden_en_marcha", orden=kind_title(self.st["job"]["kind"])))
+            known = {(self.st["job"] or {}).get("pid"), self.wproc.pid if self.wproc is not None else None}
+            return [x for x in _tool_procs(self.dir / "datos") if x[0] not in known]
+
+    def _wait_free(self):
+        """Espera a que ningún otro proceso use las carteras. Cierra los sueltos que solo consultan; los que llevan un
+        swap o mueven fondos no se tocan: si siguen tras BUSY_WAIT, CompraError."""
+        end = time.monotonic() + BUSY_WAIT
+        while True:
+            strays = self._strays()
+            for pid, read_only in strays:
+                if read_only:
+                    self._kill(pid)
+            if not any(not read_only for _, read_only in strays):
+                return
+            if time.monotonic() >= end:
+                raise CompraError(i18n.tr("compra.err.cartera_ocupada"))
+            time.sleep(0.5)
+
+    def _launch(self, b, kind, args, extra):
+        self._off_check(kind)       # el atomic_xmr ha podido apagarse durante la espera
+        with self.lock:
             self._check_net()
             jobs = self.dir / "registros"
             jobs.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -730,9 +782,12 @@ class Compra:
         log = self._tail(j["log_file"], 400)
         swap_id = j.get("swap_id") or next((e["fields"].get("swap_id") for e in log if e["fields"].get("swap_id")), None)
         err = next((e["msg"] for e in reversed(log) if e["level"] == "ERROR"), None)
+        busy = code != 0 and any(BUSY_RE.search(e["msg"]) for e in log)
+        if busy:                    # en vez del volcado de la herramienta
+            err = i18n.tr("compra.err.cartera_ocupada")
         res = {"kind": j["kind"], "title": j["title"], "started": j["started"], "ended": int(time.time()), "code": code,
                "ok": code == 0, "swap_id": swap_id, "log_file": j["log_file"], "error": err if code != 0 else None,
-               "stopped": bool(j.get("stopping")), "paused": bool(j.get("paused"))}
+               "stopped": bool(j.get("stopping")), "paused": bool(j.get("paused")), "busy": busy}
         k = j["kind"]
         if k == "direccion":
             a = self._address_info(j["out_file"])
@@ -880,7 +935,7 @@ class Compra:
         with self.lock:
             self.wanted_until = time.time() + WATCH_IDLE
             self._reap()
-            need_addr = (not self.st["job"] and not self.st["addresses"] and self.bin() and self.electrum_urls()
+            need_addr = (not self.launching and not self.st["job"] and not self.st["addresses"] and self.bin() and self.electrum_urls()
                          and time.time() - self.auto_addr_at > AUTO_ADDR_RETRY)
         if need_addr:
             self.auto_addr_at = time.time()
@@ -940,7 +995,7 @@ class Compra:
                 if self.watch_wanted():
                     return None
             else:
-                if self.st["job"] or not self.watch_wanted() or time.time() - self.w_started < WATCH_RETRY:
+                if self.launching or self.st["job"] or not self.watch_wanted() or time.time() - self.w_started < WATCH_RETRY:
                     return None
                 return self._watch_start()
         self._watch_kill()
@@ -948,7 +1003,9 @@ class Compra:
 
     def _watch_start(self):
         b = self.bin()
-        if not b or not self.electrum_urls() or self.asb_off():
+        if not b or not self.electrum_urls() or self.asb_off() or self.launching:
+            return None
+        if any(not read_only for _, read_only in self._strays()):    # un swap suelto de antes: se le deja solo
             return None
         self._check_net()
         jobs = self.dir / "registros"
@@ -1051,8 +1108,8 @@ class Compra:
         self._off_check("makers")
         with self.lock:
             self._reap()
-            if self.st["job"]:
-                raise CompraError(i18n.tr("compra.err.orden_en_marcha", orden=kind_title(self.st["job"]["kind"]))
+            if self.launching or self.st["job"]:
+                raise CompraError(i18n.tr("compra.err.orden_en_marcha", orden=kind_title(self.launching or self.st["job"]["kind"]))
                                   + i18n.tr("compra.err.busqueda_sigue"))
             if not self.bin():
                 raise CompraError(i18n.tr("compra.err.sin_bin"))
