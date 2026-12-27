@@ -30,6 +30,7 @@ EVENTS = {  # clave: (texto en el panel, activo por defecto)
     "asb": ("atomic_xmr parado / recuperado", True),
     "node": ("Nodo Monero caído o desincronizado", True),
     "quote": ("atomic_xmr sin precio (no puede vender)", True),
+    "price_floor": ("Tope mínimo de venta activo (el mercado está por debajo)", True),
     "price_node": ("Nodo-cripto: sin precio, recuperado, con fuentes nuevas o con datos nuevos", True),
     "xmr_low": ("Saldo XMR bajo", True),
     "disk": ("Disco casi lleno", True),
@@ -499,16 +500,16 @@ class Avisos:
         """Aviso suelto de otra parte del panel, si ese tipo de aviso está activado (en cada canal, el suyo)."""
         return self.emit(event, text)
 
-    def emit(self, event, text):
+    def emit(self, event, text, simplex=True):
         """Un aviso a todos los canales: SimpleX (si su «Qué avisar» lo tiene activado) y los demás (channels), cada
         uno con sus propias casillas. event None: aviso que no se puede desactivar (cambios de seguridad, backups…).
-        Devuelve si salió por SimpleX (lo de antes)."""
+        simplex False: solo a los demás. Devuelve si salió por SimpleX (lo de antes)."""
         for ch in list(self.channels):
             try:
                 ch.deliver(event, text)
             except Exception as e:  # noqa: BLE001  (un canal roto no deja sin avisos a los demás)
                 print("avisos: error en un canal:", repr(e), flush=True)
-        if event is None or self.settings()["events"].get(event, True):
+        if simplex and (event is None or self.settings()["events"].get(event, True)):
             return self.send(text)
         return False
 
@@ -843,6 +844,19 @@ class Avisos:
             mins = int((time.time() - q["since"]) / 60) if q.get("since") else 15
             self._flag("no_quote", q.get("bad"), 15,
                        self._render("quote_bad", minutos=mins, motivo=q.get("reason")), self._render("quote_ok"), "quote")
+
+        # Tope mínimo de venta: un aviso por episodio; el final, solo en la campana.
+        fl = self.src["price_floor"]() if self.src.get("price_floor") and sv.get("active") == "active" else None
+        flags = self.state["flags"]
+        if fl and fl["active"] and not flags.get("price_floor"):
+            flags["price_floor"] = True
+            self._save_state()
+            self.emit("price_floor", self._render("precio_tope", tope=fl["floor"], calculado=fl["base"]))
+        elif fl and not fl["active"] and flags.get("price_floor"):
+            flags["price_floor"] = False
+            self._save_state()
+            if fl.get("base"):   # sin tope (lo han quitado) no hay nada que contar
+                self.emit("price_floor", self._render("precio_tope_fin", tope=fl["floor"], calculado=fl["base"]), simplex=False)
 
         # Saldo XMR
         xmr = self.src["balances"]().get("xmr")

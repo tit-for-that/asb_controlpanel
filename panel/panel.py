@@ -1863,6 +1863,7 @@ SCHEMA = {
     "maker.min_buy_btc": ("float", 0.0001, 100),
     "maker.max_buy_btc": ("float", 0.0001, 100),
     "maker.ask_spread": ("float", -0.5, 1),
+    "maker.min_ask_price_btc_per_xmr": ("float", 0.0001, 0.99),
     "maker.developer_tip": ("float", 0, 0.2),
     "maker.developer_tip_address": ("xmraddr", None, None),
     "maker.btc_swap_fee_rate_multiplier": ("float", 1, 3),
@@ -1966,7 +1967,10 @@ class EditError(Exception):
     pass
 
 
-BTC_AMOUNT_KEYS = {"maker.min_buy_btc", "maker.max_buy_btc"}
+# Tope mínimo de venta, en BTC por XMR: lo hace cumplir el propio atomic_xmr desde v1.0.89 (swap-feed Rate::ask). Los
+# anteriores no arrancan con una clave que no conocen: solo se puede escribir si `asb config` la lista (edit_specs).
+MIN_ASK_KEY = "maker.min_ask_price_btc_per_xmr"
+BTC_AMOUNT_KEYS = {"maker.min_buy_btc", "maker.max_buy_btc", MIN_ASK_KEY}
 
 
 def btc_8_decimals(v):
@@ -2386,12 +2390,14 @@ def precio_fuentes_data():
                            "min": specs[k][1] if k in specs else None, "max": specs[k][2] if k in specs else None}
                        for k in PRICE_ASB_KEYS}
     out["offer"] = offer_data(out, {**fe, **fc}, pending)
+    out["btc_eur"] = (PRECIOS.cards()["ref"] or {}).get("eur")
     return out
 
 
-# Lo que se cambia en Estado → Precios → Configuración con /api/config (y sus reglas): comisión, cantidades por swap
-# y antigüedad máxima del precio.
-PRICE_ASB_KEYS = ("maker.ask_spread", "maker.min_buy_btc", "maker.max_buy_btc", VALIDITY_KEY)
+# Lo que se cambia en Estado → Precios → Configuración con /api/config (y sus reglas): comisión, cantidades por swap,
+# antigüedad máxima del precio y precio mínimo de venta.
+PRICE_ASB_KEYS = ("maker.ask_spread", "maker.min_buy_btc", "maker.max_buy_btc", VALIDITY_KEY, MIN_ASK_KEY)
+
 
 def _dec(v):
     from decimal import Decimal, InvalidOperation
@@ -2428,6 +2434,17 @@ def offer_sats(market_sats, spread):
     return int(market_sats) + int(extra)
 
 
+def floor_info(flat, market_sats, spread):
+    """El tope mínimo de venta de config.toml frente a lo que saldría sin él (mercado con la comisión), o None si no
+    hay tope. below: sin el tope se ofrecería por debajo, así que el atomic_xmr ofrece justo al tope."""
+    floor = _to_sats(flat.get(MIN_ASK_KEY))
+    if not floor or floor < 0:
+        return None
+    base = offer_sats(market_sats, spread) if market_sats and spread is not None else None
+    return {"sats": floor, "btc": _btc_text(floor), "base_sats": base, "base_btc": _btc_text(base),
+            "below": base is not None and base < floor}
+
+
 def live_quote():
     """get_current_quote del RPC del ASB: {"price", "min_quantity", "max_quantity"} en satoshis, {"error"} o None."""
     if not PASSWORD_FILE.exists():
@@ -2459,11 +2476,16 @@ def offer_data(d, flat, pending):
            "offer_sats": None, "offer_btc": None,
            "min_btc": _btc_text(_to_sats(flat.get("maker.min_buy_btc"))) if _dec(flat.get("maker.min_buy_btc")) is not None else None,
            "max_btc": _btc_text(_to_sats(flat.get("maker.max_buy_btc"))) if _dec(flat.get("maker.max_buy_btc")) is not None else None,
-           "live": None, "notes": [], "pending_restart": pending}
+           "live": None, "notes": [], "pending_restart": pending, "floor": None}
     if ch and ch["sats_per_xmr"] and spread is not None:
         out["offer_sats"] = offer_sats(ch["sats_per_xmr"], spread)
-        out["offer_btc"] = _btc_text(out["offer_sats"])
+    fl = out["floor"] = floor_info(flat, out["market_sats"], spread)
+    if fl and fl["below"]:
+        out["offer_sats"] = fl["sats"]
+    out["offer_btc"] = _btc_text(out["offer_sats"])
     q = live_quote()
+    if fl:   # actúa de verdad: la cotización en vivo es justo el tope (sin RPC, si no falta reiniciar)
+        fl["active"] = fl["below"] and (not pending if q is None else q.get("price") == fl["sats"])
     if q is None:
         return out
     if "error" in q:
@@ -3911,14 +3933,15 @@ def precios_data(qs):
     elif not PRECIOS.st["markets_at"]:
         PRECIOS.wake.set()
     out = PRECIOS.data(qs.get("range", ["7d"])[0])
-    sp = current_ask_spread()
+    flat = current_config_flat()
+    sp = current_ask_spread(flat)
     out["cards"]["ask_spread"] = format(sp.normalize(), "f") if sp is not None else None
+    out["cards"]["floor"] = floor_info(flat, (out["cards"].get("offer") or {}).get("sats"), sp)
     return out
 
 
-def current_ask_spread():
-    """maker.ask_spread (el de config.toml si está, si no el efectivo), como en «Precio del atomic_xmr»; None si no
-    se puede leer o está fuera de rango. Para Estado → «Saldo Bitcoin»: el precio con la comisión."""
+def current_config_flat():
+    """La configuración del atomic_xmr en claves planas: la de config.toml y, lo que no está, la efectiva."""
     import tomllib
     try:
         cur = flatten(tomllib.loads(CONFIG_FILE.read_text()))
@@ -3928,8 +3951,33 @@ def current_ask_spread():
         eff = flatten(effective_config())
     except Exception:  # noqa: BLE001
         eff = {}
-    spread = _dec({**eff, **cur}.get("maker.ask_spread"))
+    return {**eff, **cur}
+
+
+def current_ask_spread(flat):
+    """maker.ask_spread, como en «Precio del atomic_xmr»; None si no se puede leer o está fuera de rango. Para
+    Estado → «Saldo Bitcoin»: el precio con la comisión."""
+    spread = _dec(flat.get("maker.ask_spread"))
     return spread if spread is not None and MIN_ASK_SPREAD <= spread <= 1 else None
+
+
+FLOOR_MARGIN = 1.005   # el episodio acaba con el precio un 0,5 % por encima del tope, para no avisar en bucle
+
+
+def price_floor_state():
+    """Para los avisos: ¿está actuando el tope mínimo de venta? {"active", "floor", "base"} (en BTC; sin tope, solo
+    active False) o None si no se sabe o el precio está rozando el tope (el aviso se queda como estaba)."""
+    flat = current_config_flat()
+    if _to_sats(flat.get(MIN_ASK_KEY)) is None:
+        return {"active": False}
+    fl = floor_info(flat, (PRECIOS.cards()["offer"] or {}).get("sats"), current_ask_spread(flat))
+    if not fl or fl["base_sats"] is None:
+        return None
+    out = {"floor": fl["btc"], "base": fl["base_btc"]}
+    if not fl["below"]:
+        return {"active": False, **out} if fl["base_sats"] >= fl["sats"] * FLOOR_MARGIN else None
+    # Lo que dice el atomic_xmr en marcha, no config.toml: puede faltar reiniciarlo.
+    return {"active": True, **out} if (live_quote() or {}).get("price") == fl["sats"] else None
 
 
 def datos_swaps():
@@ -5982,6 +6030,7 @@ AVISOS = AV.Avisos(HERE, {
     "node": lambda: _node_hist["primary"][-1] if _node_hist["primary"] else None,
     "quote": latest_log_quote,
     "quote_health": quote_health,
+    "price_floor": price_floor_state,
     "job": job_state,
     "vanity": vanity_results,
     "disk_path": str(LOG_FILE.parent if LOG_FILE.parent.exists() else HERE),

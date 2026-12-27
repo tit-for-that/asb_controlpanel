@@ -78,7 +78,7 @@ const pctText = (f) => f == null || f === "" ? "" : (shiftDec(f, 2) ?? "").repla
 const fmtPct = (f) => f == null ? "—" : pctText(f) + " %";
 const TABS = [["precios", T("precios.tab.precios")], ["config", T("precios.tab.config")]];
 const tabOf = () => { const h = (typeof location !== "undefined" ? location.hash : "").slice(1); return TABS.some(t => t[0] === h) ? h : "precios"; };
-const K = { spread: "maker.ask_spread", min: "maker.min_buy_btc", max: "maker.max_buy_btc", validity: "maker.price_ticker_validity_duration_secs" };
+const K = { spread: "maker.ask_spread", min: "maker.min_buy_btc", max: "maker.max_buy_btc", validity: "maker.price_ticker_validity_duration_secs", floor: "maker.min_ask_price_btc_per_xmr" };
 let D = null, order = null, off = null, swap = "sell", dirty = false, rpcPw = "";
 // Borradores de Configuración ({url, iv: {fuente: {n, unit}}, spread, min, max, validity}): mientras haya alguno
 // no se refresca la página, para no perder lo escrito.
@@ -121,12 +121,13 @@ function priceCard() {
   let h = `<section class="card pcard"><h2>${t("oferta.titulo")}</h2><div class="pgrid">
     <div><div class="lbl">${t("oferta.mercado")}</div><div class="big">${fmtSats(o.market_sats)} <span class="sub">sats/XMR</span></div>
       <div class="sub">${t("oferta.mercado_sub", { btc: o.market_btc, fuente: o.label, edad: fmtAge(o.age) })}</div></div>
-    <div><div class="lbl">${o.spread != null ? t("oferta.ofrece_comision", { pct: (Number(o.spread) < 0 ? "" : "+") + fmtPct(o.spread) }) : t("oferta.ofrece")}</div>
+    <div><div class="lbl">${o.spread != null && !(o.floor && o.floor.below) ? t("oferta.ofrece_comision", { pct: (Number(o.spread) < 0 ? "" : "+") + fmtPct(o.spread) }) : t("oferta.ofrece")}</div>
       <div class="big">${o.offer_sats != null ? fmtSats(o.offer_sats) + ' <span class="sub">sats/XMR</span>' : "—"}</div>
-      <div class="sub">${o.offer_btc != null ? T("precios.oferta.ofrece_sub_html", { btc: esc(o.offer_btc) }) : T("precios.oferta.sin_spread_html")}</div></div>
+      <div class="sub">${o.floor && o.floor.below ? t("tope.oferta_sub", { btc: o.offer_btc }) : o.offer_btc != null ? T("precios.oferta.ofrece_sub_html", { btc: esc(o.offer_btc) }) : T("precios.oferta.sin_spread_html")}</div></div>
     <div><div class="lbl">${t("oferta.por_swap")}</div><div class="big" style="font-size:18px">${o.min_btc != null ? esc(o.min_btc) : "—"} – ${o.max_btc != null ? esc(o.max_btc) : "—"} <span class="sub">BTC</span></div>
       <div class="sub">${t("oferta.por_swap_sub")}</div></div>
   </div>`;
+  h += floorNote();
   const l = o.live;
   if (l && l.error) h += `<div class="pnote sub">${t("oferta.vivo_error", { error: l.error })}</div>`;
   else if (l) h += `<div class="pnote">${T("precios.oferta.vivo_html", { sats: fmtSats(l.price_sats), btc: esc(l.price_btc) })}${l.spread_pct != null ? ` · ${t("oferta.vivo_sobre", { pct: (l.spread_pct > 0 ? "+" : "") + String(l.spread_pct).replace(".", DEC) })}` : ""}
@@ -413,6 +414,37 @@ function asbCard(title, keys, inputs, help, extra = "") {
   return `<section class="card"><h2>${title}</h2>${body}<div id="m-${id}"></div><div class="sub" style="margin-top:6px">${help}
     ${t("asb.se_guarda")}</div></section>`;
 }
+// Precio mínimo de venta (maker.min_ask_price_btc_per_xmr): vacío, sin tope.
+const FLOOR_FAR = 1.2;   // un tope tan por encima del mercado deja al atomic_xmr sin clientes: se avisa y se confirma
+const BTC_RE = /^\d+(\.\d{1,8})?$/;
+function floorNote() {
+  const f = (D.offer || {}).floor;
+  return f && f.active ? `<div class="notice" id="flactive" style="margin-top:8px"><b>${t("tope.activo", { tope: f.btc, calculado: f.base_btc })}</b></div>` : "";
+}
+const floorText = () => String(F.floor ?? cur("floor") ?? "").trim().replace(",", ".");
+function floorSats(txt) {
+  const n = BTC_RE.test(txt) ? Math.round(Number(txt) * 1e8) : 0;
+  return n > 0 ? n : null;
+}
+function floorFar(sats) {
+  const m = (D.offer || {}).market_sats;
+  return sats && m && sats > m * FLOOR_FAR ? { pct: I18N.fixed((sats / m - 1) * 100, 0), mercado: D.offer.market_btc } : null;
+}
+function floorInfo() {
+  const txt = floorText(), sats = floorSats(txt), far = floorFar(sats);
+  if (!txt) return `<div class="sub">${t("tope.sin")}</div>`;
+  if (!sats) return `<div class="sub msg-bad">${t("tope.err")}</div>`;
+  return `<div>= <b>${fmtSats(sats)}</b> sats/XMR${D.btc_eur ? ` · ≈ ${esc(I18N.fixed(sats / 1e8 * D.btc_eur, 2))} €/XMR` : ""}</div>`
+    + (far ? `<div class="notice" style="margin-top:6px">${t("tope.lejos", far)}</div>` : "");
+}
+function floorCard() {
+  const can = canAsb("floor");
+  if (!ae("floor").editable) return `<section class="card span2" id="floorcard"><h2>${t("tope.titulo")}</h2><div class="sub">${t("tope.no_soportado")}</div></section>`;
+  return `<section class="card span2" id="floorcard"><h2>${t("tope.titulo")}</h2><div class="ued" style="margin-top:0">${inp("floor", t("tope.label"), F.floor ?? cur("floor"), can, 12, T("precios.tope.vacio"))}
+      <button class="btn primary" data-asb="floor"${can ? "" : " disabled"}>${t("guardar")}</button>${ae("floor").in_file != null && can ? `<button class="btn" id="flclear">${t("tope.quitar")}</button>` : ""}</div>
+    <div id="flinfo" style="margin-top:6px">${floorInfo()}</div><div id="m-floor"></div>${floorNote()}
+    <div class="sub" style="margin-top:6px">${T("precios.tope.ayuda_html")} ${t("asb.se_guarda")}</div></section>`;
+}
 const inp = (k, label, val, can, size = 8, title = "") =>
   `<label>${label}<input class="field" data-f="${k}" inputmode="decimal" size="${size}" value="${esc(val ?? "")}"${title ? ` title="${esc(title)}"` : ""}${can ? "" : " disabled"}></label>`;
 
@@ -437,6 +469,7 @@ function viewConfig() {
     T("precios.asb.validez_ayuda_html", { edad: esc(fmtAge(D.validity)), defecto: v.in_file == null ? esc(T("precios.asb.por_defecto_coma")) : "",
       lo: v.min ?? 10, hi: v.max ?? 86400 }),
     v.in_file != null && canAsb("validity") ? `<button class="btn" id="vdef">${t("asb.por_defecto")}</button>` : "");
+  html += floorCard();
   if (D.can_edit === false) html = `<div class="wide notice">${T("precios.sin_rpc_html")}</div>` + html;
   return html;
 }
@@ -467,6 +500,7 @@ document.addEventListener("click", async (e) => {
   if (t.id === "psave" || t.id === "pclear") return saveUrl(t, t.id === "pclear");
   if (t.dataset.asb) return saveAsb(t, t.dataset.asb);
   if (t.id === "vdef") return saveAsb(t, "validity", true);
+  if (t.id === "flclear") return saveAsb(t, "floor", true);
   if (t.dataset.restart) return restart(t);
   if (t.id === "save" && D.node) {
     const s = ivSecs("nodo"), iv = D.intervals.nodo;
@@ -490,6 +524,7 @@ document.addEventListener("input", (e) => {
     const sp = ae("spread");
     $("#spwarn").innerHTML = spreadWarn(pctToFraction(t.value, sp.min ?? 0, sp.max ?? 1));
   }
+  if (t.dataset.f === "floor" && $("#flinfo")) $("#flinfo").innerHTML = floorInfo();
   if (t.dataset.iv) { F.iv = F.iv || {}; F.iv[t.dataset.iv] = { ...ivOf(t.dataset.iv), n: t.value }; const b = $("#save"); if (b && D.can_edit !== false) b.disabled = false; }
 });
 document.addEventListener("change", (e) => {
@@ -543,7 +578,6 @@ function pctToFraction(raw, lo = 0, hi = 1) {
   const f = shiftDec(s, -2);
   return f === null || Number(f) < lo || Number(f) > hi ? null : f;
 }
-const BTC_RE = /^\d+(\.\d{1,8})?$/;
 
 async function saveAsb(btn, id, toDefault = false) {
   const msg = $("#m-" + id), bad = (txt) => { msg.innerHTML = `<span class="msg-bad">${esc(txt)}</span>`; };
@@ -563,6 +597,13 @@ async function saveAsb(btn, id, toDefault = false) {
     const raw = String(F.validity ?? D.validity).trim();
     if (!toDefault && !/^\d+$/.test(raw)) return bad(T("precios.asb.err_segundos"));
     changes[K.validity] = toDefault ? null : Number(raw);
+  } else if (id === "floor") {
+    const txt = toDefault ? "" : floorText(), sats = floorSats(txt), e = ae("floor"), far = floorFar(sats);
+    if (!txt && e.in_file == null) return bad(T("precios.tope.ya_sin"));
+    if (txt && !sats) return bad(T("precios.tope.err"));
+    if (txt && (Number(txt) < e.min || Number(txt) > e.max)) return bad(T("precios.tope.err_rango", { lo: e.min, hi: e.max }));
+    if (far && !confirm(T("precios.tope.lejos_confirmar", { ...far, tope: txt }))) return;
+    changes[K.floor] = txt || null;
   }
   const p = await pw();
   if (!p) return;

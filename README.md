@@ -49,7 +49,8 @@ Todo se configura en **Estado → Precios**:
 
 - **Nodo-cripto**: con su IP en **Configuración → Nodo-cripto**, todos los precios salen de tu nodo y no se pregunta a nadie más. Eliges qué exchange o swap suyo se usa y en qué orden; si el nodo falla, se sigue con el último precio hasta que caduca y te avisa.
 - **Fuentes**: URL propia, CoinGecko, Kraken, Wagyu y ChangeNOW (ninguna pide clave). atomic_xmr usa la primera de la lista con un precio reciente; si falla o se queda vieja, pasa sola a la siguiente. Si una fuente se separa más de un 3 % de la mediana, aparece un aviso.
-- **Configuración**: orden y fuentes activas, intervalo de cada una (CoinGecko, como mínimo cada minuto; Kraken, 30 s), comisión en %, cantidades mínima y máxima por swap (`maker.min_buy_btc`, `maker.max_buy_btc`) y antigüedad máxima del precio. Lo que vive en `config.toml` se aplica al reiniciar atomic_xmr.
+- **Configuración**: orden y fuentes activas, intervalo de cada una (CoinGecko, como mínimo cada minuto; Kraken, 30 s), comisión en %, cantidades mínima y máxima por swap (`maker.min_buy_btc`, `maker.max_buy_btc`), antigüedad máxima del precio y precio mínimo de venta. Lo que vive en `config.toml` se aplica al reiniciar atomic_xmr.
+- **Precio mínimo de venta** (`maker.min_ask_price_btc_per_xmr`, en BTC por XMR; vacío, sin tope): el precio ofrecido, ya con la comisión, nunca baja de ahí. Si el mercado baja más, atomic_xmr ofrece justo al tope, y se ve en **Estado** y en la campana. Lo hace cumplir el propio atomic_xmr, no el panel.
 - **URL propia**: el panel la consulta (por defecto cada 15 minutos, de 10 s a 1 día; tras un fallo, a los 30 s). Tiene que devolver `{"sats_per_xmr": …, "observed_at": …}`, como mucho 4 KB y sin redirecciones. Va por Tor si está en marcha, salvo las direcciones de la red local. Las antiguas `maker.get_price_url` y `maker.time_interval_price` de `config.toml` pasan solas a este ajuste y se quitan del archivo.
 - La pestaña muestra el precio de mercado que usa atomic_xmr, el que ofrece con la comisión (mercado × (1 + `ask_spread`)) y, si el RPC responde, su cotización en vivo. Las tarjetas de saldo de **Estado** enseñan también el precio de cada fuente activa.
 
@@ -92,6 +93,7 @@ El binario incluido es el `asb` 5.1.0 de eigenwallet con cambios propios (sigue 
 - **Responde a todas las peticiones de cotización** (v1.0.52), también varias del mismo taker a la vez, con un límite de 30 s para el cálculo. Antes las repetidas se perdían (`ResponseOmission`) y el maker dejaba de salir en la app. Ver la nota de v1.0.52 en el historial.
 - **Propina a la dirección que elijas**: `maker.developer_tip_address` (vacío = la de los desarrolladores de eigenwallet). Tiene que ser una dirección o subdirección Monero de la red del atomic_xmr; si no, no arranca y dice por qué.
 - **Margen negativo**: `maker.ask_spread` admite valores negativos hasta −50 % para vender por debajo del precio de mercado (antes un margen negativo hacía fallar todas las cotizaciones).
+- **Precio mínimo de venta** (v1.0.89): `maker.min_ask_price_btc_per_xmr` se aplica después del margen, en la cotización y al acordar cada swap. Un atomic_xmr anterior no arranca con esta clave: quítala antes de volver a una versión vieja.
 
 ## Herramientas que instala el paquete
 

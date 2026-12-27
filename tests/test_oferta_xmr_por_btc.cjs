@@ -48,3 +48,13 @@ test("offerCard: sin cotización en vivo, con el ask_price del log; sin precio, 
   const none = ctx.offerCard(null, null, { err: "sin precio" }, null);
   assert.doesNotMatch(none, /por 1 BTC/);
 });
+
+test("offerCard: avisa cuando el tope mínimo de venta está actuando, y solo entonces", () => {
+  const card = (price, floor) => { ctx.C_ = { floor }; vm.runInContext("CARDS = C_;", ctx); return ctx.offerCard(null, { price, max_quantity: 1e7, min_quantity: 1e4 }, {}, null); };
+  const floor = { sats: 620000, btc: "0.00620000", base_sats: 601800, base_btc: "0.00601800", below: true };
+  assert.match(card(620000, floor), /id="floornote"[^>]*>Tope mínimo activo: ofreciendo a 0\.00620000 en vez de 0\.00601800 BTC por XMR/);
+  assert.doesNotMatch(card(601800, floor), /floornote/);   // guardado, sin reiniciar
+  assert.doesNotMatch(card(630000, { ...floor, below: false }), /floornote/);
+  assert.doesNotMatch(card(620000, null), /floornote/);
+  vm.runInContext("CARDS = null;", ctx);
+});

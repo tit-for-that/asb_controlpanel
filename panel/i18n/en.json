@@ -428,7 +428,8 @@
       "oferta_vivo": "Your offer{pct}, live",
       "calc_title": "Computed from {label} and maker.ask_spread = {spread}: {price} per 1 XMR",
       "oferta_comision": "Your offer (spread {pct} %)",
-      "btc_en_xmr": "1 BTC in XMR"
+      "btc_en_xmr": "1 BTC in XMR",
+      "oferta_tope": "Your offer (minimum price)"
     },
     "btc": {
       "titulo": "Bitcoin balance",
@@ -2388,7 +2389,8 @@
         "developer_tip_address": "Monero address that receives the tip. Empty = the eigenwallet developers' address. It must be on the same network as atomic_xmr (standard address or subaddress; integrated addresses are not allowed). Applied when atomic_xmr restarts.",
         "refund_policy": {
           "anti_spam_deposit_ratio": "Share of the BTC, in %, kept as an anti-spam deposit if the client refunds (0 = none; up to 20 %). In config.toml it is stored as a fraction (1 % = 0.01)."
-        }
+        },
+        "min_ask_price_btc_per_xmr": "Minimum selling price, in BTC per XMR: the atomic_xmr never offers below it, margin included. No value = no minimum."
       }
     },
     "sec_aria": "Settings sections",
@@ -2791,7 +2793,9 @@
         "precio_nodo_ok": "Crypto node: price is back",
         "cripto_cambio": "Crypto node: new data",
         "precio_nodo_fin": "Crypto node without a price: expired",
-        "precio_nodo_nuevo": "Crypto node: new price source"
+        "precio_nodo_nuevo": "Crypto node: new price source",
+        "precio_tope": "Minimum selling price active",
+        "precio_tope_fin": "Minimum selling price: no longer applies"
       },
       "var": {
         "swap": "first 8 characters of the swap ID",
@@ -2840,7 +2844,9 @@
         "mensaje": "message received",
         "contacto": "blank line and “Contacto: …”, or empty if no contact was left",
         "fuente": "exchange or swap the price comes from",
-        "hora": "time at which the price expires"
+        "hora": "time at which the price expires",
+        "tope": "minimum selling price, in BTC per XMR",
+        "calculado": "market price with your fee, in BTC per XMR"
       }
     },
     "err": {
@@ -2940,7 +2946,8 @@
       "onion_selftest": "The .onion fails its own test (3 times in a row) / responds again",
       "peer_rotation": "Peer ID rotated (automatic rotation in Identity)",
       "nas_fail": "Automatic NAS backup failed",
-      "price_node": "Crypto node: no price, recovered, new sources or new data"
+      "price_node": "Crypto node: no price, recovered, new sources or new data",
+      "price_floor": "Minimum selling price active (the market is below it)"
     },
     "tono": {
       "campana": "Bell",
@@ -3002,7 +3009,9 @@
       "precio_nodo_ok": "🟢 The crypto node gives a price again",
       "cripto_cambio": "🔧 The crypto node has changed its Electrum server or its Monero node. Check it and apply it in Settings → Crypto node.",
       "precio_nodo_fin": "🔴 The crypto node gives no price: {motivo}. The last one expired at {hora} and the atomic_xmr will not offer until it is back.",
-      "precio_nodo_nuevo": "🆕 The crypto node has a new price source: {fuente}. It is disabled: enable it, if you want, in Status → Prices → Settings."
+      "precio_nodo_nuevo": "🆕 The crypto node has a new price source: {fuente}. It is disabled: enable it, if you want, in Status → Prices → Settings.",
+      "precio_tope": "🛡️ Minimum price active: the atomic_xmr offers at {tope} BTC per XMR instead of {calculado}. The market, with your fee, is below your minimum.",
+      "precio_tope_fin": "🟢 The minimum price no longer applies: the atomic_xmr offers at the market price with your fee again ({calculado} BTC per XMR; minimum: {tope})."
     },
     "estado": {
       "preparando_el_swap": "preparing the swap",
@@ -3491,7 +3500,7 @@
         "wagyu": "swap quote for 1 XMR to BTC: fee already included",
         "changenow": "exchange estimate for 1 XMR to BTC: fee already included",
         "vivo_distinta": "The live quote ({vivo} sats/XMR) does not match the calculated one ({calc} sats/XMR): {why}.",
-        "why_reinicio": "config.toml changed after the last start: the atomic_xmr keeps the previous fee until it is restarted",
+        "why_reinicio": "config.toml changed after the last start: the atomic_xmr keeps the previous fee and minimum price until it is restarted",
         "why_anterior": "the atomic_xmr's quote may be from an earlier price (it keeps it for a while) or from another source",
         "no_cotiza": "Not quoting right now (minimum and maximum 0): the free XMR balance does not even reach the minimum allowed by Bitcoin fees.",
         "max_menor": "The live maximum ({vivo} BTC) is lower than the configured one ({conf} BTC): the free XMR balance (without what is reserved in swaps) does not allow more.",
@@ -3666,6 +3675,22 @@
       "graf_aria": "XMR/BTC from {fuente}",
       "graf_rango": "from {min} to {max} sats",
       "graf_periodo": "Period"
+    },
+    "tope": {
+      "titulo": "Minimum selling price",
+      "label": "Minimum (BTC per XMR)",
+      "vacio": "Empty: no minimum",
+      "sin": "No minimum: the atomic_xmr follows the market, however low it goes.",
+      "quitar": "Remove the minimum",
+      "ayuda_html": "<code>maker.min_ask_price_btc_per_xmr</code>: the atomic_xmr never sells 1 XMR for less, fee included. If the market drops further, it offers exactly this price. Empty, no minimum.",
+      "activo": "Minimum price active: offering at {tope} instead of {calculado} BTC per XMR.",
+      "oferta_sub": "{btc} BTC per XMR · your minimum price",
+      "lejos": "It is {pct} % above the market ({mercado} BTC per XMR): probably nobody will buy from you until it rises.",
+      "lejos_confirmar": "The minimum of {tope} BTC per XMR is {pct} % above the market ({mercado}). Probably nobody will buy from you until it rises. Save it?",
+      "err": "Enter a price in BTC per XMR greater than 0, with up to 8 decimals (e.g. 0.0058), or leave it empty.",
+      "err_rango": "The minimum must be between {lo} and {hi} BTC per XMR.",
+      "ya_sin": "There is already no minimum.",
+      "no_soportado": "The installed atomic_xmr does not support a minimum price: the one in v1.0.89 or later is needed."
     }
   },
   "nodo": {

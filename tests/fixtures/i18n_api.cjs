@@ -73,6 +73,7 @@ function precios() {
              xmrbtc: { price: 0.0036154, ch24: -2.0, ch7: 8.9, high24: 0.00366, low24: 0.00356 } },
     cards: {
       now: NOW, ask_spread: 0.02,
+      floor: { sats: 361250, btc: "0.00361250", base_sats: 355000, base_btc: "0.00355000", below: true },   // el tope mínimo, actuando
       node: { ok: false, expired: false, expires: NOW + 1200, error: "HTTP 503" },   // nodo-cripto caído: aviso en «Tu oferta»
       ref: { label: "Kraken", source: "kraken" },
       offer: { observed_at: NOW - 140, validity: 900, label: "Kraken", every: 300, next_at: NOW + 160, published_at: NOW - 138, fetched_at: NOW - 140 },
@@ -197,7 +198,7 @@ function configData() {
   };
   const effective = JSON.parse(JSON.stringify(config));
   Object.assign(effective.tor, { max_concurrent_rend_requests: 100, wormhole_enabled: false });
-  Object.assign(effective.maker, { developer_tip_address: null, btc_swap_fee_rate_floor_sat_per_vb: 3, price_ticker_validity_duration_secs: 3600,
+  Object.assign(effective.maker, { developer_tip_address: null, min_ask_price_btc_per_xmr: null, btc_swap_fee_rate_floor_sat_per_vb: 3, price_ticker_validity_duration_secs: 3600,
                                    external_bitcoin_redeem_address: null, hermes_enabled: false });
   effective.network.prometheus_port = null;
   const editable = {
@@ -206,7 +207,7 @@ function configData() {
     "bitcoin.finality_confirmations": ["int", 1, 100], "monero.daemon_url": ["nodeurl", null, null], "monero.finality_confirmations": ["int", 1, 1000],
     "monero.trusted_daemon": ["bool", null, null], "tor.register_hidden_service": ["bool", null, null], "tor.hidden_service_num_intro_points": ["int", 1, 20],
     "tor.max_concurrent_rend_requests": ["int", 1, 10000], "tor.wormhole_enabled": ["bool", null, null],
-    "maker.min_buy_btc": ["float", 0.0001, 100], "maker.max_buy_btc": ["float", 0.0001, 100], "maker.ask_spread": ["float", -0.5, 1],
+    "maker.min_buy_btc": ["float", 0.0001, 100], "maker.max_buy_btc": ["float", 0.0001, 100], "maker.ask_spread": ["float", -0.5, 1], "maker.min_ask_price_btc_per_xmr": ["float", 0.0001, 0.99],
     "maker.developer_tip": ["float", 0, 0.2], "maker.developer_tip_address": ["xmraddr", null, null], "maker.btc_swap_fee_rate_multiplier": ["float", 1, 3],
     "maker.btc_swap_fee_rate_floor_sat_per_vb": ["float", 1, 3], "maker.btc_redeem_base_fee_multiplier": ["decstr", 1, 10],
     "maker.price_ticker_validity_duration_secs": ["int", 10, 86400], "maker.external_bitcoin_redeem_address": ["btcaddr", null, null],

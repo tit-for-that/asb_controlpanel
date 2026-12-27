@@ -756,6 +756,12 @@ function xmrPerBtc(price) {
   if (!(p > 0) || !isFinite(p)) return "";
   return (1 / p).toLocaleString(I18N.locale, { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + " XMR";
 }
+// El tope mínimo de venta (config.toml) está actuando: la cotización en vivo es justo el tope y, sin él, sería menor.
+function floorNote(lq) {
+  const f = CARDS && CARDS.floor;
+  if (!f || !f.below || !lq || Number(lq.price) !== f.sats) return "";
+  return `<div class="notice" id="floornote" style="margin:10px 0 0">${esc(T("precios.tope.activo", { tope: f.btc, calculado: f.base_btc }))} <a href="/precios#config">${esc(T("precios.cambiar"))}</a></div>`;
+}
 function offerCard(q, lq, live, ef) {
   const price = lq ? btcOf(lq.price) : btcOf(q && q.ask_price);
   const maxBtc = lq ? btcOf(lq.max_quantity) : btcOf(q && q.max_bitcoin_for_monero);
@@ -777,7 +783,7 @@ function offerCard(q, lq, live, ef) {
       ${margin != null ? `<span class="margin ${margin < 0 ? "bad" : margin > 3 ? "warn" : "ok"}" title="${O("margen_title")}">${O("margen", { pct: (margin > 0 ? "+" : "") + margin.toFixed(2) })}</span>` : ""}</div>
     ${be && price ? `<div class="eur">${O("eur_por_xmr", { eur: fmtEur(price * be) })}</div>` : ""}
     ${xmrPerBtc(price) ? `<div class="eur" title="${O("xmr_por_btc_title", { price: fmtBtc(price) })}">${O("xmr_por_btc", { xmr: xmrPerBtc(price) })}</div>` : ""}
-    ${qw ? `<div class="notice" style="margin:10px 0 0">${qw.electrum ? EL_LINE : `${O("no_cotiza", { why: qw.text })}${/latest rate/.test(live.err) ? " " + T("estado.oferta.link_precios_html") : ""}`}</div>` : ""}
+    ${floorNote(lq)}${qw ? `<div class="notice" style="margin:10px 0 0">${qw.electrum ? EL_LINE : `${O("no_cotiza", { why: qw.text })}${/latest rate/.test(live.err) ? " " + T("estado.oferta.link_precios_html") : ""}`}</div>` : ""}
     <div class="kv3">
       <div><div class="k">${O("minimo")}</div><div class="v">${minBtc != null ? fmtBtc(minBtc) : "—"}</div></div>
       <div><div class="k">${O("maximo")}</div><div class="v">${fmtBtc(maxBtc)}</div></div>
@@ -886,8 +892,10 @@ function invRows(lq) {
     of = `<div class="of" title="${esc(T("estado.src.vivo_title", { price: fmtBtc(lq.price / 1e8) }))}"><span class="n">${esc(T("estado.src.oferta_vivo", { pct: pct != null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(2).replace(".", decSep())} %)` : "" }))}</span><span class="v">1 BTC = ${fmtXmrPer(1e8 / lq.price)}</span></div>`;
   } else if (ch && c.ask_spread != null && isFinite(Number(c.ask_spread))) {
     const sats = Math.round(Number(ch.btc) * 1e8), sp = Number(c.ask_spread);
-    const offer = sats + Math.floor(sats * sp);   // como swap-feed Rate::ask(): truncado a satoshis
-    if (offer > 0) of = `<div class="of" title="${esc(T("estado.src.calc_title", { label: ch.label, spread: c.ask_spread, price: fmtBtc(offer / 1e8) }))}"><span class="n">${esc(T("estado.src.oferta_comision", { pct: (sp >= 0 ? "+" : "") + (sp * 100).toFixed(2).replace(".", decSep()) }))}</span><span class="v">1 BTC = ${fmtXmrPer(1e8 / offer)}</span></div>`;
+    const offer = sats + Math.trunc(sats * sp);   // como swap-feed Rate::ask(): truncado a satoshis
+    const fl = c.floor && c.floor.sats > offer ? c.floor : null;
+    if (fl) of = `<div class="of" title="${esc(T("precios.tope.activo", { tope: fl.btc, calculado: fmtBtc(offer / 1e8) }))}"><span class="n">${esc(T("estado.src.oferta_tope"))}</span><span class="v">1 BTC = ${fmtXmrPer(1e8 / fl.sats)}</span></div>`;
+    else if (offer > 0) of = `<div class="of" title="${esc(T("estado.src.calc_title", { label: ch.label, spread: c.ask_spread, price: fmtBtc(offer / 1e8) }))}"><span class="n">${esc(T("estado.src.oferta_comision", { pct: (sp >= 0 ? "+" : "") + (sp * 100).toFixed(2).replace(".", decSep()) }))}</span><span class="v">1 BTC = ${fmtXmrPer(1e8 / offer)}</span></div>`;
   }
   return `<div class="srcp"><div class="pk">${esc(T("estado.src.btc_en_xmr"))}</div><ul>${li}</ul>${of}</div>`;
 }

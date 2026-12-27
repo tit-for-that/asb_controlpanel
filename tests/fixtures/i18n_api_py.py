@@ -125,12 +125,13 @@ def precio_fuentes(d):
     pr.src_st["changenow"].update(error=app.PR._tr("err.no_json", fuente="ChangeNOW"))
     pr.set_sources_conf(["url", "coingecko", "kraken", "wagyu", "changenow"], [])
     cfg = Path(d) / "precios-config.toml"
-    cfg.write_text("[maker]\nmin_buy_btc = 0.001\nmax_buy_btc = 0.05\nask_spread = 0.02\n")
+    cfg.write_text("[maker]\nmin_buy_btc = 0.001\nmax_buy_btc = 0.05\nask_spread = 0.02\n"
+                   "min_ask_price_btc_per_xmr = 0.0052\n")   # lejos del mercado y actuando: salen los dos avisos
     pw = Path(d) / "rpc-password"
     pw.write_text("x")
     eff = {"maker": {"min_buy_btc": 0.001, "max_buy_btc": 0.05, "ask_spread": 0.02, "developer_tip_address": None,
-                     "price_ticker_validity_duration_secs": 3600}}
-    live = {"price": 375000, "min_quantity": 150000, "max_quantity": 2000000}
+                     "min_ask_price_btc_per_xmr": 0.0052, "price_ticker_validity_duration_secs": 3600}}
+    live = {"price": 520000, "min_quantity": 150000, "max_quantity": 2000000}
     with patch.object(app, "PRECIOS", pr), patch.object(app, "CONFIG_FILE", cfg), patch.object(app, "PASSWORD_FILE", pw), \
             patch.object(app, "effective_config", lambda: eff), patch.object(app, "config_pending_restart", lambda: True), \
             patch.object(app, "live_quote", lambda: live):

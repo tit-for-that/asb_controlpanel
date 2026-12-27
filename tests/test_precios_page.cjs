@@ -288,3 +288,85 @@ test("Nodo-cripto en inglés: sin textos en español", () => {
     for (const x of app.innerHTML.replace(/<code>.*?<\/code>/g, "").split(/<[^>]*>/).map(x => x.trim()).filter(Boolean)) assert.ok(!spanishIn(x), x);
   }
 });
+
+// ------------------------------------------------ precio mínimo de venta
+const FLOOR = "maker.min_ask_price_btc_per_xmr";
+function withFloor(value, editable = true) {
+  const d = data("");
+  d.asb_edit[FLOOR] = { editable, in_file: value, effective: value, min: editable ? 0.0001 : null, max: editable ? 0.99 : null };
+  d.btc_eur = 50000;
+  return d;
+}
+const acting = () => {
+  const d = withFloor(0.0062);
+  d.offer.floor = { sats: 620000, btc: "0.00620000", base_sats: 601800, base_btc: "0.00601800", below: true, active: true };
+  Object.assign(d.offer, { offer_sats: 620000, offer_btc: "0.00620000" });
+  return d;
+};
+const card = (app) => app.innerHTML.slice(app.innerHTML.indexOf('id="floorcard"'));
+
+test("Precio mínimo: la última tarjeta de Configuración; vacío es sin tope", () => {
+  const { ctx, app } = load("#config");
+  show(ctx, withFloor(null));
+  assert.ok(app.innerHTML.indexOf('id="floorcard"') > app.innerHTML.indexOf('data-asb="validity"'));
+  assert.match(card(app), /data-f="floor"[^>]*value=""/);
+  assert.match(card(app), /Sin tope: el atomic_xmr sigue al mercado/);
+  assert.doesNotMatch(card(app), /flclear|flactive/);
+});
+
+test("Precio mínimo: sats y euros, y aviso si queda más de un 20 % por encima del mercado", () => {
+  const { ctx, app } = load("#config");
+  show(ctx, withFloor(0.0062));
+  assert.match(card(app), /<b>620\.000<\/b> sats\/XMR · ≈ 310,00 €\/XMR/);
+  assert.match(card(app), /id="flclear"/);
+  assert.doesNotMatch(card(app), /por encima del mercado/);
+  const info = (v) => { ctx.V_ = v; return vm.runInContext("F.floor = V_; floorInfo()", ctx); };
+  assert.doesNotMatch(info("0,00708"), /por encima/);   // justo el 20 %
+  assert.match(info("0,00885"), /un 50 % por encima del mercado \(0\.00590000 BTC por XMR\)/);
+  for (const bad of ["0", "x", "-1", "0.123456789"]) assert.match(info(bad), /mayor que 0/);
+});
+
+test("Precio mínimo: con un atomic_xmr anterior no se puede poner", () => {
+  const { ctx, app } = load("#config");
+  show(ctx, withFloor(null, false));
+  assert.match(card(app), /hace falta el de la v1\.0\.89/);
+  assert.doesNotMatch(card(app), /data-f="floor"|data-asb="floor"/);
+});
+
+test("Precio mínimo: se ve cuándo está actuando", () => {
+  const { ctx, app } = load();
+  show(ctx, acting());
+  assert.match(app.innerHTML, /Tope mínimo activo: ofreciendo a 0\.00620000 en vez de 0\.00601800 BTC por XMR/);
+  assert.match(app.innerHTML, /0\.00620000 BTC por XMR · tu precio mínimo/);
+  const d = acting();
+  d.offer.floor.active = false;
+  show(ctx, d);
+  assert.doesNotMatch(app.innerHTML, /Tope mínimo activo/);
+  const en = load("#config", "en");
+  show(en.ctx, acting());
+  assert.match(en.app.innerHTML, /Minimum price active: offering at 0\.00620000 instead of 0\.00601800/);
+});
+
+test("Precio mínimo: guardar pide la contraseña, confirma un tope lejano y quitarlo manda null", async () => {
+  const { ctx } = load("#config");
+  show(ctx, withFloor(0.0062));
+  const sent = [], asked = [], msg = { innerHTML: "" };
+  let yes = false, pws = 0;
+  Object.assign(ctx, { confirm: (q) => { asked.push(q); return yes; }, askRpcPassword: async () => { pws++; return "clave"; },
+    fetch: async (url, o) => { if (o && o.body) sent.push([url, JSON.parse(o.body)]); return { ok: true, json: async () => withFloor(0.0062) }; } });
+  const query = ctx.document.querySelector;
+  ctx.document.querySelector = (s) => (s === "#m-floor" ? msg : query(s));
+  const save = (v, clear) => { ctx.V_ = v; return vm.runInContext(`F = { floor: V_ }; saveAsb({}, "floor", ${!!clear})`, ctx); };
+  await save("0");
+  assert.match(msg.innerHTML, /mayor que 0/);
+  await save("0,00885");
+  assert.equal(asked.length, 1);
+  assert.deepEqual([sent.length, pws], [0, 0]);
+  yes = true;
+  await save("0,00885");
+  assert.deepEqual(sent[0], ["/api/config", { password: "clave", changes: { [FLOOR]: "0.00885" } }]);
+  assert.equal(pws, 1);
+  assert.match(msg.innerHTML, /Guardado en config\.toml[\s\S]*data-restart/);
+  await save("0.0062", true);
+  assert.deepEqual(sent[1][1].changes, { [FLOOR]: null });
+});

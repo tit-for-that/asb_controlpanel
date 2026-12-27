@@ -428,7 +428,8 @@
       "oferta_vivo": "Tu oferta{pct}, en vivo",
       "calc_title": "Calculada con {label} y maker.ask_spread = {spread}: {price} por 1 XMR",
       "oferta_comision": "Tu oferta (comisión {pct} %)",
-      "btc_en_xmr": "1 BTC en XMR"
+      "btc_en_xmr": "1 BTC en XMR",
+      "oferta_tope": "Tu oferta (tope mínimo)"
     },
     "btc": {
       "titulo": "Saldo Bitcoin",
@@ -2388,7 +2389,8 @@
         "developer_tip_address": "Dirección Monero que recibe la propina. Vacío = la de los desarrolladores de eigenwallet. Tiene que ser de la misma red que el atomic_xmr (normal o subdirección; las integradas no valen). Se aplica al reiniciar el atomic_xmr.",
         "refund_policy": {
           "anti_spam_deposit_ratio": "Parte del BTC, en %, que se retiene como depósito anti-spam si el cliente reembolsa (0 = nada; hasta 20 %). En config.toml se guarda como fracción (1 % = 0.01)."
-        }
+        },
+        "min_ask_price_btc_per_xmr": "Precio mínimo de venta, en BTC por XMR: el atomic_xmr nunca ofrece por debajo, ya con el margen. Sin valor = sin tope."
       }
     },
     "sec_aria": "Secciones de Configuración",
@@ -2791,7 +2793,9 @@
         "precio_nodo_ok": "Nodo-cripto: vuelve el precio",
         "cripto_cambio": "Nodo-cripto: datos nuevos",
         "precio_nodo_fin": "Nodo-cripto sin precio: caducado",
-        "precio_nodo_nuevo": "Nodo-cripto: fuente de precio nueva"
+        "precio_nodo_nuevo": "Nodo-cripto: fuente de precio nueva",
+        "precio_tope": "Tope mínimo de venta activo",
+        "precio_tope_fin": "Tope mínimo de venta: deja de actuar"
       },
       "var": {
         "swap": "primeros 8 caracteres del ID del swap",
@@ -2840,7 +2844,9 @@
         "mensaje": "mensaje recibido",
         "contacto": "línea en blanco y «Contacto: …», o vacío si no dejó contacto",
         "fuente": "exchange o swap del que sale el precio",
-        "hora": "hora a la que caduca el precio"
+        "hora": "hora a la que caduca el precio",
+        "tope": "precio mínimo de venta, en BTC por XMR",
+        "calculado": "precio de mercado con tu comisión, en BTC por XMR"
       }
     },
     "err": {
@@ -2940,7 +2946,8 @@
       "onion_selftest": "El .onion no responde a la prueba propia (3 veces seguidas) / vuelve a responder",
       "peer_rotation": "Peer ID rotado (rotación automática en Identidad)",
       "nas_fail": "Copia automática en el NAS fallida",
-      "price_node": "Nodo-cripto: sin precio, recuperado, con fuentes nuevas o con datos nuevos"
+      "price_node": "Nodo-cripto: sin precio, recuperado, con fuentes nuevas o con datos nuevos",
+      "price_floor": "Tope mínimo de venta activo (el mercado está por debajo)"
     },
     "tono": {
       "campana": "Campana",
@@ -3002,7 +3009,9 @@
       "precio_nodo_ok": "🟢 El nodo-cripto vuelve a dar precio",
       "cripto_cambio": "🔧 El nodo-cripto ha cambiado su servidor Electrum o su nodo Monero. Revísalo y aplícalo en Configuración → Nodo-cripto.",
       "precio_nodo_fin": "🔴 El nodo-cripto no da precio: {motivo}. El último caducó a las {hora} y el atomic_xmr no oferta hasta que vuelva.",
-      "precio_nodo_nuevo": "🆕 El nodo-cripto trae una fuente de precio nueva: {fuente}. Está desactivada: actívala, si quieres, en Estado → Precios → Configuración."
+      "precio_nodo_nuevo": "🆕 El nodo-cripto trae una fuente de precio nueva: {fuente}. Está desactivada: actívala, si quieres, en Estado → Precios → Configuración.",
+      "precio_tope": "🛡️ Tope mínimo activo: el atomic_xmr ofrece a {tope} BTC por XMR en vez de a {calculado}. El mercado, con tu comisión, está por debajo del tope.",
+      "precio_tope_fin": "🟢 El tope mínimo ya no actúa: el atomic_xmr vuelve a ofrecer al precio de mercado con tu comisión ({calculado} BTC por XMR; tope: {tope})."
     },
     "estado": {
       "preparando_el_swap": "preparando el swap",
@@ -3491,7 +3500,7 @@
         "wagyu": "cotización de swap de 1 XMR a BTC: ya lleva su comisión",
         "changenow": "estimación de cambio de 1 XMR a BTC: ya lleva su comisión",
         "vivo_distinta": "La cotización en vivo ({vivo} sats/XMR) no coincide con la calculada ({calc} sats/XMR): {why}.",
-        "why_reinicio": "config.toml cambió después del último arranque: el atomic_xmr sigue con la comisión anterior hasta reiniciarlo",
+        "why_reinicio": "config.toml cambió después del último arranque: el atomic_xmr sigue con la comisión y el tope anteriores hasta reiniciarlo",
         "why_anterior": "la cotización del atomic_xmr puede ser de un precio anterior (la guarda un rato) o de otra fuente",
         "no_cotiza": "Ahora no cotiza (mínimo y máximo 0): el saldo XMR libre no llega ni al mínimo que permiten las comisiones de Bitcoin.",
         "max_menor": "El máximo en vivo ({vivo} BTC) es menor que el configurado ({conf} BTC): el saldo XMR libre (sin lo reservado en swaps) no da para más.",
@@ -3666,6 +3675,22 @@
       "graf_aria": "XMR/BTC de {fuente}",
       "graf_rango": "de {min} a {max} sats",
       "graf_periodo": "Periodo"
+    },
+    "tope": {
+      "titulo": "Precio mínimo de venta",
+      "label": "Tope mínimo (BTC por XMR)",
+      "vacio": "Vacío: sin tope",
+      "sin": "Sin tope: el atomic_xmr sigue al mercado, baje lo que baje.",
+      "quitar": "Quitar el tope",
+      "ayuda_html": "<code>maker.min_ask_price_btc_per_xmr</code>: el atomic_xmr nunca vende 1 XMR por menos, ya con la comisión. Si el mercado baja más, ofrece justo a este precio. Vacío, sin tope.",
+      "activo": "Tope mínimo activo: ofreciendo a {tope} en vez de {calculado} BTC por XMR.",
+      "oferta_sub": "{btc} BTC por XMR · tu precio mínimo",
+      "lejos": "Está un {pct} % por encima del mercado ({mercado} BTC por XMR): es fácil que nadie te compre hasta que suba.",
+      "lejos_confirmar": "El tope de {tope} BTC por XMR está un {pct} % por encima del mercado ({mercado}). Es fácil que nadie te compre hasta que suba. ¿Guardarlo?",
+      "err": "Pon un precio en BTC por XMR mayor que 0, con hasta 8 decimales (p. ej. 0.0058), o déjalo vacío.",
+      "err_rango": "El tope tiene que estar entre {lo} y {hi} BTC por XMR.",
+      "ya_sin": "Ya está sin tope.",
+      "no_soportado": "El atomic_xmr instalado no admite un precio mínimo: hace falta el de la v1.0.89 o posterior."
     }
   },
   "nodo": {
