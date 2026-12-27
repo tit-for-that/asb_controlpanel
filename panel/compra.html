@@ -327,6 +327,7 @@ function secSwaps(c, busy) {
   const fresh = sellers.filter(x => !x.stale).length;
   h += `<section class="card"><h2>${esc(T("compra.mk.titulo"))}</h2>
     <div class="watchbar">${w.running ? `<span class="dot" aria-hidden="true"></span><span>${esc(T("compra.mk.buscando", { t: ago(w.since) }))} · ${T("compra.mk.encontrados_html", { n: fresh })}${w.updated ? " · " + esc(T("compra.mk.actualizado", { t: ago(w.updated) })) : ""}</span>`
+      : w.stopped ? `<span class="pill warn" id="mkstop">${esc(T("compra.mk.parada_por_ti"))}</span><span class="note">${esc(T("compra.mk.parada_por_ti_nota"))}</span>`
       : w.paused ? `<span class="pill warn">${esc(T("compra.mk.en_pausa"))}</span><span class="note">${esc(T("compra.mk.sigue", { orden: job ? kindTitle(job) : T("compra.mk.la_orden") }))}</span>`
       : `<span class="pill">${esc(T("compra.mk.parada"))}</span><span class="note">${esc(c.sellers_at ? T("compra.mk.ultima", { t: ago(c.sellers_at) }) : T("compra.mk.nunca"))}</span>`}
       <span style="flex:1"></span>
@@ -334,9 +335,12 @@ function secSwaps(c, busy) {
     <div class="note" style="margin-top:6px">${esc(T("compra.mk.nota"))}</div>
     ${(c.settings || {}).only_onion_makers ? `<div class="note" id="mkonion">${esc(c.sellers_hidden ? T("compra.mk.ocultos", { n: c.sellers_hidden }) : T("compra.mk.solo_onion"))}</div>` : ""}
     ${c.nodes_problem ? `<div class="notice" role="alert">${esc(c.nodes_problem)} <a href="#ajustes">${esc(T("compra.sec.ajustes"))}</a></div>` : ""}
-    ${w.running && !(w.rendezvous || []).length ? torBar(w.tor) : ""}
+    ${w.running ? torBar(w.tor, !(w.rendezvous || []).length) : ""}
     ${w.running && (w.rendezvous || []).length ? rvTable(w.rendezvous) : ""}
     ${w.error && !w.running ? `<div class="notice">${esc(T("compra.mk.cortada", { error: w.error }))}</div>${compraLog(w.log)}` : ""}
+    ${w.tor_reset ? `<div class="note" id="torreset">${esc(T("compra.rv.tor_apartado", { t: ago(w.tor_reset) }))}</div>` : ""}
+    ${loadLine(c.load)}
+    ${diagBox(c.diag, c.settings || {})}
     ${w.running && !sellers.length ? compraLog(w.log) : ""}
     ${sellers.length ? `<div class="mbar"><div class="seg" role="group" aria-label="${esc(T("compra.mk.ordenar"))}">${MSORTS.map(([k, t]) => `<button data-msort="${k}" class="${MSORT === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
         <label class="note">${esc(T("compra.mk.por_pagina"))} <select class="field" id="mper">${[5, 10, 25].map(n => `<option ${n === MPER ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
@@ -409,12 +413,13 @@ function rvState(r) {
 }
 function rvError(e) {
   if (e === "No answer in time") return T("compra.rv.sin_respuesta_consulta");
-  const m = String(e).match(/^No answer in (\d+) s$/);
-  return m ? T("compra.rv.sin_respuesta", { s: m[1] }) : String(e);
+  const m = String(e).match(/^No answer in (\d+) s(?: \((tor|tls|handshake)\))?$/);
+  return m ? T("compra.rv.sin_respuesta" + (m[2] ? "_" + m[2] : ""), { s: m[1] }) : String(e);
 }
-// Mientras arranca el Tor de la herramienta no hay tabla: nada se marca antes.
-function torBar(t) {
-  if (!t || t.ready) return "";
+// Mientras arranca el Tor de la herramienta no hay tabla: nada se marca antes. Después se sigue viendo cómo está.
+function torBar(t, starting) {
+  if (!t) return "";
+  if (t.ready || !starting) return `<div class="note" id="torboot">${esc(T(t.ready ? "compra.rv.tor_listo" : "compra.rv.tor_a_medias", { pct: t.percent == null ? 0 : t.percent }))}${t.blocked ? ` · <span class="msg-bad">${esc(T("compra.rv.tor_bloqueado", { error: t.blocked }))}</span>` : ""}</div>`;
   return `<div class="note" id="torboot" role="status">${esc(T("compra.rv.tor_arranca", { pct: t.percent == null ? 0 : t.percent }))}${t.blocked ? ` · <span class="msg-bad">${esc(T("compra.rv.tor_bloqueado", { error: t.blocked }))}</span>` : ""}</div>`;
 }
 function rvTable(rows) {
@@ -422,10 +427,33 @@ function rvTable(rows) {
   return `<table class="rvt"><caption class="note" style="text-align:left">${esc(T("compra.rv.caption", { ok, n: rows.length }))}</caption>
     <thead><tr><th>${esc(T("compra.rv.col.punto"))}</th><th>${esc(T("compra.rv.col.estado"))}</th><th class="n">${esc(T("compra.rv.col.makers"))}</th></tr></thead><tbody>
     ${rows.map(r => { const [t, cls] = rvState(r);
-      const alt = (r.addrs || []).slice(1).map(rvShort).join(", ");
+      const each = r.state !== "connected" && (r.addresses || []).length ? r.addresses : [];     // v1.0.95+: cada dirección por separado
+      const alt = each.length ? "" : (r.addrs || []).slice(1).map(rvShort).join(", ");
       return `<tr><td class="mono" title="${esc((r.addrs || [r.addr]).join("\n"))}">${esc(rvShort(r.addr))}${alt ? `<div class="note">${esc(T("compra.rv.tambien", { dirs: alt }))}</div>` : ""}</td>
-        <td><span class="${cls}">${esc(t)}</span>${r.error && r.state !== "connected" ? `<div class="note" data-rverr>${esc(T("compra.rv.ultimo_error", { error: rvError(r.error) }))}</div>` : ""}${r.last_discover ? `<div class="note">${esc(T("compra.rv.consultado", { t: ago(r.last_discover) }))}</div>` : ""}</td>
+        <td><span class="${cls}">${esc(t)}</span>${each.map(a => `<div class="note" data-rvaddr><span class="mono" title="${esc(a.addr)}">${esc(rvShort(a.addr))}</span>: ${esc(rvState({ ...a, state: "connecting" })[0])}${a.error ? " · " + esc(rvError(a.error)) : ""}</div>`).join("")}${r.error && !each.some(a => a.error) && r.state !== "connected" ? `<div class="note" data-rverr>${esc(T("compra.rv.ultimo_error", { error: rvError(r.error) }))}</div>` : ""}${r.last_discover ? `<div class="note">${esc(T("compra.rv.consultado", { t: ago(r.last_discover) }))}</div>` : ""}</td>
         <td class="n">${r.makers == null ? "—" : r.makers}</td></tr>`; }).join("")}</tbody></table>${rows.some(r => r.state !== "connected" && String(r.addr || "").startsWith("/onion3/")) ? `<div class="note" id="rvlento">${esc(T("compra.rv.lento"))}</div>` : ""}`;
+}
+
+// Carga del equipo: con la CPU llena, Tor no llega a tiempo a nada.
+function loadLine(l) {
+  if (!l) return "";
+  const gb = (m) => I18N.num(Math.round(m / 102.4) / 10);
+  return `<div class="note" id="carga">${l.busy ? `<span class="pill bad">${esc(T("compra.carga.saturada"))}</span> ` : ""}${esc(T("compra.carga.cpu", { carga: I18N.num(l.load1), n: l.cpus }))}${l.btc_cpu == null ? "" : " · " + esc(T("compra.carga.btc", { pct: I18N.num(l.btc_cpu) }))}${l.mem_free_mb == null ? "" : " · " + esc(T("compra.carga.ram", { gb: gb(l.mem_free_mb) }))}${l.swap_free_mb == null ? "" : " · " + esc(T("compra.carga.swap", { gb: gb(l.swap_free_mb) }))}</div>`;
+}
+// Diagnóstico (diag_rendezvous.py): hasta dónde se llega en cada dirección, sin Tor y por el Tor del panel.
+function diagSteps(s) {
+  if (!s) return "—";
+  return Object.entries(s).map(([k, x]) => `<div><span class="${x.ok ? "msg-ok" : "msg-bad"}">${x.ok ? "✓" : "✗"} ${esc(T("compra.diag.paso." + k))}</span> <span class="note">${esc(x.ok ? x.ms + " ms" : x.error === "timeout" ? T("compra.diag.sin_respuesta", { s: Math.round(x.ms / 1000) }) : x.error)}</span></div>`).join("");
+}
+function diagBox(d, s) {
+  const direct = !(s.tor_all || s.only_onion_rendezvous);
+  let h = `<div id="diag" style="margin-top:8px"><button class="btn" data-cp="diagnostico" ${d && d.running ? "disabled" : ""}>${esc(T(d && d.running ? "compra.diag.probando" : "compra.diag.boton"))}</button>
+    <span class="note">${esc(T(direct ? "compra.diag.nota_directo" : "compra.diag.nota_tor"))}</span>`;
+  if (d && d.error) h += `<div class="notice" role="alert">${esc(d.error)}</div>`;
+  else if (d && !d.running) h += `<div class="notice" id="diagres" role="status">${esc(T("compra.diag.res." + d.verdict))}${d.nym ? `<div>${esc(T("compra.diag.nym", { estado: d.nym }))}</div>` : ""}</div>
+    <table class="rvt"><caption class="note" style="text-align:left">${esc(T("compra.diag.caption", { t: ago(d.t) }))}</caption><thead><tr><th>${esc(T("compra.rv.col.punto"))}</th><th>${esc(T("compra.diag.col_directo"))}</th><th>${esc(T("compra.diag.col_tor"))}</th></tr></thead>
+    <tbody>${(d.rows || []).map(r => `<tr><td class="mono" title="${esc(r.addr)}">${esc(rvShort(r.addr))}</td><td>${diagSteps(r.direct)}</td><td>${diagSteps(r.tor)}</td></tr>`).join("")}</tbody></table>`;
+  return h + "</div>";
 }
 
 // ------------------------------------------------------------- ajustes ---
@@ -582,7 +610,7 @@ async function load() {
     C = await r.json(); render();
   } catch (e) { $("#meta").textContent = T("compra.error_carga", { error: e.message }); }
   clearTimeout(CTIMER);
-  CTIMER = setTimeout(() => { if (!document.hidden) load(); else CTIMER = null; }, C && (C.job || (C.watch || {}).running) ? 5000 : 15000);
+  CTIMER = setTimeout(() => { if (!document.hidden) load(); else CTIMER = null; }, C && (C.job || (C.watch || {}).running || (C.diag || {}).running) ? 5000 : 15000);
 }
 
 window.addEventListener("hashchange", () => { SEC = secOf(); resetSet(); $("#cmsg") && ($("#cmsg").innerHTML = ""); render(true); window.scrollTo({ top: 0 }); });
@@ -648,6 +676,7 @@ document.addEventListener("click", async e => {
   if (a === "saldos") return void compraPost({ action: "saldos" });
   if (a === "saldo") return void compraPost({ action: "saldo" });
   if (a === "buscar") return void compraPost({ action: "buscar" });
+  if (a === "diagnostico") return void compraPost({ action: "diagnostico" });
   if (a === "parar") return void compraPost({ action: "parar" });
   if (a === "detener") { if (!confirm(C && !C.job ? T("compra.confirm.cancelar_pend") : T("compra.confirm.detener"))) return; return void compraPost({ action: "detener" }, T("compra.why.detener")); }
   if (a === "reanudar") return void compraPost({ action: "reanudar", swap_id: e.target.dataset.id }, T("compra.why.reanudar"));

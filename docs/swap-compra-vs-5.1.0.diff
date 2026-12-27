@@ -1,8 +1,15 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 307cf36..c137c72 100644
+index 307cf36..64d1fdb 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -276,7 +276,6 @@ dependencies = [
+@@ -269,14 +269,10 @@ name = "arrayvec"
+ version = "0.7.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "7c02d123df017efcdfbd739ef81735b36c5ba83ec3c59c80a9d7ecc718f92e50"
+-dependencies = [
+- "serde",
+-]
+ 
  [[package]]
  name = "arti-client"
  version = "0.47.0"
@@ -10,7 +17,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "async-trait",
   "cfg-if",
-@@ -1415,7 +1414,6 @@ dependencies = [
+@@ -1415,7 +1411,6 @@ dependencies = [
  [[package]]
  name = "caret"
  version = "0.11.0"
@@ -18,15 +25,73 @@ index 307cf36..c137c72 100644
  
  [[package]]
  name = "cargo-platform"
-@@ -3219,7 +3217,6 @@ checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
+@@ -2918,33 +2913,6 @@ version = "1.0.20"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+ 
+-[[package]]
+-name = "dynasm"
+-version = "5.1.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "fd358e74d2f8d71a11b7a2c51c67ad5df3de06003b0596875e47bc09126c894e"
+-dependencies = [
+- "bitflags 2.11.0",
+- "byteorder",
+- "lazy_static",
+- "proc-macro-error3",
+- "proc-macro2",
+- "quote",
+- "syn 2.0.117",
+-]
+-
+-[[package]]
+-name = "dynasmrt"
+-version = "5.1.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "6efe03f6bd356ae85eeea7ee14c2bf54e664a949d089d238364b5a99afbc4116"
+-dependencies = [
+- "byteorder",
+- "dynasm",
+- "fnv",
+- "memmap2",
+-]
+-
  [[package]]
- name = "equix"
- version = "0.8.0"
+ name = "ecdsa"
+ version = "0.16.9"
+@@ -3216,18 +3184,6 @@ version = "1.0.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
+ 
+-[[package]]
+-name = "equix"
+-version = "0.8.0"
 -source = "git+https://github.com/eigenwallet/arti?branch=downgraded_rusqlite_arti_2_7_0#0f225bdf51036f81eb0922c26ac8f50f373b7e1b"
- dependencies = [
-  "arrayvec",
-  "hashx",
-@@ -3524,7 +3521,6 @@ dependencies = [
+-dependencies = [
+- "arrayvec",
+- "hashx",
+- "num-traits",
+- "thiserror 2.0.18",
+- "visibility",
+-]
+-
+ [[package]]
+ name = "erased-serde"
+ version = "0.4.10"
+@@ -3412,12 +3368,6 @@ version = "0.1.9"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
+ 
+-[[package]]
+-name = "fixed-capacity-vec"
+-version = "1.0.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "6b31a14f5ee08ed1a40e1252b35af18bed062e3f39b69aab34decde36bc43e40"
+-
+ [[package]]
+ name = "fixedbitset"
+ version = "0.5.7"
+@@ -3524,7 +3474,6 @@ dependencies = [
  [[package]]
  name = "fs-mistrust"
  version = "0.16.0"
@@ -34,7 +99,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "derive_builder_fork_arti",
   "dirs",
-@@ -3556,7 +3552,6 @@ checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
+@@ -3556,7 +3505,6 @@ checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
  [[package]]
  name = "fslock-guard"
  version = "0.9.0"
@@ -42,15 +107,28 @@ index 307cf36..c137c72 100644
  dependencies = [
   "libc",
   "thiserror 2.0.18",
-@@ -4232,7 +4227,6 @@ dependencies = [
- [[package]]
- name = "hashx"
- version = "0.10.0"
+@@ -4229,20 +4177,6 @@ dependencies = [
+  "hashbrown 0.14.5",
+ ]
+ 
+-[[package]]
+-name = "hashx"
+-version = "0.10.0"
 -source = "git+https://github.com/eigenwallet/arti?branch=downgraded_rusqlite_arti_2_7_0#0f225bdf51036f81eb0922c26ac8f50f373b7e1b"
- dependencies = [
-  "arrayvec",
-  "blake2",
-@@ -5782,8 +5776,6 @@ dependencies = [
+-dependencies = [
+- "arrayvec",
+- "blake2",
+- "dynasmrt",
+- "fixed-capacity-vec",
+- "hex",
+- "rand_core 0.10.1",
+- "thiserror 2.0.18",
+-]
+-
+ [[package]]
+ name = "heck"
+ version = "0.3.3"
+@@ -5782,8 +5716,6 @@ dependencies = [
  [[package]]
  name = "libp2p-rendezvous"
  version = "0.15.0"
@@ -59,7 +137,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "async-trait",
   "asynchronous-codec",
-@@ -6585,6 +6577,7 @@ dependencies = [
+@@ -6585,6 +6517,7 @@ dependencies = [
   "monero-address",
   "monero-oxide-ext",
   "num_cpus",
@@ -67,7 +145,7 @@ index 307cf36..c137c72 100644
   "serde",
   "sqlx",
   "swap-serde",
-@@ -7257,7 +7250,6 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+@@ -7257,7 +7190,6 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
  [[package]]
  name = "oneshot-fused-workaround"
  version = "0.8.0"
@@ -75,7 +153,43 @@ index 307cf36..c137c72 100644
  dependencies = [
   "futures",
  ]
-@@ -8889,7 +8881,6 @@ checksum = "1e061d1b48cb8d38042de4ae0a7a6401009d6143dc80d2e2d6f31f0bdd6470c7"
+@@ -8149,16 +8081,6 @@ dependencies = [
+  "quote",
+ ]
+ 
+-[[package]]
+-name = "proc-macro-error-attr3"
+-version = "3.1.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9e564d14133360e1ae169ffde5da25881b5fa47261665b8e5713c212c27799da"
+-dependencies = [
+- "proc-macro2",
+- "quote",
+-]
+-
+ [[package]]
+ name = "proc-macro-error2"
+ version = "2.0.1"
+@@ -8171,18 +8093,6 @@ dependencies = [
+  "syn 2.0.117",
+ ]
+ 
+-[[package]]
+-name = "proc-macro-error3"
+-version = "3.1.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8f0d4471b3436c22106b21913b1dda531558918ae9b7ec55d58aa84b43552233"
+-dependencies = [
+- "proc-macro-error-attr3",
+- "proc-macro2",
+- "quote",
+- "syn 3.0.9",
+-]
+-
+ [[package]]
+ name = "proc-macro-hack"
+ version = "0.5.20+deprecated"
+@@ -8889,7 +8799,6 @@ checksum = "1e061d1b48cb8d38042de4ae0a7a6401009d6143dc80d2e2d6f31f0bdd6470c7"
  [[package]]
  name = "retry-error"
  version = "0.14.0"
@@ -83,7 +197,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "humantime",
   "web-time",
-@@ -9327,7 +9318,6 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+@@ -9327,7 +9236,6 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
  [[package]]
  name = "safelog"
  version = "0.10.0"
@@ -91,7 +205,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "derive_more 2.1.1",
   "educe",
-@@ -9357,7 +9347,6 @@ dependencies = [
+@@ -9357,7 +9265,6 @@ dependencies = [
  [[package]]
  name = "saturating-time"
  version = "0.5.0"
@@ -99,7 +213,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "web-time-compat",
  ]
-@@ -10119,7 +10108,6 @@ dependencies = [
+@@ -10119,7 +10026,6 @@ dependencies = [
  [[package]]
  name = "slotmap-careful"
  version = "0.9.0"
@@ -107,7 +221,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "paste",
   "serde",
-@@ -10774,6 +10762,7 @@ dependencies = [
+@@ -10774,6 +10680,7 @@ dependencies = [
   "thiserror 1.0.69",
   "time",
   "tokio",
@@ -115,7 +229,7 @@ index 307cf36..c137c72 100644
   "tokio-util",
   "toml 0.9.12+spec-1.1.0",
   "toml_edit 0.25.8+spec-1.1.0",
-@@ -10793,6 +10782,7 @@ dependencies = [
+@@ -10793,6 +10700,7 @@ dependencies = [
   "uuid",
   "vergen-git2",
   "void",
@@ -123,7 +237,24 @@ index 307cf36..c137c72 100644
   "zeroize",
  ]
  
-@@ -12130,7 +12120,6 @@ checksum = "d282ade6016312faf3e41e57ebbba0c073e4056dab1232ab1cb624199648f8ed"
+@@ -11114,16 +11022,6 @@ dependencies = [
+  "unicode-ident",
+ ]
+ 
+-[[package]]
+-name = "syn"
+-version = "3.0.9"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d78c8dee4c7bf0e14673097256fed6142ce9d3b85a408189d07482442145823b"
+-dependencies = [
+- "proc-macro2",
+- "unicode-ident",
+-]
+-
+ [[package]]
+ name = "sync_wrapper"
+ version = "0.1.2"
+@@ -12130,7 +12028,6 @@ checksum = "d282ade6016312faf3e41e57ebbba0c073e4056dab1232ab1cb624199648f8ed"
  [[package]]
  name = "tor-async-utils"
  version = "0.47.0"
@@ -131,7 +262,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "cfg-if",
   "derive-deftly",
-@@ -12155,7 +12144,6 @@ dependencies = [
+@@ -12155,7 +12052,6 @@ dependencies = [
  [[package]]
  name = "tor-basic-utils"
  version = "0.47.0"
@@ -139,7 +270,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "derive-deftly",
   "derive_more 2.1.1",
-@@ -12180,7 +12168,6 @@ dependencies = [
+@@ -12180,7 +12076,6 @@ dependencies = [
  [[package]]
  name = "tor-bytes"
  version = "0.47.0"
@@ -147,7 +278,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "bytes",
   "derive-deftly",
-@@ -12197,7 +12184,6 @@ dependencies = [
+@@ -12197,7 +12092,6 @@ dependencies = [
  [[package]]
  name = "tor-cell"
  version = "0.47.0"
@@ -155,7 +286,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "amplify",
   "bitflags 2.11.0",
-@@ -12227,7 +12213,6 @@ dependencies = [
+@@ -12227,7 +12121,6 @@ dependencies = [
  [[package]]
  name = "tor-cert"
  version = "0.47.0"
@@ -163,7 +294,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "caret",
   "derive_builder_fork_arti",
-@@ -12244,7 +12229,6 @@ dependencies = [
+@@ -12244,7 +12137,6 @@ dependencies = [
  [[package]]
  name = "tor-chanmgr"
  version = "0.47.0"
@@ -171,7 +302,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "async-trait",
   "base64ct",
-@@ -12286,7 +12270,6 @@ dependencies = [
+@@ -12286,7 +12178,6 @@ dependencies = [
  [[package]]
  name = "tor-checkable"
  version = "0.47.0"
@@ -179,7 +310,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "humantime",
   "itertools 0.15.0",
-@@ -12299,7 +12282,6 @@ dependencies = [
+@@ -12299,7 +12190,6 @@ dependencies = [
  [[package]]
  name = "tor-circmgr"
  version = "0.47.0"
@@ -187,7 +318,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "amplify",
   "async-trait",
-@@ -12348,7 +12330,6 @@ dependencies = [
+@@ -12348,7 +12238,6 @@ dependencies = [
  [[package]]
  name = "tor-config"
  version = "0.47.0"
@@ -195,7 +326,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "amplify",
   "cfg-if",
-@@ -12382,7 +12363,6 @@ dependencies = [
+@@ -12382,7 +12271,6 @@ dependencies = [
  [[package]]
  name = "tor-config-path"
  version = "0.47.0"
@@ -203,7 +334,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "directories",
   "serde",
-@@ -12395,7 +12375,6 @@ dependencies = [
+@@ -12395,7 +12283,6 @@ dependencies = [
  [[package]]
  name = "tor-consdiff"
  version = "0.47.0"
@@ -211,7 +342,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "derive_more 2.1.1",
   "digest 0.10.7",
-@@ -12411,7 +12390,6 @@ dependencies = [
+@@ -12411,7 +12298,6 @@ dependencies = [
  [[package]]
  name = "tor-dirclient"
  version = "0.47.0"
@@ -219,7 +350,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "async-compression",
   "base64ct",
-@@ -12438,7 +12416,6 @@ dependencies = [
+@@ -12438,7 +12324,6 @@ dependencies = [
  [[package]]
  name = "tor-dircommon"
  version = "0.47.0"
@@ -227,7 +358,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "base64ct",
   "derive-deftly",
-@@ -12458,7 +12435,6 @@ dependencies = [
+@@ -12458,7 +12343,6 @@ dependencies = [
  [[package]]
  name = "tor-dirmgr"
  version = "0.47.0"
@@ -235,7 +366,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "async-trait",
   "base64ct",
-@@ -12514,7 +12490,6 @@ dependencies = [
+@@ -12514,7 +12398,6 @@ dependencies = [
  [[package]]
  name = "tor-error"
  version = "0.47.0"
@@ -243,7 +374,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "derive_more 2.1.1",
   "futures",
-@@ -12531,7 +12506,6 @@ dependencies = [
+@@ -12531,7 +12414,6 @@ dependencies = [
  [[package]]
  name = "tor-general-addr"
  version = "0.47.0"
@@ -251,7 +382,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "derive_more 2.1.1",
   "thiserror 2.0.18",
-@@ -12541,7 +12515,6 @@ dependencies = [
+@@ -12541,7 +12423,6 @@ dependencies = [
  [[package]]
  name = "tor-guardmgr"
  version = "0.47.0"
@@ -259,7 +390,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "amplify",
   "base64ct",
-@@ -12584,7 +12557,6 @@ dependencies = [
+@@ -12584,7 +12465,6 @@ dependencies = [
  [[package]]
  name = "tor-hsclient"
  version = "0.47.0"
@@ -267,23 +398,59 @@ index 307cf36..c137c72 100644
  dependencies = [
   "async-trait",
   "cfg-if",
-@@ -12629,7 +12601,6 @@ dependencies = [
+@@ -12629,16 +12509,12 @@ dependencies = [
  [[package]]
  name = "tor-hscrypto"
  version = "0.47.0"
 -source = "git+https://github.com/eigenwallet/arti?branch=downgraded_rusqlite_arti_2_7_0#0f225bdf51036f81eb0922c26ac8f50f373b7e1b"
  dependencies = [
-  "arrayvec",
-  "blake2",
-@@ -12664,7 +12635,6 @@ dependencies = [
+- "arrayvec",
+- "blake2",
+  "cipher 0.5.2",
+  "data-encoding",
+  "derive-deftly",
+  "derive_more 2.1.1",
+  "digest 0.10.7",
+- "equix",
+  "hex",
+  "humantime",
+  "itertools 0.15.0",
+@@ -12664,10 +12540,8 @@ dependencies = [
  [[package]]
  name = "tor-hsservice"
  version = "0.47.0"
 -source = "git+https://github.com/eigenwallet/arti?branch=downgraded_rusqlite_arti_2_7_0#0f225bdf51036f81eb0922c26ac8f50f373b7e1b"
  dependencies = [
   "amplify",
-  "arrayvec",
-@@ -12726,7 +12696,6 @@ dependencies = [
+- "arrayvec",
+  "async-trait",
+  "base64ct",
+  "cfg-if",
+@@ -12676,7 +12550,6 @@ dependencies = [
+  "derive_more 2.1.1",
+  "digest 0.10.7",
+  "educe",
+- "equix",
+  "fs-mistrust",
+  "futures",
+  "growable-bloom-filter",
+@@ -12684,7 +12557,6 @@ dependencies = [
+  "humantime",
+  "itertools 0.15.0",
+  "k12",
+- "num-traits",
+  "once_cell",
+  "oneshot-fused-workaround",
+  "postage",
+@@ -12700,7 +12572,6 @@ dependencies = [
+  "tor-basic-utils",
+  "tor-bytes",
+  "tor-cell",
+- "tor-checkable",
+  "tor-circmgr",
+  "tor-config",
+  "tor-config-path",
+@@ -12726,7 +12597,6 @@ dependencies = [
  [[package]]
  name = "tor-key-forge"
  version = "0.47.0"
@@ -291,7 +458,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "derive-deftly",
   "derive_more 2.1.1",
-@@ -12747,7 +12716,6 @@ dependencies = [
+@@ -12747,7 +12617,6 @@ dependencies = [
  [[package]]
  name = "tor-keymgr"
  version = "0.47.0"
@@ -299,7 +466,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "amplify",
   "arrayvec",
-@@ -12788,7 +12756,6 @@ dependencies = [
+@@ -12788,7 +12657,6 @@ dependencies = [
  [[package]]
  name = "tor-linkspec"
  version = "0.47.0"
@@ -307,7 +474,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "base64ct",
   "by_address",
-@@ -12814,7 +12781,6 @@ dependencies = [
+@@ -12814,7 +12682,6 @@ dependencies = [
  [[package]]
  name = "tor-llcrypto"
  version = "0.47.0"
@@ -315,7 +482,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "aes 0.9.3",
   "base64ct",
-@@ -12856,7 +12822,6 @@ dependencies = [
+@@ -12856,7 +12723,6 @@ dependencies = [
  [[package]]
  name = "tor-log-ratelim"
  version = "0.47.0"
@@ -323,7 +490,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "futures",
   "humantime",
-@@ -12871,7 +12836,6 @@ dependencies = [
+@@ -12871,7 +12737,6 @@ dependencies = [
  [[package]]
  name = "tor-memquota"
  version = "0.47.0"
@@ -331,7 +498,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "cfg-if",
   "derive-deftly",
-@@ -12902,7 +12866,6 @@ dependencies = [
+@@ -12902,7 +12767,6 @@ dependencies = [
  [[package]]
  name = "tor-memquota-cost"
  version = "0.47.0"
@@ -339,7 +506,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "derive-deftly",
   "itertools 0.15.0",
-@@ -12913,7 +12876,6 @@ dependencies = [
+@@ -12913,7 +12777,6 @@ dependencies = [
  [[package]]
  name = "tor-netdir"
  version = "0.47.0"
@@ -347,7 +514,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "async-trait",
   "bitflags 2.11.0",
-@@ -12945,7 +12907,6 @@ dependencies = [
+@@ -12945,7 +12808,6 @@ dependencies = [
  [[package]]
  name = "tor-netdoc"
  version = "0.47.0"
@@ -355,7 +522,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "amplify",
   "base64ct",
-@@ -12997,7 +12958,6 @@ dependencies = [
+@@ -12997,7 +12859,6 @@ dependencies = [
  [[package]]
  name = "tor-persist"
  version = "0.47.0"
@@ -363,7 +530,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "amplify",
   "derive-deftly",
-@@ -13025,7 +12985,6 @@ dependencies = [
+@@ -13025,7 +12886,6 @@ dependencies = [
  [[package]]
  name = "tor-proto"
  version = "0.47.0"
@@ -371,7 +538,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "aes 0.9.3",
   "amplify",
-@@ -13093,7 +13052,6 @@ dependencies = [
+@@ -13093,7 +12953,6 @@ dependencies = [
  [[package]]
  name = "tor-protover"
  version = "0.47.0"
@@ -379,7 +546,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "caret",
   "derive-deftly",
-@@ -13107,7 +13065,6 @@ dependencies = [
+@@ -13107,7 +12966,6 @@ dependencies = [
  [[package]]
  name = "tor-relay-selection"
  version = "0.47.0"
@@ -387,7 +554,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "rand 0.10.1",
   "serde",
-@@ -13120,7 +13077,6 @@ dependencies = [
+@@ -13120,7 +12978,6 @@ dependencies = [
  [[package]]
  name = "tor-rtcompat"
  version = "0.47.0"
@@ -395,7 +562,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "amplify",
   "async-trait",
-@@ -13156,7 +13112,6 @@ dependencies = [
+@@ -13156,7 +13013,6 @@ dependencies = [
  [[package]]
  name = "tor-rtmock"
  version = "0.47.0"
@@ -403,7 +570,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "amplify",
   "assert_matches",
-@@ -13185,7 +13140,6 @@ dependencies = [
+@@ -13185,7 +13041,6 @@ dependencies = [
  [[package]]
  name = "tor-socksproto"
  version = "0.47.0"
@@ -411,7 +578,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "caret",
   "derive-deftly",
-@@ -13200,7 +13154,6 @@ dependencies = [
+@@ -13200,7 +13055,6 @@ dependencies = [
  [[package]]
  name = "tor-units"
  version = "0.47.0"
@@ -419,7 +586,7 @@ index 307cf36..c137c72 100644
  dependencies = [
   "derive-deftly",
   "derive_more 2.1.1",
-@@ -14204,7 +14157,6 @@ dependencies = [
+@@ -14204,7 +14058,6 @@ dependencies = [
  [[package]]
  name = "web-time-compat"
  version = "0.3.0"
@@ -427,6 +594,18 @@ index 307cf36..c137c72 100644
  dependencies = [
   "web-time",
  ]
+@@ -15609,3 +15462,11 @@ dependencies = [
+  "syn 2.0.117",
+  "winnow 0.7.15",
+ ]
++
++[[patch.unused]]
++name = "equix"
++version = "0.8.0"
++
++[[patch.unused]]
++name = "hashx"
++version = "0.10.0"
 diff --git a/Cargo.toml b/Cargo.toml
 index 720807c..ae2eca4 100644
 --- a/Cargo.toml
@@ -621,8 +800,119 @@ index 6df473c..c677087 100644
      /// Stops this permit from freeing a slot on drop. Used when a permit was
      /// minted but never handed to a waiter (the waiter was cancelled), so it
      /// never occupied a slot.
+diff --git a/libp2p-tor/src/dial_stage.rs b/libp2p-tor/src/dial_stage.rs
+new file mode 100644
+index 0000000..4db5372
+--- /dev/null
++++ b/libp2p-tor/src/dial_stage.rs
+@@ -0,0 +1,105 @@
++//! How far the dial in progress got, so that a timeout can say where it got stuck.
++//!
++//! The transport that limits the dials ([`crate::DialLimiterTransport`]) runs each one with a
++//! [`Dial`] as a task-local value, and the transports inside of it report to it.
++
++use libp2p::{Multiaddr, core::multiaddr::Protocol};
++use std::{
++    cell::Cell,
++    time::{Duration, Instant},
++};
++
++/// The last thing that worked.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum DialStage {
++    /// Nothing: Tor has not opened a stream to the address.
++    Start,
++    /// There is a stream to the address.
++    Stream,
++    /// The WebSocket is open, inside of its TLS connection.
++    WebSocket,
++}
++
++tokio::task_local! {
++    static DIAL: Dial;
++}
++
++pub(crate) struct Dial {
++    stage: Cell<DialStage>,
++    start: Instant,
++    new_circuits: bool,
++}
++
++/// Runs a dial and limits its duration. With `new_circuits`, it does not use circuits of earlier
++/// dials, and tries several.
++pub(crate) async fn run<T>(
++    address: &Multiaddr,
++    new_circuits: bool,
++    timeout: Duration,
++    dial: impl Future<Output = std::io::Result<T>>,
++) -> std::io::Result<T> {
++    let state = Dial {
++        stage: Cell::new(DialStage::Start),
++        start: Instant::now(),
++        new_circuits,
++    };
++    DIAL.scope(state, async {
++        tokio::time::timeout(timeout, dial).await.unwrap_or_else(|_| {
++            let stuck = stuck_at(DIAL.with(|dial| dial.stage.get()), address);
++            Err(std::io::Error::new(
++                std::io::ErrorKind::TimedOut,
++                // The panel translates this.
++                format!("No answer in {} s ({stuck})", timeout.as_secs()),
++            ))
++        })
++    })
++    .await
++}
++
++fn stuck_at(stage: DialStage, address: &Multiaddr) -> &'static str {
++    let web_socket = address
++        .iter()
++        .any(|p| matches!(p, Protocol::Ws(_) | Protocol::Wss(_)));
++    match stage {
++        DialStage::Start => "tor",
++        DialStage::Stream if web_socket => "tls",
++        DialStage::Stream | DialStage::WebSocket => "handshake",
++    }
++}
++
++/// Tells that the dial that runs in this task got this far.
++pub fn reached(stage: DialStage) {
++    let _ = DIAL.try_with(|dial| {
++        dial.stage.set(stage);
++        tracing::debug!(?stage, ms = dial.start.elapsed().as_millis() as u64, "Dial progress");
++    });
++}
++
++pub(crate) fn wants_new_circuits() -> bool {
++    DIAL.try_with(|dial| dial.new_circuits).unwrap_or(false)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[tokio::test(start_paused = true)]
++    async fn a_timeout_says_where_the_dial_got_stuck() {
++        let wss = "/dns4/example.com/tcp/443/wss";
++        let tcp = "/ip4/192.0.2.1/tcp/9939";
++        for (address, stages, expected) in [
++            (wss, &[][..], "tor"),
++            (wss, &[DialStage::Stream], "tls"),
++            (wss, &[DialStage::Stream, DialStage::WebSocket], "handshake"),
++            (tcp, &[DialStage::Stream], "handshake"),
++        ] {
++            let error = run(&address.parse().unwrap(), false, Duration::from_secs(60), async {
++                stages.iter().copied().for_each(reached);
++                std::future::pending::<std::io::Result<()>>().await
++            })
++            .await
++            .unwrap_err();
++            assert_eq!(error.to_string(), format!("No answer in 60 s ({expected})"));
++        }
++    }
++}
 diff --git a/libp2p-tor/src/lib.rs b/libp2p-tor/src/lib.rs
-index 5899c1e..8dabee8 100644
+index 5899c1e..00b1892 100644
 --- a/libp2p-tor/src/lib.rs
 +++ b/libp2p-tor/src/lib.rs
 @@ -51,7 +51,7 @@
@@ -634,15 +924,24 @@ index 5899c1e..8dabee8 100644
  use futures::{
      FutureExt as _, Stream, StreamExt as _,
      future::{BoxFuture, Either},
-@@ -87,6 +87,7 @@ use tor_proto::stream::IncomingStreamRequest;
+@@ -87,6 +87,8 @@ use tor_proto::stream::IncomingStreamRequest;
  
  mod address;
  mod dial_limiter;
++mod dial_stage;
 +mod onion_dial;
  mod provider;
  
  use address::{dangerous_extract, is_onion_address, safe_extract};
-@@ -140,6 +141,9 @@ pub struct TorTransport {
+@@ -94,6 +96,7 @@ pub use dial_limiter::{
+     DialLimiter, DialLimiterError, DialPermit, DialPriority, DialPriorityConfig,
+     DialPriorityTracker,
+ };
++pub use dial_stage::{DialStage, reached as dial_reached};
+ pub use provider::TokioTorStream;
+ 
+ pub type TorError = arti_client::Error;
+@@ -140,6 +143,9 @@ pub struct TorTransport {
      /// The Tor client.
      client: Arc<TorClient<TokioRustlsRuntime>>,
  
@@ -652,7 +951,7 @@ index 5899c1e..8dabee8 100644
      /// Onion services we are listening on.
      #[cfg(feature = "listen-onion-service")]
      listeners: HashMap<ListenerId, TorListener>,
-@@ -207,6 +211,7 @@ impl TorTransport {
+@@ -207,6 +213,7 @@ impl TorTransport {
          Self {
              conversion_mode,
              client,
@@ -660,7 +959,7 @@ index 5899c1e..8dabee8 100644
              #[cfg(feature = "listen-onion-service")]
              listeners: HashMap::new(),
              #[cfg(feature = "listen-onion-service")]
-@@ -461,9 +466,22 @@ impl Transport for TorTransport {
+@@ -461,11 +468,32 @@ impl Transport for TorTransport {
          let tor_address =
              maybe_tor_addr.ok_or(TransportError::MultiaddrNotSupported(addr.clone()))?;
          let onion_client = self.client.clone();
@@ -669,8 +968,15 @@ index 5899c1e..8dabee8 100644
  
          Ok(Box::pin(async move {
 -            let stream = onion_client.connect(tor_address).await?;
-+            let stream = if is_onion {
-+                onion_dial::dial(tor_address.to_string(), onion_groups, |token| {
++            // The exit of an earlier circuit may be what does not work, so nothing is remembered for
++            // an address that is not an onion service.
++            let groups = if is_onion {
++                Some(onion_groups)
++            } else {
++                dial_stage::wants_new_circuits().then(onion_dial::Groups::default)
++            };
++            let stream = if let Some(groups) = groups {
++                onion_dial::dial(tor_address.to_string(), groups, |token| {
 +                    let client = Arc::clone(&onion_client);
 +                    let address = tor_address.clone();
 +                    let mut prefs = StreamPrefs::new();
@@ -683,39 +989,55 @@ index 5899c1e..8dabee8 100644
 +            };
  
              tracing::debug!(%addr, "Established connection to peer through Tor");
++            dial_stage::reached(DialStage::Stream);
  
-@@ -561,12 +579,14 @@ impl Transport for TorTransport {
+             Ok(TokioTorStream::from(stream))
+         }))
+@@ -561,12 +589,25 @@ impl Transport for TorTransport {
  ///
  /// A dial waits for a permit from the limiter of its address kind. The timeout
  /// starts when the permit is granted, and the permit is held until the dial
 -/// ends.
-+/// ends. Onion services of high priority peers get `onion_dial_timeout`, which is
-+/// longer: setting up a rendezvous takes several circuits.
++/// ends. The timeouts of high priority peers are longer: setting up a rendezvous
++/// with an onion service takes several circuits, and TLS, WebSocket and libp2p
++/// need about ten round trips, each of them over all of Tor.
  pub struct DialLimiterTransport<O> {
      inner: Boxed<O>,
      onion_dial_limiter: Option<DialLimiter>,
      clearnet_dial_limiter: DialLimiter,
-     dial_timeout: Duration,
-+    onion_dial_timeout: Duration,
+-    dial_timeout: Duration,
++    timeouts: DialTimeouts,
++}
++
++/// How long a dial may take, from the moment it gets its permit.
++#[derive(Debug, Clone, Copy)]
++pub struct DialTimeouts {
++    /// Peers that are not of high priority
++    pub other: Duration,
++    /// High priority, not an onion service
++    pub high_clearnet: Duration,
++    /// High priority, onion service
++    pub high_onion: Duration,
  }
  
  impl<O> DialLimiterTransport<O> {
-@@ -576,12 +596,14 @@ impl<O> DialLimiterTransport<O> {
+@@ -575,13 +616,13 @@ impl<O> DialLimiterTransport<O> {
+         inner: Boxed<O>,
          onion_dial_limiter: Option<DialLimiter>,
          clearnet_dial_limiter: DialLimiter,
-         dial_timeout: Duration,
-+        onion_dial_timeout: Duration,
+-        dial_timeout: Duration,
++        timeouts: DialTimeouts,
      ) -> Self {
          Self {
              inner,
              onion_dial_limiter,
              clearnet_dial_limiter,
-             dial_timeout,
-+            onion_dial_timeout,
+-            dial_timeout,
++            timeouts,
          }
      }
  }
-@@ -609,7 +631,8 @@ impl<O: Send + 'static> Transport for DialLimiterTransport<O> {
+@@ -609,7 +650,8 @@ impl<O: Send + 'static> Transport for DialLimiterTransport<O> {
          addr: Multiaddr,
          opts: DialOpts,
      ) -> Result<Self::Dial, TransportError<Self::Error>> {
@@ -725,12 +1047,12 @@ index 5899c1e..8dabee8 100644
              self.onion_dial_limiter
                  .clone()
                  .ok_or_else(|| TransportError::MultiaddrNotSupported(addr.clone()))?
-@@ -617,17 +640,28 @@ impl<O: Send + 'static> Transport for DialLimiterTransport<O> {
+@@ -617,17 +659,22 @@ impl<O: Send + 'static> Transport for DialLimiterTransport<O> {
              self.clearnet_dial_limiter.clone()
          };
          let inner_dial = self.inner.dial(addr.clone(), opts)?;
 -        let dial_timeout = self.dial_timeout;
-+        let (dial_timeout, onion_dial_timeout) = (self.dial_timeout, self.onion_dial_timeout);
++        let timeouts = self.timeouts;
  
          Ok(Box::pin(async move {
 -            let _dial_permit = dial_limiter
@@ -739,30 +1061,26 @@ index 5899c1e..8dabee8 100644
                  .await
                  .map_err(std::io::Error::other)?;
  
-+            let dial_timeout = if is_onion && dial_permit.priority() == DialPriority::High {
-+                onion_dial_timeout
-+            } else {
-+                dial_timeout
+-            tokio::time::timeout(dial_timeout, inner_dial)
+-                .await
+-                .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))?
++            let high = dial_permit.priority() == DialPriority::High;
++            let timeout = match (high, is_onion) {
++                (false, _) => timeouts.other,
++                (true, false) => timeouts.high_clearnet,
++                (true, true) => timeouts.high_onion,
 +            };
 +
-             tokio::time::timeout(dial_timeout, inner_dial)
-                 .await
--                .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))?
-+                .map_err(|_| {
-+                    std::io::Error::new(
-+                        std::io::ErrorKind::TimedOut,
-+                        format!("No answer in {} s", dial_timeout.as_secs()),
-+                    )
-+                })?
++            dial_stage::run(&addr, high, timeout, inner_dial).await
          }))
      }
  
 diff --git a/libp2p-tor/src/onion_dial.rs b/libp2p-tor/src/onion_dial.rs
 new file mode 100644
-index 0000000..3a17be7
+index 0000000..b8b93a0
 --- /dev/null
 +++ b/libp2p-tor/src/onion_dial.rs
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,236 @@
 +//! Dials to onion services that do not depend on a single rendezvous attempt.
 +//!
 +//! Arti makes one connection attempt per service and isolation group at a time, and every dial of
@@ -777,6 +1095,9 @@ index 0000000..3a17be7
 +//!
 +//! Arti goes on with an attempt after its dial timed out, and services do answer that late. The
 +//! next dial joins the attempts that are still in progress besides starting a new one.
++//!
++//! The clearnet addresses of high priority peers are dialed like this too, without remembering
++//! anything: each dial gets new circuits, and with them another exit.
 +
 +use arti_client::IsolationToken;
 +use futures::{StreamExt as _, future::BoxFuture, stream::FuturesUnordered};
@@ -892,7 +1213,7 @@ index 0000000..3a17be7
 +            () = &mut next_attempt, if started < MAX_NEW_ATTEMPTS => {
 +                started += 1;
 +                next_attempt = Box::pin(tokio::time::sleep(ATTEMPT_DELAY));
-+                tracing::debug!(attempt = started, "Onion service did not answer yet, trying another circuit");
++                tracing::debug!(attempt = started, "No answer yet, trying another circuit");
 +                let token = IsolationToken::new();
 +                groups.started(&address, token);
 +                attempts.push(attempt(token));
@@ -1466,17 +1787,21 @@ index 96756a8..9b09d3e 100644
          // If no daemon URL is provided, start the monero-rpc-pool and use it
          None => {
 diff --git a/swap-p2p/src/defaults.rs b/swap-p2p/src/defaults.rs
-index 3cca2b8..5ae7d78 100644
+index 3cca2b8..08955a0 100644
 --- a/swap-p2p/src/defaults.rs
 +++ b/swap-p2p/src/defaults.rs
-@@ -10,11 +10,15 @@ pub const REDIAL_INITIAL_INTERVAL: Duration = Duration::from_secs(1);
+@@ -10,11 +10,19 @@ pub const REDIAL_INITIAL_INTERVAL: Duration = Duration::from_secs(1);
  pub const REDIAL_MAX_INTERVAL: Duration = Duration::from_secs(10);
  
  // Rendezvous
-+/// How long a rendezvous node may take to answer a discover or register request. libp2p gives it
-+/// 10 s: a Tor circuit that stalls for a moment takes longer, and the answer was thrown away.
-+/// Opening the stream still has the 10 s of libp2p, so a dead connection is noticed that fast.
-+pub const RENDEZVOUS_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
++/// How long a rendezvous node may take to agree on the protocol of a new stream (one round trip),
++/// and then to receive a discover or register request and answer it. libp2p gives each of them 10 s,
++/// too little for a slow Tor circuit and an answer with dozens of makers.
++#[cfg(not(test))]
++pub const RENDEZVOUS_OPEN_TIMEOUT: Duration = Duration::from_secs(45);
++#[cfg(test)]
++pub const RENDEZVOUS_OPEN_TIMEOUT: Duration = Duration::from_secs(12);
++pub const RENDEZVOUS_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
  pub const RENDEZVOUS_REDIAL_MAX_INTERVAL: Duration = Duration::from_secs(60);
  
  // Rendezvous discovery
@@ -1486,17 +1811,538 @@ index 3cca2b8..5ae7d78 100644
  pub const DISCOVERY_INTERVAL: Duration = Duration::from_secs(60);
  
  // Rendezvous register
+diff --git a/swap-p2p/src/protocols.rs b/swap-p2p/src/protocols.rs
+index 68dde86..b178ac1 100644
+--- a/swap-p2p/src/protocols.rs
++++ b/swap-p2p/src/protocols.rs
+@@ -6,6 +6,7 @@ pub mod quote;
+ pub mod quotes;
+ pub mod quotes_cached;
+ pub mod redial;
++pub mod redial_addresses;
+ pub mod rendezvous;
+ pub mod swap_setup;
+ pub mod tor_dial_filter;
+diff --git a/swap-p2p/src/protocols/redial_addresses.rs b/swap-p2p/src/protocols/redial_addresses.rs
+new file mode 100644
+index 0000000..0d4520e
+--- /dev/null
++++ b/swap-p2p/src/protocols/redial_addresses.rs
+@@ -0,0 +1,454 @@
++use crate::futures_util::FuturesHashSet;
++use libp2p::core::transport::TransportError;
++use libp2p::core::{Endpoint, Multiaddr, transport::PortUse};
++use libp2p::swarm::dial_opts::{DialOpts, PeerCondition};
++use libp2p::swarm::{
++    CloseConnection, ConnectionDenied, ConnectionId, DialError, FromSwarm, NetworkBehaviour, THandler,
++    THandlerInEvent, THandlerOutEvent, ToSwarm,
++};
++use libp2p::{PeerId, multiaddr::Protocol};
++use std::collections::{HashMap, HashSet, VecDeque};
++use std::task::{Context, Poll};
++use std::time::Duration;
++
++/// Addresses that we keep for a peer.
++const MAX_ADDRESSES: usize = 8;
++/// Length limit of the errors in the status.
++const MAX_ERROR_CHARS: usize = 300;
++
++/// A [`NetworkBehaviour`] that stays connected to the given peers and dials each of their addresses
++/// on its own, with its own backoff.
++///
++/// [`super::redial`] puts every address into one dial, which only ends when all of them failed: a
++/// slow onion service holds back the next attempt at a clearnet address that failed long before. Here
++/// the first address that connects wins. The connections that arrive later are closed.
++pub struct Behaviour {
++    peers: HashSet<PeerId>,
++    /// In the order in which we learned them. Also those of peers that we do not track (yet).
++    addresses: HashMap<PeerId, Vec<Address>>,
++    connections: HashMap<PeerId, HashSet<ConnectionId>>,
++    to_dial: FuturesHashSet<(PeerId, Multiaddr), ()>,
++    to_swarm: VecDeque<ToSwarm<void::Void, void::Void>>,
++    initial_interval: Duration,
++    max_interval: Duration,
++}
++
++struct Address {
++    /// Ends with the peer ID.
++    address: Multiaddr,
++    dial: Option<ConnectionId>,
++    interval: Duration,
++    failed_dials: u32,
++    error: Option<String>,
++}
++
++/// What happened with one address since the last connection to its peer.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct AddressStatus {
++    pub address: Multiaddr,
++    pub dialing: bool,
++    pub failed_dials: u32,
++    /// Of the last failed dial. Kept while the next one is in progress.
++    pub error: Option<String>,
++}
++
++impl Behaviour {
++    pub fn new(initial_interval: Duration, max_interval: Duration) -> Self {
++        Self {
++            peers: HashSet::new(),
++            addresses: HashMap::new(),
++            connections: HashMap::new(),
++            to_dial: FuturesHashSet::new(),
++            to_swarm: VecDeque::new(),
++            initial_interval,
++            max_interval,
++        }
++    }
++
++    pub fn add_peer(&mut self, peer: PeerId) {
++        if self.peers.insert(peer) {
++            self.dial_all_now(peer);
++        }
++    }
++
++    /// A dial in progress goes on, but its connection is closed right away.
++    pub fn remove_peer(&mut self, peer: &PeerId) {
++        self.peers.remove(peer);
++        for address in self.addresses.get_mut(peer).into_iter().flatten() {
++            self.to_dial.remove(&(*peer, address.address.clone()));
++            address.failed_dials = 0;
++            address.error = None;
++        }
++    }
++
++    /// Dials every peer that is not connected right away.
++    pub fn refresh(&mut self) {
++        for peer in self.peers.clone() {
++            self.dial_all_now(peer);
++        }
++    }
++
++    pub fn status(&self, peer: &PeerId) -> Vec<AddressStatus> {
++        self.addresses
++            .get(peer)
++            .into_iter()
++            .flatten()
++            .map(|a| AddressStatus {
++                address: a.address.clone(),
++                dialing: a.dial.is_some(),
++                failed_dials: a.failed_dials,
++                error: a.error.clone(),
++            })
++            .collect()
++    }
++
++    fn is_connected(&self, peer: &PeerId) -> bool {
++        self.connections.get(peer).is_some_and(|c| !c.is_empty())
++    }
++
++    fn dial_all_now(&mut self, peer: PeerId) {
++        for address in self.addresses.get_mut(&peer).into_iter().flatten() {
++            address.interval = self.initial_interval;
++            if address.dial.is_none() {
++                self.to_dial
++                    .replace((peer, address.address.clone()), Box::pin(async {}));
++            }
++        }
++    }
++
++    fn add_address(&mut self, peer: PeerId, address: &Multiaddr) {
++        let Ok(address) = address.clone().with_p2p(peer) else {
++            return;
++        };
++        let addresses = self.addresses.entry(peer).or_default();
++        if addresses.len() >= MAX_ADDRESSES || addresses.iter().any(|a| a.address == address) {
++            return;
++        }
++        addresses.push(Address {
++            address: address.clone(),
++            dial: None,
++            interval: self.initial_interval,
++            failed_dials: 0,
++            error: None,
++        });
++        if self.peers.contains(&peer) && !self.is_connected(&peer) {
++            self.to_dial.insert((peer, address), Box::pin(async {}));
++        }
++    }
++
++    /// Dials the address again after its backoff.
++    fn schedule(&mut self, peer: PeerId, index: usize) {
++        let address = &mut self.addresses.get_mut(&peer).expect("peer to have addresses")[index];
++        let interval = address.interval;
++        address.interval = interval
++            .mul_f64(crate::defaults::BACKOFF_MULTIPLIER)
++            .min(self.max_interval);
++        self.to_dial.insert(
++            (peer, address.address.clone()),
++            Box::pin(tokio::time::sleep(interval)),
++        );
++    }
++
++    fn dial_failed(&mut self, peer: PeerId, connection: ConnectionId, error: &DialError) {
++        let connected = self.is_connected(&peer);
++        let tracked = self.peers.contains(&peer);
++        let Some(index) = self.addresses.get(&peer).and_then(|addresses| {
++            addresses.iter().position(|a| a.dial == Some(connection))
++        }) else {
++            return;
++        };
++        let address = &mut self.addresses.get_mut(&peer).expect("peer to have addresses")[index];
++        address.dial = None;
++        // Another address was faster, or nobody wants this peer anymore.
++        if connected || !tracked {
++            return;
++        }
++        if let Some(reason) = failure_reason(error) {
++            address.failed_dials = address.failed_dials.saturating_add(1);
++            address.error = Some(reason);
++        }
++        self.schedule(peer, index);
++    }
++}
++
++/// Why a dial failed, without the address that wraps it. `None` if it was not an attempt: the
++/// transport refuses this address, or we were connected already.
++fn failure_reason(error: &DialError) -> Option<String> {
++    let reason = match error {
++        DialError::DialPeerConditionFalse(_) => return None,
++        DialError::Transport(errors) => match errors.first() {
++            Some((_, TransportError::Other(error))) => error.to_string(),
++            Some((_, TransportError::MultiaddrNotSupported(_))) => return None,
++            None => error.to_string(),
++        },
++        error => error.to_string(),
++    };
++    Some(reason.chars().take(MAX_ERROR_CHARS).collect())
++}
++
++/// Whether both name the same address, with or without the peer ID at the end.
++pub fn same_address(a: &Multiaddr, b: &Multiaddr) -> bool {
++    let strip = |address: &Multiaddr| {
++        let mut address = address.clone();
++        if let Some(Protocol::P2p(_)) = address.iter().last() {
++            address.pop();
++        }
++        address
++    };
++    strip(a) == strip(b)
++}
++
++impl NetworkBehaviour for Behaviour {
++    type ConnectionHandler = libp2p::swarm::dummy::ConnectionHandler;
++    type ToSwarm = void::Void;
++
++    fn on_swarm_event(&mut self, event: FromSwarm<'_>) {
++        match event {
++            FromSwarm::NewExternalAddrOfPeer(event) => self.add_address(event.peer_id, event.addr),
++            FromSwarm::ConnectionEstablished(event) => {
++                self.connections
++                    .entry(event.peer_id)
++                    .or_default()
++                    .insert(event.connection_id);
++                // Closed and not denied in `handle_established_outbound_connection`: the behaviours
++                // that saw it before us would keep sending requests to it.
++                let ours = self
++                    .addresses
++                    .get(&event.peer_id)
++                    .is_some_and(|a| a.iter().any(|a| a.dial == Some(event.connection_id)));
++                if ours && (event.other_established > 0 || !self.peers.contains(&event.peer_id)) {
++                    self.to_swarm.push_back(ToSwarm::CloseConnection {
++                        peer_id: event.peer_id,
++                        connection: CloseConnection::One(event.connection_id),
++                    });
++                }
++                for address in self.addresses.get_mut(&event.peer_id).into_iter().flatten() {
++                    self.to_dial.remove(&(event.peer_id, address.address.clone()));
++                    if address.dial == Some(event.connection_id) {
++                        address.dial = None;
++                    }
++                    address.interval = self.initial_interval;
++                    address.failed_dials = 0;
++                    address.error = None;
++                }
++            }
++            FromSwarm::ConnectionClosed(event) => {
++                if let Some(connections) = self.connections.get_mut(&event.peer_id) {
++                    connections.remove(&event.connection_id);
++                }
++                if self.peers.contains(&event.peer_id) && !self.is_connected(&event.peer_id) {
++                    let count = self.addresses.get(&event.peer_id).map_or(0, Vec::len);
++                    for index in 0..count {
++                        if self.addresses[&event.peer_id][index].dial.is_none() {
++                            self.schedule(event.peer_id, index);
++                        }
++                    }
++                }
++            }
++            FromSwarm::DialFailure(event) => {
++                if let Some(peer) = event.peer_id {
++                    self.dial_failed(peer, event.connection_id, event.error);
++                }
++            }
++            _ => {}
++        }
++    }
++
++    fn poll(
++        &mut self,
++        cx: &mut Context<'_>,
++    ) -> Poll<ToSwarm<Self::ToSwarm, THandlerInEvent<Self>>> {
++        while let Poll::Ready(Some(((peer, address), ()))) = self.to_dial.poll_next_unpin(cx) {
++            if self.is_connected(&peer) || !self.peers.contains(&peer) {
++                continue;
++            }
++            let Some(entry) = self
++                .addresses
++                .get_mut(&peer)
++                .and_then(|a| a.iter_mut().find(|a| a.address == address && a.dial.is_none()))
++            else {
++                continue;
++            };
++            let opts = DialOpts::peer_id(peer)
++                .addresses(vec![address])
++                // The dials to the other addresses of the peer go on.
++                .condition(PeerCondition::Disconnected)
++                .build();
++            entry.dial = Some(opts.connection_id());
++            self.to_swarm.push_back(ToSwarm::Dial { opts });
++        }
++
++        match self.to_swarm.pop_front() {
++            Some(event) => Poll::Ready(event),
++            None => Poll::Pending,
++        }
++    }
++
++    fn on_connection_handler_event(
++        &mut self,
++        _: PeerId,
++        _: ConnectionId,
++        event: THandlerOutEvent<Self>,
++    ) {
++        void::unreachable(event)
++    }
++
++    fn handle_established_inbound_connection(
++        &mut self,
++        _: ConnectionId,
++        _: PeerId,
++        _: &Multiaddr,
++        _: &Multiaddr,
++    ) -> Result<THandler<Self>, ConnectionDenied> {
++        Ok(Self::ConnectionHandler {})
++    }
++
++    fn handle_established_outbound_connection(
++        &mut self,
++        _: ConnectionId,
++        _: PeerId,
++        _: &Multiaddr,
++        _: Endpoint,
++        _: PortUse,
++    ) -> Result<THandler<Self>, ConnectionDenied> {
++        Ok(Self::ConnectionHandler {})
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::test::{SwarmExt, new_swarm};
++    use futures::StreamExt;
++    use libp2p::Swarm;
++    use libp2p::swarm::{SwarmEvent, dummy};
++    use tokio::net::{TcpListener, TcpStream};
++
++    fn redial() -> Behaviour {
++        Behaviour::new(Duration::from_millis(100), Duration::from_secs(1))
++    }
++
++    async fn server() -> (Swarm<dummy::Behaviour>, u16) {
++        let mut server = new_swarm(|_| dummy::Behaviour);
++        server
++            .listen_on("/ip4/127.0.0.1/tcp/0".parse().unwrap())
++            .unwrap();
++        loop {
++            if let SwarmEvent::NewListenAddr { address, .. } = server.select_next_some().await {
++                let port = address.to_string().rsplit('/').next().unwrap().parse();
++                return (server, port.unwrap());
++            }
++        }
++    }
++
++    /// Accepts connections and never answers.
++    async fn silent() -> u16 {
++        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let port = listener.local_addr().unwrap().port();
++        tokio::spawn(async move {
++            let mut open: Vec<TcpStream> = Vec::new();
++            loop {
++                open.push(listener.accept().await.unwrap().0);
++            }
++        });
++        port
++    }
++
++    fn tcp(port: u16) -> Multiaddr {
++        format!("/ip4/127.0.0.1/tcp/{port}").parse().unwrap()
++    }
++
++    /// Polls both sides until `done`. Panics if that takes more than `seconds`.
++    async fn run_until(
++        client: &mut Swarm<Behaviour>,
++        server: &mut Swarm<dummy::Behaviour>,
++        seconds: u64,
++        done: impl Fn(&Swarm<Behaviour>) -> bool,
++    ) {
++        tokio::time::timeout(Duration::from_secs(seconds), async {
++            while !done(client) {
++                tokio::select! {
++                    _ = client.select_next_some() => {}
++                    _ = server.select_next_some() => {}
++                    () = tokio::time::sleep(Duration::from_millis(20)) => {}
++                }
++            }
++        })
++        .await
++        .expect("in time");
++    }
++
++    #[tokio::test]
++    async fn a_silent_address_does_not_hold_back_the_retries_of_another() {
++        let (mut server, port) = server().await;
++        let node = *server.local_peer_id();
++        // Refuses connections for now.
++        let reserved = TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let retried = reserved.local_addr().unwrap().port();
++        drop(reserved);
++
++        let mut client = new_swarm(|_| redial());
++        client.add_peer_address(node, tcp(silent().await));
++        client.add_peer_address(node, tcp(retried));
++        client.behaviour_mut().add_peer(node);
++
++        run_until(&mut client, &mut server, 4, |client| {
++            client.behaviour().status(&node)[1].failed_dials >= 2
++        })
++        .await;
++        let status = client.behaviour().status(&node);
++        assert!(status[0].dialing && status[0].failed_dials == 0 && status[0].error.is_none());
++        assert!(status[1].error.as_ref().unwrap().contains("refused"));
++
++        let listener = TcpListener::bind(("127.0.0.1", retried)).await.unwrap();
++        tokio::spawn(async move {
++            loop {
++                let (mut a, _) = listener.accept().await.unwrap();
++                tokio::spawn(async move {
++                    let mut b = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
++                    let _ = tokio::io::copy_bidirectional(&mut a, &mut b).await;
++                });
++            }
++        });
++        run_until(&mut client, &mut server, 4, |client| {
++            client.is_connected(&node)
++        })
++        .await;
++        let status = client.behaviour().status(&node);
++        assert!(status.iter().all(|a| a.failed_dials == 0 && a.error.is_none()));
++    }
++
++    #[tokio::test]
++    async fn one_connection_per_peer_and_dials_again_when_it_closes() {
++        let (mut server, port) = server().await;
++        let node = *server.local_peer_id();
++        let mut client = new_swarm(|_| redial());
++        for host in ["/ip4/127.0.0.1", "/dns4/localhost"] {
++            client.add_peer_address(node, format!("{host}/tcp/{port}").parse().unwrap());
++        }
++        client.behaviour_mut().add_peer(node);
++
++        for _ in 0..2 {
++            run_until(&mut client, &mut server, 5, |client| {
++                client.is_connected(&node)
++                    && client.behaviour().connections[&node].len() == 1
++                    && client.behaviour().status(&node).iter().all(|a| !a.dialing)
++            })
++            .await;
++            assert!(client.behaviour().status(&node).iter().all(|a| a.error.is_none()));
++            client.disconnect_peer_id(node).unwrap();
++            run_until(&mut client, &mut server, 5, |client| {
++                !client.is_connected(&node)
++            })
++            .await;
++        }
++    }
++
++    #[test]
++    fn compares_addresses_without_the_peer_id() {
++        let peer = PeerId::random();
++        let address = tcp(1);
++        assert!(same_address(&address, &address.clone().with_p2p(peer).unwrap()));
++        assert!(!same_address(&address, &tcp(2)));
++    }
++}
+diff --git a/swap-p2p/src/protocols/rendezvous.rs b/swap-p2p/src/protocols/rendezvous.rs
+index 549eb7d..16dbad5 100644
+--- a/swap-p2p/src/protocols/rendezvous.rs
++++ b/swap-p2p/src/protocols/rendezvous.rs
+@@ -64,8 +64,8 @@ mod tests {
+     #[tokio::test]
+     async fn register_and_discover_together() {
+         // Create rendezvous node
+-        let (rendezvous_peer_id, rendezvous_addr, rendezvous_handle) =
+-            spawn_rendezvous_node().await;
++        let (rendezvous_peer_id, rendezvous_addr, mut rendezvous_events, rendezvous_handle) =
++            spawn_rendezvous_node_with_events().await;
+ 
+         // Create peer that registers at the rendezvous node
+         let mut registrar = new_swarm(|identity| {
+@@ -78,6 +78,20 @@ mod tests {
+         registrar.add_peer_address(rendezvous_peer_id, rendezvous_addr.clone());
+         registrar.listen_on_random_memory_address().await;
+         let registrar_id = *registrar.local_peer_id();
++        let registrar_task = tokio::spawn(async move {
++            loop {
++                registrar.next().await;
++            }
++        });
++        // The discoverer connects right away, and asks again only after DISCOVERY_INTERVAL.
++        tokio::time::timeout(Duration::from_secs(10), async {
++            while !matches!(
++                rendezvous_events.recv().await,
++                Some(libp2p::rendezvous::server::Event::PeerRegistered { .. })
++            ) {}
++        })
++        .await
++        .expect("registered in time");
+ 
+         // Create peer that discovers the
+         let mut discoverer = new_swarm(|identity| {
+@@ -89,12 +103,6 @@ mod tests {
+         });
+         discoverer.add_peer_address(rendezvous_peer_id, rendezvous_addr);
+ 
+-        let registrar_task = tokio::spawn(async move {
+-            loop {
+-                registrar.next().await;
+-            }
+-        });
+-
+         // Now wait until discovery wrapper discovers registrar and dials it.
+         let discovery_task = tokio::spawn(async move {
+             let mut saw_discovery = false;
 diff --git a/swap-p2p/src/protocols/rendezvous/discovery.rs b/swap-p2p/src/protocols/rendezvous/discovery.rs
-index b5ccf1c..0ce1482 100644
+index b5ccf1c..258c91f 100644
 --- a/swap-p2p/src/protocols/rendezvous/discovery.rs
 +++ b/swap-p2p/src/protocols/rendezvous/discovery.rs
-@@ -2,11 +2,14 @@ use futures::FutureExt;
+@@ -2,19 +2,85 @@ use futures::FutureExt;
  use futures::future::{self};
  use libp2p::{
      Multiaddr, PeerId, identity, rendezvous,
 -    swarm::{NetworkBehaviour, THandlerInEvent, ToSwarm},
 +    request_response::OutboundFailure,
-+    swarm::{CloseConnection, NetworkBehaviour, THandlerInEvent, ToSwarm},
++    swarm::{CloseConnection, FromSwarm, NetworkBehaviour, THandlerInEvent, ToSwarm},
  };
  use std::{
 -    collections::{HashSet, VecDeque},
@@ -1507,8 +2353,10 @@ index b5ccf1c..0ce1482 100644
  };
  
  use crate::{
-@@ -15,6 +18,63 @@ use crate::{
-     protocols::redial,
+     behaviour_util::{BackoffTracker, ConnectionTracker, Trigger},
+     futures_util::FuturesHashSet,
+-    protocols::redial,
++    protocols::redial_addresses::{self, AddressStatus},
  };
  
 +/// What the discovery behaviour knows about one rendezvous node, for status output
@@ -1524,8 +2372,10 @@ index b5ccf1c..0ce1482 100644
 +    pub last_discover: Option<u64>,
 +    /// The last dial or discover error. Kept while the next dial is in progress.
 +    pub error: Option<String>,
-+    /// Failed dials since the last connection
++    /// Failed dials since the last connection, of the address with the most of them
 +    pub failed_dials: u32,
++    /// Each address on its own
++    pub addresses: Vec<AddressStatus>,
 +}
 +
 +fn status_map() -> &'static Mutex<HashMap<PeerId, RendezvousStatus>> {
@@ -1547,6 +2397,10 @@ index b5ccf1c..0ce1482 100644
 +        .map(|d| d.as_secs())
 +        .unwrap_or_default()
 +}
++
++/// Requests in a row without an answer after which a connection counts as dead. One is not enough:
++/// over Tor, a new connection takes longer than a slow answer.
++const DEAD_AFTER_MISSED_REQUESTS: u32 = 2;
 +
 +fn short_error(error: String) -> String {
 +    error.chars().take(300).collect()
@@ -1571,19 +2425,45 @@ index b5ccf1c..0ce1482 100644
  pub struct Behaviour {
      inner: InnerBehaviour,
      namespace: rendezvous::Namespace,
-@@ -70,7 +130,10 @@ impl Behaviour {
+@@ -29,6 +95,9 @@ pub struct Behaviour {
+     // Backoff for each rendezvous node for discovery
+     backoff: BackoffTracker,
+ 
++    // Requests in a row that got no answer from the rendezvous node over the current connection
++    missed_requests: HashMap<PeerId, u32>,
++
+     // Queue of discovery requests to send to a rendezvous node
+     // once the future resolves, the peer id is removed from the queue and a discovery request is sent
+     pending_to_discover: FuturesHashSet<PeerId, ()>,
+@@ -51,7 +120,7 @@ pub struct Behaviour {
+ #[derive(NetworkBehaviour)]
+ pub struct InnerBehaviour {
+     rendezvous: libp2p::rendezvous::client::Behaviour,
+-    redial: redial::Behaviour,
++    redial: redial_addresses::Behaviour,
+ }
+ 
+ #[derive(Debug)]
+@@ -65,12 +134,15 @@ impl Behaviour {
+         rendezvous_nodes: Vec<PeerId>,
+         namespace: rendezvous::Namespace,
+     ) -> Self {
+-        let mut redial = redial::Behaviour::new(
+-            "rendezvous-discovery",
++        let mut redial = redial_addresses::Behaviour::new(
              crate::defaults::REDIAL_INITIAL_INTERVAL,
              crate::defaults::REDIAL_MAX_INTERVAL,
          );
 -        let rendezvous = libp2p::rendezvous::client::Behaviour::new(identity);
-+        let rendezvous = libp2p::rendezvous::client::Behaviour::with_request_timeout(
++        let rendezvous = libp2p::rendezvous::client::Behaviour::with_timeouts(
 +            identity,
++            crate::defaults::RENDEZVOUS_OPEN_TIMEOUT,
 +            crate::defaults::RENDEZVOUS_REQUEST_TIMEOUT,
 +        );
  
          let backoff = BackoffTracker::new(
              crate::defaults::DISCOVERY_INITIAL_INTERVAL,
-@@ -79,6 +142,18 @@ impl Behaviour {
+@@ -79,6 +151,19 @@ impl Behaviour {
          );
          let mut to_discover = FuturesHashSet::new();
  
@@ -1595,6 +2475,7 @@ index b5ccf1c..0ce1482 100644
 +                    last_discover: None,
 +                    error: None,
 +                    failed_dials: 0,
++                    addresses: Vec::new(),
 +                });
 +            }
 +        }
@@ -1602,12 +2483,21 @@ index b5ccf1c..0ce1482 100644
          // Initialize backoff for each rendezvous node
          for node in &rendezvous_nodes {
              // We initially schedule a discovery request for each rendezvous node
-@@ -179,6 +254,21 @@ impl NetworkBehaviour for Behaviour {
+@@ -91,6 +176,7 @@ impl Behaviour {
+         Self {
+             inner: InnerBehaviour { rendezvous, redial },
+             discovered: HashSet::new(),
++            missed_requests: HashMap::new(),
+             backoff,
+             pending_to_discover: to_discover,
+             to_discover: VecDeque::new(),
+@@ -179,6 +265,22 @@ impl NetworkBehaviour for Behaviour {
                          "Discovered peers at rendezvous node"
                      );
  
 +                    // Without this, failures hours apart add up to the longest wait.
 +                    self.backoff.reset(&rendezvous_node);
++                    self.missed_requests.remove(&rendezvous_node);
 +
 +                    let makers = registrations
 +                        .iter()
@@ -1624,7 +2514,7 @@ index b5ccf1c..0ce1482 100644
                      for registration in registrations {
                          for address in registration.record.addresses() {
                              let peer_id = registration.record.peer_id();
-@@ -214,10 +304,15 @@ impl NetworkBehaviour for Behaviour {
+@@ -214,10 +316,27 @@ impl NetworkBehaviour for Behaviour {
                      libp2p::rendezvous::client::Event::DiscoverFailed {
                          rendezvous_node,
                          error,
@@ -1633,14 +2523,26 @@ index b5ccf1c..0ce1482 100644
                      },
                  )) => {
                      let backoff = self.backoff.increment(&rendezvous_node);
++                    let missed = if failure.is_some() {
++                        let missed = self.missed_requests.entry(rendezvous_node).or_default();
++                        *missed += 1;
++                        *missed
++                    } else {
++                        0
++                    };
++                    // It answered, with a refusal, or it missed too many.
++                    let failed = failure.is_none() || missed >= DEAD_AFTER_MISSED_REQUESTS;
 +                    update_status(&rendezvous_node, |st| {
-+                        st.state = "discover_failed";
++                        // Otherwise it is still connected, with the makers of its last answer.
++                        if failed {
++                            st.state = "discover_failed";
++                        }
 +                        st.error = Some(short_error(discover_error(error, failure.as_ref())));
 +                    });
  
                      self.pending_to_discover
                          .insert(rendezvous_node, tokio::time::sleep(backoff).boxed());
-@@ -225,9 +320,19 @@ impl NetworkBehaviour for Behaviour {
+@@ -225,9 +344,20 @@ impl NetworkBehaviour for Behaviour {
                      tracing::error!(
                          ?rendezvous_node,
                          ?error,
@@ -1651,7 +2553,8 @@ index b5ccf1c..0ce1482 100644
 +
 +                    // A Tor circuit can die without the connection noticing. Every retry would
 +                    // fail on it and keep it from going idle, so the next one gets a new one.
-+                    if matches!(failure, Some(OutboundFailure::Timeout | OutboundFailure::Io(_))) {
++                    if missed >= DEAD_AFTER_MISSED_REQUESTS {
++                        self.missed_requests.remove(&rendezvous_node);
 +                        self.to_swarm.push_back(ToSwarm::CloseConnection {
 +                            peer_id: rendezvous_node,
 +                            connection: CloseConnection::All,
@@ -1660,59 +2563,69 @@ index b5ccf1c..0ce1482 100644
                      continue;
                  }
                  ToSwarm::GenerateEvent(_) => {
-@@ -250,6 +355,37 @@ impl NetworkBehaviour for Behaviour {
+@@ -250,8 +380,43 @@ impl NetworkBehaviour for Behaviour {
      }
  
      fn on_swarm_event(&mut self, event: libp2p::swarm::FromSwarm) {
-+        match &event {
-+            libp2p::swarm::FromSwarm::ConnectionEstablished(e)
-+                if self.rendezvous_nodes.contains(&e.peer_id) =>
-+            {
-+                update_status(&e.peer_id, |st| {
-+                    st.failed_dials = 0;
-+                    if st.state != "discover_failed" {
-+                        st.state = "connected";
-+                        st.error = None;
-+                    }
-+                });
-+            }
-+            libp2p::swarm::FromSwarm::ConnectionClosed(e)
-+                if e.remaining_established == 0 && self.rendezvous_nodes.contains(&e.peer_id) =>
-+            {
-+                update_status(&e.peer_id, |st| st.state = "disconnected");
-+            }
-+            libp2p::swarm::FromSwarm::DialFailure(e) => {
-+                if let Some(peer) = e.peer_id.filter(|p| self.rendezvous_nodes.contains(p)) {
-+                    if !self.connection_tracker.is_connected(&peer) {
-+                        let error = short_error(e.error.to_string());
-+                        update_status(&peer, |st| {
-+                            st.state = "failed";
-+                            st.error = Some(error);
-+                            st.failed_dials = st.failed_dials.saturating_add(1);
-+                        });
-+                    }
-+                }
-+            }
-+            _ => {}
++        let peer = match &event {
++            FromSwarm::ConnectionEstablished(e) => Some(e.peer_id),
++            FromSwarm::ConnectionClosed(e) => Some(e.peer_id),
++            FromSwarm::DialFailure(e) => e.peer_id,
++            FromSwarm::NewExternalAddrOfPeer(e) => Some(e.peer_id),
++            _ => None,
 +        }
++        .filter(|peer| self.rendezvous_nodes.contains(peer));
++
          self.connection_tracker.handle_swarm_event(event);
          self.inner.on_swarm_event(event);
++
++        let Some(peer) = peer else { return };
++        let connected = self.connection_tracker.is_connected(&peer);
++        if !connected {
++            self.missed_requests.remove(&peer);
++        }
++        let dialing = self.connection_tracker.has_inflight_dial(&peer);
++        let addresses = self.inner.redial.status(&peer);
++        update_status(&peer, |st| {
++            match event {
++                FromSwarm::ConnectionEstablished(_) if st.state != "discover_failed" => {
++                    st.state = "connected";
++                    st.error = None;
++                }
++                FromSwarm::ConnectionClosed(_) if !connected => st.state = "disconnected",
++                FromSwarm::DialFailure(_) if !connected => {
++                    st.state = if dialing { "connecting" } else { "failed" };
++                    if let Some(error) = addresses.iter().find_map(|a| a.error.clone()) {
++                        st.error = Some(error);
++                    }
++                }
++                _ => {}
++            }
++            st.failed_dials = addresses.iter().map(|a| a.failed_dials).max().unwrap_or(0);
++            st.addresses = addresses;
++        });
      }
-@@ -316,6 +452,13 @@ impl NetworkBehaviour for Behaviour {
+ 
+     fn handle_established_inbound_connection(
+@@ -316,6 +481,17 @@ impl NetworkBehaviour for Behaviour {
          self.connection_tracker
              .handle_pending_outbound_connection(connection_id, maybe_peer);
  
 +        // Not connected and dialing again: "failed" only lasts until the next dial.
 +        if let Some(peer) = maybe_peer.filter(|p| self.rendezvous_nodes.contains(p)) {
 +            if !self.connection_tracker.is_connected(&peer) {
-+                update_status(&peer, |st| st.state = "connecting");
++                let addresses = self.inner.redial.status(&peer);
++                update_status(&peer, |st| {
++                    st.state = "connecting";
++                    st.addresses = addresses;
++                });
 +            }
 +        }
 +
          self.inner.handle_pending_outbound_connection(
              connection_id,
              maybe_peer,
-@@ -324,3 +467,146 @@ impl NetworkBehaviour for Behaviour {
+@@ -324,3 +500,171 @@ impl NetworkBehaviour for Behaviour {
          )
      }
  }
@@ -1838,13 +2751,38 @@ index b5ccf1c..0ce1482 100644
 +        assert_eq!(status(&node).error, None);
 +    }
 +
++    /// v1.0.94 closed the connection here, and a slow Tor kept losing it.
++    #[tokio::test]
++    async fn one_missed_request_does_not_close_the_connection() {
++        let (mut client, mut server, node, stalled) = connected().await;
++        let answered = |_: &Swarm<Behaviour>| status(&node).last_discover.is_some();
++        assert!(run_until(&mut client, &mut server, Duration::from_secs(5), answered).await);
++
++        stalled.send(true).unwrap();
++        client.behaviour_mut().refresh();
++        let missed = |_: &Swarm<Behaviour>| status(&node).error.is_some();
++        assert!(run_until(&mut client, &mut server, Duration::from_secs(20), missed).await);
++        assert_eq!((status(&node).state, status(&node).makers), ("connected", Some(0)));
++
++        // Neither closed by the miss nor by the answers that arrive after it.
++        stalled.send(false).unwrap();
++        let mut closed = false;
++        let recovered = |client: &Swarm<Behaviour>| {
++            closed |= !client.is_connected(&node);
++            status(&node).error.is_none()
++        };
++        assert!(run_until(&mut client, &mut server, Duration::from_secs(10), recovered).await);
++        assert!(!closed);
++        assert_eq!(status(&node).state, "connected");
++    }
++
 +    #[tokio::test]
 +    async fn a_dead_connection_is_replaced_and_the_backoff_starts_over() {
 +        let (mut client, mut server, node, stalled) = connected().await;
 +        stalled.send(true).unwrap();
 +
 +        let closed = |client: &Swarm<Behaviour>| !client.is_connected(&node);
-+        assert!(run_until(&mut client, &mut server, Duration::from_secs(40), closed).await);
++        assert!(run_until(&mut client, &mut server, Duration::from_secs(60), closed).await);
 +        assert!(status(&node).error.unwrap().starts_with("No answer in time"));
 +
 +        // Connects and asks again on its own.
@@ -1860,22 +2798,23 @@ index b5ccf1c..0ce1482 100644
 +    }
 +}
 diff --git a/swap-p2p/src/protocols/rendezvous/register.rs b/swap-p2p/src/protocols/rendezvous/register.rs
-index c69016d..eec97cf 100644
+index c69016d..440cfdf 100644
 --- a/swap-p2p/src/protocols/rendezvous/register.rs
 +++ b/swap-p2p/src/protocols/rendezvous/register.rs
-@@ -112,7 +112,10 @@ impl Behaviour {
+@@ -112,7 +112,11 @@ impl Behaviour {
  
          Self {
              inner: InnerBehaviour {
 -                rendezvous: rendezvous::client::Behaviour::new(identity),
-+                rendezvous: rendezvous::client::Behaviour::with_request_timeout(
++                rendezvous: rendezvous::client::Behaviour::with_timeouts(
 +                    identity,
++                    crate::defaults::RENDEZVOUS_OPEN_TIMEOUT,
 +                    crate::defaults::RENDEZVOUS_REQUEST_TIMEOUT,
 +                ),
                  redial,
              },
              connections: ConnectionTracker::new(),
-@@ -266,6 +269,7 @@ impl NetworkBehaviour for Behaviour {
+@@ -266,6 +270,7 @@ impl NetworkBehaviour for Behaviour {
                          rendezvous_node,
                          namespace: _,
                          error,
@@ -1883,7 +2822,7 @@ index c69016d..eec97cf 100644
                      },
                  )) => {
                      // We failed to register, so we backoff
-@@ -280,6 +284,7 @@ impl NetworkBehaviour for Behaviour {
+@@ -280,6 +285,7 @@ impl NetworkBehaviour for Behaviour {
                      tracing::error!(
                          ?rendezvous_node,
                          ?error,
@@ -1892,10 +2831,22 @@ index c69016d..eec97cf 100644
                          "Failed to register with rendezvous node, scheduling retry after backoff"
                      );
 diff --git a/swap/Cargo.toml b/swap/Cargo.toml
-index 5d3bd42..2d88b6c 100644
+index 5d3bd42..b16393f 100644
 --- a/swap/Cargo.toml
 +++ b/swap/Cargo.toml
-@@ -45,6 +45,8 @@ data-encoding = { workspace = true }
+@@ -22,7 +22,10 @@ bitcoin-wallet = { path = "../bitcoin-wallet" }
+ monero-wallet = { path = "../monero-wallet" }
+ 
+ # Tor
+-arti-client = { workspace = true, features = ["static-sqlite", "tokio", "rustls", "onion-service-service", "hs-pow-full", "ephemeral-keystore"] }
++# Without "hs-pow-full": arti solves the proof of work of an onion service on a thread per attempt, doubling
++# the effort after every failure. Dialing makers that do not answer took several cores for hours. Without it
++# we connect at the lowest priority, which only matters while the service is being flooded.
++arti-client = { workspace = true, features = ["static-sqlite", "tokio", "rustls", "onion-service-service", "ephemeral-keystore"] }
+ tor-hscrypto = { workspace = true }
+ tor-hsservice = { workspace = true }
+ tor-llcrypto = { workspace = true }
+@@ -45,6 +48,8 @@ data-encoding = { workspace = true }
  ecdsa_fun = { workspace = true, features = ["libsecp_compat", "serde", "adaptor"] }
  hex = { workspace = true }
  rustls = { version = "0.23", default-features = false, features = ["ring"] }
@@ -2570,10 +3521,10 @@ index d565b5f..910ea28 100644
      async fn legacy_seed_file_keeps_bitcoin_key_stable() {
          let temp_dir = tempfile::tempdir().unwrap();
 diff --git a/swap/src/cli/command.rs b/swap/src/cli/command.rs
-index 37b338a..6648eb6 100644
+index 37b338a..b3c36ce 100644
 --- a/swap/src/cli/command.rs
 +++ b/swap/src/cli/command.rs
-@@ -1,12 +1,17 @@
+@@ -1,12 +1,18 @@
  use crate::cli::api::Context;
  use crate::cli::api::request::{
 -    BalanceArgs, CancelAndRefundArgs, ExportBitcoinWalletArgs, GetConfigArgs, GetHistoryArgs,
@@ -2590,10 +3541,11 @@ index 37b338a..6648eb6 100644
  use libp2p::core::Multiaddr;
 +use serde_json::json;
 +use swap_p2p::libp2p_ext::{MultiAddrExt, MultiAddrVecExt};
++use swap_p2p::protocols::redial_addresses::same_address;
  use std::ffi::OsString;
  use std::path::PathBuf;
  use std::sync::Arc;
-@@ -23,8 +28,150 @@ const DEFAULT_ELECTRUM_RPC_URL: &str = "ssl://blockstream.info:700";
+@@ -23,8 +29,158 @@ const DEFAULT_ELECTRUM_RPC_URL: &str = "ssl://blockstream.info:700";
  pub const DEFAULT_ELECTRUM_RPC_URL_TESTNET: &str = "tcp://electrum.blockstream.info:60001";
  
  const DEFAULT_BITCOIN_CONFIRMATION_TARGET: u16 = 1;
@@ -2656,6 +3608,16 @@ index 37b338a..6648eb6 100644
 +                "last_discover": st.and_then(|s| s.last_discover),
 +                "error": st.and_then(|s| s.error.clone()),
 +                "failed_dials": st.map(|s| s.failed_dials).unwrap_or_default(),
++                // Only the addresses of the user: the node may tell us others.
++                "addresses": addrs.iter().map(|addr| {
++                    let st = st.and_then(|s| s.addresses.iter().find(|a| same_address(&a.address, addr)));
++                    json!({
++                        "addr": addr.to_string(),
++                        "dialing": st.is_some_and(|a| a.dialing),
++                        "failed_dials": st.map(|a| a.failed_dials).unwrap_or_default(),
++                        "error": st.and_then(|a| a.error.clone()),
++                    })
++                }).collect::<Vec<_>>(),
 +            })
 +        })
 +        .collect()
@@ -2701,9 +3663,9 @@ index 37b338a..6648eb6 100644
 +    }
 +}
 +
-+/// Prints one line of JSON and flushes it at once (stdout may be a file).
-+/// Prints how far the internal Tor client is, until it is ready: `list-sellers --watch` dials
-+/// nothing before that. `{"t", "tor": {"percent", "ready", "blocked"}}`, one line per change.
++/// Prints how far the internal Tor client is: `list-sellers --watch` dials nothing before it is
++/// ready. Goes on after that, because Tor can lose the network again.
++/// `{"t", "tor": {"percent", "ready", "blocked"}}`, one line per change.
 +async fn print_tor_bootstrap(context: Arc<Context>) {
 +    let mut last = None;
 +    loop {
@@ -2725,14 +3687,12 @@ index 37b338a..6648eb6 100644
 +                }));
 +                last = Some(current);
 +            }
-+            if ready {
-+                return;
-+            }
 +        }
 +        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
 +    }
 +}
 +
++/// Prints one line of JSON and flushes it at once (stdout may be a file).
 +fn print_line(value: &serde_json::Value) {
 +    use std::io::Write as _;
 +    let mut out = std::io::stdout().lock();
@@ -2744,7 +3704,7 @@ index 37b338a..6648eb6 100644
  /// Represents the result of parsing the command-line parameters.
  
  #[derive(Debug)]
-@@ -121,6 +268,7 @@ async fn apply_defaults(
+@@ -121,6 +277,7 @@ async fn apply_defaults(
          }
          CliCommand::Balance { bitcoin } => {
              ContextBuilder::new(is_testnet)
@@ -2752,7 +3712,7 @@ index 37b338a..6648eb6 100644
                  .with_bitcoin(bitcoin)
                  .with_data_dir(data)
                  .with_json(json)
-@@ -141,6 +289,7 @@ async fn apply_defaults(
+@@ -141,6 +298,7 @@ async fn apply_defaults(
              let address = bitcoin_address::validate(address, is_testnet)?;
  
              ContextBuilder::new(is_testnet)
@@ -2760,7 +3720,7 @@ index 37b338a..6648eb6 100644
                  .with_bitcoin(bitcoin)
                  .with_data_dir(data)
                  .with_json(json)
-@@ -171,6 +320,7 @@ async fn apply_defaults(
+@@ -171,6 +329,7 @@ async fn apply_defaults(
              bitcoin,
          } => {
              ContextBuilder::new(is_testnet)
@@ -2768,7 +3728,7 @@ index 37b338a..6648eb6 100644
                  .with_bitcoin(bitcoin)
                  .with_data_dir(data)
                  .with_json(json)
-@@ -200,6 +350,225 @@ async fn apply_defaults(
+@@ -200,6 +359,225 @@ async fn apply_defaults(
  
              MoneroRecoveryArgs { swap_id }.request(context).await?;
          }
@@ -2994,7 +3954,7 @@ index 37b338a..6648eb6 100644
      }
      Ok(())
  }
-@@ -320,13 +689,109 @@ enum CliCommand {
+@@ -320,13 +698,109 @@ enum CliCommand {
          #[structopt(flatten)]
          swap_id: SwapId,
      },
@@ -3847,7 +4807,7 @@ index 0000000..5d18dce
 +    }
 +}
 diff --git a/swap/src/cli/transport.rs b/swap/src/cli/transport.rs
-index d73cd9d..e1aee9a 100644
+index d73cd9d..cb056a2 100644
 --- a/swap/src/cli/transport.rs
 +++ b/swap/src/cli/transport.rs
 @@ -2,6 +2,7 @@ use std::num::NonZeroUsize;
@@ -3858,7 +4818,14 @@ index d73cd9d..e1aee9a 100644
  use crate::network::transport::{AUTH_AND_MULTIPLEX_TIMEOUT, authenticate_and_multiplex};
  use anyhow::{Context, Result};
  use arti_client::TorClient;
-@@ -18,13 +19,18 @@ use tor_rtcompat::tokio::TokioRustlsRuntime;
+@@ -12,19 +13,28 @@ use libp2p::{PeerId, Transport, identity};
+ use libp2p::{dns, tcp, websocket};
+ use libp2p_tor::{
+     AddressConversion, DialLimiter, DialLimiterTransport, DialPriorityConfig, DialPriorityTracker,
+-    TorTransport,
++    DialStage, DialTimeouts, TorTransport, dial_reached,
+ };
+ use tor_rtcompat::tokio::TokioRustlsRuntime;
  
  // Higher priority gets more concurrency and tighter spacing; low priority gets
  // the smallest budget.
@@ -3875,10 +4842,14 @@ index d73cd9d..e1aee9a 100644
 +/// dead ones do not hold the few slots of their priority.
 +const ONION_DIAL_TIMEOUT: Duration = Duration::from_secs(90);
 +
++/// The same for the addresses of those peers that are not onion services, which are reached through
++/// Tor too. With a slow Tor, [`AUTH_AND_MULTIPLEX_TIMEOUT`] is not enough for all the round trips.
++const TOR_CLEARNET_DIAL_TIMEOUT: Duration = Duration::from_secs(60);
++
  fn new_dial_limiter(priority_tracker: &DialPriorityTracker) -> DialLimiter {
      let high = DialPriorityConfig {
          max_concurrent: NonZeroUsize::new(TOR_DIAL_HIGH_PRIORITY_MAX_CONCURRENT)
-@@ -65,18 +71,36 @@ fn new_dns_transport(
+@@ -65,18 +75,40 @@ fn new_dns_transport(
  /// - Establish TCP connections
  /// - Resolve DNS entries
  /// - Dial websocket addresses (ws), including over Tor
@@ -3907,7 +4878,11 @@ index d73cd9d..e1aee9a 100644
 +                AddressConversion::IpAndDns,
 +            ))
 +        };
-+        let transport = websocket::WsConfig::new(inner()).or_transport(inner()).boxed();
++        let ws_transport = websocket::WsConfig::new(inner()).map(|connection, _| {
++            dial_reached(DialStage::WebSocket);
++            connection
++        });
++        let transport = ws_transport.or_transport(inner()).boxed();
 +        let transport = authenticate_and_multiplex(transport, identity)?;
 +        return Ok((
 +            limit_dials(transport, &maybe_tor_priority_tracker, allow_onion_dials),
@@ -3918,7 +4893,19 @@ index d73cd9d..e1aee9a 100644
      // Build the websocket transport first. WsConfig strips the /ws suffix and
      // delegates to its inner transport, so we give it a Tor-or-TCP+DNS chain so
      // that ws connections are routed over Tor when available.
-@@ -113,18 +137,27 @@ pub fn new(
+@@ -91,7 +123,10 @@ pub fn new(
+         None => OptionalTransport::none(),
+     };
+     let ws_inner = ws_inner_tor.or_transport(ws_inner_tcp_dns);
+-    let ws_transport = websocket::WsConfig::new(ws_inner);
++    let ws_transport = websocket::WsConfig::new(ws_inner).map(|connection, _| {
++        dial_reached(DialStage::WebSocket);
++        connection
++    });
+ 
+     // Build the plain Tor-or-TCP+DNS transport for non-websocket addresses.
+     let tcp = tcp::tokio::Transport::new(tcp::Config::new().nodelay(true));
+@@ -113,18 +148,30 @@ pub fn new(
  
      let transport = authenticate_and_multiplex(transport, identity)?;
  
@@ -3942,8 +4929,12 @@ index d73cd9d..e1aee9a 100644
              transport,
              allow_onion_dials.then(|| new_dial_limiter(priority_tracker)),
              new_dial_limiter(priority_tracker),
-             AUTH_AND_MULTIPLEX_TIMEOUT,
-+            ONION_DIAL_TIMEOUT,
+-            AUTH_AND_MULTIPLEX_TIMEOUT,
++            DialTimeouts {
++                other: AUTH_AND_MULTIPLEX_TIMEOUT,
++                high_clearnet: TOR_CLEARNET_DIAL_TIMEOUT,
++                high_onion: ONION_DIAL_TIMEOUT,
++            },
          )
          .boxed(),
          None => TransportTimeout::new(transport, AUTH_AND_MULTIPLEX_TIMEOUT).boxed(),
@@ -3952,6 +4943,20 @@ index d73cd9d..e1aee9a 100644
 -    Ok((transport, maybe_tor_priority_tracker))
 +    }
  }
+diff --git a/swap/src/common/tor.rs b/swap/src/common/tor.rs
+index 6ee81e6..8d76035 100644
+--- a/swap/src/common/tor.rs
++++ b/swap/src/common/tor.rs
+@@ -88,7 +88,8 @@ pub async fn bootstrap_tor_client(
+                     let status = event.to_tauri_bootstrap_status();
+                     progress_handle_clone.update(status);
+                 }
+-                None => continue,
++                // `continue` would spin: a finished stream is always ready.
++                None => std::future::pending::<()>().await,
+             }
+         }
+     });
 diff --git a/swap/src/common/tracing_util.rs b/swap/src/common/tracing_util.rs
 index a25da9f..80a5da7 100644
 --- a/swap/src/common/tracing_util.rs
@@ -4322,10 +5327,10 @@ index 0000000..07aa3f1
 +unreachable_pub = "warn"
 diff --git a/vendor/libp2p-rendezvous/src/client.rs b/vendor/libp2p-rendezvous/src/client.rs
 new file mode 100644
-index 0000000..57d646d
+index 0000000..5f2c726
 --- /dev/null
 +++ b/vendor/libp2p-rendezvous/src/client.rs
-@@ -0,0 +1,460 @@
+@@ -0,0 +1,470 @@
 +// Copyright 2021 COMIT Network.
 +//
 +// Permission is hereby granted, free of charge, to any person obtaining a
@@ -4384,17 +5389,25 @@ index 0000000..57d646d
 +    expiring_registrations: FuturesUnordered<BoxFuture<'static, (PeerId, Namespace)>>,
 +
 +    external_addresses: ExternalAddresses,
++
++    open_timeout: Duration,
 +}
 +
 +impl Behaviour {
 +    /// Create a new instance of the rendezvous [`NetworkBehaviour`].
 +    pub fn new(keypair: Keypair) -> Self {
-+        Self::with_request_timeout(keypair, Duration::from_secs(10))
++        Self::with_timeouts(keypair, Duration::from_secs(10), Duration::from_secs(10))
 +    }
 +
-+    /// Like [`Behaviour::new`], with the time a request may take, opening its stream included.
-+    pub fn with_request_timeout(keypair: Keypair, request_timeout: Duration) -> Self {
++    /// Like [`Behaviour::new`], with the time that opening the stream of a request may take, and
++    /// then the time to send it and get the answer.
++    pub fn with_timeouts(
++        keypair: Keypair,
++        open_timeout: Duration,
++        request_timeout: Duration,
++    ) -> Self {
 +        Self {
++            open_timeout,
 +            inner: libp2p_request_response::Behaviour::with_codec(
 +                crate::codec::Codec::default(),
 +                iter::once((crate::PROTOCOL_IDENT, ProtocolSupport::Outbound)),
@@ -4520,9 +5533,9 @@ index 0000000..57d646d
 +}
 +
 +impl NetworkBehaviour for Behaviour {
-+    type ConnectionHandler = <libp2p_request_response::Behaviour<
-+        crate::codec::Codec,
-+    > as NetworkBehaviour>::ConnectionHandler;
++    type ConnectionHandler = crate::open_timeout::Handler<
++        <libp2p_request_response::Behaviour<crate::codec::Codec> as NetworkBehaviour>::ConnectionHandler,
++    >;
 +
 +    type ToSwarm = Event;
 +
@@ -4539,6 +5552,7 @@ index 0000000..57d646d
 +            local_addr,
 +            remote_addr,
 +        )
++        .map(|handler| crate::open_timeout::Handler::new(handler, self.open_timeout))
 +    }
 +
 +    fn handle_established_outbound_connection(
@@ -4556,6 +5570,7 @@ index 0000000..57d646d
 +            role_override,
 +            port_use,
 +        )
++        .map(|handler| crate::open_timeout::Handler::new(handler, self.open_timeout))
 +    }
 +
 +    fn on_connection_handler_event(
@@ -5910,10 +6925,10 @@ index 0000000..d4e388c
 +}
 diff --git a/vendor/libp2p-rendezvous/src/lib.rs b/vendor/libp2p-rendezvous/src/lib.rs
 new file mode 100644
-index 0000000..7c60708
+index 0000000..c468321
 --- /dev/null
 +++ b/vendor/libp2p-rendezvous/src/lib.rs
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,54 @@
 +// Copyright 2021 COMIT Network.
 +//
 +// Permission is hereby granted, free of charge, to any person obtaining a
@@ -5966,7 +6981,88 @@ index 0000000..7c60708
 +pub(crate) const PROTOCOL_IDENT: StreamProtocol = StreamProtocol::new("/rendezvous/1.0.0");
 +
 +pub mod client;
++mod open_timeout;
 +pub mod server;
+diff --git a/vendor/libp2p-rendezvous/src/open_timeout.rs b/vendor/libp2p-rendezvous/src/open_timeout.rs
+new file mode 100644
+index 0000000..fe82a14
+--- /dev/null
++++ b/vendor/libp2p-rendezvous/src/open_timeout.rs
+@@ -0,0 +1,74 @@
++//! Local addition: libp2p gives a new stream 10 s to agree on its protocol, which cannot be changed
++//! from outside. That is one round trip, but over a slow Tor circuit it may take longer.
++
++use std::task::{Context, Poll};
++use std::time::Duration;
++
++use libp2p_swarm::{
++    handler::ConnectionEvent, ConnectionHandler, ConnectionHandlerEvent, SubstreamProtocol,
++};
++
++/// Gives the outbound streams of another handler more time to open.
++pub struct Handler<H> {
++    inner: H,
++    timeout: Duration,
++}
++
++impl<H> Handler<H> {
++    pub(crate) fn new(inner: H, timeout: Duration) -> Self {
++        Self { inner, timeout }
++    }
++}
++
++impl<H: ConnectionHandler> ConnectionHandler for Handler<H> {
++    type FromBehaviour = H::FromBehaviour;
++    type ToBehaviour = H::ToBehaviour;
++    type InboundProtocol = H::InboundProtocol;
++    type OutboundProtocol = H::OutboundProtocol;
++    type InboundOpenInfo = H::InboundOpenInfo;
++    type OutboundOpenInfo = H::OutboundOpenInfo;
++
++    fn listen_protocol(&self) -> SubstreamProtocol<Self::InboundProtocol, Self::InboundOpenInfo> {
++        self.inner.listen_protocol()
++    }
++
++    fn connection_keep_alive(&self) -> bool {
++        self.inner.connection_keep_alive()
++    }
++
++    fn poll(
++        &mut self,
++        cx: &mut Context<'_>,
++    ) -> Poll<
++        ConnectionHandlerEvent<Self::OutboundProtocol, Self::OutboundOpenInfo, Self::ToBehaviour>,
++    > {
++        self.inner.poll(cx).map(|event| match event {
++            ConnectionHandlerEvent::OutboundSubstreamRequest { protocol } => {
++                ConnectionHandlerEvent::OutboundSubstreamRequest {
++                    protocol: protocol.with_timeout(self.timeout),
++                }
++            }
++            event => event,
++        })
++    }
++
++    fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::ToBehaviour>> {
++        self.inner.poll_close(cx)
++    }
++
++    fn on_behaviour_event(&mut self, event: Self::FromBehaviour) {
++        self.inner.on_behaviour_event(event)
++    }
++
++    fn on_connection_event(
++        &mut self,
++        event: ConnectionEvent<
++            Self::InboundProtocol,
++            Self::OutboundProtocol,
++            Self::InboundOpenInfo,
++            Self::OutboundOpenInfo,
++        >,
++    ) {
++        self.inner.on_connection_event(event)
++    }
++}
 diff --git a/vendor/libp2p-rendezvous/src/server.rs b/vendor/libp2p-rendezvous/src/server.rs
 new file mode 100644
 index 0000000..45a525d

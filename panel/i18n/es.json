@@ -1229,7 +1229,9 @@
         "one": "Sólo makers .onion: {n} oculto.",
         "other": "Sólo makers .onion: {n} ocultos."
       },
-      "solo_onion": "Sólo makers .onion."
+      "solo_onion": "Sólo makers .onion.",
+      "parada_por_ti": "Búsqueda parada por ti",
+      "parada_por_ti_nota": "No vuelve a arrancar sola. Pulsa «Buscar» para seguir."
     },
     "xmr": {
       "titulo": "Cartera XMR · destino de lo que compras",
@@ -1405,7 +1407,13 @@
       "sin_respuesta": "no contestó en {s} s",
       "sin_respuesta_consulta": "no contestó a tiempo a la consulta. Se vuelve a conectar y a preguntar solo.",
       "ultimo_error": "Último error: {error}",
-      "lento": "Los puntos de encuentro .onion pueden tardar uno o varios minutos en contestar la primera vez. Se reintenta solo."
+      "lento": "Los puntos de encuentro .onion pueden tardar uno o varios minutos en contestar la primera vez. Se reintenta solo.",
+      "sin_respuesta_tor": "Tor no consiguió conectar en {s} s",
+      "sin_respuesta_tls": "Tor conectó, pero el cifrado (TLS) o la web no terminó en {s} s",
+      "sin_respuesta_handshake": "el servidor contestó, pero el saludo de libp2p no terminó en {s} s",
+      "tor_listo": "Tor de la búsqueda: listo ({pct} %).",
+      "tor_a_medias": "Tor de la búsqueda: {pct} %.",
+      "tor_apartado": "El Tor de la búsqueda no arrancaba. He apartado sus datos y ha empezado de cero hace {t}. Las carteras y los swaps no se tocan."
     },
     "aj": {
       "titulo": "Ajustes",
@@ -1540,6 +1548,39 @@
       "repetida": "Ya está en la lista",
       "onion": "La dirección .onion no es válida (56 letras y números antes de .onion)",
       "onion_https": "Un nodo Monero .onion se pone con http://, no con https://"
+    },
+    "diag": {
+      "boton": "Probar la conexión",
+      "probando": "Probando…",
+      "nota_directo": "Prueba cada dirección sin Tor y por el Tor del panel. Sin Tor, el punto de encuentro ve tu IP. No busca ni compra nada.",
+      "nota_tor": "Prueba cada dirección solo por el Tor del panel, porque tienes marcada una casilla de Tor. No busca ni compra nada.",
+      "caption": "Prueba de hace {t}",
+      "col_directo": "Sin Tor",
+      "col_tor": "Por el Tor del panel",
+      "sin_respuesta": "no contestó en {s} s",
+      "nym": "Nym en este equipo: {estado}",
+      "paso": {
+        "dns": "DNS",
+        "tcp": "conexión TCP",
+        "tls": "cifrado TLS",
+        "tor": "conexión por Tor"
+      },
+      "res": {
+        "bien": "El Tor del panel llega a algún punto de encuentro. Si la búsqueda no conecta, el problema está en el Tor propio de la búsqueda: mira su estado arriba.",
+        "dns": "Este equipo no resuelve los nombres de los puntos de encuentro: falla el DNS.",
+        "red": "Este equipo resuelve los nombres pero no abre la conexión con ningún punto de encuentro: falla su salida a Internet, o algo la corta.",
+        "tls": "La conexión se abre, pero el cifrado TLS no termina con ninguno: algo entre este equipo e Internet lo corta.",
+        "tor": "Sin Tor se llega, pero por Tor no: el problema está en la salida por Tor de este equipo.",
+        "tor_panel": "El Tor del panel no está en marcha, así que no se puede probar la salida por Tor.",
+        "sin_directo": "Por el Tor del panel no se llega a ninguno. Sin probar también sin Tor no se sabe si falla Tor o toda la red."
+      }
+    },
+    "carga": {
+      "saturada": "CPU saturada: Tor irá lento",
+      "cpu": "Carga del equipo: {carga} con {n} núcleos",
+      "btc": "búsqueda: {pct} % de un núcleo",
+      "ram": "RAM libre: {gb} GB",
+      "swap": "swap libre: {gb} GB"
     }
   },
   "panelcfg": {

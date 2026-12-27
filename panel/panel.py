@@ -482,6 +482,18 @@ def cpu_load():
     return {"load1": round(l1, 2), "load15": round(l15, 2), "cpus": cpus, "busy": l1 > cpus}
 
 
+def machine_load():
+    """cpu_load() más la memoria y la swap libres en MB (None si no se puede leer /proc/meminfo)."""
+    out = cpu_load()
+    if out is None:
+        return None
+    try:
+        mem = {k: int(v.split()[0]) // 1024 for k, v in (ln.split(":", 1) for ln in Path("/proc/meminfo").read_text().splitlines())}
+    except (OSError, ValueError, IndexError):
+        mem = {}
+    return {**out, "mem_free_mb": mem.get("MemAvailable"), "swap_free_mb": mem.get("SwapFree") if mem.get("SwapTotal") else None}
+
+
 def tor_incoming():
     """Conexiones por Tor de la última hora (entradas, fallos), ping de los últimos 10 min y carga de CPU,
     o None si el ASB no escribe tracing-libp2p*.log."""
@@ -3928,7 +3940,9 @@ COMPRA = CPX.Compra(HERE / "compra-xmr", HERE, network=btc_network, electrum_url
                     reserve=lambda key, sats: WD.reserve(key, "btc", sats), release=WD.release,
                     on_deposit=lambda a: _compra_to_book(a),
                     log_change=_log_change, notify=_notify, asb_off=compra_asb_off, asb_pause=compra_asb_pause,
-                    tor_proxy=PR.tor_proxy)
+                    tor_proxy=PR.tor_proxy, nym_state=lambda: NYM.link_state(), load=machine_load)
+
+
 def precios_data(qs):
     if qs.get("force", ["0"])[0] == "1":
         PRECIOS.request_refresh()   # se pide en segundo plano; la página vuelve a preguntar en unos segundos

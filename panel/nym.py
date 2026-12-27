@@ -127,6 +127,14 @@ def vpnc(*args, timeout=10, secret=None):
     return r.returncode, scrub(r.stdout + ("\n" + r.stderr if r.stderr.strip() else ""), secret).strip()
 
 
+def link_state():
+    """Cómo está Nym en este equipo («connected», «connecting», «error»…), o None si no está instalado."""
+    if not os.path.exists(NYMVPNC):
+        return None
+    code, out = vpnc("status")
+    return "unknown" if code else parse_status(out)["state"]
+
+
 def must(*args, timeout=15, secret=None):
     code, out = vpnc(*args, timeout=timeout, secret=secret)
     if code:

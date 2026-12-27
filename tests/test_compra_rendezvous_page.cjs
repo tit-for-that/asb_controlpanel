@@ -38,7 +38,7 @@ for (const lang of ["es", "en"]) {
   run(`puntos de encuentro (${lang})`, { timeout: 60000 }, async () => {
     const js = execFileSync("python3", ["-c", PY, ROOT, lang]);
     const rv = JSON.parse(fs.readFileSync(path.join(PANEL, "i18n", lang + ".json"), "utf8")).compra.rv;
-    let watch = {};
+    let watch = {}, extra = {};
     const srv = await new Promise(ok => { const s = http.createServer((req, res) => {
       const u = new URL(req.url, "http://x");
       const send = (code, body, type = "application/json") => { res.writeHead(code, { "Content-Type": type + "; charset=utf-8" }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
@@ -46,7 +46,7 @@ for (const lang of ["es", "en"]) {
       if (u.pathname === "/swaps/comprar") return send(200, fs.readFileSync(path.join(PANEL, "compra.html"), "utf8").replace("<head>", '<head>\n<script src="/i18n.js"></script>').replace('<html lang="es"', `<html lang="${lang}"`), "text/html");
       if (/^\/[\w-]+\.(css|js)$/.test(u.pathname) && fs.existsSync(path.join(PANEL, u.pathname))) return send(200, fs.readFileSync(path.join(PANEL, u.pathname), "utf8"), u.pathname.endsWith("css") ? "text/css" : "text/javascript");
       const body = u.pathname.startsWith("/api/") ? api(u.pathname, u.searchParams, req.method, lang) : undefined;
-      if (u.pathname === "/api/compra") return send(200, { ...body, sellers: [], nodes_problem: null, watch: { running: true, since: Date.now() / 1000 - 20, updated: null, count: 0, error: null, rendezvous: null, tor: null, log: [], ...watch } });
+      if (u.pathname === "/api/compra") return send(200, { ...body, sellers: [], nodes_problem: null, watch: { running: true, since: Date.now() / 1000 - 20, updated: null, count: 0, error: null, rendezvous: null, tor: null, log: [], ...watch }, ...extra });
       body === undefined ? send(404, {}) : send(200, body);
     }); s.listen(0, "127.0.0.1", () => ok(s)); });
     const browser = await launch();
@@ -77,8 +77,32 @@ for (const lang of ["es", "en"]) {
         { st: rv.st.connected, err: "", n: "42" },
         { st: fill(rv.st.retrying, { n: 2 }), err: fill(rv.ultimo_error, { error: "Connection refused" }), n: "—" },
         { st: rv.st.discover_failed, err: fill(rv.ultimo_error, { error: rv.sin_respuesta_consulta }), n: "57" }]);
-      assert.deepEqual(await page.eval("[!!document.querySelector('#torboot'), !!document.querySelector('#rvlento')]"), [false, true]);
+      assert.equal(await page.eval("document.querySelector('#torboot').textContent"), fill(rv.tor_listo, { pct: 100 }));
+      assert.equal(await page.eval("!!document.querySelector('#rvlento')"), true);
       await shot(page, "rendezvous-tabla-" + lang);
+
+      // v1.0.95: cada dirección por separado, con la fase en la que se quedó. Conectado, no se enseñan.
+      const web = `/dns4/rv.example.org/tcp/443/wss/p2p/${ID}`;
+      const addresses = [{ addr: web, dialing: true, failed_dials: 1, error: "No answer in 60 s (tls)" }, { addr: onion("f", 8888), dialing: true, failed_dials: 0, error: null }];
+      await open({ tor: { percent: 100, ready: true, blocked: null }, rendezvous: [
+        row(web, "connecting", { addrs: [web, onion("f", 8888)], error: "No answer in 60 s (tls)", failed_dials: 1, addresses }),
+        row(web, "connected", { makers: 3, error: "No answer in time", addresses })] }, "document.querySelectorAll('[data-rvaddr]').length === 2");
+      assert.deepEqual(await page.eval("[...document.querySelectorAll('[data-rvaddr]')].map(x => x.textContent)"), [
+        `rv.example.org:443: ${fill(rv.st.retrying, { n: 2 })} · ${fill(rv.sin_respuesta_tls, { s: 60 })}`, `ffffffff….onion:8888: ${rv.st.connecting_tor}`]);
+      assert.equal(await page.eval("document.querySelectorAll('[data-rverr]').length"), 0);
+
+      // Parada a mano, CPU llena y el diagnóstico.
+      const c = JSON.parse(fs.readFileSync(path.join(PANEL, "i18n", lang + ".json"), "utf8")).compra;
+      extra = { load: { load1: 12, cpus: 10, busy: true, btc_cpu: 609, mem_free_mb: 2048, swap_free_mb: null },
+        diag: { running: false, t: Date.now() / 1000 - 5, verdict: "tor", nym: null, direct: true, tor_panel: true, rows: [{ addr: web,
+          direct: { dns: { ok: true, ms: 12, error: null }, tcp: { ok: true, ms: 30, error: null }, tls: { ok: false, ms: 10000, error: "timeout" } }, tor: null }] } };
+      await open({ running: false, stopped: Date.now() / 1000 - 60 }, "!!document.querySelector('#mkstop')");
+      assert.equal(await page.eval("document.querySelector('#mkstop').textContent"), c.mk.parada_por_ti);
+      assert.equal(await page.eval("document.querySelectorAll('[data-cp=buscar]').length"), 1);
+      assert.match(await page.eval("document.querySelector('#carga').textContent"), new RegExp(c.carga.saturada + ".*609"));
+      assert.equal(await page.eval("document.querySelector('#diagres').textContent"), c.diag.res.tor);
+      assert.match(await page.eval("document.querySelector('#diag .rvt tbody').textContent"), new RegExp("✓ " + c.diag.paso.dns + ".*✗ " + c.diag.paso.tls + " " + fill(c.diag.sin_respuesta, { s: 10 })));
+      await shot(page, "rendezvous-diagnostico-" + lang);
     } finally { await browser.close(); srv.close(); }
   });
 }

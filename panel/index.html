@@ -415,7 +415,7 @@ function rvDial(entries, onlyOnion) {
 }
 // Los motivos vienen separados por «; »: «No answer in 90 s» → «no contestó en 90 s»
 function rvWhy(e) {
-  return String(e || "").split("; ").map(w => { const m = w.match(/^No answer in (\d+) s$/); return m ? T("estado.rv.sin_respuesta", { s: m[1] }) : w; }).join("; ");
+  return String(e || "").split("; ").map(w => { const m = w.match(/^No answer in (\d+) s(?: \((?:tor|tls|handshake)\))?$/); return m ? T("estado.rv.sin_respuesta", { s: m[1] }) : w; }).join("; ");
 }
 const hhmm = (t) => new Date(t * 1000).toLocaleTimeString(I18N.locale, { hour: "2-digit", minute: "2-digit" });
 function rendezvousRows(r) {

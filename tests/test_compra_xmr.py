@@ -737,6 +737,111 @@ class CompraTest(unittest.TestCase):
         self.c.watch_stop()
         self.assertIsNone(self.c.state()["watch"]["tor"])                    # solo con la búsqueda en marcha
 
+    def test_rendezvous_row_keeps_each_address(self):
+        peer = self.RV2.rsplit("/", 1)[1]
+        row = {"peer_id": peer, "addr": self.RV2, "addrs": [self.RV2], "state": "connecting"}
+        self.assertEqual(CX._rendezvous_row(row)["addresses"], [])          # herramienta anterior a la v1.0.95
+        got = CX._rendezvous_row({**row, "addresses": [{"addr": self.RV2, "dialing": True, "failed_dials": 3, "error": "No answer in 60 s (tls)"}, "nada",
+                                                       {"addr": "x", "dialing": 1, "failed_dials": -1, "error": None}]})["addresses"]
+        self.assertEqual(got, [{"addr": self.RV2, "dialing": True, "failed_dials": 3, "error": "No answer in 60 s (tls)"},
+                               {"addr": "x", "dialing": False, "failed_dials": 0, "error": None}])
+
+    def _watching(self):
+        self.c.st["addresses"] = [{"index": 0, "address": "tb1qfake000", "created_at": 1}]
+        self.c.state(view=True)
+        self.assertTrue(self.c.state()["watch"]["running"])
+
+    def test_stop_lasts_until_search_is_pressed(self):
+        self._watching()
+        self.c.act({"action": "parar"})
+        for c in (self.c, self.new()):                                       # la página abierta, y el panel reiniciado
+            for _ in range(3):
+                w = c.state(view=True)["watch"]
+                self.assertFalse(w["running"])
+                self.assertTrue(w["stopped"] and not w["wanted"])
+        self.c.act({"action": "compra", "peer_id": PEER, "max_price": "0.0069"})     # tampoco tras una compra
+        self.wait()
+        self.c.state(view=True)
+        time.sleep(0.3)
+        self.assertFalse(self.c.state()["watch"]["running"])
+        self.c.act({"action": "buscar"})
+        w = self.c.state()["watch"]
+        self.assertTrue(w["running"])
+        self.assertIsNone(w["stopped"])
+        self.assertIsNone(json.loads((self.tmp / "compra" / "estado.json").read_text())["watch_stopped"])
+
+    def _tor_dir(self):
+        tor = self.tmp / "compra" / "datos" / "testnet" / "tor"
+        tor.mkdir(parents=True)
+        (tor / "dir.sqlite3").write_text("viejo")
+        (tor.parent / "cartera").write_text("fondos")
+        return tor
+
+    def test_damaged_tor_state_is_set_aside_once(self):
+        tor = self._tor_dir()
+        self.assertFalse(self.c._tor_damaged(["Error code 11: The database disk image is malformed"]))     # podría ser la cartera
+        self.assertTrue(self.c._tor_damaged(["0: tor: corrupted data in cache: Error setting up the directory manager"]))
+        self._watching()
+        self.assertFalse(tor.exists())
+        self.assertEqual((tor.parent / "tor.apartado" / "dir.sqlite3").read_text(), "viejo")
+        self.assertEqual((tor.parent / "cartera").read_text(), "fondos")
+        self.assertTrue(self.c.state()["watch"]["tor_reset"])
+        self.assertFalse(self.c._tor_damaged(["tor: corrupted data in cache"]))      # como mucho una vez por hora
+
+    def test_stuck_tor_starts_from_scratch(self):
+        tor = self._tor_dir()
+        os.environ["FAKE_TOR"] = json.dumps([{"percent": 15, "ready": False, "blocked": None}])
+        with patch.object(CX, "TOR_STUCK", 1):
+            self._watching()
+            first = self.c.wproc.pid
+            self.until(lambda: not CX._pid_alive(first))
+            self.until(lambda: self.c.wproc is None)
+            self.assertIsNone(self.c.state()["watch"]["error"])
+            os.environ["FAKE_TOR"] = json.dumps([{"percent": 100, "ready": True, "blocked": None}])
+            self.c.watch_tick()
+            self.assertTrue((tor.parent / "tor.apartado").is_dir() and not tor.exists())
+            pid = self.c.wproc.pid
+            time.sleep(2.5)
+            self.assertEqual(self.c.wproc.pid, pid)                             # listo: ya no se toca
+
+    def test_a_leftover_search_is_closed_before_starting_another(self):
+        self._watching()
+        old, self.c.wproc = self.c.wproc, None                                  # nadie lo sigue ya
+        self.addCleanup(old.kill)
+        self.c.w_started = 0
+        self.c.watch_tick()
+        self.assertIsNone(self.c.wproc)
+        old.wait(10)
+        self.c.watch_tick()
+        self.assertTrue(self.c.state()["watch"]["running"])
+
+    def test_diagnosis_respects_the_tor_boxes_and_runs_in_the_background(self):
+        seen = []
+        with patch.object(CX.DR, "run", side_effect=lambda addrs, direct, proxy: seen.append((len(addrs), direct)) or {"rows": [], "verdict": "bien"}):
+            for box in (None, "tor_all", "only_onion_rendezvous"):
+                self.c.st["settings"] = {box: True} if box else {}
+                self.c.act({"action": "diagnostico"})
+                self.until(lambda: not self.c.state()["diag"]["running"])
+        self.assertEqual([d for _, d in seen], [True, False, False])
+        self.assertEqual(self.c.state()["diag"]["verdict"], "bien")
+
+    def test_load_and_cpu_of_the_search(self):
+        self.assertIsNone(self.c.state()["load"])
+        self.c.load = lambda: {"load1": 9.0, "cpus": 4, "busy": True}
+        self._watching()
+        self.c.cpu_at = (self.c.wproc.pid, time.monotonic() - 10, 0.0, None)
+        v = self.c.state()["load"]
+        self.assertTrue(v["busy"] and 0 <= v["btc_cpu"] < 100)
+
+    def test_the_tool_does_not_solve_proof_of_work(self):
+        """Con hs-pow-full, su Tor gastaba varios núcleos resolviendo la prueba de trabajo de makers que no contestan (v1.0.94)."""
+        src = Path(__file__).resolve().parents[2] / "swap-compra" / "src"
+        if not src.exists():
+            self.skipTest("sin el código de la herramienta")
+        for f in src.glob("*/Cargo.toml"):
+            for line in f.read_text().splitlines():
+                self.assertFalse("hs-pow" in line and not line.lstrip().startswith("#"), f)
+
     def test_rendezvous_matches_the_tool_defaults(self):
         src = Path(__file__).resolve().parents[2] / "swap-compra" / "src" / "swap" / "src" / "cli" / "command.rs"
         if not src.exists():
@@ -1070,7 +1175,7 @@ class PasswordTest(unittest.TestCase):
     def test_only_spending_actions_ask_for_the_panel_password(self):
         import panel as app
         for a in ("buscar", "parar", "nueva_direccion", "elegir_direccion", "saldos", "saldo",
-                  "reanudar", "reembolso", "detener", "ajustes", None):
+                  "reanudar", "reembolso", "detener", "ajustes", "diagnostico", None):
             self.assertFalse(app.needs_panel_password("/api/compra", {"action": a}), a)
         for a in ("compra", "retirar"):
             self.assertTrue(app.needs_panel_password("/api/compra", {"action": a}), a)

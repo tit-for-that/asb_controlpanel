@@ -1229,7 +1229,9 @@
         "one": "Only .onion makers: {n} hidden.",
         "other": "Only .onion makers: {n} hidden."
       },
-      "solo_onion": "Only .onion makers."
+      "solo_onion": "Only .onion makers.",
+      "parada_por_ti": "Search stopped by you",
+      "parada_por_ti_nota": "It does not start again by itself. Press “Search” to continue."
     },
     "xmr": {
       "titulo": "XMR wallet · where your purchases go",
@@ -1405,7 +1407,13 @@
       "sin_respuesta": "no answer in {s} s",
       "sin_respuesta_consulta": "it did not answer the query in time. It reconnects and asks again by itself.",
       "ultimo_error": "Last error: {error}",
-      "lento": "The .onion rendezvous points can take one or several minutes to answer the first time. It retries by itself."
+      "lento": "The .onion rendezvous points can take one or several minutes to answer the first time. It retries by itself.",
+      "sin_respuesta_tor": "Tor could not connect in {s} s",
+      "sin_respuesta_tls": "Tor connected, but the encryption (TLS) or the web step did not finish in {s} s",
+      "sin_respuesta_handshake": "the server answered, but the libp2p handshake did not finish in {s} s",
+      "tor_listo": "Tor of the search: ready ({pct}%).",
+      "tor_a_medias": "Tor of the search: {pct}%.",
+      "tor_apartado": "The search's Tor did not start. Its data was set aside and it started from scratch {t} ago. Wallets and swaps are not touched."
     },
     "aj": {
       "titulo": "Settings",
@@ -1540,6 +1548,39 @@
       "repetida": "It is already in the list",
       "onion": "The .onion address is not valid (56 letters and digits before .onion)",
       "onion_https": "An .onion Monero node is entered with http://, not https://"
+    },
+    "diag": {
+      "boton": "Test the connection",
+      "probando": "Testing…",
+      "nota_directo": "Tests each address without Tor and over the panel's Tor. Without Tor, the rendezvous point sees your IP. It does not search or buy anything.",
+      "nota_tor": "Tests each address only over the panel's Tor, because you have a Tor box ticked. It does not search or buy anything.",
+      "caption": "Tested {t} ago",
+      "col_directo": "Without Tor",
+      "col_tor": "Over the panel's Tor",
+      "sin_respuesta": "no answer in {s} s",
+      "nym": "Nym on this machine: {estado}",
+      "paso": {
+        "dns": "DNS",
+        "tcp": "TCP connection",
+        "tls": "TLS encryption",
+        "tor": "connection over Tor"
+      },
+      "res": {
+        "bien": "The panel's Tor reaches at least one rendezvous point. If the search does not connect, the problem is in the search's own Tor: see its status above.",
+        "dns": "This machine cannot resolve the names of the rendezvous points: DNS is failing.",
+        "red": "This machine resolves the names but cannot open a connection to any rendezvous point: its Internet access is failing, or something blocks it.",
+        "tls": "The connection opens, but TLS encryption does not finish with any of them: something between this machine and the Internet cuts it.",
+        "tor": "They are reachable without Tor but not over Tor: the problem is this machine's access to Tor.",
+        "tor_panel": "The panel's Tor is not running, so access over Tor cannot be tested.",
+        "sin_directo": "None is reachable over the panel's Tor. Without also testing without Tor, it is not known whether Tor or the whole network is failing."
+      }
+    },
+    "carga": {
+      "saturada": "CPU saturated: Tor will be slow",
+      "cpu": "Machine load: {carga} with {n} cores",
+      "btc": "search: {pct}% of one core",
+      "ram": "free RAM: {gb} GB",
+      "swap": "free swap: {gb} GB"
     }
   },
   "panelcfg": {

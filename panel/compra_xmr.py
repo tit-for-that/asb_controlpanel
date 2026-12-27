@@ -35,6 +35,7 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import sqlite3
@@ -46,6 +47,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 import avisos_textos as AT
+import diag_rendezvous as DR
 import i18n
 import pasos
 
@@ -54,6 +56,9 @@ BIN_NAME = "atomic_btc"
 LEGACY_BIN_NAMES = ("swap-compra",)   # nombre de antes de v1.0.24: se acepta mientras quede alguno
 LOGIN_ENV = "MONERO_DAEMON_LOGIN"   # usuario:contraseña del nodo Monero, que la herramienta lee del entorno
 WATCH_IDLE = 1800           # la búsqueda de makers sigue 30 min después de la última vez que se miró la página
+TOR_STUCK = 180             # el Tor de la herramienta sin avanzar este tiempo al arrancar: su estado se aparta y empieza de cero
+TOR_RESET_EVERY = 3600      # como mucho una vez cada hora (si lo que falla es la red, empezar de cero no arregla nada)
+TOR_BROKEN_RE = re.compile(r"tor: corrupted data in", re.I)     # el de la cartera también es sqlite: ese no se toca
 WATCH_RETRY = 120           # si la búsqueda se corta sola, no se vuelve a lanzar antes de 2 min
 SELLERS_STALE = 300         # un maker que no sale en la búsqueda desde hace 5 min se pinta como «visto hace…»
 SELLERS_KEEP = 86400        # y se olvida a las 24 h
@@ -313,9 +318,14 @@ def _tor_status(x):
             "ready": x.get("ready") is True, "blocked": str(x["blocked"])[:300] if x.get("blocked") else None}
 
 
+def _count(n):
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
+
+
 def _rendezvous_row(x):
     """Una entrada de "rendezvous" de list-sellers --watch → {peer_id, addr, addrs, state, makers, last_discover, error,
-    failed_dials}. «error» es el del último intento, también mientras se reintenta (state «connecting»)."""
+    failed_dials, addresses}. «error» es el del último intento, también mientras se reintenta (state «connecting»).
+    «addresses» (v1.0.95): lo mismo de cada dirección, que se marca por separado; vacía con una herramienta anterior."""
     if not isinstance(x, dict):
         return None
     pid = str(x.get("peer_id") or "")
@@ -329,7 +339,12 @@ def _rendezvous_row(x):
             "makers": n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None,
             "last_discover": ld if isinstance(ld, int) and not isinstance(ld, bool) else None,
             "error": _dial_error(str(x["error"]))[:300] if x.get("error") else None,
-            "failed_dials": fails if isinstance(fails, int) and not isinstance(fails, bool) and fails > 0 else 0}
+            "failed_dials": _count(fails),
+            "addresses": [{"addr": str(a.get("addr") or "")[:300], "dialing": a.get("dialing") is True,
+                           "failed_dials": _count(a.get("failed_dials")),
+                           "error": str(a["error"])[:300] if a.get("error") else None}
+                          for a in (x.get("addresses") if isinstance(x.get("addresses"), list) else [])[:10]
+                          if isinstance(a, dict)]}
 
 
 def _log_entry(line):
@@ -493,14 +508,16 @@ class Compra:
     def __init__(self, data_dir, here, *, network, electrum_urls, monero_node, xmr_address, validate_btc=None,
                  check_withdraw=None, withdraw_enabled=None, record=None, reserve=None, release=None,
                  on_deposit=None, log_change=None, notify=None, asb_off=None, asb_pause=None,
-                 tor_proxy=None):
+                 tor_proxy=None, nym_state=None, load=None):
         """network, electrum_urls, monero_node y xmr_address son funciones: la config del ASB puede cambiar.
         validate_btc(addr) normaliza una dirección o lanza; check_withdraw(addr, sats) aplica las reglas de retirada
         del panel (libreta, límite en 24 h) a lo que sale de la herramienta hacia fuera.
         asb_off() → None si el atomic_xmr está en marcha o el texto de por qué no (entonces no se compra, ni se reanuda,
         ni se buscan makers); asb_pause() → True si lleva apagado lo bastante como para parar lo que esté en marcha
         (el vigilante lo para; un reinicio de unos segundos no corta nada). electrum_urls y monero_node dan los nodos
-        del atomic_xmr, también los .onion; tor_proxy() → (máquina, puerto) del SOCKS del Tor del panel o None."""
+        del atomic_xmr, también los .onion; tor_proxy() → (máquina, puerto) del SOCKS del Tor del panel o None.
+        load() → carga del equipo {load1, cpus, busy, mem_free_mb, swap_free_mb} o None.
+        nym_state() → estado de Nym en este equipo («connected», «error»…) o None si no está instalado."""
         self.dir = Path(data_dir)
         self.here = here
         self.network, self.electrum_urls, self.monero_node, self.xmr_address = network, electrum_urls, monero_node, xmr_address
@@ -516,6 +533,12 @@ class Compra:
         self.asb_off = asb_off or (lambda: None)
         self.asb_pause = asb_pause or (lambda: False)
         self.tor_proxy = tor_proxy or (lambda: None)
+        self.nym_state = nym_state or (lambda: None)
+        self.load = load or (lambda: None)
+        self.cpu_at = None           # (pid, hora, segundos de CPU) de la última consulta, para el % de la búsqueda
+        self.tor_broken = False      # hay que apartar el estado de Tor antes de lanzar nada
+        self.tor_reset_at = 0
+        self.diag = None             # último diagnóstico de los puntos de encuentro (solo en memoria)
         self.nodes_warned = False
         self.wake = threading.Event()     # despierta al vigilante (p. ej. al volver a encender el atomic_xmr)
         self.lock = threading.RLock()
@@ -527,6 +550,7 @@ class Compra:
                    "order": None, "net": None,     # compra pendiente de volver a lanzar; red de deposit/saldo/makers
                    "history": [], "settings": {},  # órdenes terminadas (las últimas 100); ajustes
                    "addresses": [], "addr_at": None,   # direcciones de depósito [{index, address, created_at, used, balance_sat}]
+                   "watch_stopped": None,          # hora a la que se pulsó «Parar»: la búsqueda no arranca sola hasta pulsar «Buscar»
                    "watch": None}                  # búsqueda de makers: {pid, since, updated, out_file, log_file, error}
         try:
             self.st.update(json.loads((self.dir / "estado.json").read_text()))
@@ -746,7 +770,8 @@ class Compra:
                     "balance_at": self.st["balance_at"],
                     "sellers": self._sellers_view(), "sellers_at": self.st["sellers_at"], "sellers_error": self.st["sellers_error"],
                     "addresses": [dict(a) for a in self.st["addresses"]], "addr_at": self.st["addr_at"],
-                    "watch": self._watch_view(),
+                    "watch": self._watch_view(), "diag": dict(self.diag) if self.diag else None,
+                    "load": self._load_view(),
                     "job": job, "last": last, "xmr_address": self.xmr_address(), "electrum": bool(self.electrum()), "electrum_used": self.electrum(),
                     "nodes_problem": self.nodes_problem(), "sellers_hidden": self._sellers_hidden(),
                     "withdraw": bool(self.withdraw_enabled()), "order": self.st["order"],
@@ -810,6 +835,7 @@ class Compra:
         self._off_check(kind)       # el atomic_xmr ha podido apagarse durante la espera
         with self.lock:
             self._check_net()
+            self._repair_tor()
             jobs = self.dir / "registros"
             jobs.mkdir(mode=0o700, parents=True, exist_ok=True)
             jid = time.strftime("%Y%m%d-%H%M%S") + "-" + kind
@@ -943,6 +969,8 @@ class Compra:
         log = self._tail(j["log_file"], 400)
         swap_id = j.get("swap_id") or next((e["fields"].get("swap_id") for e in log if e["fields"].get("swap_id")), None)
         err = next((e["msg"] for e in reversed(log) if e["level"] == "ERROR"), None)
+        if code != 0:
+            self._tor_damaged([e["msg"] for e in log])
         busy = code != 0 and any(BUSY_RE.search(e["msg"]) for e in log)
         if busy:                    # en vez del volcado de la herramienta
             err = i18n.tr("compra.err.cartera_ocupada")
@@ -1149,11 +1177,13 @@ class Compra:
         return {"running": running, "since": w.get("since") if running else None, "updated": w.get("updated"),
                 "count": len(fresh), "error": w.get("error"), "ended": w.get("ended"),
                 "rendezvous": w.get("rendezvous") if running else None, "tor": w.get("tor") if running else None,
-                "wanted": time.time() < self.wanted_until, "paused": not running and bool(self.st["job"]) and time.time() < self.wanted_until,
+                "wanted": self.watch_wanted(), "paused": not running and bool(self.st["job"]) and self.watch_wanted(),
+                "stopped": self.st.get("watch_stopped") if not running else None,
+                "tor_reset": int(self.tor_reset_at) if time.time() - self.tor_reset_at < TOR_RESET_EVERY else None,
                 "log": self._tail(w["log_file"], 8) if w.get("log_file") and (running or w.get("error")) else []}
 
     def watch_wanted(self):
-        return time.time() < self.wanted_until
+        return time.time() < self.wanted_until and not self.st.get("watch_stopped")
 
     def watch_tick(self):
         """Arranca la búsqueda si hace falta (página mirada hace poco, nada más en marcha) o la para si ya no se mira
@@ -1177,8 +1207,17 @@ class Compra:
         b = self.bin()
         if not b or self.asb_off() or self.launching or self.nodes_problem("makers"):
             return None
-        if any(not read_only for _, read_only in self._strays()):    # un swap suelto de antes: se le deja solo
+        strays = self._strays()
+        if any(not read_only for _, read_only in strays):    # un swap suelto de antes: se le deja solo
             return None
+        if strays:      # una búsqueda de antes de reiniciarse el panel: usaría el mismo Tor. Se cierra y se arranca en la próxima vuelta
+            for pid, _ in strays:
+                try:
+                    os.killpg(pid, signal.SIGTERM)
+                except OSError:
+                    pass
+            return None
+        self._repair_tor()
         self._check_net()
         jobs = self.dir / "registros"
         jobs.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -1201,7 +1240,7 @@ class Compra:
 
     def _watch_read(self, proc, out_f, log_f):
         """Lee las líneas {"t", "sellers"} según salen y las junta; al acabar, guarda por qué."""
-        pos, buf = 0, ""
+        pos, buf, tor_seen = 0, "", (None, time.monotonic())
         while True:
             alive = proc.poll() is None
             try:
@@ -1234,6 +1273,13 @@ class Compra:
                     if self.wproc is proc:
                         self.st["watch"]["tor"] = tor
                         self._save()
+                if (tor["percent"], tor["ready"]) != tor_seen[0]:
+                    tor_seen = ((tor["percent"], tor["ready"]), time.monotonic())
+            if (alive and tor_seen[0] and not tor_seen[0][1] and time.monotonic() - tor_seen[1] > TOR_STUCK
+                    and time.time() - self.tor_reset_at > TOR_RESET_EVERY):
+                self.tor_broken = True
+                threading.Thread(target=self._watch_kill, daemon=True).start()      # watch_tick la vuelve a arrancar
+                tor_seen = (None, time.monotonic())
             if snaps or rv is not None:
                 with self.lock:
                     if self.wproc is proc:
@@ -1255,7 +1301,10 @@ class Compra:
             w = self.st.get("watch") or {}
             w["pid"], w["ended"] = None, int(time.time())
             if not w.pop("stopping", False):
-                err = next((e["msg"] for e in reversed(self._tail(str(log_f), 200)) if e["level"] == "ERROR"), None)
+                tail = self._tail(str(log_f), 200)
+                err = next((e["msg"] for e in reversed(tail) if e["level"] == "ERROR"), None)
+                if self._tor_damaged([e["msg"] for e in tail]):
+                    self.w_started = 0       # se arregla al volver a arrancar: sin esperar
                 w["error"] = err or i18n.tr("compra.err.busqueda_cortada", codigo=proc.returncode)
             self.st["watch"] = w
             self._save()
@@ -1282,8 +1331,11 @@ class Compra:
         return True
 
     def watch_stop(self):
+        """«Parar»: se queda parada, también al recargar la página, en otras pestañas y al reiniciar el panel, hasta «Buscar»."""
         with self.lock:
             self.wanted_until = 0
+            self.st["watch_stopped"] = int(time.time())
+            self._save()
         self._watch_kill()
         return {"ok": True}
 
@@ -1300,6 +1352,7 @@ class Compra:
             if why:
                 raise CompraError(why)
             self.wanted_until = time.time() + WATCH_IDLE
+            self.st["watch_stopped"] = None
         self._watch_kill()
         with self.lock:
             self.w_started = 0
@@ -1435,6 +1488,70 @@ class Compra:
             self._reap()
         return {"watch": watch, "job": kind}
 
+    def _load_view(self):
+        """Carga del equipo y % de CPU (de un núcleo) de la búsqueda, con el Tor que lleva dentro, desde la consulta anterior."""
+        out = dict(self.load() or {}) or None
+        pid = self.wproc.pid if self.wproc is not None and self.wproc.poll() is None else None
+        if out and pid:
+            try:
+                f = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+                now, used = time.monotonic(), (int(f[11]) + int(f[12])) / os.sysconf("SC_CLK_TCK")
+            except (OSError, ValueError, IndexError):
+                return out
+            prev = self.cpu_at
+            if prev and prev[0] == pid and now - prev[1] < 2:      # dos pestañas a la vez: se repite el último dato
+                out["btc_cpu"] = prev[3]
+            else:
+                pct = round(100 * (used - prev[2]) / (now - prev[1])) if prev and prev[0] == pid else None
+                self.cpu_at, out["btc_cpu"] = (pid, now, used, pct), pct
+        return out
+
+    def _repair_tor(self):
+        """Con el estado de Tor dañado o atascado, lo aparta (datos/<red>/tor → tor.apartado) para que la herramienta empiece
+        con uno nuevo. Solo Tor: ni carteras ni swaps. No hace nada si otro proceso lo está usando."""
+        if not self.tor_broken or _tool_procs(self.dir / "datos"):
+            return
+        self.tor_broken = False
+        tor = self.dir / "datos" / ("testnet" if self.testnet() else "mainnet") / "tor"
+        old = tor.with_name("tor.apartado")
+        try:
+            if tor.is_dir():
+                if old.is_dir() and not old.is_symlink():      # el apartado anterior, también nuestro
+                    shutil.rmtree(old)
+                tor.rename(old)
+                self.tor_reset_at = time.time()
+        except OSError as e:
+            print(f"atomic_btc: no se pudo apartar el estado de Tor: {e}", flush=True)
+
+    def _tor_damaged(self, msgs):
+        """¿Dice el registro que el estado de Tor está dañado? Se apunta para apartarlo antes de lanzar nada más."""
+        if any(TOR_BROKEN_RE.search(m) for m in msgs) and time.time() - self.tor_reset_at > TOR_RESET_EVERY:
+            self.tor_broken = True
+        return self.tor_broken
+
+    def diagnose(self):
+        """Prueba en segundo plano a llegar a los puntos de encuentro (diag_rendezvous.py). El resultado sale en state().
+        Con «Usar Tor para todo» o «Sólo rendezvous .onion» no se prueba sin Tor: nada sale directo."""
+        with self.lock:
+            if self.diag and self.diag["running"]:
+                return {"ok": True}
+            s = self.settings()
+            addrs, direct = self.rendezvous(s)[:RENDEZVOUS_MAX], not (s["tor_all"] or s["only_onion_rendezvous"])
+            self.diag = {"running": True, "t": int(time.time())}
+
+        def work():
+            res = {}
+            try:
+                res = DR.run(addrs, direct, self.tor_proxy())
+                res["nym"] = self.nym_state()
+            except Exception as e:  # noqa: BLE001  (que no se quede «probando» para siempre)
+                res["error"] = str(e)[:200] or type(e).__name__
+            with self.lock:
+                self.diag = {"running": False, "t": int(time.time()), **res}
+
+        threading.Thread(target=work, daemon=True).start()
+        return {"ok": True}
+
     def act(self, data):
         a = str(data.get("action") or "")
         if a in ("nueva_direccion", "direccion"):
@@ -1449,6 +1566,8 @@ class Compra:
             return self.watch_restart()
         if a == "parar":
             return self.watch_stop()
+        if a == "diagnostico":
+            return self.diagnose()
         if a == "ajustes":
             return self.set_settings(data)
         if a == "compra":
