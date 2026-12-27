@@ -22,6 +22,7 @@ const PAGINAS_TRADUCIDAS = {
   "/": "index.html",
   "/swaps": "swaps.html",
   "/swaps/estadisticas": "swaps-estadisticas.html",
+  "/swaps/contabilidad": "contabilidad.html",
   "/config/panel": "panel.html",
   "/config/atomic-xmr": "config.html",
   "/config/nodo-cripto": "nodo-cripto.html",

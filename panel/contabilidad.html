@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="es" data-i18n-ready>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="conta.titulo">Contabilidad · Atomic Market</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=5">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .ct-head { grid-column: 1 / -1; }
+  .ct-head h2 { font-size: 18px; margin: 0 0 2px; }
+  .ct-head p { margin: 0; color: var(--muted); font-size: 13px; }
+  .ct-bar { grid-column: 1 / -1; display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; }
+  .ct-bar .seg { flex-wrap: wrap; }
+  .ct-bar .seg button { padding: 6px 12px; font-size: 12.5px; white-space: nowrap; }
+  .ct-bar .seg button:focus-visible, .ct-bar .field:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .ct-bar label { color: var(--muted); font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
+  .ct-bar .field { padding: 5px 8px; font-size: 12.5px; max-width: 240px; }
+  .ct-custom { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .ct-custom[hidden] { display: none; }
+  .ct-range { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; margin-top: -6px; }
+  .ct-range b { color: var(--text); font-weight: 600; }
+  .ct-kpis { grid-column: 1 / -1; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); }
+  .ct-kpis .card { padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+  .ct-kpis .card h2 { margin-bottom: 6px; }
+  .ct-kpis .big { font-size: 21px; overflow-wrap: anywhere; }
+  .ct-kpis .big small { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+  .ct-kpis .up { color: var(--ok); } .ct-kpis .down { color: var(--bad); }
+  .ct-kpis .miss { color: var(--warn); font-size: 12px; }
+  .ct-filters { margin-bottom: 10px; }
+  .ct-filters .btn { margin-left: auto; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.nw { white-space: nowrap; }
+  td .in { color: var(--ok); }
+  td .ct-note { display: block; color: var(--muted); font-size: 11.5px; }
+  .pill.muted { color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+  .pill.live { color: var(--s1); background: color-mix(in srgb, var(--s1) 14%, transparent); }
+  .ct-empty { padding: 26px 8px; text-align: center; color: var(--muted); font-size: 13px; }
+  .ct-empty b { display: block; color: var(--text); font-size: 15px; margin-bottom: 4px; }
+  .ct-empty .btn { margin-top: 10px; }
+  @media (max-width: 560px) { .ct-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ct-kpis .big { font-size: 17px; } .ct-filters .btn { margin-left: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1><!--logo--><span>Atomic</span> Market</h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta" data-i18n="comun.cargando">Cargando…</div>
+</header>
+<main id="main">
+  <div class="ct-head"><h2 data-i18n="conta.cabecera">Contabilidad</h2><p data-i18n="conta.intro">Todos los movimientos de tus carteras y tus swaps. Solo lectura: aquí no se mueve nada.</p></div>
+  <div class="ct-bar">
+    <div class="seg" id="presets" role="group" aria-label="Periodo" data-i18n-aria-label="conta.periodo.aria">
+      <button type="button" data-p="hoy" data-i18n="conta.periodo.hoy">Hoy</button><button type="button" data-p="7d" data-i18n="conta.periodo.p7d">7 días</button><button type="button" data-p="30d" data-i18n="conta.periodo.p30d">30 días</button><button type="button" data-p="1y" data-i18n="conta.periodo.p1y">1 año</button><button type="button" data-p="todo" data-i18n="conta.periodo.todo">Todo</button><button type="button" data-p="custom" data-i18n="conta.periodo.custom">A medida</button>
+    </div>
+    <form class="ct-custom" id="custom" hidden>
+      <label><span data-i18n="stats.periodo.desde">Desde</span><input class="field" type="date" id="desde" required></label>
+      <label><span data-i18n="stats.periodo.hasta">Hasta</span><input class="field" type="date" id="hasta" required></label>
+      <button class="btn" type="submit" data-i18n="stats.periodo.aplicar">Aplicar</button>
+    </form>
+  </div>
+  <div class="ct-range" id="range"></div>
+  <div id="sum" style="display:contents"></div>
+  <section class="card wide" id="list" hidden>
+    <h2 data-i18n="conta.tabla.titulo">Movimientos</h2>
+    <div class="ct-bar ct-filters">
+      <label><span data-i18n="conta.filtro.cartera">Cartera</span><select class="field" id="f-cartera"></select></label>
+      <label><span data-i18n="conta.filtro.tipo">Tipo</span><select class="field" id="f-tipo"></select></label>
+      <label><span data-i18n="conta.filtro.moneda">Moneda</span><select class="field" id="f-moneda"></select></label>
+      <a class="btn" id="csv" download data-i18n="conta.filtro.csv" data-i18n-title="conta.filtro.csv_hint" title="Las filas del periodo con los filtros elegidos">Exportar CSV</a>
+    </div>
+    <div id="tbl"></div>
+  </section>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const C = (key, params) => T("conta." + key, params);
+const E = (key, params) => esc(C(key, params));
+const nf = (v, min, max = min) => Number(v).toLocaleString(I18N.locale, { minimumFractionDigits: min, maximumFractionDigits: max });
+const eur = (v) => v == null || !isFinite(v) ? null : I18N.eur(v, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const UNIT = { btc: 1e8, xmr: 1e12 };
+// BTC con sus 8 decimales; XMR con 4, o los que hagan falta para que una comisión no parezca 0.
+const coin = (v, c) => { const x = v / UNIT[c]; return c === "btc" ? nf(x, 8) : nf(x, 4, x && Math.abs(x) < 0.01 ? 8 : 4); };
+const PRESETS = ["hoy", "7d", "30d", "1y", "todo", "custom"];
+const PILL = { ingreso: "ok", retirada: "warn", interna: "muted", venta: "live", compra: "live", reembolso: "warn", castigo: "bad", deposito: "ok", comision: "muted" };
+
+// ------------------------------------------------------------------- estado y URL ---
+// ?p=30d · ?p=custom&desde=…&hasta=… · &cartera= &tipo= &moneda= &pag=
+const FILTERS = ["cartera", "tipo", "moneda"];
+const Q = (() => {
+  const u = new URLSearchParams(location.search), g = (k, d = "") => u.get(k) || d;
+  const q = { p: g("p", "30d"), desde: g("desde"), hasta: g("hasta"), pag: Math.max(0, parseInt(g("pag", "0"), 10) || 0) };
+  FILTERS.forEach(f => { q[f] = g(f); });
+  if (q.desde || q.hasta) q.p = "custom";
+  if (!PRESETS.includes(q.p)) q.p = "30d";
+  return q;
+})();
+function params(pag = true) {
+  const u = new URLSearchParams({ p: Q.p });
+  if (Q.p === "custom") { if (Q.desde) u.set("desde", Q.desde); if (Q.hasta) u.set("hasta", Q.hasta); }
+  FILTERS.forEach(f => { if (Q[f]) u.set(f, Q[f]); });
+  if (pag && Q.pag) u.set("pag", Q.pag);
+  return u;
+}
+const withTz = (u) => { u.set("tz", String(-new Date().getTimezoneOffset())); return u; };
+const syncUrl = () => history.replaceState(null, "", location.pathname + "?" + params());
+const p2 = (n) => String(n).padStart(2, "0");
+const isoDay = (sec) => { const d = new Date(sec * 1000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
+const fDT = (t) => { const d = new Date(t * 1000);
+  return T("stats.fecha.dia_hora", { d: d.getDate(), mes: I18N.month(d.getMonth()), y: d.getFullYear(), hh: p2(d.getHours()), mm: p2(d.getMinutes()) }); };
+function paintBar() {
+  document.querySelectorAll("#presets button").forEach(b => { const on = b.dataset.p === Q.p; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+  $("#custom").hidden = Q.p !== "custom";
+  if (Q.p === "custom") { $("#desde").value = Q.desde; $("#hasta").value = Q.hasta; }
+}
+
+// ------------------------------------------------------------------- resumen ---
+let D = null;
+const R = (key, params) => E("resumen." + key, params);
+const noPrice = () => `<small>${E("sin_precio")}</small>`;
+const euros = (v, approx) => eur(v) == null ? noPrice() : (approx ? "≈ " : "") + esc(eur(v));
+const signed = (v, approx) => eur(v) == null ? noPrice() : `<span class="${v > 0.005 ? "up" : v < -0.005 ? "down" : ""}">${approx ? "≈ " : ""}${v > 0.005 ? "+" : ""}${esc(eur(v))}</span>`;
+const miss = (n) => n ? `<div class="miss">${R("faltan", { n })}</div>` : "";
+const tile = (title, big, subs, hint) => `<section class="card"${hint ? ` title="${hint}"` : ""}><h2>${title}</h2><div class="big">${big}</div>${subs.filter(Boolean).map(s => s.startsWith("<div") ? s : `<div class="sub">${s}</div>`).join("")}</section>`;
+function balanceTile(c, s) {
+  const v = (x) => x == null ? `<small>${esc(T("comun.saldo_desconocido"))}</small>` : `${esc(coin(x, c))} <small>${c.toUpperCase()}</small>`;
+  const sin = (n) => n ? `<div class="miss">${R("carteras_sin", { n })}</div>` : "";
+  return tile(R("saldo_" + c), v(s.fin), [R("al_empezar", { v: s.ini == null ? T("comun.saldo_desconocido") : `${coin(s.ini, c)} ${c.toUpperCase()}` }), sin(Math.max(s.fin_sin, s.ini_sin))]);
+}
+const flowTile = (key, s, hint) => tile(R(key), euros(s.eur, s.approx), [
+  ...["btc", "xmr"].filter(c => s[c]).map(c => `${esc(coin(s[c], c))} ${c.toUpperCase()}`), key === "comisiones" ? "" : R("n_mov", { n: s.n }), miss(s.sin_precio)], hint);
+const volTile = (key, s) => tile(R(key), `${esc(coin(s.xmr, "xmr"))} <small>XMR</small>`, [`${esc(coin(s.btc, "btc"))} BTC · ${euros(s.eur, s.approx)}`, R("n_swaps", { n: s.n })]);
+const marginTile = (key, s) => tile(R(key), signed(s.margin_eur, s.approx), [
+  s.margin_btc == null ? "" : `${s.margin_btc > 0 ? "+" : ""}${esc(nf(s.margin_btc, 8))} BTC`, s.margin_pct == null ? "" : R("frente", { v: (s.margin_pct > 0 ? "+" : "") + nf(s.margin_pct, 2) }), miss(s.sin_precio)], R("margen_hint"));
+function summaryHtml(s) {
+  const other = s.depositos.n || s.castigos.n;
+  return `<div class="ct-kpis" role="group" aria-label="${R("aria")}">
+    ${tile(R("neto"), signed(s.neto.eur, s.neto.approx), [R("neto_sub"), miss(s.neto.sin_precio)], R("neto_hint"))}
+    ${balanceTile("btc", s.saldo.btc)}${balanceTile("xmr", s.saldo.xmr)}
+    ${flowTile("ingresos", s.ingresos)}${flowTile("salidas", s.salidas)}${flowTile("comisiones", s.comisiones, R("comisiones_hint"))}
+    ${volTile("ventas", s.ventas)}${marginTile("margen_ventas", s.ventas)}
+    ${s.compras.n ? volTile("compras", s.compras) + marginTile("margen_compras", s.compras) : ""}
+    ${other ? tile(R("otros"), signed(s.depositos.eur == null || s.castigos.eur == null ? null : s.depositos.eur + s.castigos.eur), [R("otros_sub", { d: s.depositos.n, c: s.castigos.n })]) : ""}
+  </div><div class="ct-range">${R("nota")}</div>`;
+}
+
+// --------------------------------------------------------------------- tabla ---
+const short = (v) => v.length > 16 ? `${v.slice(0, 8)}…${v.slice(-6)}` : v;
+function txLink(r) {
+  if (!r.txid) return "—";
+  const x = (D.explorers || {})[r.coin], text = `<code>${esc(short(r.txid))}</code>`;
+  if (!x || !x.root) return text;
+  return `<a href="${esc(`${x.root}/${x.tx}/${encodeURIComponent(r.txid)}`)}" target="_blank" rel="noopener noreferrer" title="${E("tabla.ver_tx", { txid: r.txid })}">${text}</a>`;
+}
+function rowHtml(r) {
+  const c = r.coin, U = c.toUpperCase(), plus = r.dir === "in";
+  const notes = ["pending", "virtual", "guess"].filter(k => r[k]).map(k => E("nota." + k));
+  const tip = r.price == null ? "" : `${C("tabla.precio", { c: U, v: eur(r.price) })}${r.approx ? " · " + C("nota.approx") : ""}`;
+  const val = (v) => r.price == null || v == null ? `<span class="sub">${E("sin_precio")}</span>` : (r.approx ? "≈ " : "") + esc(eur(v));
+  return `<tr><td class="nw">${swapDateHtml(r.t)}</td><td class="nw"><span class="pill ${PILL[r.tipo]}">${E("tipo." + r.tipo)}</span>${notes.map(n => `<span class="ct-note">${n}</span>`).join("")}</td>
+    <td>${esc(r.cartera)}</td>
+    <td class="num"${r.extra ? ` title="${E("tabla.incluye", { v: coin(r.extra, c) })}"` : ""}>${r.amount ? `<span class="${plus ? "in" : ""}">${plus ? "+" : "−"}${esc(coin(r.amount, c))}</span> ${U}` : "—"}</td>
+    <td class="num"${r.fee_eur == null ? "" : ` title="${esc(eur(r.fee_eur))}"`}>${r.fee == null ? "—" : esc(coin(r.fee, c))}</td>
+    <td class="num"${tip ? ` title="${esc(tip)}"` : ""}>${r.amount ? val(r.eur) : "—"}</td><td class="nw">${txLink(r)}</td>
+    <td class="nw">${r.swap ? `<a class="mono" href="${r.side === "compra" ? "/swaps/comprar#swaps" : "/swaps#swap=" + encodeURIComponent(r.swap)}" title="${E("tabla.ver_swap", { id: r.swap })}">${esc(r.swap.slice(0, 8))}…</a>` : "—"}</td></tr>`;
+}
+function tableHtml(d) {
+  if (!d.rows.length) return `<div class="ct-empty"><b>${E("vacio.titulo")}</b>${E(d.all ? "vacio.periodo" : "vacio.nada")}${d.all ? `<br><button type="button" class="btn" data-all>${E("vacio.ver_todo")}</button>` : ""}</div>`;
+  const h = (k, cls = "") => `<th${cls ? ` class="${cls}"` : ""}>${E("tabla." + k)}</th>`;
+  return `<div class="scroll"><table><thead><tr>${h("fecha")}${h("tipo")}${h("cartera")}${h("importe", "num")}${h("comision", "num")}${h("valor", "num")}${h("tx")}${h("swap")}</tr></thead><tbody>${d.rows.map(rowHtml).join("")}</tbody></table></div>`
+    + (pagerHtml(d.page, d.pages, { attr: "pag", note: E("tabla.total", { n: d.total }) }) || `<div class="sub" style="margin-top:8px">${E("tabla.total", { n: d.total })}</div>`);
+}
+function fillFilters(d) {
+  const opt = (v, t, on) => `<option value="${esc(v)}"${v === on ? " selected" : ""}>${esc(t)}</option>`;
+  const names = d.wallets.map(w => w.label);
+  // Dos carteras con el mismo nombre se distinguen por su clave.
+  const wl = d.wallets.map(w => [w.key, names.filter(n => n === w.label).length > 1 ? `${w.label} (${short(w.key.replace(/^\w+:/, ""))})` : w.label]);
+  $("#f-cartera").innerHTML = opt("", C("filtro.todas"), Q.cartera) + wl.map(([k, t]) => opt(k, t, Q.cartera)).join("");
+  $("#f-tipo").innerHTML = opt("", C("filtro.todos"), Q.tipo) + d.tipos.map(t => opt(t, C("tipo." + t), Q.tipo)).join("");
+  $("#f-moneda").innerHTML = opt("", C("filtro.todas"), Q.moneda) + ["btc", "xmr"].map(c => opt(c, c.toUpperCase(), Q.moneda)).join("");
+}
+function render() {
+  const d = D;
+  $("#list").hidden = !!d.error;
+  if (d.error) { $("#range").textContent = ""; $("#sum").innerHTML = `<section class="card wide"><span class="pill bad">${esc(T("stats.error"))}</span><div class="detail" style="margin-top:8px">${esc(d.error)}</div></section>`; return; }
+  $("#range").innerHTML = `<b>${esc(fDT(d.range.desde))}</b> → <b>${esc(fDT(Math.min(d.range.hasta, d.range.now)))}</b>`;
+  const warn = [["aviso_btc", d.btc_error], ["aviso_compra", d.compra_error]].filter(([, e]) => e).map(([k, error]) => `<div class="notice wide" style="grid-column:1/-1">${E(k, { error })}</div>`).join("");
+  $("#sum").innerHTML = warn + summaryHtml(d.summary);
+  fillFilters(d);
+  $("#csv").href = "/api/contabilidad.csv?" + withTz(params(false));
+  $("#tbl").innerHTML = tableHtml(d);
+  $("#meta").textContent = C("meta", { n: nf(d.all, 0), hora: I18N.time(Date.now()) });
+}
+
+let seq = 0;
+async function load() {
+  const my = ++seq;
+  try {
+    const r = await fetch("/api/contabilidad?" + withTz(params()), { cache: "no-store" });
+    const d = await r.json();
+    if (my !== seq) return;
+    D = d;
+    if (!d.error && d.page !== Q.pag) { Q.pag = d.page; syncUrl(); }
+    render();
+  } catch (e) { if (my === seq) $("#meta").textContent = C("error_carga", { msg: e.message }); }
+}
+const go = () => { paintBar(); syncUrl(); return load(); };
+function setPeriod(p) {
+  if (p === "custom" && (!Q.desde || !Q.hasta)) {
+    const now = Date.now() / 1000, r = D && D.range ? D.range : { desde: now - 30 * 86400, hasta: now };
+    Q.desde = isoDay(r.desde); Q.hasta = isoDay(Math.min(r.hasta, now));
+  }
+  if (p !== "custom") Q.desde = Q.hasta = "";
+  Q.p = p; Q.pag = 0;
+  return go();
+}
+document.addEventListener("click", (e) => {
+  const p = e.target.closest("#presets [data-p]");
+  if (p) return setPeriod(p.dataset.p);
+  const pg = e.target.closest("[data-pag]");
+  if (pg) { Q.pag = +pg.dataset.pag; syncUrl(); return load().then(() => $("#list").scrollIntoView({ block: "start" })); }
+  if (e.target.closest("[data-all]")) { FILTERS.forEach(f => { Q[f] = ""; }); setPeriod("todo"); }
+});
+FILTERS.forEach(f => $("#f-" + f).addEventListener("change", (e) => { Q[f] = e.target.value; Q.pag = 0; syncUrl(); load(); }));
+$("#custom").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const a = $("#desde").value, b = $("#hasta").value;
+  if (!a || !b) return;
+  if (a > b) { $("#hasta").setCustomValidity(T("stats.periodo.err_orden")); $("#hasta").reportValidity(); return; }
+  Q.p = "custom"; Q.desde = a; Q.hasta = b; Q.pag = 0; go();
+});
+$("#hasta").addEventListener("input", () => $("#hasta").setCustomValidity(""));
+// Cada 60 s, sin molestar: ni con la pestaña oculta, ni con un desplegable abierto, ni con un rango a medida.
+setInterval(() => { if (!document.hidden && Q.p !== "custom" && !/^(SELECT|INPUT)$/.test((document.activeElement || {}).tagName)) load(); }, 60000);
+go();
+</script>
+</body>
+</html>

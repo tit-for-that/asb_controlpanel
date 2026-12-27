@@ -3665,6 +3665,7 @@ import datos as DB  # noqa: E402
 import recogida as RC  # noqa: E402
 import swap_detalle as SD  # noqa: E402
 import swap_stats as SST  # noqa: E402
+import contabilidad as CT  # noqa: E402
 
 DATOS = DB.Store(HERE / "datos.sqlite")
 DATOS_EVERY = 15         # swaps
@@ -3723,11 +3724,11 @@ def collect_swaps():
     return changes
 
 
-def _bdk_scripts():
+def _bdk_scripts(db=None):
     """Scripts de la wallet BTC interna del asb, de su base de datos (BDK): todos los ya usados de cada cadena
     (recepción y cambio) y unos pocos más. Nunca se leen descriptores ni claves."""
     import sqlite3
-    c = sqlite3.connect(f"file:{BTC_DB}?mode=ro", uri=True, timeout=3)
+    c = sqlite3.connect(f"file:{db or BTC_DB}?mode=ro", uri=True, timeout=3)
     try:
         try:
             rows = c.execute("select s.spk from bdk_descriptor_derived_spks s left join bdk_descriptor_last_revealed r "
@@ -3740,19 +3741,25 @@ def _bdk_scripts():
         c.close()
 
 
+def _bdk_key(db):
+    """Huella de una cartera BDK: de sus descriptor_id (hashes públicos). None si aún no tiene direcciones."""
+    import sqlite3
+    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=3)
+    try:
+        ids = sorted(str(r[0]) for r in c.execute("select distinct descriptor_id from bdk_descriptor_derived_spks"))
+    finally:
+        c.close()
+    return hashlib.sha256("|".join(ids).encode()).hexdigest()[:16] if ids else None
+
+
 def btc_asb_key():
     """Clave de la wallet BTC interna en la base de datos del panel: «btc:asb:<huella>», con la huella sacada de
     los descriptor_id de BDK (hashes públicos). Si el asb pasa a otra wallet (otra seed, otra copia restaurada),
     su historial va aparte y no se mezcla con el de la anterior."""
-    import sqlite3
     try:
-        c = sqlite3.connect(f"file:{BTC_DB}?mode=ro", uri=True, timeout=3)
-        try:
-            ids = sorted(str(r[0]) for r in c.execute("select distinct descriptor_id from bdk_descriptor_derived_spks"))
-        finally:
-            c.close()
-        if ids:
-            key = "btc:asb:" + hashlib.sha256("|".join(ids).encode()).hexdigest()[:16]
+        fp = _bdk_key(BTC_DB)
+        if fp:
+            key = "btc:asb:" + fp
             if key != DATOS.meta("btc_asb_key"):
                 DATOS.set_meta("btc_asb_key", key)
             return key
@@ -3781,7 +3788,33 @@ def btc_wallets():
     return out
 
 
+_compra_keys = []       # claves de las carteras BTC del atomic_btc que hay ahora
+
+
+def collect_compra_btc():
+    """Cartera BTC del atomic_btc: saldo y movimientos, de su propia base de datos (sin preguntar a ningún servidor)."""
+    keys = []
+    for db in COMPRA.ledger_dbs()[1]:
+        fp = _bdk_key(db)
+        if not fp:
+            continue
+        key = "btc:compra:" + fp
+        keys.append(key)
+        balance, txs, raws = CT.bdk_txs(db)
+        for txid, h in raws.items():
+            if DATOS.raw_get(txid) is None:
+                DATOS.raw_put(txid, h)
+        DATOS.save_balance(key, "btc", balance)
+        DATOS.save_txs(key, "btc", txs)
+        DATOS.prune_unconfirmed(key, [t["txid"] for t in txs])
+    _compra_keys[:] = keys
+
+
 def collect_btc():
+    try:
+        collect_compra_btc()
+    except Exception as e:  # noqa: BLE001
+        print("contabilidad: no se pudo leer la cartera del atomic_btc:", scrub(str(e))[:200], flush=True)
     url = electrum_url()
     if not url:
         _datos.update(btc_error=I18N.tr("wallets.srv.sin_electrum"))
@@ -4110,6 +4143,73 @@ def xmr_state_for(addr):
     except Exception:  # noqa: BLE001
         return None
     return next((w for w in ws.values() if addr and w.get("address") == addr), None)
+
+
+def _repeated_wallets(txs):
+    """Carteras cuyos movimientos ya están en otra: una dirección de cobro o minada que es de la wallet interna o del
+    atomic_btc, y la clave «btc:asb» sin huella de las primeras versiones."""
+    own = {}
+    for t in txs:
+        if t["kind"] == "btc":
+            own.setdefault(t["wallet"], set()).add((t["txid"], t["direction"], t["amount"]))
+    big = {w for w in own if w.startswith(("btc:asb:", "btc:compra:"))}
+    skip = {"btc:asb"} if own.get("btc:asb") and any(own["btc:asb"] <= own[w] for w in big) else set()
+    scripts = set()
+    try:
+        scripts.update(_bdk_scripts())
+    except Exception:  # noqa: BLE001
+        pass
+    for db in COMPRA.ledger_dbs()[1]:
+        try:
+            scripts.update(_bdk_scripts(db))
+        except Exception:  # noqa: BLE001
+            pass
+    for w in {w for w in own if w not in big} - {"btc:asb"}:
+        try:
+            if BS.script_for(w[4:], btc_network()) in scripts:
+                skip.add(w)
+        except Exception:  # noqa: BLE001
+            pass
+    return skip
+
+
+def _wallet_labels():
+    """{clave en la base de datos: nombre} de las carteras que el panel sigue ahora."""
+    tr = I18N.tr
+    ext = _extaddr["v"] or DATOS.meta("btc_external")
+    out = {btc_asb_key(): tr("conta.cartera.asb_btc"), **{k: tr("conta.cartera.compra") for k in _compra_keys}}
+    if ext:
+        out["btc:" + ext] = tr("conta.cartera.externa")
+    out.update({"btc:" + m["address"]: str(m.get("label") or m.get("id")) for m in mined_btc() if m.get("address")})
+    for wid, x in xmr_sources().items():
+        if x.get("address"):
+            out["xmr:" + x["address"]] = tr("conta.cartera.asb_xmr") if wid == "asb" else str(x["label"])
+    return out
+
+
+def contabilidad_libro():
+    """El libro de Swaps → Contabilidad (contabilidad.Ledger), con lo que hay ahora en las bases de datos."""
+    errors = []
+    try:
+        collect_compra_btc()
+    except Exception as e:  # noqa: BLE001
+        errors.append(scrub(str(e))[:200])
+    compras = []
+    for db in COMPRA.ledger_dbs()[0]:
+        try:
+            compras += CT.bob_swaps(db)
+        except Exception as e:  # noqa: BLE001
+            errors.append(scrub(str(e))[:200])
+    return CT.Ledger(DATOS, compras, _wallet_labels(), _repeated_wallets(DATOS.all_txs())), errors
+
+
+def contabilidad_data(qs, now=None):
+    led, errors = contabilidad_libro()
+    try:
+        out = CT.report(led, qs, now)
+    except SST.BadRange as e:
+        return {"error": str(e)}
+    return {**out, "explorers": EXPLORERS.get(), "btc_error": _datos["btc_error"], "compra_error": "; ".join(errors) or None}
 
 
 def movimientos_data(qs):
@@ -7173,7 +7273,7 @@ PAGES = {"/": "index.html", "/index.html": "index.html", "/config/panel": "panel
          "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html",
          "/avisos/panel": "avisos-panel.html",
          "/red": "conexiones.html", "/mercado": "mercado.html", "/swaps/comprar": "compra.html",
-         "/swaps/estadisticas": "swaps-estadisticas.html",
+         "/swaps/estadisticas": "swaps-estadisticas.html", "/swaps/contabilidad": "contabilidad.html",
          "/precios": "precios.html"}
 # Idiomas: cada página lleva /i18n.js lo primero (T(), formatos y el diccionario del idioma elegido). Todas las páginas
 # llevan <html lang="es" data-i18n-ready>: se les pone el lang del idioma elegido (tests/test_i18n_paginas.cjs exige
@@ -7806,6 +7906,15 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             ct = "text/css" if path.endswith(".css") else "text/javascript"
             return self._send(200, (HERE / path[1:]).read_bytes(), ct + "; charset=utf-8")
         qs = parse_qs(u.query)
+        if path == "/api/contabilidad.csv":
+            try:
+                body = CT.to_csv(contabilidad_libro()[0], qs).encode()
+            except SST.BadRange as e:
+                return self._json(400, {"error": str(e)})
+            except Exception as e:  # noqa: BLE001
+                return self._json(500, {"error": scrub(str(e))[:300]})
+            return self._send(200, body, "text/csv; charset=utf-8",
+                              {"Content-Disposition": f'attachment; filename="contabilidad-{time.strftime("%Y%m%d-%H%M")}.csv"'})
         routes = {
             "/api/status": STATUS.get,
             "/api/config": config_data,
@@ -7815,6 +7924,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/swaps": swaps_data,
             "/api/swaps/activos": swaps_activos,
             "/api/swaps/estadisticas": lambda: swaps_estadisticas(qs),
+            "/api/contabilidad": lambda: contabilidad_data(qs),
             "/api/movimientos": lambda: movimientos_data(qs),
             "/api/precios": lambda: precios_data(qs),
             "/api/precio-fuentes": lambda: precio_fuentes_data(),

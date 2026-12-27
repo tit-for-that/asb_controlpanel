@@ -723,6 +723,11 @@ class Compra:
             s["label"] = i18n.tr(f"pasos.bob.{s['state']}", default=s["state"] or "") if s["state"] in pasos.BOB_LABELS else s["state"]
         return rows
 
+    def ledger_dbs(self):
+        """Bases de datos de la herramienta en la red actual, para Swaps → Contabilidad (solo lectura): (swaps, carteras BTC)."""
+        base = self.dir / "datos" / ("testnet" if self.testnet() else "mainnet")
+        return sorted(p for p in base.glob("**/sqlite") if p.is_file()), sorted(base.glob("**/wallet-post-bdk-1.0/wallet-db.sqlite"))
+
     def unfinished(self):
         """Compras en curso: swaps de la herramienta (de la red actual) sin terminar, también los detenidos a mano, más
         una compra lanzada que aún no tiene swap (esperando al maker o a que encaje el precio). Solo lectura."""

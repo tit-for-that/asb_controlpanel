@@ -292,6 +292,42 @@ def red(d):
             "red_test": test, "nym": nym, "nym_gateways": gw, "nym_account": account, "selftest": selftest}
 
 
+def contabilidad(store):
+    """/api/contabilidad con un movimiento de cada tipo: ventas, compra, reembolso, interna, comisión, sin precio…"""
+    T = lambda n: f"{n:064x}"  # noqa: E731
+    asb, tool, xmr, ext = "btc:asb:f1", "btc:compra:f2", "xmr:4SyntheticMaker", "btc:bc1qsyntheticpayout0000000000000000000000"
+    lock = "0200000001" + "00" * 36 + "00" + "ffffffff" + "01" + (450_000).to_bytes(8, "little").hex() + "220020" + "22" * 32 + "00000000"
+    store.raw_put(T(301), lock)
+    for d in range(0, 30):
+        store.save_prices("btc", [[NOW - d * DAY, 84_000.0 + d * 40]])
+        store.save_prices("xmr", [[NOW - d * DAY, 305.0 - d * 0.4]])
+    for n, s in enumerate(SWAPS):
+        t = int(app.PASOS.epoch(s["start_date"]))
+        if s["state"] == "btc is redeemed":
+            store.save_swap_chain(s["swap_id"], [{"kind": "redeem", "txid": T(100 + n)}], NOW, True)
+            store.save_txs(asb, "btc", [{"txid": T(100 + n), "direction": "in", "amount": s["btc_amount"] - s["btc_redeem_fee"], "fee": None,
+                                         "height": 900, "time": t + 3360, "status": "ok"}])
+    tx = lambda n, d, amount, days, fee=None, status="ok": {"txid": T(n), "direction": d, "amount": amount, "fee": fee,  # noqa: E731
+                                                            "height": 900, "time": NOW - int(days * DAY), "status": status}
+    store.save_txs(xmr, "xmr", [tx(200, "in", 6 * 10 ** 12, 29), tx(201, "out", 5 * 10 ** 11, 3, 44_000_000), tx(202, "in", 1_290_000_000_000, 1.4),
+                                tx(203, "in", 10 ** 12, 45)])
+    store.save_txs(asb, "btc", [tx(210, "out", 700_000, 2.5, 420), tx(211, "out", 0, 2, 310), tx(212, "out", 250_000, 0.01, 280, "pool")])
+    store.save_txs(ext, "btc", [tx(210, "in", 700_000, 2.5)])
+    store.save_txs(tool, "btc", [tx(300, "in", 600_000, 4), tx(301, "out", 450_000, 1.5, 350)])
+    for w, k, a, b in ((asb, "btc", 90_000, 8_500_000), (xmr, "xmr", 0, 5_800_000_000_000), (ext, "btc", 0, 700_000)):
+        store.save_balance(w, k, a, now=NOW - 31 * DAY)
+        store.save_balance(w, k, b, now=NOW - 60)
+    buys = [{"id": "99887766-0000-4000-8000-000000000001", "t": NOW - int(1.5 * DAY) - 60, "end": NOW - int(1.4 * DAY), "state": "XmrRedeemed", "done": True,
+             "btc": 450_000, "xmr": 1_290_400_000_000, "deposit": 9_000},
+            {"id": "99887766-0000-4000-8000-000000000002", "t": NOW - 7 * DAY, "end": NOW - 6 * DAY, "state": "BtcWithheld", "done": True,
+             "btc": 300_000, "xmr": 860_000_000_000, "deposit": 6_000}]
+    labels = {asb: app.I18N.tr("conta.cartera.asb_btc"), tool: app.I18N.tr("conta.cartera.compra"), xmr: app.I18N.tr("conta.cartera.asb_xmr"),
+              ext: app.I18N.tr("conta.cartera.externa")}
+    led = app.CT.Ledger(store, buys, labels)
+    more = {"explorers": app.EXPLORERS.get(), "btc_error": None, "compra_error": None}
+    return {q or "default": {**app.CT.report(led, {"p": [q]} if q else {}, now=NOW), **more} for q in ("", "todo", "hoy")}
+
+
 def main():
     with tempfile.TemporaryDirectory() as d:
         store = app.DB.Store(Path(d) / "datos.sqlite")
@@ -312,6 +348,7 @@ def main():
                    "stats": {"default": app.swaps_estadisticas({}, now=NOW),
                              "30d": app.swaps_estadisticas({"period": ["30d"]}, now=NOW),
                              "7d": app.swaps_estadisticas({"period": ["7d"]}, now=NOW)}}
+            out["conta"] = contabilidad(store)
         store.close()
     print(json.dumps(out, ensure_ascii=False, default=str))
 

@@ -401,6 +401,29 @@ class Store:
             r = self.db().execute("select max(height) from txs where kind = ? and txid = ?", (kind, str(txid or ""))).fetchone()
         return r[0] if r and isinstance(r[0], int) else None
 
+    # ---------------------------------------------------------- contabilidad ---
+    def all_txs(self):
+        """Los movimientos de todas las carteras."""
+        with self.lock:
+            rows = self.db().execute("select wallet, kind, txid, direction, amount, fee, height, time, status, first_seen from txs").fetchall()
+        return [dict(r) for r in rows]
+
+    def balance_wallets(self):
+        with self.lock:
+            return [r[0] for r in self.db().execute("select distinct wallet from balances")]
+
+    def balance_at(self, wallet, at):
+        """El último saldo apuntado hasta ese momento, o None si aún no había ninguno."""
+        with self.lock:
+            r = self.db().execute("select balance from balances where wallet = ? and at <= ? order by at desc, id desc limit 1",
+                                  (wallet, int(at))).fetchone()
+        return r[0] if r else None
+
+    def balance_first(self, wallet):
+        with self.lock:
+            r = self.db().execute("select at, balance from balances where wallet = ? order by at, id limit 1", (wallet,)).fetchone()
+        return dict(r) if r else None
+
     def txs(self, wallet, limit=TXS_MAX):
         with self.lock:
             rows = self.db().execute("select txid, direction, amount, fee, height, time, status, address, first_seen from txs "

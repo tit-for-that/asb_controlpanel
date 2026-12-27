@@ -10,8 +10,8 @@
     "identidad": "Identity",
     "swaps": "Swaps",
     "swaps_xmr_btc": "XMR → BTC",
-    "swaps_stats": "XMR → BTC statistics",
     "swaps_btc_xmr": "BTC → XMR",
+    "swaps_conta": "Accounting",
     "mercado": "Market",
     "wallets": "Wallets",
     "red": "Network",
@@ -1129,6 +1129,137 @@
       "fecha_formato": "invalid date: use YYYY-MM-DD",
       "orden": "“from” must be before “to”",
       "periodo": "invalid period"
+    }
+  },
+  "conta": {
+    "titulo": "Accounting · Atomic Market",
+    "cabecera": "Accounting",
+    "intro": "Every movement of your wallets and your swaps. Read only: nothing is moved from here.",
+    "periodo": {
+      "aria": "Period",
+      "hoy": "Today",
+      "p7d": "7 days",
+      "p30d": "30 days",
+      "p1y": "1 year",
+      "todo": "All",
+      "custom": "Custom"
+    },
+    "resumen": {
+      "aria": "Summary of the period",
+      "nota": "The summary covers the whole period; the filters only change the list.",
+      "neto": "Net result",
+      "neto_sub": "swap margin ± deposits − fees",
+      "neto_hint": "What the swaps earned against the market price at each moment, plus the anti-spam deposits you keep and minus the fees. It does not count what you pay in or withdraw, nor price changes of what you hold.",
+      "saldo_btc": "BTC balance",
+      "saldo_xmr": "XMR balance",
+      "al_empezar": "{v} at the start",
+      "carteras_sin": {
+        "one": "the balance of {n} wallet is missing",
+        "other": "the balance of {n} wallets is missing"
+      },
+      "ingresos": "External income",
+      "salidas": "External withdrawals",
+      "comisiones": "Fees",
+      "comisiones_hint": "Network fees, and the tip or separate transfers inside the lock of a swap.",
+      "ventas": "Sold (XMR → BTC)",
+      "compras": "Bought (BTC → XMR)",
+      "n_swaps": {
+        "one": "{n} swap",
+        "other": "{n} swaps"
+      },
+      "margen_ventas": "Margin on sales",
+      "margen_compras": "Margin on purchases",
+      "margen_hint": "The price of each swap against the market price at that moment, before fees.",
+      "frente": "{v}% against the market",
+      "otros": "Deposits and punishments",
+      "otros_sub": "deposits {d} · punishments {c}",
+      "n_mov": {
+        "one": "{n} movement",
+        "other": "{n} movements"
+      },
+      "faltan": {
+        "one": "{n} without a price, not added",
+        "other": "{n} without a price, not added"
+      }
+    },
+    "filtro": {
+      "cartera": "Wallet",
+      "tipo": "Type",
+      "moneda": "Coin",
+      "todas": "All",
+      "todos": "All",
+      "csv": "Export CSV",
+      "csv_hint": "The rows of the period with the chosen filters"
+    },
+    "tipo": {
+      "ingreso": "Income",
+      "retirada": "Withdrawal",
+      "interna": "Internal",
+      "venta": "XMR → BTC swap",
+      "compra": "BTC → XMR swap",
+      "reembolso": "Refund",
+      "castigo": "Punishment",
+      "deposito": "Anti-spam deposit",
+      "comision": "Fee"
+    },
+    "tabla": {
+      "titulo": "Movements",
+      "fecha": "Date",
+      "tipo": "Type",
+      "cartera": "Wallet",
+      "importe": "Amount",
+      "comision": "Fee",
+      "valor": "Value in €",
+      "tx": "Transaction",
+      "swap": "Swap",
+      "ver_swap": "See swap {id}",
+      "ver_tx": "Open in the explorer: {txid}",
+      "incluye": "Includes {v} XMR of tip or separate transfer",
+      "total": {
+        "one": "{n} movement",
+        "other": "{n} movements"
+      },
+      "precio": "1 {c} = {v}"
+    },
+    "nota": {
+      "pending": "unconfirmed",
+      "virtual": "in a wallet the panel does not follow",
+      "guess": "linked by amount and date",
+      "approx": "approximate price"
+    },
+    "cartera": {
+      "asb_btc": "atomic_xmr BTC",
+      "asb_xmr": "atomic_xmr XMR",
+      "compra": "atomic_btc BTC",
+      "externa": "BTC payout address",
+      "asb_anterior": "atomic_xmr BTC (previous)",
+      "compra_anterior": "atomic_btc BTC (previous)",
+      "otra": "Outside the panel"
+    },
+    "sin_precio": "no price",
+    "vacio": {
+      "titulo": "No movements",
+      "periodo": "There is nothing in this period or with these filters.",
+      "nada": "No movements saved yet. They will show up as the panel sees them.",
+      "ver_todo": "See all"
+    },
+    "aviso_btc": "The BTC movements may be out of date: {error}",
+    "aviso_compra": "Not everything from atomic_btc could be read: {error}",
+    "meta": "{n} movements saved · updated {hora}",
+    "error_carga": "Could not load: {msg}",
+    "csv": {
+      "fecha": "Date ({zona})",
+      "tipo": "Type",
+      "cartera": "Wallet",
+      "moneda": "Coin",
+      "importe": "Amount",
+      "comision": "Fee",
+      "precio": "Price in €",
+      "valor": "Value in €",
+      "valor_comision": "Fee in €",
+      "txid": "Transaction",
+      "swap": "Swap",
+      "notas": "Notes"
     }
   },
   "charts": {

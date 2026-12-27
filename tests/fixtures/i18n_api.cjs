@@ -453,6 +453,7 @@ function api(pathname, qs, method, lang) {
     case "/api/movimientos": return movimientos(qs, lang);
     case "/api/wallets/export": return walletsExport(lang);
     case "/api/swaps/estadisticas": return py.stats && (py.stats[qs.get("p")] || py.stats.default);
+    case "/api/contabilidad": return py.conta && (py.conta[qs.get("p")] || py.conta.default);
     // Red (/red): todo hecho por el panel (Python) en el idioma de la prueba; ver red() en i18n_api_py.py.
     case "/api/conexiones": return red.conexiones;
     case "/api/logs/conexiones": return red.logs_conexiones;

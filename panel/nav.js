@@ -233,7 +233,7 @@ function langSelectHtml() {
   const n = (k, def) => navT("nav." + k, null, def);
   const groups = [
     { main: ["/", n("estado", "Estado")], items: [["/nodo", n("nodo", "Nodo")], ["/precios", n("precios", "Precios")], ["/identidad", n("identidad", "Identidad")]] },
-    { main: ["/swaps", n("swaps", "Swaps")], items: [["/swaps", n("swaps_xmr_btc", "XMR → BTC")], ["/swaps/estadisticas", n("swaps_stats", "Estadísticas XMR → BTC")], ["/swaps/comprar", n("swaps_btc_xmr", "BTC → XMR")]] },
+    { main: ["/swaps", n("swaps", "Swaps")], items: [["/swaps", n("swaps_xmr_btc", "XMR → BTC")], ["/swaps/comprar", n("swaps_btc_xmr", "BTC → XMR")], ["/swaps/contabilidad", n("swaps_conta", "Contabilidad")]] },
     { main: ["/mercado", n("mercado", "Mercado")], items: [] },
     { main: ["/wallets", n("wallets", "Wallets")], items: [] },
     { main: ["/red", n("red", "Red")], items: [] },  // Conexiones, Logs, Onion website, Información: pestañas dentro de /red
@@ -241,7 +241,8 @@ function langSelectHtml() {
   ];
   // Secciones con pestañas propias arriba: en el menú son una sola entrada.
   const here = (location.pathname.replace(/\.html$/, "").replace(/\/index$/, "/") || "/")
-    .replace(/^\/(config(\/.*)?|panel)$/, "/config/panel").replace(/^\/avisos\/panel$/, "/avisos");
+    .replace(/^\/(config(\/.*)?|panel)$/, "/config/panel").replace(/^\/avisos\/panel$/, "/avisos")
+    .replace(/^\/swaps\/estadisticas$/, "/swaps");
   const nav = document.getElementById("nav");
   if (nav) {
     const link = ([h, t], cls) => `<a href="${h}" class="${cls}${h === here ? " active" : ""}"${h === here ? ' aria-current="page"' : ""}>${t}</a>`;

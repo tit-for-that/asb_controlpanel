@@ -10,8 +10,8 @@
     "identidad": "Identidad",
     "swaps": "Swaps",
     "swaps_xmr_btc": "XMR → BTC",
-    "swaps_stats": "Estadísticas XMR → BTC",
     "swaps_btc_xmr": "BTC → XMR",
+    "swaps_conta": "Contabilidad",
     "mercado": "Mercado",
     "wallets": "Wallets",
     "red": "Red",
@@ -1129,6 +1129,137 @@
       "fecha_formato": "fecha no válida: usa AAAA-MM-DD",
       "orden": "«desde» tiene que ser antes que «hasta»",
       "periodo": "periodo no válido"
+    }
+  },
+  "conta": {
+    "titulo": "Contabilidad · Atomic Market",
+    "cabecera": "Contabilidad",
+    "intro": "Todos los movimientos de tus carteras y tus swaps. Solo lectura: aquí no se mueve nada.",
+    "periodo": {
+      "aria": "Periodo",
+      "hoy": "Hoy",
+      "p7d": "7 días",
+      "p30d": "30 días",
+      "p1y": "1 año",
+      "todo": "Todo",
+      "custom": "A medida"
+    },
+    "resumen": {
+      "aria": "Resumen del periodo",
+      "nota": "El resumen es de todo el periodo; los filtros solo cambian la lista.",
+      "neto": "Resultado neto",
+      "neto_sub": "margen de los swaps ± depósitos − comisiones",
+      "neto_hint": "Lo ganado con los swaps frente al precio de mercado de cada momento, más los depósitos anti-spam que te quedas y menos las comisiones. No cuenta lo que ingresas o retiras, ni lo que sube o baja el precio de lo que guardas.",
+      "saldo_btc": "Saldo BTC",
+      "saldo_xmr": "Saldo XMR",
+      "al_empezar": "al empezar {v}",
+      "carteras_sin": {
+        "one": "falta el saldo de {n} cartera",
+        "other": "falta el saldo de {n} carteras"
+      },
+      "ingresos": "Ingresos externos",
+      "salidas": "Retiradas externas",
+      "comisiones": "Comisiones",
+      "comisiones_hint": "De la red, y la propina o los envíos aparte que van en el bloqueo de un swap.",
+      "ventas": "Vendido (XMR → BTC)",
+      "compras": "Comprado (BTC → XMR)",
+      "n_swaps": {
+        "one": "{n} swap",
+        "other": "{n} swaps"
+      },
+      "margen_ventas": "Margen de las ventas",
+      "margen_compras": "Margen de las compras",
+      "margen_hint": "El precio de cada swap frente al precio de mercado de ese momento, sin descontar comisiones.",
+      "frente": "{v} % frente al mercado",
+      "otros": "Depósitos y castigos",
+      "otros_sub": "depósitos {d} · castigos {c}",
+      "n_mov": {
+        "one": "{n} movimiento",
+        "other": "{n} movimientos"
+      },
+      "faltan": {
+        "one": "{n} sin precio, sin sumar",
+        "other": "{n} sin precio, sin sumar"
+      }
+    },
+    "filtro": {
+      "cartera": "Cartera",
+      "tipo": "Tipo",
+      "moneda": "Moneda",
+      "todas": "Todas",
+      "todos": "Todos",
+      "csv": "Exportar CSV",
+      "csv_hint": "Las filas del periodo con los filtros elegidos"
+    },
+    "tipo": {
+      "ingreso": "Ingreso",
+      "retirada": "Retirada",
+      "interna": "Interna",
+      "venta": "Swap XMR → BTC",
+      "compra": "Swap BTC → XMR",
+      "reembolso": "Reembolso",
+      "castigo": "Castigo",
+      "deposito": "Depósito anti-spam",
+      "comision": "Comisión"
+    },
+    "tabla": {
+      "titulo": "Movimientos",
+      "fecha": "Fecha",
+      "tipo": "Tipo",
+      "cartera": "Cartera",
+      "importe": "Importe",
+      "comision": "Comisión",
+      "valor": "Valor en €",
+      "tx": "Transacción",
+      "swap": "Swap",
+      "ver_swap": "Ver el swap {id}",
+      "ver_tx": "Abrir en el explorador: {txid}",
+      "incluye": "Incluye {v} XMR de propina o envío aparte",
+      "total": {
+        "one": "{n} movimiento",
+        "other": "{n} movimientos"
+      },
+      "precio": "1 {c} = {v}"
+    },
+    "nota": {
+      "pending": "sin confirmar",
+      "virtual": "en una cartera que el panel no sigue",
+      "guess": "asociado por importe y fecha",
+      "approx": "precio aproximado"
+    },
+    "cartera": {
+      "asb_btc": "BTC del atomic_xmr",
+      "asb_xmr": "XMR del atomic_xmr",
+      "compra": "BTC del atomic_btc",
+      "externa": "Dirección de cobro BTC",
+      "asb_anterior": "BTC del atomic_xmr (anterior)",
+      "compra_anterior": "BTC del atomic_btc (anterior)",
+      "otra": "Fuera del panel"
+    },
+    "sin_precio": "sin precio",
+    "vacio": {
+      "titulo": "No hay movimientos",
+      "periodo": "En este periodo o con estos filtros no hay nada.",
+      "nada": "Aún no hay movimientos guardados. Aparecerán según los vaya viendo el panel.",
+      "ver_todo": "Ver todo"
+    },
+    "aviso_btc": "Los movimientos de BTC pueden no estar al día: {error}",
+    "aviso_compra": "No se pudo leer todo lo del atomic_btc: {error}",
+    "meta": "{n} movimientos guardados · actualizado {hora}",
+    "error_carga": "No se pudo cargar: {msg}",
+    "csv": {
+      "fecha": "Fecha ({zona})",
+      "tipo": "Tipo",
+      "cartera": "Cartera",
+      "moneda": "Moneda",
+      "importe": "Importe",
+      "comision": "Comisión",
+      "precio": "Precio en €",
+      "valor": "Valor en €",
+      "valor_comision": "Comisión en €",
+      "txid": "Transacción",
+      "swap": "Swap",
+      "notas": "Notas"
     }
   },
   "charts": {
