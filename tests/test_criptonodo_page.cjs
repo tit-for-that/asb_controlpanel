@@ -1,4 +1,4 @@
-// Cripto-nodo en un Firefox sin ventana: la tarjeta de Configuración → Panel → Explorador de bloques y el campo del
+// Cripto-nodo en un Firefox sin ventana: la página Configuración → Nodo-cripto y el campo del
 // asistente de alta, en español y en inglés. Con I18N_SHOTS=<carpeta> guarda capturas. Sin Firefox, se salta.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -45,29 +45,30 @@ async function noSpanish(page, sel) {
 
 for (const lang of ["es", "en"]) {
   run(`panel (${lang}): leer, exploradores y nodos`, { timeout: 120000 }, async () => {
-    const state = { posts: [], cripto: null, diff: null };
+    const state = { posts: [], restarts: 0, cripto: null, diff: null, swaps: 0 };
     const js = py("panel", lang);
     const srv = await listen(async (req, res) => {
       const u = new URL(req.url, "http://x");
       const send = (code, body, type = "application/json") => { res.writeHead(code, { "Content-Type": type + "; charset=utf-8" }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
       if (u.pathname === "/i18n.js") return send(200, js, "text/javascript");
-      if (u.pathname === "/panel") return send(200, fs.readFileSync(path.join(PANEL, "panel.html"), "utf8").replace("<head>", '<head>\n<script src="/i18n.js"></script>').replace('<html lang="es"', `<html lang="${lang}"`), "text/html");
+      if (u.pathname === "/config/nodo-cripto") return send(200, fs.readFileSync(path.join(PANEL, "nodo-cripto.html"), "utf8").replace("<head>", '<head>\n<script src="/i18n.js"></script>').replace('<html lang="es"', `<html lang="${lang}"`), "text/html");
       if (["/style.css", "/nav.js"].includes(u.pathname)) return send(200, fs.readFileSync(path.join(PANEL, u.pathname), "utf8"), u.pathname === "/nav.js" ? "text/javascript" : "text/css");
       if (u.pathname === "/api/ajustes") {
-        const st = { ...api("/api/ajustes", u.searchParams, "GET", lang), cripto: state.cripto };
+        const st = { ...api("/api/ajustes", u.searchParams, "GET", lang), cripto: state.cripto, swaps: state.swaps, pending_restart: false };
         if (req.method !== "POST") return send(200, st);
         const b = await bodyOf(req); state.posts.push(b);
-        if (b.action === "cripto_config" && b.password !== "clave-buena") return send(401, { error: "x", need_password: true });
+        if (b.action === "cripto_apply" && b.password !== "clave-buena") return send(401, { error: "x", need_password: true });
         if (b.action === "cripto_read") { if (state.fail) return send(400, { error: state.fail }); state.cripto = state.next; st.cripto = state.cripto; }
-        return send(200, { ok: true, diff: state.diff, backup: "backups/config-1.toml", ...st });
+        return send(200, { ok: true, diff: state.diff, config_backup: "backups/config-1.toml", ...st });
       }
+      if (u.pathname === "/api/restart") { state.restarts++; return send(200, { ok: true, message: "OK-R" }); }
       const body = u.pathname.startsWith("/api/") ? api(u.pathname, u.searchParams, req.method, lang) : undefined;
       body === undefined ? send(404, {}) : send(200, body);
     });
     const browser = await launch();
     try {
       const page = await browser.page({ width: 1200, height: 1500 });
-      await page.goto(`http://127.0.0.1:${srv.address().port}/panel#explorador`);
+      await page.goto(`http://127.0.0.1:${srv.address().port}/config/nodo-cripto`);
       await until(page, "!!document.querySelector('#cnurl')");
       const type = (v) => page.eval(`(n => { n.value = ${JSON.stringify(v)}; n.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector("#cnurl"))`);
       const click = (s) => page.eval(`document.querySelector(${JSON.stringify(s)}).click()`);
@@ -78,37 +79,40 @@ for (const lang of ["es", "en"]) {
       assert.equal(await page.eval("document.querySelector('#cnurl').value"), "192.168.10.11");
       state.fail = null; state.next = panelCripto();
       await click("#cnread");
-      await until(page, "!!document.querySelector('#cnconf')");
-      const text = await page.eval("document.querySelector('#cncard').innerText");
+      await until(page, "!!document.querySelector('#cnapply')");
+      const text = await page.eval("document.querySelector('#app').innerText");
       for (const s of ["nodo-cripto.lan", "Bitcoin Knots", "Ethereum", "https://192.168.10.11/btc/tx/", "https://192.168.10.11/btc/address/", "https://192.168.10.11/xmr/tx/", "tcp://192.168.10.11:50001, ssl://respaldo.example:50002", "2036"])
         assert.ok(text.includes(s), s + " en:\n" + text);
       if (lang === "en") await noSpanish(page, "panel");
       await shot(page, "panel-" + lang);
       // https/http cambia los enlaces que se enseñan y lo que se envía.
       await page.eval(`(n => { n.value = "http"; n.dispatchEvent(new Event("change", { bubbles: true })); })(document.querySelector("#cnscheme"))`);
-      assert.ok((await page.eval("document.querySelector('#cncard').innerText")).includes("http://192.168.10.11/btc/tx/"));
-      await click("#cnex");
-      await until(page, "!!document.querySelector('#m-cn .msg-ok')");
-      assert.deepEqual(state.posts.at(-1), { action: "cripto_explorers", scheme: "http", id: "id-1" });
-      // Se desmarca Monero: solo se aplica Electrum, y pide la contraseña del panel.
-      await click("[data-cnkey='monero.daemon_url']"); await click("#cnconf");
+      assert.ok((await page.eval("document.querySelector('#app').innerText")).includes("http://192.168.10.11/btc/tx/"));
+      assert.ok(text.includes("660") && text.includes("Kraken") && text.includes("304"), text);
+      // Con swaps en curso no se ofrece reiniciar; sin ellos, sí.
+      assert.equal(await page.eval("!!document.querySelector('#cnapplyrs')"), true);
+      // Se desmarca Monero: solo se aplica Electrum, con los exploradores elegidos y los precios; pide la contraseña del panel.
+      await click("[data-cnkey='monero.daemon_url']"); await click("#cnapplyrs");
       await until(page, "!!document.querySelector('input[type=password]:not(#app input)')");
       await page.eval(`(n => { n.value = "clave-buena"; n.dispatchEvent(new Event("input", { bubbles: true })); (n.form ? n.form.requestSubmit() : n.closest("dialog,div").querySelector("button.primary").click()); })(document.querySelector("input[type=password]:not(#app input)"))`);
-      await until(page, "!!document.querySelector('#m-cn a[href=\"/config\"]')");
-      assert.deepEqual(state.posts.at(-1), { action: "cripto_config", keys: ["bitcoin.electrum_rpc_urls"], id: "id-1", password: "clave-buena" });
+      await until(page, "document.querySelector('#m-cn').textContent.includes('OK-R')");
+      assert.deepEqual(state.posts.at(-1), { action: "cripto_apply", scheme: "http", keys: ["bitcoin.electrum_rpc_urls"], id: "id-1", password: "clave-buena" });
+      assert.equal(state.restarts, 1);
+      state.swaps = 2;
       // Volver a leer: diferencias, avisos y un nodo sin sincronizar que no se puede marcar.
       state.next = panelCripto({ "monero.sincronizado": false, "bitcoin.red": "testnet" });
       state.diff = [{ key: "monero.sincronizado", old: "true", new: "<i>false" }];
       await click("#cnread");
       await until(page, "document.querySelector('#m-cn').textContent.includes('<i>false')");
       assert.equal(await page.eval("document.querySelector('[data-cnkey=\"monero.daemon_url\"]').disabled"), true);
-      assert.ok((await page.eval("document.querySelector('#cncard').innerText")).includes("testnet"));
+      assert.ok((await page.eval("document.querySelector('#app').innerText")).includes("testnet"));
+      assert.equal(await page.eval("!!document.querySelector('#cnapplyrs')"), false);
       if (lang === "en") await noSpanish(page, "panel con avisos");
       await shot(page, "panel-avisos-" + lang);
       await page.close();
       const movil = await browser.page({ width: 390, height: 1800 });
-      await movil.goto(`http://127.0.0.1:${srv.address().port}/panel#explorador`);
-      await until(movil, "!!document.querySelector('#cnconf')");
+      await movil.goto(`http://127.0.0.1:${srv.address().port}/config/nodo-cripto`);
+      await until(movil, "!!document.querySelector('#cnapply')");
       await shot(movil, "panel-movil-" + lang);
       assert.equal(await movil.eval("document.documentElement.scrollWidth <= innerWidth"), true, "scroll horizontal en el móvil: " + await movil.eval("[...document.querySelectorAll('main *')].filter(n => n.getBoundingClientRect().right > innerWidth).map(n => n.tagName + '.' + n.className + '#' + n.id).slice(0, 8).join(' ')"));
       assert.deepEqual(movil.logs.filter(l => l.level === "error").map(l => l.text), []);

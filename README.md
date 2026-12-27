@@ -47,6 +47,7 @@ El primer entero expresa satoshis por un XMR. El segundo es la hora Unix en segu
 
 Todo se configura en **Estado → Precios**:
 
+- **Nodo-cripto**: con su IP en **Configuración → Nodo-cripto**, el precio sale de tu nodo y las fuentes de abajo quedan de respaldo automático.
 - **Fuentes**: URL propia, CoinGecko, Kraken, Wagyu y ChangeNOW (ninguna pide clave). atomic_xmr usa la primera de la lista con un precio reciente; si falla o se queda vieja, pasa sola a la siguiente. Si una fuente se separa más de un 3 % de la mediana, aparece un aviso.
 - **Configuración**: orden y fuentes activas, intervalo de cada una (CoinGecko, como mínimo cada minuto; Kraken, 30 s), comisión en %, cantidades mínima y máxima por swap (`maker.min_buy_btc`, `maker.max_buy_btc`) y antigüedad máxima del precio. Lo que vive en `config.toml` se aplica al reiniciar atomic_xmr.
 - **URL propia**: el panel la consulta (por defecto cada 15 minutos, de 10 s a 1 día; tras un fallo, a los 30 s). Tiene que devolver `{"sats_per_xmr": …, "observed_at": …}`, como mucho 4 KB y sin redirecciones. Va por Tor si está en marcha, salvo las direcciones de la red local. Las antiguas `maker.get_price_url` y `maker.time_interval_price` de `config.toml` pasan solas a este ajuste y se quitan del archivo.
@@ -95,7 +96,7 @@ El binario incluido es el `asb` 5.1.0 de eigenwallet con cambios propios (sigue 
 ## Herramientas que instala el paquete
 
 - **monero-wallet-cli** se instala solo en el LXC y en la imagen Docker (v1.0.41). Con él, las carteras Monero minadas solo como claves reciben sus archivos y su altura de inicio en segundo plano. **Identidad → Carteras** marca con «✓ OK» las carteras sin avisos.
-- **Bot de SimpleX**: en el LXC y en Docker es el programa `simplex-bot` de Supervisor (v1.0.47). **Configuración → Avisos SimpleX** ofrece «Instalar e iniciar el bot» sin terminal. **Configuración → Avisos del panel** (v1.0.70) da los mismos avisos en el navegador, con campana, sonido y notificaciones del escritorio ([Avisos del panel](docs/guia-panel.md#avisos-del-panel-campana-y-sonido)). Ver [Avisos por SimpleX](docs/guia-panel.md#avisos-por-simplex).
+- **Bot de SimpleX**: en el LXC y en Docker es el programa `simplex-bot` de Supervisor (v1.0.47). **Configuración → Avisos → Avisos SimpleX** ofrece «Instalar e iniciar el bot» sin terminal. **Configuración → Avisos del panel** (v1.0.70) da los mismos avisos en el navegador, con campana, sonido y notificaciones del escritorio ([Avisos del panel](docs/guia-panel.md#avisos-del-panel-campana-y-sonido)). Ver [Avisos por SimpleX](docs/guia-panel.md#avisos-por-simplex).
 - **Tor del panel** (v1.0.67): el `tor` de Debian como programa `tor` de Supervisor, solo cliente en `127.0.0.1:9052` (sin relé ni salida, unos 35-60 MB de RAM). Lo usan los precios, las comprobaciones de los rendezvous .onion y la prueba propia del .onion. En el LXC lo instala el actualizador (también al actualizar desde una versión anterior: el panel lo pide solo); con «atomic_xmr fuera de Nym» sale directo como el del atomic_xmr.
 - **Wallets → Exportar** descarga las carteras Monero (para monero-wallet-gui/cli, con su altura de inicio) y todas las claves BTC en un `wallet.dat` de Bitcoin Core, cifrado por defecto.
 

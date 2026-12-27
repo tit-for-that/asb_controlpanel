@@ -1,0 +1,10 @@
+{
+ "schema": 1, "generated": "2027-01-15T08:00:00Z", "interval_seconds": 300,
+ "prices": {
+  "btc_eur": {"price": 50000.5, "source": "Kraken", "updated": "2027-01-15T07:59:00Z", "age_seconds": 60, "computed": false},
+  "xmr_eur": {"price": 330.25, "source": "Kraken", "updated": "2027-01-15T07:59:00Z", "age_seconds": 60, "computed": false},
+  "xmr_btc": {"price": 0.0066, "source": "Kraken", "updated": "2027-01-15T07:59:00Z", "age_seconds": 60, "computed": false}
+ },
+ "swaps": [{"id": "wagyu", "name": "Wagyu", "updated": "2027-01-15T07:58:00Z", "error": null,
+   "sell_xmr": {"btc_per_xmr": 0.00655}, "buy_xmr": {"xmr_per_btc": 150.1, "btc_cost_per_xmr": 0.00666}}]
+}

@@ -16,9 +16,6 @@
     "wallets": "Wallets",
     "red": "Red",
     "config": "Configuración",
-    "panel": "Panel",
-    "avisos_simplex": "Avisos SimpleX",
-    "avisos_panel": "Avisos del panel",
     "updates": "Updates",
     "logs": "Logs",
     "mas_paginas": "Más páginas de {grupo}",
@@ -84,7 +81,8 @@
       "docker": "La imagen Docker lo instala al construirse: vuelve a construirla con conexión a internet.",
       "script_html": "Instálalo con <code>scripts/instalar-monero-cli.sh</code> (no hace falta reiniciar el panel).",
       "no_pedir": "No se pudo pedir la instalación"
-    }
+    },
+    "avisos": "Avisos"
   },
   "comun": {
     "cargando": "Cargando…",
@@ -1823,10 +1821,10 @@
       "otra_copia": "Elegir otra copia"
     },
     "cn": {
-      "titulo": "Cripto-nodo",
-      "intro_html": "Si tienes un cripto-nodo en casa, escribe solo su IP: el panel lee sus datos en <code>http://&lt;ip&gt;:8090/api/nodos.json</code> y te propone los exploradores y los nodos. No se cambia nada hasta que lo apliques.",
-      "campo": "IP o URL del cripto-nodo",
-      "leer": "Leer del cripto-nodo",
+      "titulo": "Nodo-cripto",
+      "intro_html": "Escribe solo la IP de tu nodo-cripto: el panel lee sus nodos y sus precios (<code>http://&lt;ip&gt;:8090/api/nodos.json</code> y <code>prices.json</code>) y configura los exploradores, el precio y los nodos de atomic_xmr. No se cambia nada hasta que pulses «Aplicar».",
+      "campo": "IP o URL del nodo-cripto",
+      "leer": "Leer",
       "volver": "Volver a leer",
       "leyendo": "Un momento…",
       "leido": "Leído el {fecha}",
@@ -1840,8 +1838,7 @@
       "inactivo": "parado",
       "exploradores": "Exploradores de bloques",
       "esquema": "Abrir los enlaces por https o http",
-      "usar_ex": "Usar estos exploradores",
-      "cert_propio": "El certificado del cripto-nodo es propio: el navegador avisará y hay que aceptarlo una vez. Si no quieres, elige http.",
+      "cert_propio": "El certificado del nodo-cripto es propio: el navegador avisará y hay que aceptarlo una vez. Si no quieres, elige http.",
       "sin_ex": "No ofrece exploradores que se puedan usar.",
       "nodos": "Nodos de atomic_xmr",
       "nodos_d": "Se guardan en config.toml, con copia del anterior, y se usan al reiniciar atomic_xmr. Los servidores Electrum que ya tenías quedan detrás, de reserva.",
@@ -1850,16 +1847,14 @@
       "ahora": "Ahora:",
       "nuevo": "Nuevo:",
       "publicos": "nodos públicos",
-      "aplicar": "Aplicar en config.toml",
-      "ya_usa": "atomic_xmr ya usa los nodos de este cripto-nodo.",
+      "aplicar": "Aplicar",
+      "ya_usa": "atomic_xmr ya usa los nodos de este nodo-cripto.",
       "sin_nodos": "No ofrece nodos que atomic_xmr pueda usar.",
-      "cambios": "El cripto-nodo ha cambiado desde la última lectura. Revisa si hay que aplicarlo otra vez:",
+      "cambios": "El nodo-cripto ha cambiado desde la última lectura. Revisa si hay que aplicarlo otra vez:",
       "sin_cambios": "Leído: sin cambios.",
-      "leido_ok": "Leído. Revisa lo encontrado y aplica lo que quieras.",
-      "ex_ok": "Exploradores guardados.",
-      "conf_ok_html": "Guardado (copia: <code>{copia}</code>). Falta reiniciar atomic_xmr para usarlo: hazlo en <a href=\"/config\">Configuración</a>.",
+      "leido_ok": "Leído. Revisa lo encontrado y pulsa «Aplicar».",
       "warn": {
-        "falta": "{moneda}: el cripto-nodo no da datos.",
+        "falta": "{moneda}: el nodo-cripto no da datos.",
         "sin_red": "{moneda}: no dice de qué red es. Compruébalo antes de aplicar.",
         "otra_red": "{moneda}: es de {red} y atomic_xmr usa {mia}. No se aplica nada suyo.",
         "inactivo": "{moneda}: el nodo está parado. No se puede poner en atomic_xmr hasta que arranque.",
@@ -1867,22 +1862,46 @@
         "clave": "{moneda}: el nodo pide usuario y contraseña. Escríbelo a mano con http://usuario:contraseña@ip:puerto."
       },
       "err": {
-        "falta": "Escribe la IP del cripto-nodo.",
+        "falta": "Escribe la IP del nodo-cripto.",
         "direccion": "Eso no es una IP ni una URL válida. Ejemplo: 192.168.1.10",
-        "tiempo": "{url} no responde. Revisa la IP y que el cripto-nodo esté encendido.",
+        "tiempo": "{url} no responde. Revisa la IP y que el nodo-cripto esté encendido.",
         "rechazada": "{url}: conexión rechazada. Revisa la IP y que la API esté en marcha en ese puerto.",
         "dns": "{url}: no se encuentra ese nombre. Prueba con la IP.",
         "sin_respuesta": "{url}: no se puede conectar.",
-        "no_404": "{url} no existe (404). Actualiza el cripto-nodo o escribe la URL completa del JSON.",
+        "no_404": "{url} no existe (404). Actualiza el nodo-cripto o escribe la URL completa del JSON.",
         "redirige": "{url} lleva a otra dirección y no se sigue. Escribe la URL final.",
         "http": "{url} responde con el error {code}.",
-        "grande": "{url} devuelve demasiados datos: no parece un cripto-nodo.",
+        "grande": "{url} devuelve demasiados datos: no parece un nodo-cripto.",
         "no_json": "{url} responde, pero no con un JSON.",
-        "no_cripto": "Es un JSON, pero no el de un cripto-nodo.",
-        "version": "El cripto-nodo usa un formato desconocido (versión {version}). Actualiza Atomic Market.",
+        "no_cripto": "Es un JSON, pero no el de un nodo-cripto.",
+        "version": "El nodo-cripto usa un formato desconocido (versión {version}). Actualiza Atomic Market.",
         "cambiado": "Los datos han cambiado mientras tanto. Recarga la página y revísalos.",
-        "sin_exploradores": "El cripto-nodo no ofrece esos exploradores."
-      }
+        "sin_exploradores": "El nodo-cripto no ofrece esos exploradores."
+      },
+      "titulo_pagina": "Nodo-cripto · Atomic Market",
+      "enlace_html": "¿Tienes un nodo-cripto? Pon su IP en <a href=\"/config/nodo-cripto\">Configuración → Nodo-cripto</a> y los exploradores se rellenan solos.",
+      "min": "{n} min",
+      "pendiente": "config.toml cambió después del último arranque de atomic_xmr: sigue con los valores de antes hasta reiniciarlo.",
+      "reiniciar": "Reiniciar atomic_xmr",
+      "reiniciar_sub": "No se reinicia si hay swaps en curso.",
+      "precio": "Precio",
+      "precio_sin_leer": "Todavía no se han leído sus precios.",
+      "precio_de": "de {x}",
+      "hace": "hace {t}",
+      "precio_mal": "No da un precio válido: {error}",
+      "respaldo": "Mientras tanto se usa el respaldo: {fuente}.",
+      "nodos_hay": "Nodos",
+      "en_uso": "en uso",
+      "que_aplica": "Qué se aplica",
+      "precios": "Precios",
+      "precios_d_html": "El panel saca de aquí el precio del atomic_xmr, los saldos en euros y las gráficas. Las demás fuentes quedan de respaldo: solo se usan si el nodo no da un precio reciente. Se ven, y se puede desactivar el nodo, en <a href=\"/precios#config\">Estado → Precios</a>.",
+      "aplicar_reiniciar": "Aplicar y reiniciar",
+      "aplicar_sub": "Pide la contraseña del panel.",
+      "con_swaps": "Hay swaps en curso: se aplica ahora y se reinicia cuando terminen.",
+      "todo_aplicado": "Todo aplicado. El panel vuelve a leer el nodo cada media hora: los exploradores se actualizan solos y, si cambian Electrum o Monero, te avisa.",
+      "aplicado": "Aplicado.",
+      "aplicado_copia_html": "Aplicado (copia de config.toml: <code>{copia}</code>).",
+      "no_carga": "No se pudo cargar: {error}"
     },
     "ex": {
       "titulo": "Exploradores de bloques",
@@ -2372,7 +2391,11 @@
           "anti_spam_deposit_ratio": "Parte del BTC, en %, que se retiene como depósito anti-spam si el cliente reembolsa (0 = nada; hasta 20 %). En config.toml se guarda como fracción (1 % = 0.01)."
         }
       }
-    }
+    },
+    "sec_aria": "Secciones de Configuración",
+    "sec_panel": "Panel",
+    "sec_asb": "atomic_xmr",
+    "sec_nodo": "Nodo-cripto"
   },
   "logs": {
     "titulo": "Logs · Atomic Market",
@@ -2764,7 +2787,10 @@
         "bot_vinculado": "Móvil vinculado",
         "bot_desvinculado": "Móvil desvinculado",
         "prueba": "Aviso de prueba",
-        "nas_fallo": "Copia en el NAS fallida"
+        "nas_fallo": "Copia en el NAS fallida",
+        "precio_nodo_mal": "Nodo-cripto sin precio: respaldo",
+        "precio_nodo_ok": "Nodo-cripto: vuelve el precio",
+        "cripto_cambio": "Nodo-cripto: datos nuevos"
       },
       "var": {
         "swap": "primeros 8 caracteres del ID del swap",
@@ -2811,7 +2837,8 @@
         "que": "qué se ha descargado",
         "activada": "activada o desactivada",
         "mensaje": "mensaje recibido",
-        "contacto": "línea en blanco y «Contacto: …», o vacío si no dejó contacto"
+        "contacto": "línea en blanco y «Contacto: …», o vacío si no dejó contacto",
+        "fuente": "fuente de precio que se usa"
       }
     },
     "err": {
@@ -2910,7 +2937,8 @@
       "rendezvous": "Rendezvous desactivado que vuelve a responder",
       "onion_selftest": "El .onion no responde a la prueba propia (3 veces seguidas) / vuelve a responder",
       "peer_rotation": "Peer ID rotado (rotación automática en Identidad)",
-      "nas_fail": "Copia automática en el NAS fallida"
+      "nas_fail": "Copia automática en el NAS fallida",
+      "price_node": "Nodo-cripto: sin precio (se usa el respaldo), recuperado o con datos nuevos"
     },
     "tono": {
       "campana": "Campana",
@@ -2967,7 +2995,10 @@
       "bot_vinculado": "Móvil vinculado al panel atomic_xmr. Recibirás aquí los avisos.\nEscribe /ayuda para ver las órdenes.",
       "bot_desvinculado": "Este móvil se ha desvinculado del panel atomic_xmr. No recibirás más avisos.",
       "prueba": "Aviso de prueba del panel atomic_xmr. Si lo lees, los avisos funcionan.",
-      "nas_fallo": "⚠️ La copia automática en el NAS ha fallado: {error}. Revísala en Configuración → Panel → Backups."
+      "nas_fallo": "⚠️ La copia automática en el NAS ha fallado: {error}. Revísala en Configuración → Panel → Backups.",
+      "precio_nodo_mal": "🟠 El nodo-cripto no da un precio válido desde hace {minutos} min: {motivo}. Mientras tanto se usa el respaldo: {fuente}.",
+      "precio_nodo_ok": "🟢 El nodo-cripto vuelve a dar el precio; el respaldo deja de usarse",
+      "cripto_cambio": "🔧 El nodo-cripto ha cambiado su servidor Electrum o su nodo Monero. Revísalo y aplícalo en Configuración → Nodo-cripto."
     },
     "estado": {
       "preparando_el_swap": "preparando el swap",
@@ -3156,12 +3187,12 @@
       "probando": "Probando…"
     },
     "cn": {
-      "campo": "IP del cripto-nodo (opcional)",
+      "campo": "IP del nodo-cripto (opcional)",
       "leer": "Leer",
       "leyendo": "Leyendo…",
-      "ayuda": "Si tienes un cripto-nodo, rellena solo los campos de abajo y los exploradores de bloques. Revísalos antes de guardar.",
+      "ayuda": "Si tienes un nodo-cripto, rellena solo los campos de abajo y los exploradores de bloques. Revísalos antes de guardar.",
       "exploradores": "Exploradores de bloques para los enlaces del panel",
-      "cert": "El certificado del cripto-nodo es propio: el navegador pedirá aceptarlo la primera vez.",
+      "cert": "El certificado del nodo-cripto es propio: el navegador pedirá aceptarlo la primera vez.",
       "ninguno": "No usarlos",
       "encontrado": "Encontrado: {nombre}. Revisa los campos de abajo."
     },
@@ -3317,7 +3348,12 @@
       "meta_ok": "Precios actualizados a las {hora}",
       "meta_pendiente": "Precios pendientes de la primera consulta",
       "meta_err_reintento": "No se pudo cargar del panel: {error} · se reintenta en 15 s",
-      "meta_err_carga": "No se pudieron cargar los precios: {error} · se reintenta en 15 s"
+      "meta_err_carga": "No se pudieron cargar los precios: {error} · se reintenta en 15 s",
+      "err_datos": "No se pudieron actualizar la capitalización, el volumen y los máximos: {error}. El precio sí, del nodo-cripto.",
+      "del_nodo": "nodo-cripto ({x})",
+      "pie_nodo": "Los precios son de tu nodo-cripto.",
+      "pie_resto": "Capitalización, volumen, puesto y máximos: CoinGecko, pedidos {ruta} cada {min} min.",
+      "pie_grafica": "Gráfica: {grafica}."
     },
     "srv": {
       "tu_atomic": "tu atomic_xmr",
@@ -3343,7 +3379,8 @@
       "sin_precio": "sin precio aún",
       "viejo": "viejo",
       "ultimo_fallo": "último intento falló",
-      "al_dia": "al día"
+      "al_dia": "al día",
+      "espera": "en espera"
     },
     "reiniciar": "Reiniciar atomic_xmr",
     "reiniciando": "Reiniciando…",
@@ -3399,7 +3436,9 @@
       "bajar": "Bajar {fuente}",
       "guardar_fuentes": "Guardar fuentes",
       "fuentes_ayuda": "Los cambios de esta tarjeta los aplica el panel al momento (sin reiniciar el atomic_xmr). Las fuentes se piden por Tor si está en marcha. CoinGecko no menos de cada minuto (corta si se le pide más, y por Tor la salida la comparten muchos); un intervalo bastante menor que la antigüedad máxima evita quedarse sin precio.",
-      "iv_mal": "{fuente}: entre {min} y {max}, en segundos enteros."
+      "iv_mal": "{fuente}: entre {min} y {max}, en segundos enteros.",
+      "sel_respaldo": "Primera de respaldo",
+      "sel_respaldo_sub": "La principal es el nodo-cripto; las demás solo se piden si falla."
     },
     "url": {
       "titulo": "URL propia",
@@ -3440,7 +3479,8 @@
     "sin_rpc_html": "Para cambiar algo falta el archivo interno <code>panel/rpc-password</code> (con el que el panel habla con el atomic_xmr): vuelve a ejecutar <code>install.sh</code>.",
     "srv": {
       "label": {
-        "url": "URL propia"
+        "url": "URL propia",
+        "nodo": "Nodo-cripto"
       },
       "nota": {
         "coingecko": "XMR/EUR ÷ BTC/EUR (media de mercados); también da los datos de Mercado",
@@ -3453,7 +3493,9 @@
         "why_anterior": "la cotización del atomic_xmr puede ser de un precio anterior (la guarda un rato) o de otra fuente",
         "no_cotiza": "Ahora no cotiza (mínimo y máximo 0): el saldo XMR libre no llega ni al mínimo que permiten las comisiones de Bitcoin.",
         "max_menor": "El máximo en vivo ({vivo} BTC) es menor que el configurado ({conf} BTC): el saldo XMR libre (sin lo reservado en swaps) no da para más.",
-        "min_mayor": "El mínimo en vivo ({vivo} BTC) es mayor que el configurado ({conf} BTC): con las comisiones de Bitcoin de ahora, un swap más pequeño no podría pagar su reembolso."
+        "min_mayor": "El mínimo en vivo ({vivo} BTC) es mayor que el configurado ({conf} BTC): con las comisiones de Bitcoin de ahora, un swap más pequeño no podría pagar su reembolso.",
+        "nodo": "tu nodo-cripto, en la red local",
+        "nodo_de": "tu nodo-cripto; precio de {x}"
       },
       "why": {
         "ninguna": "ninguna fuente activada tiene precio todavía",
@@ -3499,7 +3541,11 @@
         "url_iv_numero": "El intervalo tiene que ser un número de segundos.",
         "url_iv_rango": "El intervalo tiene que estar entre {lo} y {hi} segundos.",
         "orden": "El orden tiene que tener cada fuente una vez.",
-        "coingecko_fija": "CoinGecko no se puede desactivar: también da los datos de Mercado."
+        "coingecko_fija": "CoinGecko no se puede desactivar: también da los datos de Mercado.",
+        "nodo_sin_par": "El nodo-cripto no trae el precio XMR/BTC",
+        "nodo_reloj": "El precio del nodo-cripto tiene una hora futura: revisa su reloj",
+        "nodo_salto": "Salto brusco de {antes} a {nuevo} sats/XMR: no se usa hasta confirmarlo",
+        "nodo_viejo": "su precio no se ha renovado"
       },
       "rpc_inesperada": "respuesta del RPC inesperada",
       "url_guardada": "Guardado: el panel consultará la URL cada {s} s y el atomic_xmr usará ese precio.",
@@ -3511,7 +3557,26 @@
         "ultimo_error": " (último error: {error})",
         "arrancando": " (el panel acaba de arrancar)",
         "fuera_rango": "precio XMR/BTC fuera de rango ({ask})"
-      }
+      },
+      "url_respaldo": "Guardado: la URL queda de respaldo del nodo-cripto (si hace falta, se consulta cada {s} s).",
+      "fuentes_nodo": "Guardado: el precio sale del nodo-cripto y, si falla, de la primera fuente de respaldo que lo tenga reciente."
+    },
+    "nodo": {
+      "titulo": "Precio del nodo-cripto",
+      "en_uso": "en uso",
+      "falla": "sin precio válido",
+      "respaldo": "Usando respaldo: {fuente}. El nodo no da un precio válido desde {desde}.",
+      "sin_respaldo": "El nodo no da un precio válido y ninguna fuente de respaldo tiene uno reciente.",
+      "swaps": "Cambios instantáneos, como referencia:",
+      "vende": "vender {sats}",
+      "compra": "comprar {sats} sats/XMR",
+      "de": "de {x}",
+      "hace": "hace {edad}",
+      "ultimo_fallo": "El último intento falló: {error}",
+      "formato": "El nodo usa un formato de precios más nuevo ({n}). Funciona, pero conviene actualizar Atomic Market.",
+      "cambiar": "Cambiar el nodo-cripto",
+      "lista": "Fuentes de respaldo ({n})",
+      "lista_sub": "Solo se piden si el nodo-cripto no da un precio reciente, en este orden."
     }
   },
   "nodo": {

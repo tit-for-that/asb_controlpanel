@@ -172,15 +172,15 @@
 <section class="card paso">
   <h2 data-i18n="setup.nodos.titulo">Nodos (opcional)</h2>
   <p data-i18n="setup.nodos.texto">Si tienes tus propios nodos, escríbelos aquí. Si no, déjalo vacío y se usan nodos públicos.</p>
-  <label class="f con-ayuda" for="cnurl" data-i18n="setup.cn.campo">IP del cripto-nodo (opcional)</label>
+  <label class="f con-ayuda" for="cnurl" data-i18n="setup.cn.campo">IP del nodo-cripto (opcional)</label>
   <div class="row" style="margin-bottom:4px"><input class="field" id="cnurl" placeholder="192.168.1.10" maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="btn" id="cnread" data-i18n="setup.cn.leer" disabled>Leer</button></div>
-  <small style="margin-bottom:12px" data-i18n="setup.cn.ayuda">Si tienes un cripto-nodo, rellena solo los campos de abajo y los exploradores de bloques. Revísalos antes de guardar.</small>
+  <small style="margin-bottom:12px" data-i18n="setup.cn.ayuda">Si tienes un nodo-cripto, rellena solo los campos de abajo y los exploradores de bloques. Revísalos antes de guardar.</small>
   <ul class="results" id="cnresult" role="status" hidden></ul>
   <div id="cnex" hidden>
     <label class="f con-ayuda" for="cnscheme" data-i18n="setup.cn.exploradores">Exploradores de bloques para los enlaces del panel</label>
     <select class="field" id="cnscheme" style="margin-bottom:4px"></select>
     <ul class="results plain" id="cnlinks"></ul>
-    <small style="margin-bottom:12px" id="cncert" data-i18n="setup.cn.cert">El certificado del cripto-nodo es propio: el navegador pedirá aceptarlo la primera vez.</small>
+    <small style="margin-bottom:12px" id="cncert" data-i18n="setup.cn.cert">El certificado del nodo-cripto es propio: el navegador pedirá aceptarlo la primera vez.</small>
   </div>
   <label class="f con-ayuda" for="daemon" data-i18n="setup.asb.daemon">Nodo Monero</label>
   <div class="row" style="margin-bottom:4px"><input class="field" id="daemon" name="daemon" placeholder="http://192.168.1.10:18089" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="btn test" data-kind="monero" aria-controls="daemon" data-i18n="setup.nodos.probar" disabled>Probar</button></div>
@@ -364,7 +364,7 @@ for(const b of form.querySelectorAll('.test')){
 }
 nodeInputs();
 
-// ---- cripto-nodo: con su IP, el servidor lee sus datos y aquí se rellenan los campos. No se guarda hasta el alta.
+// ---- nodo-cripto: con su IP, el servidor lee sus datos y aquí se rellenan los campos. No se guarda hasta el alta.
 const cnurl=$('cnurl'), cnread=$('cnread'), cnscheme=$('cnscheme'), cnresult=$('cnresult');
 let cripto=null, cnbusy=false;
 function cnLinks(){

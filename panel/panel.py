@@ -2204,6 +2204,8 @@ def save_config(changes):
         cur = tomllib.loads(old)
         eff = effective_config()
         specs = edit_specs(eff, cur)
+        # Sin nodo propio (el atomic_xmr usa los públicos) esta clave puede no estar en ningún sitio, y hay que poder ponerla.
+        specs.setdefault("monero.daemon_url", SCHEMA["monero.daemon_url"])
         clean = {}
         for k, v in changes.items():
             if k not in specs:
@@ -2495,7 +2497,9 @@ def price_url_action(data):
                                               "cada": before["every"]},
                                     "ahora": {"url": PR.url_label(conf["url"]) if conf["url"] else "CoinGecko",
                                               "cada": conf["every"]}}})
-    msg = (I18N.tr("precios.srv.url_guardada", s=conf["every"]) if conf["url"] else I18N.tr("precios.srv.url_quitada"))
+    msg = (I18N.tr("precios.srv.url_respaldo", s=conf["every"]) if conf["url"] and PRECIOS.node_on()
+           else I18N.tr("precios.srv.fuentes_nodo") if PRECIOS.node_on()
+           else I18N.tr("precios.srv.url_guardada", s=conf["every"]) if conf["url"] else I18N.tr("precios.srv.url_quitada"))
     return {**precio_fuentes_data(), "ok": True, "message": msg}
 
 
@@ -2519,7 +2523,8 @@ def price_sources_action(data):
         _log_change({"precio_intervalos": {"antes": {PR.LABELS[k]: v for k, v in ibefore.items() if v != iv[k]},
                                            "ahora": {PR.LABELS[k]: v for k, v in iv.items() if v != ibefore[k]}}})
     first = next((k for k in conf["order"] if k not in conf["off"] and (k != "url" or PRECIOS.url_conf()["url"])), None)
-    return {"ok": True, "message": I18N.tr("precios.srv.fuentes_guardadas", fuente=PR.label(first)), **precio_fuentes_data()}
+    msg = I18N.tr("precios.srv.fuentes_nodo") if first == PR.NODE else I18N.tr("precios.srv.fuentes_guardadas", fuente=PR.label(first))
+    return {"ok": True, "message": msg, **precio_fuentes_data()}
 
 
 def retired_keys_loop():
@@ -3727,7 +3732,8 @@ def price_direct_label():
 
 
 PRECIOS = PR.Prices(DATOS, price_file=CONFIG_FILE.with_name("coingecko-price.json"), validity=asb_price_validity,
-                    direct_label=price_direct_label)
+                    direct_label=price_direct_label, node_url=lambda: cripto_prices_url(),
+                    on_node=lambda ok, st: price_node_notice(ok, st))
 
 import compra_xmr as CPX  # noqa: E402
 
@@ -6262,8 +6268,8 @@ def needs_panel_password(path, data):
         return a == "save" and _raw_changes_redeem(data)
     if path == "/api/updates/server":
         return a == "save" and data.get("kind") != "github"  # cambia de dónde se instala el panel; volver a GitHub, no
-    if path == "/api/ajustes" and a == "cripto_config":
-        return True  # cambia los nodos del atomic_xmr con lo que dice otro equipo
+    if path == "/api/ajustes" and a == "cripto_apply":
+        return True  # los nodos y el precio del atomic_xmr pasan a ser los que dice otro equipo
     if path == "/api/ajustes" and a == "panel_password":
         return True  # la contraseña actual («current») es la confirmación
     if path == "/api/ajustes" and a == "set":
@@ -6278,10 +6284,10 @@ def ajustes_data():
             "has_rpc_password": PASSWORD_FILE.exists(), "auth_file": str(asb_auth_file() or ""),
             "rotation": dict(_rot), "sessions": sum(1 for e in _sessions.values() if e > time.time()),
             "backup": backup_info(), "tls": tls_data(), "web": web_admin_data(), "explorers": EXPLORERS.get(),
-            "cripto": cripto_data(), "logos": LOGOS.choices()}
+            "cripto": cripto_data(), "pending_restart": config_pending_restart(), "swaps": _datos.get("unfinished"), "logos": LOGOS.choices()}
 
 
-# ---- cripto-nodo (criptonodo.py): Configuración → Panel → Explorador de bloques
+# ---- cripto-nodo (criptonodo.py): Configuración → Nodo-cripto
 def cripto_saved():
     try:
         d = json.loads(CRIPTO_FILE.read_text())
@@ -6307,6 +6313,53 @@ def cripto_proposal(v):
     return out
 
 
+CRIPTO_EVERY = 1800          # cada cuánto se vuelve a leer nodos.json una vez aplicado
+_cripto_price = {}           # {"url", "price"}: los precios de la última lectura, para enseñarlos antes de aplicar
+_cripto_lock = threading.Lock()
+
+
+def cripto_applied(d=None):
+    """Lo escrito del nodo-cripto que se está usando, o None. Lo guardado por el asistente de alta y hasta la v1.0.85 no
+    lleva «precios»: ya se había aplicado."""
+    d = d or cripto_saved()
+    v = d.get("precios", d["url"]) if d else None
+    return v if isinstance(v, str) and v else None
+
+
+def cripto_prices_url():
+    """De dónde saca precios.py los del nodo-cripto, o None."""
+    v = cripto_applied()
+    try:
+        return CN.prices_url(v) if v else None
+    except CN.CriptoError:
+        return None
+
+
+def cripto_scheme(ex):
+    """Con qué esquema (https/http) usa el panel los exploradores del nodo-cripto, o None si usa otros."""
+    now = {c: {k: v for k, v in e.items() if k != "custom"} for c, e in EXPLORERS.get().items()}
+    return next((s for s in ("https", "http") if ex.get(s) and all(now.get(c) == e for c, e in ex[s].items())), None)
+
+
+def cripto_price(d):
+    """Precio del nodo-cripto para la página: el que ya usa el panel o, sin aplicar, el de la última lectura."""
+    if cripto_applied(d) == d["url"]:
+        st = PRECIOS.node_state()
+        if st:
+            return st
+    return _cripto_price.get("price") if _cripto_price.get("url") == d["url"] else None
+
+
+def cripto_read_price(url):
+    try:
+        s = PR.get_node_prices(CN.prices_url(url))
+        out = {"ok": True, "sats": s["sats"], "btc": _btc_text(s["sats"]), "eur": s["eur"], "from": s["from"],
+               "age": max(0, int(time.time()) - s["at"]), "error": None}
+    except (PR.FetchError, CN.CriptoError) as e:
+        out = {"ok": False, "error": str(e)}
+    _cripto_price.update(url=url, price=out)
+
+
 def cripto_data():
     """Lo último leído del cripto-nodo y lo que se puede aplicar, o None. id: identifica la propuesta que se enseña."""
     d = cripto_saved()
@@ -6314,41 +6367,113 @@ def cripto_data():
         return None
     v = CN.view(d["datos"], {"btc": btc_network(), "xmr": xmr_network()})
     prop = cripto_proposal(v)
-    return {**v, "url": d["url"], "t": d["leido"], "config": prop, "id": _sha(json.dumps([v["explorers"], prop], sort_keys=True))}
+    return {**v, "url": d["url"], "t": d["leido"], "config": prop, "applied": cripto_applied(d) == d["url"],
+            "using": cripto_scheme(v["explorers"]), "price": cripto_price(d),
+            "id": _sha(json.dumps([d["url"], v["explorers"], prop], sort_keys=True))}
 
 
-def cripto_action(a, data):
-    if a == "cripto_read":
-        url = str(data.get("url") or "")
-        before = cripto_saved()
-        try:
-            doc = CN.fetch(url)
-        except CN.CriptoError as e:
-            raise EditError(I18N.tr("panelcfg.cn.err." + e.key, **e.params)) from None
-        diff = CN.changes(before["datos"], doc) if before and before["url"] == url.strip() else None
-        AJ.write_secret(CRIPTO_FILE, json.dumps(CN.record(url, doc), ensure_ascii=False))
-        return {"ok": True, "diff": diff, **ajustes_data()}
+def cripto_save(url, doc, applied):
+    AJ.write_secret(CRIPTO_FILE, json.dumps({**CN.record(url, doc), "precios": applied}, ensure_ascii=False))
+
+
+def cripto_apply(data):
+    """«Aplicar»: con lo que se ha visto (id), los nodos marcados a config.toml, los exploradores al panel y los precios."""
     cur = cripto_data()
     if not cur or data.get("id") != cur["id"]:   # se aplica justo lo que se ha visto
         raise EditError(I18N.tr("panelcfg.cn.err.cambiado"))
-    if a == "cripto_explorers":
-        ex = cur["explorers"].get(data.get("scheme")) if isinstance(data.get("scheme"), str) else None
-        if not ex:
-            raise EditError(I18N.tr("panelcfg.cn.err.sin_exploradores"))
+    scheme, keys = data.get("scheme"), data.get("keys")
+    ex = cur["explorers"].get(scheme) if isinstance(scheme, str) else None
+    if cur["explorers"] and not ex:
+        raise EditError(I18N.tr("panelcfg.cn.err.sin_exploradores"))
+    ch = {c["key"]: c["new"] for c in cur["config"] if c["ok"] and isinstance(keys, list) and c["key"] in keys}
+    r = save_config(ch) if ch else {}   # lo primero: si config.toml no vale, no se cambia nada
+    if ex:
         try:
             got = EXPLORERS.set(ex)
         except ValueError as e:
             raise EditError(str(e)) from None
         _log_change({"exploradores": got})
-        return {"ok": True, **ajustes_data()}
-    if a == "cripto_config":
-        keys = data.get("keys")
-        ch = {c["key"]: c["new"] for c in cur["config"] if c["ok"] and isinstance(keys, list) and c["key"] in keys}
-        if not ch:
-            raise EditError(I18N.tr("config.srv.no_cambios"))
-        r = save_config(ch)
-        return {"ok": True, "backup": r["backup"], "applied": list(ch), **ajustes_data()}
-    raise EditError(I18N.tr("panelcfg.srv.accion_desconocida"))
+    d = cripto_saved()
+    before = cripto_applied(d)
+    cripto_save(d["url"], d["datos"], d["url"])
+    if before != d["url"]:
+        _log_change({"precio_nodo_cripto": {"antes": before, "ahora": d["url"]}})
+    PRECIOS.wake.set()
+    return {"ok": True, "config_backup": r.get("backup"), "applied": list(ch), **ajustes_data()}
+
+
+def cripto_action(a, data):
+    with _cripto_lock:
+        if a == "cripto_apply":
+            return cripto_apply(data)
+        if a != "cripto_read":
+            raise EditError(I18N.tr("panelcfg.srv.accion_desconocida"))
+        url = str(data.get("url") or "").strip()
+        before = cripto_saved()
+        try:
+            doc = CN.fetch(url)
+        except CN.CriptoError as e:
+            raise EditError(I18N.tr("panelcfg.cn.err." + e.key, **e.params)) from None
+        cripto_read_price(url)
+        diff = CN.changes(before["datos"], doc) if before and before["url"] == url else None
+        cripto_save(url, doc, cripto_applied(before) if before else "")
+        return {"ok": True, "diff": diff, **ajustes_data()}
+
+
+def cripto_refresh():
+    """Relectura periódica del nodo-cripto que se está usando. Los exploradores se ponen al día solos (si se usaban los
+    suyos); los nodos de config.toml no se tocan: si han cambiado, se avisa para aplicarlos a mano."""
+    with _cripto_lock:
+        d = cripto_saved()
+        if not d or cripto_applied(d) != d["url"]:
+            return
+        doc = CN.fetch(d["url"])
+        nets = {"btc": btc_network(), "xmr": xmr_network()}
+        old, new = CN.view(d["datos"], nets), CN.view(doc, nets)
+        scheme = cripto_scheme(old["explorers"])
+        cripto_save(d["url"], doc, d["url"])
+        ex = new["explorers"].get(scheme) if scheme else None
+        if ex and ex != old["explorers"][scheme]:
+            _log_change({"exploradores": EXPLORERS.set(ex)})
+        notify = ((old["electrum"], old["monero"]) != (new["electrum"], new["monero"])
+                  and any(c["ok"] for c in cripto_proposal(new)))
+    if notify:
+        AVISOS.emit("price_node", AT.render("cripto_cambio"))
+
+
+def cripto_loop():
+    while True:
+        time.sleep(CRIPTO_EVERY)
+        try:
+            cripto_refresh()
+        except Exception as e:  # noqa: BLE001  (apagado o sin red: ya avisa el respaldo de precios)
+            print("nodo-cripto:", repr(e)[:200], flush=True)
+
+
+NODE_SIMPLEX_AFTER = 600     # por SimpleX, solo si el respaldo de precios dura más de 10 min
+
+
+def price_node_notice(ok, st):
+    """El nodo-cripto deja de dar precio o vuelve (precios.node_tick): a la campana al minuto; a SimpleX, si dura."""
+    now = time.time()
+    if ok:
+        text = AT.render("precio_nodo_ok")
+        if "panel" in st["sent"]:
+            PANEL_AVISOS.deliver("price_node", text)
+        if "simplex" in st["sent"]:
+            AVISOS.send(text)
+        return
+    mins = int(((st["age"] or 0) if not st["hold"] else now - st["since"]) / 60)
+    for channel, after in (("panel", 60), ("simplex", NODE_SIMPLEX_AFTER)):
+        if channel in st["sent"] or now - st["since"] < after:
+            continue
+        text = AT.render("precio_nodo_mal", motivo=(st["error"] or I18N.tr("precios.srv.err.nodo_viejo")).rstrip("."), minutos=mins,
+                         fuente=st["using"] or "—")
+        st["sent"].append(channel)
+        if channel == "panel":
+            PANEL_AVISOS.deliver("price_node", text)
+        elif AVISOS.settings()["events"].get("price_node", True):
+            AVISOS.send(text)
 
 
 def asb_cmdline(pid):
@@ -6868,7 +6993,8 @@ def blocked(ip):
 
 ICONS = {"/favicon.svg": None, "/favicon.ico": 32, "/favicon-32.png": 32, "/apple-touch-icon.png": 180, "/apple-touch-icon-precomposed.png": 180}
 PUBLIC = {"/login", "/style.css", "/ca.crt", "/i18n.js", *ICONS}
-PAGES = {"/": "index.html", "/index.html": "index.html", "/config": "config.html", "/panel": "panel.html", "/wallets": "wallets.html",
+PAGES = {"/": "index.html", "/index.html": "index.html", "/config/panel": "panel.html",
+         "/config/atomic-xmr": "config.html", "/config/nodo-cripto": "nodo-cripto.html", "/wallets": "wallets.html",
          "/swaps": "swaps.html", "/nodo": "node.html", "/logs": "logs.html", "/login": "login.html",
          "/identidad": "identity.html", "/updates": "updates.html", "/avisos": "avisos.html",
          "/avisos/panel": "avisos-panel.html",
@@ -6923,7 +7049,8 @@ def login_lang(headers):
 
 
 # Direcciones antiguas: Estado → Conexiones es ahora Red (/red).
-MOVED = {"/conexiones": "/red"}
+# El navegador conserva el #ancla al redirigir: /config#backup acaba en /config/atomic-xmr#backup.
+MOVED = {"/conexiones": "/red", "/config": "/config/atomic-xmr", "/panel": "/config/panel"}
 
 
 # --------------------------------------------------- web pública (.onion) ---
@@ -7866,6 +7993,7 @@ if __name__ == "__main__":
     threading.Thread(target=uptime_loop, daemon=True).start()
     threading.Thread(target=datos_loop, daemon=True).start()
     threading.Thread(target=PRECIOS.loop, daemon=True).start()
+    threading.Thread(target=cripto_loop, daemon=True).start()
     threading.Thread(target=RENDEZVOUS.loop, daemon=True).start()  # desactivados: comprobación cada hora
     threading.Thread(target=SELFTEST.loop, daemon=True).start()  # prueba propia del .onion cada 30 min
     # Vigilante de la compra de XMR: reanuda los swaps sin terminar (tras un reinicio o un corte), con margen al arrancar.

@@ -140,8 +140,7 @@ class Pages(unittest.TestCase):
         self.assertNotIn("session.html", src)
         self.assertIn('"/api/avisos/feed"', src)
         nav = (ROOT / "panel/nav.js").read_text()
-        for t in ('["/avisos", n("avisos_simplex", "Avisos SimpleX")]', '["/avisos/panel", n("avisos_panel", "Avisos del panel")]'):
-            self.assertIn(t, nav)
+        self.assertIn('[["/avisos", n("avisos", "Avisos")], ["/updates"', nav)
         for page in ("avisos.html", "avisos-panel.html"):
             html = (ROOT / "panel" / page).read_text()
             self.assertIn('class="dirtabs"', html)

@@ -8,15 +8,16 @@
 | **Swaps** | Lista de swaps con su estado; devolver el depósito anti-spam retenido. El detalle de cada swap (v1.0.72) trae la línea de tiempo con las confirmaciones en vivo «[ N / 10 ]» de cada tx (bloqueo BTC del cliente, bloqueo XMR, cobro, cancelación, reembolso o castigo; BTC por el Electrum del atomic_xmr, XMR por la copia de su cartera) y los datos por secciones: cantidades con su valor en € al precio del momento del swap (guardado al verlo; en los antiguos, «≈ aproximado» del historial de precios, o «sin datos»), transacciones con hash acortado, copiar y explorador, cliente y tiempos |
 | **Wallets** | Wallets del atomic_xmr, dirección de cobro BTC externa, QR de depósito y una tabla con **todas las carteras** (las del atomic_xmr y las minadas) con su saldo, desde la que puedes retirar de cada una si lo activas, con libreta y límite, y **repartir el saldo XMR** en varias partes para atender varios swaps seguidos |
 | **Nodo** | Salud del nodo Monero (latencia, sincronización, historial) y cambio a un nodo de reserva |
-| **Precios** | Dos pestañas. **Precios**: el precio de mercado que usa el atomic_xmr (fuente, sats y BTC por XMR), el que ofrece con su comisión (mercado × (1 + `maker.ask_spread`)), las cantidades mínima y máxima por swap y, si el RPC responde, la cotización en vivo (`get_current_quote`) con avisos si no cuadra (cambio sin reiniciar, saldo XMR que no llega al máximo, mínimo subido por comisiones); y las fuentes del precio XMR/BTC (URL propia, CoinGecko, Kraken, Wagyu y ChangeNOW; ninguna pide clave) con su precio, edad, estado, ruta y diferencia con la mediana. Avisa si la elegida se separa más de un 3 % de la mediana. **Configuración**: fuente del atomic_xmr y orden de respaldo (si la elegida falla o su precio se queda viejo, el panel escribe el de la siguiente), cuáles se piden y cada cuánto (CoinGecko, como mínimo cada minuto), la URL propia, la comisión en %, las cantidades por swap y la antigüedad máxima que acepta el atomic_xmr (`maker.price_ticker_validity_duration_secs`). Lo del panel se aplica al momento; lo de config.toml, al reiniciar el atomic_xmr (botón en la página; no reinicia con swaps en curso). Todo pide la contraseña de asb-controller |
+| **Precios** | Dos pestañas. **Precios**: con un nodo-cripto, su precio arriba y las demás fuentes plegadas, de respaldo; el precio de mercado que usa el atomic_xmr (fuente, sats y BTC por XMR), el que ofrece con su comisión (mercado × (1 + `maker.ask_spread`)), las cantidades mínima y máxima por swap y, si el RPC responde, la cotización en vivo (`get_current_quote`) con avisos si no cuadra (cambio sin reiniciar, saldo XMR que no llega al máximo, mínimo subido por comisiones); y las fuentes del precio XMR/BTC (URL propia, CoinGecko, Kraken, Wagyu y ChangeNOW; ninguna pide clave) con su precio, edad, estado, ruta y diferencia con la mediana. Avisa si la elegida se separa más de un 3 % de la mediana. **Configuración**: fuente del atomic_xmr y orden de respaldo (si la elegida falla o su precio se queda viejo, el panel escribe el de la siguiente), cuáles se piden y cada cuánto (CoinGecko, como mínimo cada minuto), la URL propia, la comisión en %, las cantidades por swap y la antigüedad máxima que acepta el atomic_xmr (`maker.price_ticker_validity_duration_secs`). Lo del panel se aplica al momento; lo de config.toml, al reiniciar el atomic_xmr (botón en la página; no reinicia con swaps en curso). Todo pide la contraseña de asb-controller |
 | **Red** | Pestaña **Conexiones**: todas las conexiones del atomic_xmr y si van por Tor (clientes que llegan al .onion, relés de Tor, nodo Monero, Electrum, fuentes de precio y puntos de encuentro; IP local y de internet). Pestaña **Logs de conexión**: los errores y entradas de conexión del atomic_xmr por franjas. Pestaña **Información**: red local del equipo (interfaces, IP, puerta de enlace, DHCP, DNS) y, al pulsar los botones, IP pública, DNS vistos desde fuera y test de conexión. Pestaña **Nym**: cliente NymVPN para todo el servidor (ver más abajo) |
 | **Mercado** | Makers activos con su precio, markup sobre el mercado, mínimo y máximo, como la lista de la app de eigenwallet (registro público), en qué puesto queda tu atomic_xmr y un asistente para comprar XMR con el BTC del atomic_xmr |
 | **Identidad** | Minado de **Peer ID**, **.onion**, direcciones **Bitcoin** (bc1q) y **Monero** personalizadas, sueltas o **en grupo** (una palabra en las cuatro), y aplicarlas al atomic_xmr |
 | **Logs** | Registro del atomic_xmr filtrable |
 | **Updates** | Versión instalada y disponible, notas de la versión y, en el paquete LXC, **Actualizar ahora** con un clic: barra de progreso con cada paso (descarga en MB, SHA-256, instalación, reinicio), sigue sola tras el reinicio del panel (v1.0.71) |
 | **Avisos** | Notificaciones en el móvil por **SimpleX** (cifradas de extremo a extremo) |
-| **Configuración** | Edición segura de una lista cerrada de parámetros del `config.toml`. La ayuda de cada parámetro sale en un globo al pasar el ratón por su nombre (o al enfocarlo con el teclado o tocarlo). El margen (`maker.ask_spread`), la propina y el depósito anti-spam se escriben en % (2 = 2 %); el panel guarda la fracción (0.02). El margen admite negativos hasta −50 % (vendes por debajo del mercado). `maker.developer_tip_address` cambia la dirección Monero que recibe la propina (vacío = la de los desarrolladores de eigenwallet, que se muestra con un botón para copiarla) |
-| **Panel** | Ajustes del propio panel: activar las retiradas de BTC y XMR, pedir o no la contraseña de entrada (la única: lo crítico pide volver a escribirla), cambiarla y **descargar un backup completo**, **copiarlo cifrado a un NAS** (a mano o automático, SMB o SFTP) y **restaurarlo** (subiéndolo, desde el NAS o con `scripts/restaurar-backup.sh`) → [docs/panel.md](panel.md) |
+| **Configuración** | Una sola página con tres secciones: **Panel**, **atomic_xmr** y **Nodo-cripto** (`/config/panel`, `/config/atomic-xmr`, `/config/nodo-cripto`; las direcciones de antes, `/panel` y `/config`, llevan a la suya) |
+| **Configuración → atomic_xmr** | Edición segura de una lista cerrada de parámetros del `config.toml`. La ayuda de cada parámetro sale en un globo al pasar el ratón por su nombre (o al enfocarlo con el teclado o tocarlo). El margen (`maker.ask_spread`), la propina y el depósito anti-spam se escriben en % (2 = 2 %); el panel guarda la fracción (0.02). El margen admite negativos hasta −50 % (vendes por debajo del mercado). `maker.developer_tip_address` cambia la dirección Monero que recibe la propina (vacío = la de los desarrolladores de eigenwallet, que se muestra con un botón para copiarla) |
+| **Configuración → Panel** | Ajustes del propio panel: activar las retiradas de BTC y XMR, pedir o no la contraseña de entrada (la única: lo crítico pide volver a escribirla), cambiarla y **descargar un backup completo**, **copiarlo cifrado a un NAS** (a mano o automático, SMB o SFTP) y **restaurarlo** (subiéndolo, desde el NAS o con `scripts/restaurar-backup.sh`) → [docs/panel.md](panel.md) |
 
 Diseño de seguridad:
 - **Nunca muestra seeds ni claves del atomic_xmr.** Las únicas claves que se pueden ver son las de las direcciones que mines tú, con contraseña.
@@ -106,7 +107,7 @@ El certificado del servidor dura 825 días. Para renovarlo, o si cambia la IP de
 ## Avisos por SimpleX
 
 Con el bot instalado (`scripts/instalar-simplex-bot.sh`, o desde el instalador):
-1. En el panel, abre **Configuración → Avisos SimpleX → Vincular móvil**.
+1. En el panel, abre **Configuración → Avisos → Avisos SimpleX → Vincular móvil**.
 2. Escanea el QR con la app de SimpleX. El enlace es de un solo uso: solo tu móvil queda vinculado.
 3. Recibirás avisos de:
    - Minados encontrados.
@@ -123,7 +124,7 @@ La API del bot (`simplex-chat`) escucha solo en `127.0.0.1:5225`. El binario se 
 
 ## Avisos del panel (campana y sonido)
 
-**Configuración → Avisos del panel** (`/avisos/panel`, v1.0.70) muestra los mismos avisos en el navegador, sin bot ni móvil:
+**Configuración → Avisos → Avisos del panel** (`/avisos/panel`, v1.0.70) muestra los mismos avisos en el navegador, sin bot ni móvil:
 
 - Una **campana** en el menú de todas las páginas, con el número de avisos sin leer y un desplegable con los 50 últimos (marcar uno o todos como leídos). El panel guarda esos 50 en `panel/avisos-panel-state.json`.
 - **Sonido** al llegar cada aviso nuevo: activable, con volumen y tres sonidos (campana, doble tono, suave) hechos con WebAudio, sin archivos. **Probar sonido** lo reproduce. Los navegadores no dejan sonar nada hasta que pulsas algo en la página: el primer clic o tecla lo activa, y si antes llega un aviso la campana lo recuerda. Al abrir el panel no vuelven a sonar los avisos viejos.
@@ -164,7 +165,7 @@ panel/                      la aplicación (y, al instalar, sus datos: ignorados
   panel.py                  servidor web + API
   ajustes.py                ajustes del panel (página Panel)
   xmr_retiro.py, btc_spend.py   saldos y retiradas de todas las carteras (Monero y BTC minadas)
-  criptonodo.py             lectura del JSON de un cripto-nodo
+  criptonodo.py             lectura del JSON de un nodo-cripto
   backup.py                 backup completo y su restauración (y el cifrado de las copias del NAS)
   nas.py                    copia en el NAS (SMB con smbclient, SFTP con paramiko), programación y retención
   avisos.py, simplex_client.py   avisos por SimpleX
@@ -177,14 +178,17 @@ scripts/                    instalar el ASB, servidor de GPU en red, bot de Simp
 docs/                       configuración, GPU, importar en Bitcoin Core
 ```
 
-## Cripto-nodo (Configuración → Panel → Explorador de bloques)
+## Nodo-cripto (Configuración → Nodo-cripto)
 
-Con un cripto-nodo en casa basta con escribir su IP: el panel lee `http://<ip>:8090/api/nodos.json` (o la URL completa que se ponga) y enseña qué nodos hay, de qué red son y si están sincronizados. Nada cambia hasta pulsar cada botón:
+Con un nodo-cripto en casa basta con escribir su IP (o un nombre, o la URL completa del JSON). «Leer» trae `http://<ip>:8090/api/nodos.json` y, al lado, `prices.json`, y enseña los nodos, su red, si están sincronizados, el precio de ahora y su exchange de origen. Nada cambia hasta «Aplicar» (pide la contraseña del panel), que pone todo de una vez:
 
-- **Usar estos exploradores**: los enlaces de Bitcoin y Monero, por https (certificado propio, que el navegador pide aceptar una vez) o por http.
-- **Aplicar en config.toml** (pide la contraseña del panel): el servidor Electrum del cripto-nodo delante de los que ya hubiera y el nodo Monero (RPC restringido). Se usa Electrum por `tcp://`, porque atomic_xmr no acepta un certificado propio en `ssl://`. Se aplica al reiniciar atomic_xmr.
+- **Precios**: el nodo pasa a ser la fuente principal del precio de atomic_xmr, los saldos en euros y las gráficas.
+- **Exploradores**: los enlaces de Bitcoin y Monero, por https (certificado propio, que el navegador pide aceptar una vez) o por http.
+- **Nodos de atomic_xmr** (`config.toml`, con copia del anterior): el servidor Electrum del nodo delante de los que ya hubiera y el nodo Monero (RPC restringido). Se usa Electrum por `tcp://`, porque atomic_xmr no acepta un certificado propio en `ssl://`. Cada uno se puede desmarcar. Se usan al reiniciar atomic_xmr; sin swaps en curso se ofrece «Aplicar y reiniciar».
 
-No se aplica nada de un nodo de otra red que la de atomic_xmr, y un nodo parado o sin sincronizar no se puede poner en config.toml. «Volver a leer» dice qué ha cambiado. Lo leído se guarda en `panel/cripto-nodo.json` y va en los backups. El asistente de instalación tiene el mismo campo y rellena con él los nodos y los exploradores.
+No se aplica nada de un nodo de otra red que la de atomic_xmr, y uno parado o sin sincronizar no se puede poner en `config.toml`. Una vez aplicado, el panel vuelve a leer `nodos.json` cada media hora: los exploradores se actualizan solos (si no los has cambiado a mano) y, si cambian Electrum o Monero, solo avisa. Lo leído se guarda en `panel/cripto-nodo.json` y va en los backups. El asistente de instalación tiene el mismo campo.
+
+**Respaldo de precios.** Se lee `prices.json` cada 2 min (de 1 a 5), directo por la red local, sin Tor. Mientras da un precio de menos de 15 min no se pregunta a ningún exchange, salvo a CoinGecko por la capitalización, el volumen y los máximos. Si falla o caduca, entran las demás fuentes en su orden (Estado → Precios) y se dejan de usar en cuanto el nodo vuelve. Se avisa en la campana al minuto y por SimpleX a los 10 min. Un cambio de más del 10 % de una lectura a otra no se usa hasta que el respaldo da casi lo mismo (5 %) o, sin ningún respaldo, hasta tres lecturas nuevas. Si nadie da un precio reciente, atomic_xmr deja de cotizar, como siempre. Para no usar el nodo, desmárcalo en Estado → Precios → Configuración.
 
 ## NymVPN (Red → Nym)
 

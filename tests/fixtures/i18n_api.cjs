@@ -148,7 +148,7 @@ function ajustes(lang) {
       btc: { root: "https://mempool.space", tx: "tx", address: "address", custom: false },
       xmr: { root: "http://192.168.1.20:8081", tx: "tx", custom: true },
     },
-    cripto: panelCripto(),
+    cripto: panelCripto(), swaps: 0, pending_restart: true,
   };
 }
 

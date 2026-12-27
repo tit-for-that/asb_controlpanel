@@ -81,10 +81,12 @@ const cur = (k) => { const e = ae(k); return e.in_file ?? e.effective; };
 const canAsb = (k) => D.can_edit !== false && ae(k).editable;
 const t = (k, p) => esc(T("precios." + k, p));
 
+let BACKUP_OPEN = false;   // lista de respaldo desplegada (se conserva al refrescar)
 function status(r) {
   const pill = (cls, k) => `<span class="pill ${cls}">${t("estado." + k)}</span>`;
   if (!r.available) return pill("warn", "sin_url");
   if (!r.enabled) return `<span class="tag">${t("estado.desactivada")}</span>`;
+  if (D.node && D.node.ok && r.id !== "nodo") return `<span class="tag">${t("estado.espera")}</span>`;
   if (r.error && r.sats_per_xmr == null) return pill("bad", "falla");
   if (r.sats_per_xmr == null) return pill("warn", "sin_precio");
   if (r.stale) return pill("warn", "viejo");
@@ -118,10 +120,25 @@ function priceCard() {
   return h + "</section>";
 }
 
+function nodeCard() {
+  const n = D.node;
+  if (!n) return "";
+  const eur = ["xmr", "btc"].filter(k => n.eur && n.eur[k]).map(k => `${k.toUpperCase()} ${esc(I18N.fixed(n.eur[k], 2))} €`).join(" · ");
+  const pill = n.ok ? `<span class="pill ok">${t("nodo.en_uso")}</span>` : `<span class="pill bad">${t("nodo.falla")}</span>`;
+  const warn = n.ok ? "" : `<div class="notice" style="margin-top:8px"><b>${n.using
+      ? t("nodo.respaldo", { fuente: n.using, desde: I18N.date((n.last || n.since) * 1000) }) : t("nodo.sin_respaldo")}</b>${n.error ? `<div class="sub">${esc(n.error)}</div>` : ""}</div>`;
+  const swaps = n.swaps.length ? `<div class="sub" style="margin-top:8px">${t("nodo.swaps")} ${n.swaps.map(s => `${esc(s.name)}: ${[s.sell && t("nodo.vende", { sats: fmtSats(s.sell) }), s.buy && t("nodo.compra", { sats: fmtSats(s.buy) })].filter(Boolean).join(", ")}`).join(" · ")}</div>` : "";
+  return `<section class="card wide" id="nodecard"><h2>${t("nodo.titulo")} ${pill}</h2>
+    <div class="big">${fmtSats(n.sats)} <span class="sub">sats/XMR</span></div>
+    <div class="sub">${[eur, n.from && t("nodo.de", { x: n.from }), n.age != null && t("nodo.hace", { edad: fmtAge(n.age) })].filter(Boolean).join(" · ")}</div>
+    ${warn}${n.ok && n.error ? `<div class="sub">${t("nodo.ultimo_fallo", { error: n.error })}</div>` : ""}${n.schema ? `<div class="notice" style="margin-top:8px">${t("nodo.formato", { n: n.schema })}</div>` : ""}${swaps}
+    <div class="sub" style="margin-top:8px"><a href="/config/nodo-cripto">${t("nodo.cambiar")}</a></div></section>`;
+}
+
 function viewPrecios() {
-  const d = D, rows = d.order.map(k => d.sources.find(r => r.id === k)).filter(Boolean);
+  const d = D, rows = d.order.map(k => d.sources.find(r => r.id === k)).filter(r => r && !(d.node && r.id === "nodo"));
   const tile = (title, v, s = "") => `<section class="card"><h2>${title}</h2><div class="big">${v}</div><div class="sub">${s}</div></section>`;
-  let html = `<div class="kpis">${priceCard()}
+  let html = nodeCard() + `<div class="kpis">${priceCard()}
     ${tile(t("mediana"), d.median_sats ? fmtSats(Math.round(d.median_sats)) + ' <span class="sub">sats/XMR</span>' : "—",
            t("mediana_sub"))}
     ${tile(t("validez"), fmtAge(d.validity), `<code>maker.price_ticker_validity_duration_secs</code> · <a href="#config">${t("cambiar")}</a>`)}
@@ -129,7 +146,8 @@ function viewPrecios() {
   html += restartNotice();
   if (d.warning) html += `<div class="wide notice">${esc(d.warning)}</div>`;
   if (d.why) html += `<div class="wide notice">${esc(d.why)}</div>`;
-  html += `<section class="card wide"><h2>${t("fuentes_titulo")}</h2>
+  const fold = d.node && d.node.ok;
+  html += `<section class="card wide">${d.node ? `<details id="backups"${!fold || BACKUP_OPEN ? " open" : ""}><summary><b>${t("nodo.lista", { n: rows.filter(r => r.enabled && r.available).length })}</b></summary><div class="sub" style="margin:6px 0">${t("nodo.lista_sub")}</div>` : `<h2>${t("fuentes_titulo")}</h2>`}
     <div class="scroll"><table>
     <thead><tr><th>#</th><th>${t("col.fuente")}</th><th class="num">sats / XMR</th><th class="num">BTC / XMR</th><th class="num">${t("col.vs_mediana")}</th>
       <th class="num">${t("col.edad")}</th><th>${t("col.estado")}</th><th>${t("col.como")}</th></tr></thead><tbody>
@@ -143,7 +161,7 @@ function viewPrecios() {
       <td class="sub">${esc(r.route || "—")}<div>${t("cada", { t: fmtAge(r.every) })}</div></td>
     </tr>`).join("")}
     </tbody></table></div>
-    <p class="sub">${T("precios.fuentes_ayuda_html", { pct: esc(d.spread_warn) })}</p>
+    <p class="sub">${T("precios.fuentes_ayuda_html", { pct: esc(d.spread_warn) })}</p>${d.node ? "</details>" : ""}
   </section>`;
   return html;
 }
@@ -158,12 +176,12 @@ const ivSecs = (k) => { const v = ivOf(k); return Number(String(v.n).replace(","
 
 function sourcesCard() {
   const d = D, can = d.can_edit !== false, rows = order.map(k => d.sources.find(r => r.id === k)).filter(Boolean);
-  const firstOn = order.find(k => !off.includes(k) && (d.sources.find(r => r.id === k) || {}).available);
+  const node = !!D.node_configured, firstOn = order.find(k => k !== "nodo" && !off.includes(k) && (d.sources.find(r => r.id === k) || {}).available);
   const dis = can ? "" : " disabled";
   return `<section class="card wide"><h2>${t("cfg.fuentes")}</h2>
-    <div class="form" style="margin:0 0 12px"><label for="sel">${t("cfg.sel")}</label>
-      <select id="sel" class="field"${dis}>${rows.filter(r => r.available).map(r => `<option value="${r.id}"${r.id === firstOn ? " selected" : ""}>${esc(r.label)}</option>`).join("")}</select>
-      <span class="sub">${t("cfg.sel_sub")}</span></div>
+    <div class="form" style="margin:0 0 12px"><label for="sel">${t(node ? "cfg.sel_respaldo" : "cfg.sel")}</label>
+      <select id="sel" class="field"${dis}>${rows.filter(r => r.available && r.id !== "nodo").map(r => `<option value="${r.id}"${r.id === firstOn ? " selected" : ""}>${esc(r.label)}</option>`).join("")}</select>
+      <span class="sub">${t(node ? "cfg.sel_respaldo_sub" : "cfg.sel_sub")}</span></div>
     <div class="scroll"><table>
     <thead><tr><th>#</th><th>${t("col.fuente")}</th><th>${t("cfg.col.activada")}</th><th>${t("cfg.col.cada")}</th><th>${t("cfg.col.orden")}</th></tr></thead><tbody>
     ${rows.map((r, i) => { const iv = (d.intervals || {})[r.id] || {}, v = ivOf(r.id); return `<tr class="${off.includes(r.id) || !r.available ? "off" : ""}">
@@ -173,7 +191,7 @@ function sourcesCard() {
       <td class="ivc keep"><input class="field" data-iv="${r.id}" inputmode="numeric" value="${esc(v.n)}" aria-label="${t("cfg.iv_aria", { fuente: r.label })}"${dis}>
         <select class="field" data-ivu="${r.id}" aria-label="${t("cfg.unidad")}"${dis}><option value="s"${v.unit === "s" ? " selected" : ""}>s</option><option value="min"${v.unit === "min" ? " selected" : ""}>min</option></select>
         <div class="sub">${t("cfg.iv_rango", { min: fmtEvery(iv.min), max: fmtEvery(iv.max), def: fmtEvery(iv.default) })}</div></td>
-      <td style="white-space:nowrap"><button class="btn mv" data-up="${i}" ${i && can ? "" : "disabled"} aria-label="${t("cfg.subir", { fuente: r.label })}">↑</button><button class="btn mv" data-down="${i}" ${i < rows.length - 1 && can ? "" : "disabled"} aria-label="${t("cfg.bajar", { fuente: r.label })}">↓</button></td>
+      <td style="white-space:nowrap"><button class="btn mv" data-up="${i}" ${i > (node ? 1 : 0) && can ? "" : "disabled"} aria-label="${t("cfg.subir", { fuente: r.label })}">↑</button><button class="btn mv" data-down="${i}" ${i < rows.length - 1 && r.id !== "nodo" && can ? "" : "disabled"} aria-label="${t("cfg.bajar", { fuente: r.label })}">↓</button></td>
     </tr>`; }).join("")}
     </tbody></table></div>
     <div class="form"><button class="btn primary" id="save" ${(dirty || F.iv) && can ? "" : "disabled"}>${t("cfg.guardar_fuentes")}</button><span id="msg"></span></div>
@@ -270,8 +288,10 @@ document.addEventListener("change", (e) => {
   const t = e.target;
   if (t.dataset.on) { off = t.checked ? off.filter(k => k !== t.dataset.on) : [...off, t.dataset.on]; dirty = true; render(); }
   if (t.dataset.ivu) { F.iv = F.iv || {}; F.iv[t.dataset.ivu] = { ...ivOf(t.dataset.ivu), unit: t.value }; render(); }
-  if (t.id === "sel") { order = [t.value, ...order.filter(k => k !== t.value)]; off = off.filter(k => k !== t.value); dirty = true; render(); }
+  if (t.id === "sel") { order = [...order.filter(k => k === "nodo"), t.value, ...order.filter(k => k !== t.value && k !== "nodo")]; off = off.filter(k => k !== t.value); dirty = true; render(); }
 });
+
+document.addEventListener("toggle", (e) => { if (e.target.id === "backups" && D.node && D.node.ok) BACKUP_OPEN = e.target.open; }, true);
 
 async function saveSources(btn) {
   const intervals = {};

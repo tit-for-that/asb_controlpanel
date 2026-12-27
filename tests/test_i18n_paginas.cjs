@@ -22,8 +22,9 @@ const PAGINAS_TRADUCIDAS = {
   "/": "index.html",
   "/swaps": "swaps.html",
   "/swaps/estadisticas": "swaps-estadisticas.html",
-  "/panel": "panel.html",
-  "/config": "config.html",
+  "/config/panel": "panel.html",
+  "/config/atomic-xmr": "config.html",
+  "/config/nodo-cripto": "nodo-cripto.html",
   "/logs": "logs.html",
   "/updates": "updates.html",
   "/avisos": "avisos.html",
@@ -40,8 +41,8 @@ const PAGINAS_TRADUCIDAS = {
 // Páginas con poco texto (por defecto se exigen más de 20 textos para dar la página por pintada).
 const MIN_TEXTOS = { "/login": 6 };
 // Lo que se abre de cada página (el #hash: un swap abierto, cada pestaña…); si no está, solo la página tal cual.
-const VISTAS = { "/swaps": ["#swap=" + SWAP_OPEN], "/config": ["", "#editar", "#toml", "#backup"],
-  "/panel": ["#general", "#explorador", "#web", "#https", "#backups", "#nas", "#restaurar"], "/avisos": ["#avisos", "#configuracion"],
+const VISTAS = { "/swaps": ["#swap=" + SWAP_OPEN], "/config/atomic-xmr": ["", "#editar", "#toml", "#backup"],
+  "/config/panel": ["#general", "#explorador", "#web", "#https", "#backups", "#nas", "#restaurar"], "/avisos": ["#avisos", "#configuracion"],
   "/swaps/comprar": ["#swaps", "#xmr", "#btc", "#tx", "#ajustes"], "/mercado": ["#makers", "#precios"],
   "/precios": ["#precios", "#config"],
   "/identidad": ["#generar", "#mineria", "#guardadas", "#carteras", "#rotacion", "#copias"],

@@ -16,9 +16,6 @@
     "wallets": "Wallets",
     "red": "Network",
     "config": "Settings",
-    "panel": "Panel",
-    "avisos_simplex": "SimpleX alerts",
-    "avisos_panel": "Panel alerts",
     "updates": "Updates",
     "logs": "Logs",
     "mas_paginas": "More {grupo} pages",
@@ -84,7 +81,8 @@
       "docker": "The Docker image installs it at build time: rebuild it with an internet connection.",
       "script_html": "Install it with <code>scripts/instalar-monero-cli.sh</code> (no need to restart the panel).",
       "no_pedir": "Could not request the installation"
-    }
+    },
+    "avisos": "Alerts"
   },
   "comun": {
     "cargando": "Loading…",
@@ -1824,9 +1822,9 @@
     },
     "cn": {
       "titulo": "Crypto node",
-      "intro_html": "If you have a crypto node at home, just enter its IP: the panel reads its data from <code>http://&lt;ip&gt;:8090/api/nodos.json</code> and suggests the explorers and nodes. Nothing changes until you apply it.",
+      "intro_html": "Just enter the IP of your crypto node: the panel reads its nodes and prices (<code>http://&lt;ip&gt;:8090/api/nodos.json</code> and <code>prices.json</code>) and sets up the explorers, the price and the atomic_xmr nodes. Nothing changes until you press “Apply”.",
       "campo": "IP or URL of the crypto node",
-      "leer": "Read from crypto node",
+      "leer": "Read",
       "volver": "Read again",
       "leyendo": "One moment…",
       "leido": "Read on {fecha}",
@@ -1840,7 +1838,6 @@
       "inactivo": "stopped",
       "exploradores": "Block explorers",
       "esquema": "Open the links over https or http",
-      "usar_ex": "Use these explorers",
       "cert_propio": "The crypto node's certificate is self-signed: the browser will warn you and you have to accept it once. If you'd rather not, choose http.",
       "sin_ex": "It offers no explorers that can be used.",
       "nodos": "atomic_xmr nodes",
@@ -1850,14 +1847,12 @@
       "ahora": "Now:",
       "nuevo": "New:",
       "publicos": "public nodes",
-      "aplicar": "Apply to config.toml",
+      "aplicar": "Apply",
       "ya_usa": "atomic_xmr already uses this crypto node's nodes.",
       "sin_nodos": "It offers no nodes that atomic_xmr can use.",
       "cambios": "The crypto node has changed since it was last read. Check whether you need to apply it again:",
       "sin_cambios": "Read: no changes.",
-      "leido_ok": "Read. Check what was found and apply what you want.",
-      "ex_ok": "Explorers saved.",
-      "conf_ok_html": "Saved (copy: <code>{copia}</code>). atomic_xmr must restart to use it: do it in <a href=\"/config\">Configuration</a>.",
+      "leido_ok": "Read. Check what was found and press “Apply”.",
       "warn": {
         "falta": "{moneda}: the crypto node gives no data.",
         "sin_red": "{moneda}: it does not say which network it is on. Check before applying.",
@@ -1882,7 +1877,31 @@
         "version": "The crypto node uses an unknown format (version {version}). Update Atomic Market.",
         "cambiado": "The data has changed in the meantime. Reload the page and check it.",
         "sin_exploradores": "The crypto node does not offer those explorers."
-      }
+      },
+      "titulo_pagina": "Crypto node · Atomic Market",
+      "enlace_html": "Do you have a crypto node? Enter its IP in <a href=\"/config/nodo-cripto\">Settings → Crypto node</a> and the explorers are filled in for you.",
+      "min": "{n} min",
+      "pendiente": "config.toml changed after atomic_xmr last started: it keeps the previous values until you restart it.",
+      "reiniciar": "Restart atomic_xmr",
+      "reiniciar_sub": "It does not restart while there are swaps in progress.",
+      "precio": "Price",
+      "precio_sin_leer": "Its prices have not been read yet.",
+      "precio_de": "from {x}",
+      "hace": "{t} ago",
+      "precio_mal": "It gives no valid price: {error}",
+      "respaldo": "Meanwhile the backup is used: {fuente}.",
+      "nodos_hay": "Nodes",
+      "en_uso": "in use",
+      "que_aplica": "What is applied",
+      "precios": "Prices",
+      "precios_d_html": "The panel takes the atomic_xmr price, the balances in euros and the charts from here. The other sources stay as a backup: they are only used if the node gives no recent price. You can see them, and turn the node off, in <a href=\"/precios#config\">Status → Prices</a>.",
+      "aplicar_reiniciar": "Apply and restart",
+      "aplicar_sub": "Asks for the panel password.",
+      "con_swaps": "There are swaps in progress: apply it now and restart when they finish.",
+      "todo_aplicado": "Everything is applied. The panel reads the node again every half hour: explorers update by themselves and, if Electrum or Monero change, it lets you know.",
+      "aplicado": "Applied.",
+      "aplicado_copia_html": "Applied (config.toml backup: <code>{copia}</code>).",
+      "no_carga": "Could not load: {error}"
     },
     "ex": {
       "titulo": "Block explorers",
@@ -2372,7 +2391,11 @@
           "anti_spam_deposit_ratio": "Share of the BTC, in %, kept as an anti-spam deposit if the client refunds (0 = none; up to 20 %). In config.toml it is stored as a fraction (1 % = 0.01)."
         }
       }
-    }
+    },
+    "sec_aria": "Settings sections",
+    "sec_panel": "Panel",
+    "sec_asb": "atomic_xmr",
+    "sec_nodo": "Crypto node"
   },
   "logs": {
     "titulo": "Logs · Atomic Market",
@@ -2764,7 +2787,10 @@
         "bot_vinculado": "Phone linked",
         "bot_desvinculado": "Phone unlinked",
         "prueba": "Test alert",
-        "nas_fallo": "NAS backup failed"
+        "nas_fallo": "NAS backup failed",
+        "precio_nodo_mal": "Crypto node without a price: backup",
+        "precio_nodo_ok": "Crypto node: price is back",
+        "cripto_cambio": "Crypto node: new data"
       },
       "var": {
         "swap": "first 8 characters of the swap ID",
@@ -2811,7 +2837,8 @@
         "que": "what was downloaded",
         "activada": "activada or desactivada",
         "mensaje": "message received",
-        "contacto": "blank line and “Contacto: …”, or empty if no contact was left"
+        "contacto": "blank line and “Contacto: …”, or empty if no contact was left",
+        "fuente": "price source in use"
       }
     },
     "err": {
@@ -2910,7 +2937,8 @@
       "rendezvous": "Disabled rendezvous responding again",
       "onion_selftest": "The .onion fails its own test (3 times in a row) / responds again",
       "peer_rotation": "Peer ID rotated (automatic rotation in Identity)",
-      "nas_fail": "Automatic NAS backup failed"
+      "nas_fail": "Automatic NAS backup failed",
+      "price_node": "Crypto node: no price (backup in use), recovered or new data"
     },
     "tono": {
       "campana": "Bell",
@@ -2967,7 +2995,10 @@
       "bot_vinculado": "Phone linked to the atomic_xmr panel. You will receive the alerts here.\nType /help to see the commands.",
       "bot_desvinculado": "This phone has been unlinked from the atomic_xmr panel. You will not receive more alerts.",
       "prueba": "Test alert from the atomic_xmr panel. If you can read it, alerts work.",
-      "nas_fallo": "⚠️ The automatic NAS backup failed: {error}. Check it in Settings → Panel → Backups."
+      "nas_fallo": "⚠️ The automatic NAS backup failed: {error}. Check it in Settings → Panel → Backups.",
+      "precio_nodo_mal": "🟠 The crypto node has given no valid price for {minutos} min: {motivo}. Meanwhile the backup is used: {fuente}.",
+      "precio_nodo_ok": "🟢 The crypto node gives the price again; the backup is no longer used",
+      "cripto_cambio": "🔧 The crypto node has changed its Electrum server or its Monero node. Check it and apply it in Settings → Crypto node."
     },
     "estado": {
       "preparando_el_swap": "preparing the swap",
@@ -3317,7 +3348,12 @@
       "meta_ok": "Prices updated at {hora}",
       "meta_pendiente": "Prices pending the first query",
       "meta_err_reintento": "Could not load from the panel: {error} · retrying in 15 s",
-      "meta_err_carga": "Could not load the prices: {error} · retrying in 15 s"
+      "meta_err_carga": "Could not load the prices: {error} · retrying in 15 s",
+      "err_datos": "Could not update market cap, volume and highs: {error}. The price is up to date, from the crypto node.",
+      "del_nodo": "crypto node ({x})",
+      "pie_nodo": "Prices come from your crypto node.",
+      "pie_resto": "Market cap, volume, rank and highs: CoinGecko, requested {ruta} every {min} min.",
+      "pie_grafica": "Chart: {grafica}."
     },
     "srv": {
       "tu_atomic": "your atomic_xmr",
@@ -3343,7 +3379,8 @@
       "sin_precio": "no price yet",
       "viejo": "stale",
       "ultimo_fallo": "last attempt failed",
-      "al_dia": "up to date"
+      "al_dia": "up to date",
+      "espera": "on standby"
     },
     "reiniciar": "Restart atomic_xmr",
     "reiniciando": "Restarting…",
@@ -3399,7 +3436,9 @@
       "bajar": "Move {fuente} down",
       "guardar_fuentes": "Save sources",
       "fuentes_ayuda": "The panel applies the changes on this card straight away (without restarting the atomic_xmr). Sources are fetched over Tor if it is running. CoinGecko no more often than every minute (it cuts you off if asked more, and over Tor the exit is shared by many); an interval well below the maximum age avoids running out of price.",
-      "iv_mal": "{fuente}: between {min} and {max}, in whole seconds."
+      "iv_mal": "{fuente}: between {min} and {max}, in whole seconds.",
+      "sel_respaldo": "First backup",
+      "sel_respaldo_sub": "The crypto node is the main one; the others are only asked if it fails."
     },
     "url": {
       "titulo": "Custom URL",
@@ -3440,7 +3479,8 @@
     "sin_rpc_html": "To change anything, the internal file <code>panel/rpc-password</code> (which the panel uses to talk to the atomic_xmr) is missing: run <code>install.sh</code> again.",
     "srv": {
       "label": {
-        "url": "Custom URL"
+        "url": "Custom URL",
+        "nodo": "Crypto node"
       },
       "nota": {
         "coingecko": "XMR/EUR ÷ BTC/EUR (market average); also provides the Market data",
@@ -3453,7 +3493,9 @@
         "why_anterior": "the atomic_xmr's quote may be from an earlier price (it keeps it for a while) or from another source",
         "no_cotiza": "Not quoting right now (minimum and maximum 0): the free XMR balance does not even reach the minimum allowed by Bitcoin fees.",
         "max_menor": "The live maximum ({vivo} BTC) is lower than the configured one ({conf} BTC): the free XMR balance (without what is reserved in swaps) does not allow more.",
-        "min_mayor": "The live minimum ({vivo} BTC) is higher than the configured one ({conf} BTC): with the current Bitcoin fees, a smaller swap could not pay for its refund."
+        "min_mayor": "The live minimum ({vivo} BTC) is higher than the configured one ({conf} BTC): with the current Bitcoin fees, a smaller swap could not pay for its refund.",
+        "nodo": "your crypto node, on the local network",
+        "nodo_de": "your crypto node; price from {x}"
       },
       "why": {
         "ninguna": "no enabled source has a price yet",
@@ -3499,7 +3541,11 @@
         "url_iv_numero": "The interval must be a number of seconds.",
         "url_iv_rango": "The interval must be between {lo} and {hi} seconds.",
         "orden": "The order must have each source once.",
-        "coingecko_fija": "CoinGecko cannot be disabled: it also provides the Market data."
+        "coingecko_fija": "CoinGecko cannot be disabled: it also provides the Market data.",
+        "nodo_sin_par": "The crypto node does not give the XMR/BTC price",
+        "nodo_reloj": "The crypto node price has a future time: check its clock",
+        "nodo_salto": "Sudden jump from {antes} to {nuevo} sats/XMR: not used until confirmed",
+        "nodo_viejo": "its price has not been renewed"
       },
       "rpc_inesperada": "unexpected RPC response",
       "url_guardada": "Saved: the panel will query the URL every {s} s and the atomic_xmr will use that price.",
@@ -3511,7 +3557,26 @@
         "ultimo_error": " (last error: {error})",
         "arrancando": " (the panel has just started)",
         "fuera_rango": "XMR/BTC price out of range ({ask})"
-      }
+      },
+      "url_respaldo": "Saved: the URL is a backup for the crypto node (if needed, it is checked every {s} s).",
+      "fuentes_nodo": "Saved: the price comes from the crypto node and, if it fails, from the first backup source with a recent one."
+    },
+    "nodo": {
+      "titulo": "Crypto node price",
+      "en_uso": "in use",
+      "falla": "no valid price",
+      "respaldo": "Using backup: {fuente}. The node has given no valid price since {desde}.",
+      "sin_respaldo": "The node gives no valid price and no backup source has a recent one.",
+      "swaps": "Instant swaps, for reference:",
+      "vende": "sell {sats}",
+      "compra": "buy {sats} sats/XMR",
+      "de": "from {x}",
+      "hace": "{edad} ago",
+      "ultimo_fallo": "The last attempt failed: {error}",
+      "formato": "The node uses a newer price format ({n}). It works, but you should update Atomic Market.",
+      "cambiar": "Change the crypto node",
+      "lista": "Backup sources ({n})",
+      "lista_sub": "They are only asked if the crypto node gives no recent price, in this order."
     }
   },
   "nodo": {

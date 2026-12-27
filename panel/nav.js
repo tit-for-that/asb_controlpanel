@@ -237,9 +237,11 @@ function langSelectHtml() {
     { main: ["/mercado", n("mercado", "Mercado")], items: [] },
     { main: ["/wallets", n("wallets", "Wallets")], items: [] },
     { main: ["/red", n("red", "Red")], items: [] },  // Conexiones, Logs, Onion website, Información: pestañas dentro de /red
-    { main: ["/config", n("config", "Configuración")], items: [["/panel", n("panel", "Panel")], ["/avisos", n("avisos_simplex", "Avisos SimpleX")], ["/avisos/panel", n("avisos_panel", "Avisos del panel")], ["/updates", n("updates", "Updates")], ["/logs", n("logs", "Logs")]] },
+    { main: ["/config/panel", n("config", "Configuración")], items: [["/avisos", n("avisos", "Avisos")], ["/updates", n("updates", "Updates")], ["/logs", n("logs", "Logs")]] },
   ];
-  const here = location.pathname.replace(/\.html$/, "").replace(/\/index$/, "/") || "/";
+  // Secciones con pestañas propias arriba: en el menú son una sola entrada.
+  const here = (location.pathname.replace(/\.html$/, "").replace(/\/index$/, "/") || "/")
+    .replace(/^\/(config(\/.*)?|panel)$/, "/config/panel").replace(/^\/avisos\/panel$/, "/avisos");
   const nav = document.getElementById("nav");
   if (nav) {
     const link = ([h, t], cls) => `<a href="${h}" class="${cls}${h === here ? " active" : ""}"${h === here ? ' aria-current="page"' : ""}>${t}</a>`;
@@ -279,7 +281,7 @@ function langSelectHtml() {
   // Marca "Updates ●" (y el grupo Configuración) si hay versión nueva de Atomic Market (la comprobación está en caché en el servidor).
   if (nav && location.pathname !== "/login") {
     fetch("/api/updates", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(d => {
-      const a = nav.querySelector('a[href="/updates"]'), m = nav.querySelector('a[href="/config"]');
+      const a = nav.querySelector('a[href="/updates"]'), m = nav.querySelector('a[href="/config/panel"]');
       if (d && d.update_available && a) {
         const dot = ` <span style="color:var(--warn)" aria-label="${n("version_nueva", "versión nueva")}">●</span>`;
         a.innerHTML = n("updates", "Updates") + dot; a.title = navT("nav.version_nueva_tag", { tag: d.latest.tag }, "Versión nueva: {tag}");

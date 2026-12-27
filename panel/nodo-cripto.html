@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="es" data-i18n-ready>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="panelcfg.cn.titulo_pagina">Nodo-cripto · Atomic Market</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=5">
+<link rel="stylesheet" href="/style.css">
+<style>
+  main#app { grid-template-columns: minmax(0, 1fr); max-width: 1100px; }
+  .alert { color: var(--warn); margin-top: 8px; }
+  .msg { margin-top: 8px; min-height: 1.2em; }
+  table.bk { width: 100%; font-size: 13px; margin: 10px 0 6px; }
+  table.bk td { padding: 6px 8px; vertical-align: top; }
+  table.bk td:first-child { font-weight: 600; white-space: nowrap; }
+  table.bk td.num { text-align: right; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .exrow { display: flex; gap: 8px; align-items: center; }
+  .exrow .field { flex: 1 1 auto; min-width: 0; }
+  .cnprice { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .cngo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+  .cnlist { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; font-size: 13px; overflow-wrap: anywhere; }
+  .cnlist label { display: flex; gap: 8px; align-items: flex-start; }
+  .cnlist input { margin: 3px 0 0; flex: none; }
+  .cnlist .old { color: var(--muted); }
+  .cncard h3 { margin: 16px 0 6px; font-size: 14px; }
+  .cncard .exrow select.field { flex: none; width: auto; }
+  .cncard .btn { white-space: nowrap; flex: none; }
+  .cncard th.num { text-align: right; }
+  .cntable { overflow-x: auto; }
+  @media (max-width: 560px) { .cncard .cntable :is(th, td) { padding-left: 3px; padding-right: 3px; } .cntable .pill { padding: 2px 6px; } .cncard table.bk { font-size: 12px; } .cncard table.bk td:first-child { white-space: normal; } }
+</style>
+</head>
+<body>
+<header>
+  <h1><!--logo--><span>Atomic</span> Market</h1>
+  <nav id="nav"></nav><script src="/nav.js"></script>
+  <div class="meta" id="meta" data-i18n="comun.cargando">Cargando…</div>
+</header>
+<nav class="dirtabs" aria-label="Secciones de Configuración" data-i18n-aria-label="config.sec_aria"><a href="/config/panel"><span data-i18n="config.sec_panel">Panel</span></a><a href="/config/atomic-xmr"><span data-i18n="config.sec_asb">atomic_xmr</span></a><a href="/config/nodo-cripto" class="on" aria-current="page"><span data-i18n="config.sec_nodo">Nodo-cripto</span></a></nav>
+<main id="app"></main>
+
+<script>
+// Configuración → Nodo-cripto: con su IP, el servidor lee sus dos JSON (nodos y precios) y enseña lo que hay y dónde se
+// pondría. Nada cambia hasta «Aplicar»; «id» identifica lo que se está viendo (si cambia entre medias, se rechaza).
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const t = (k, p) => esc(T("panelcfg.cn." + k, p));
+const fmtDate = (s) => s ? I18N.date(s * 1000) : "—";
+const mins = (s) => T("panelcfg.cn.min", { n: Math.max(0, Math.round((s || 0) / 60)) });
+// Dirección escrita, https/http elegido, cambios desmarcados, petición en marcha y último mensaje.
+let D = null, URLF = null, SCHEME = null, OFF = new Set(), BUSY = false, MSG = "";
+const CHAINS = { bitcoin: "Bitcoin", monero: "Monero", knots: "Bitcoin Knots", ethereum: "Ethereum" };
+const COIN = { btc: "Bitcoin", xmr: "Monero" };
+const warnText = (w) => T("panelcfg.cn.warn." + w.code, { moneda: COIN[w.coin], red: w.network || "", mia: w.mine || "" });
+
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Panel": "1" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: T("comun.respuesta_no_valida") }));
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+const schemes = (c) => ["https", "http"].filter(s => c.explorers[s]);
+const schemeOf = (c) => schemes(c).includes(SCHEME) ? SCHEME : c.using || c.scheme;
+const keysOf = (c) => c.config.filter(x => x.ok && !OFF.has(x.key)).map(x => x.key);
+const nothingNew = (c) => c.applied && !keysOf(c).length && (!schemeOf(c) || c.using === schemeOf(c));
+
+function formCard() {
+  const c = D.cripto, url = URLF ?? (c ? c.url : ""), again = c && url.trim() === c.url;
+  return `<section class="card wide cncard"><h2>${t("titulo")}</h2><div class="sub">${T("panelcfg.cn.intro_html")}</div>
+    <form id="cnform" style="margin-top:10px"><label for="cnurl" class="sub">${t("campo")}</label>
+      <div class="exrow" style="margin-top:4px"><input class="field mono" id="cnurl" value="${esc(url)}" maxlength="300" placeholder="192.168.1.10" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off">
+      <button class="btn ${c ? "" : "primary"}" type="submit" id="cnread"${BUSY ? " disabled" : ""}>${t(BUSY ? "leyendo" : again ? "volver" : "leer")}</button></div></form>
+    <div class="msg" id="m-cn" role="status" aria-live="polite">${MSG}</div>
+    ${D.pending_restart ? `<div class="alert">${t("pendiente")}</div><div class="cngo" style="margin-top:8px"><button class="btn" type="button" id="cnrestart"${BUSY ? " disabled" : ""}>${t("reiniciar")}</button><span class="sub">${t("reiniciar_sub")}</span></div>` : ""}</section>`;
+}
+function priceBox(c) {
+  const p = c.price;
+  if (!p) return `<div class="sub">${t("precio_sin_leer")}</div>`;
+  const eur = ["xmr", "btc"].filter(k => p.eur && p.eur[k]).map(k => `${k.toUpperCase()} ${esc(I18N.fixed(p.eur[k], 2))} €`).join(" · ");
+  return (p.sats ? `<div class="cnprice">${esc(I18N.num(p.sats))} <small class="sub">sats/XMR</small></div>
+      <div class="sub">${eur ? eur + " · " : ""}${p.from ? t("precio_de", { x: p.from }) + " · " : ""}${t("hace", { t: mins(p.age) })}</div>` : "")
+    + (p.error ? `<div class="alert">${t("precio_mal", { error: p.error })}</div>` : "")
+    + (c.applied && !p.ok && p.using ? `<div class="alert">${t("respaldo", { fuente: p.using })}</div>` : "");
+}
+function foundCard(c) {
+  const state = (x) => !x.active ? ["bad", "inactivo"] : x.synced === false ? ["warn", "no_sync"] : x.synced ? ["ok", "sync"] : ["", ""];
+  const rows = Object.entries(CHAINS).filter(([k]) => c.chains[k]).map(([k, name]) => {
+    const x = c.chains[k], [cls, txt] = state(x);
+    return `<tr><td>${name}</td><td>${esc(x.network || "—")}</td><td><span class="pill ${cls}">${txt ? t(txt) : "—"}</span></td><td class="num">${x.blocks == null ? "—" : I18N.num(x.blocks)}</td></tr>`;
+  }).join("");
+  const exp = c.tls && c.tls.expires ? Date.parse(c.tls.expires) : NaN;
+  return `<section class="card wide cncard" id="cnfound"><h2 data-no-i18n style="text-transform:none">${esc(c.name || c.ip || c.url)}</h2>
+    <div class="sub">${t("leido", { fecha: fmtDate(c.t) })}${isNaN(exp) ? "" : " · " + t("tls", { fecha: I18N.dateOnly(exp) })}</div>
+    <h3>${t("precio")}</h3>${priceBox(c)}
+    <h3>${t("nodos_hay")}</h3>
+    <div class="cntable"><table class="bk"><thead><tr><th>${t("th_nodo")}</th><th>${t("th_red")}</th><th>${t("th_estado")}</th><th class="num">${t("th_bloques")}</th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${c.warnings.length ? `<div class="alert">${c.warnings.map(w => esc(warnText(w))).join("<br>")}</div>` : ""}</section>`;
+}
+function applyCard(c) {
+  const list = schemes(c), scheme = schemeOf(c);
+  const urls = (scheme ? Object.entries(c.explorers[scheme]) : []).flatMap(([k, e]) => ["tx", "address"].filter(p => e[p]).map(p =>
+    `<li><b>${COIN[k]} · ${esc(T(p === "tx" ? "panelcfg.ex.transaccion" : "panelcfg.ex.direccion"))}</b> <span class="mono">${esc(e.root + "/" + e[p])}/…</span></li>`)).join("");
+  const conf = c.config.map(x => `<li><label><input type="checkbox" data-cnkey="${esc(x.key)}" ${x.ok && !OFF.has(x.key) ? "checked" : ""}${x.ok ? "" : " disabled"}>
+    <span><b>${t(x.key === "monero.daemon_url" ? "nodo_monero" : "electrum")}</b> <code>${esc(x.key)}</code>
+      <div class="old">${t("ahora")} <span class="mono">${esc([].concat(x.old ?? []).join(", ")) || t("publicos")}</span></div>
+      <div>${t("nuevo")} <span class="mono">${esc([].concat(x.new).join(", "))}</span></div></span></label></li>`).join("");
+  const done = nothingNew(c), use = `<span class="pill ok">${t("en_uso")}</span>`, dis = BUSY || done ? " disabled" : "";
+  return `<section class="card wide cncard" id="cnapplybox"><h2>${t("que_aplica")}</h2>
+    <h3>${t("precios")} ${c.applied ? use : ""}</h3><div class="sub">${T("panelcfg.cn.precios_d_html")}</div>
+    <h3>${t("exploradores")} ${scheme && c.using === scheme ? use : ""}</h3>
+    ${scheme ? `<ul class="cnlist">${urls}</ul>
+      <div class="exrow"><select class="field" id="cnscheme" aria-label="${t("esquema")}">${list.map(s => `<option${s === scheme ? " selected" : ""}>${s}</option>`).join("")}</select>
+      <span class="sub">${scheme === "https" ? t("cert_propio") : ""}</span></div>` : `<div class="sub">${t("sin_ex")}</div>`}
+    <h3>${t("nodos")} ${!conf && (c.electrum || c.monero) ? use : ""}</h3>
+    ${conf ? `<div class="sub">${t("nodos_d")}</div><ul class="cnlist">${conf}</ul>` : `<div class="sub">${t(c.electrum || c.monero ? "ya_usa" : "sin_nodos")}</div>`}
+    <div class="cngo"><button class="btn primary" type="button" id="cnapply"${dis}>${t("aplicar")}</button>
+      ${keysOf(c).length && D.swaps === 0 ? `<button class="btn" type="button" id="cnapplyrs"${dis}>${t("aplicar_reiniciar")}</button>` : ""}
+      <span class="sub">${t(done ? "todo_aplicado" : keysOf(c).length && D.swaps ? "con_swaps" : "aplicar_sub")}</span></div></section>`;
+}
+function render() {
+  if (!D) return;
+  $("#app").innerHTML = formCard() + (D.cripto ? foundCard(D.cripto) + applyCard(D.cripto) : "");
+  $("#meta").textContent = "";
+}
+async function run(fn) {
+  if (BUSY) return;
+  BUSY = true; MSG = ""; render();
+  try { MSG = await fn(); }
+  catch (err) { MSG = `<span class="bad">${esc(err.message)}</span>`; }
+  BUSY = false; render();
+}
+const take = (j) => { D = { ...D, ...j }; return j; };
+const okMsg = (html) => `<span class="msg-ok">${html}</span>`;
+
+document.addEventListener("submit", (e) => {
+  if (e.target.id !== "cnform") return;
+  e.preventDefault();
+  const url = URLF ?? (D.cripto ? D.cripto.url : "");
+  run(async () => {
+    const j = take(await post("/api/ajustes", { action: "cripto_read", url }));
+    URLF = null; SCHEME = null; OFF.clear();
+    const val = (v) => v == null ? "—" : v;
+    if (j.diff && j.diff.length) return `<div class="alert"><b>${t("cambios")}</b><ul class="cnlist">${j.diff.map(d => `<li data-no-i18n><code>${esc(d.key)}</code>: ${esc(val(d.old))} → ${esc(val(d.new))}</li>`).join("")}</ul></div>`;
+    return okMsg(t(j.diff ? "sin_cambios" : "leido_ok"));
+  });
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "cnurl") return;
+  URLF = e.target.value;
+  $("#cnread").textContent = T(D.cripto && URLF.trim() === D.cripto.url ? "panelcfg.cn.volver" : "panelcfg.cn.leer");
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "cnscheme") { SCHEME = e.target.value; render(); $("#cnscheme").focus(); }
+  const k = e.target.dataset && e.target.dataset.cnkey;
+  if (k) { e.target.checked ? OFF.delete(k) : OFF.add(k); render(); document.querySelector(`[data-cnkey="${k}"]`).focus(); }
+});
+const restart = async () => { const r = await post("/api/restart", {}); return esc(r.message); };
+document.addEventListener("click", (e) => {
+  const id = e.target.id;
+  if (id === "cnapply" || id === "cnapplyrs") {
+    const c = D.cripto, body = { action: "cripto_apply", scheme: schemeOf(c) || null, keys: keysOf(c), id: c.id };
+    run(async () => {
+      const j = take(await post("/api/ajustes", body));
+      let html = okMsg(j.config_backup ? T("panelcfg.cn.aplicado_copia_html", { copia: esc(j.config_backup) }) : t("aplicado"));
+      if (id === "cnapplyrs") {   // lo aplicado ya está guardado aunque el reinicio no salga
+        try { html += " " + okMsg(await restart()); D.pending_restart = false; }
+        catch (err) { html += ` <span class="bad">${esc(err.message)}</span>`; }
+      }
+      return html;
+    });
+  }
+  if (id === "cnrestart" && confirm(T("config.reiniciar_confirm"))) run(async () => { const m = await restart(); D.pending_restart = false; return okMsg(m); });
+});
+async function load() {
+  // Sin pisar lo que se está escribiendo o eligiendo.
+  if (BUSY || (D && (URLF !== null || document.hidden || $("#app").contains(document.activeElement)))) return;
+  try {
+    const r = await fetch("/api/ajustes", { cache: "no-store" });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+    if (BUSY) return;
+    D = j; render();
+  } catch (err) { $("#meta").textContent = T("panelcfg.cn.no_carga", { error: err.message }); }
+}
+load(); setInterval(load, 60000);
+</script>
+</body>
+</html>

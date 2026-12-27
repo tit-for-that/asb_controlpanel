@@ -270,31 +270,41 @@ class Panel(unittest.TestCase):
             self.read()
         self.assertEqual(app.cripto_data()["url"], self.node.host)
 
+    def apply(self, c, keys=(), scheme="http"):
+        return self.act("apply", scheme=scheme, keys=list(keys), id=c["id"])
+
     def test_explorers(self):
-        r = self.act("explorers", scheme="http", id=self.read()["cripto"]["id"])
+        r = self.apply(self.read()["cripto"])
+        self.assertEqual(self.config.read_text(), CONFIG)
         self.assertEqual(r["explorers"]["btc"]["root"], "http://192.168.10.11/btc")
         self.assertEqual(r["explorers"]["xmr"]["root"], "http://192.168.10.11/xmr")
         for bad in (None, "ftp", ["http"]):
             with self.assertRaises(app.EditError):
-                self.act("explorers", scheme=bad, id=r["cripto"]["id"])
+                self.apply(r["cripto"], scheme=bad)
+        self.assertEqual((r["cripto"]["using"], r["cripto"]["applied"]), ("http", True))
 
     def test_config_keeps_everything_else(self):
         c = self.read()["cripto"]
         self.assertEqual([x["key"] for x in c["config"]], ["bitcoin.electrum_rpc_urls", "monero.daemon_url"])
-        r = self.act("config", keys=[x["key"] for x in c["config"]], id=c["id"])
+        r = self.apply(c, [x["key"] for x in c["config"]])
         text = self.config.read_text()
         self.assertEqual(text, CONFIG.replace('["ssl://respaldo.example:50002", "tcp://192.168.10.11:50001"]',
                                               '["tcp://192.168.10.11:50001", "ssl://respaldo.example:50002"]')
                          .replace("http://yo:secreto@10.0.0.9:18081", "http://192.168.10.11:18089"))
-        self.assertEqual((self.d / r["backup"]).read_text(), CONFIG)
+        self.assertEqual((self.d / r["config_backup"]).read_text(), CONFIG)
         self.assertEqual(r["cripto"]["config"], [])   # ya está puesto: no hay nada que proponer
+
+    def test_without_a_monero_node_of_its_own(self):
+        self.config.write_text(CONFIG.replace('daemon_url = "http://yo:secreto@10.0.0.9:18081"\n', ""))
+        c = self.read()["cripto"]
+        self.assertIsNone(c["config"][1]["old"])   # ahora usa los nodos públicos
+        self.apply(c, ["monero.daemon_url"])
+        self.assertEqual(tomllib.loads(self.config.read_text())["monero"]["daemon_url"], "http://192.168.10.11:18089")
 
     def test_only_the_chosen_key(self):
         c = self.read()["cripto"]
-        self.act("config", keys=["monero.daemon_url", "maker.ask_spread"], id=c["id"])
+        self.apply(c, ["monero.daemon_url", "maker.ask_spread"])
         self.assertIn('electrum_rpc_urls = ["ssl://respaldo.example:50002"', self.config.read_text())
-        with self.assertRaises(app.EditError):
-            self.act("config", keys=[], id=app.cripto_data()["id"])
 
     def test_same_node_with_credentials_is_left_alone(self):
         self.config.write_text(CONFIG.replace("http://yo:secreto@10.0.0.9:18081", "http://yo:secreto@192.168.10.11:18089"))
@@ -304,7 +314,7 @@ class Panel(unittest.TestCase):
         c = self.read()["cripto"]
         self.config.write_text(CONFIG.replace("respaldo.example", "nuevo.example"))
         with self.assertRaises(app.EditError):
-            self.act("config", keys=["bitcoin.electrum_rpc_urls"], id=c["id"])
+            self.apply(c, ["bitcoin.electrum_rpc_urls"])
         self.assertIn("nuevo.example", self.config.read_text())
 
     def test_other_network_or_not_synced_is_not_applied(self):
@@ -312,13 +322,77 @@ class Panel(unittest.TestCase):
         self.node.body = json.dumps(doc(monero__sincronizado=False)).encode()
         c = self.read()["cripto"]
         self.assertEqual([(x["key"], x["ok"]) for x in c["config"]], [("monero.daemon_url", False)])
-        with self.assertRaises(app.EditError):
-            self.act("config", keys=["monero.daemon_url", "bitcoin.electrum_rpc_urls"], id=c["id"])
+        self.assertEqual(self.apply(c, ["monero.daemon_url", "bitcoin.electrum_rpc_urls"], scheme=c["scheme"])["applied"], [])
         self.assertEqual(self.config.read_text(), CONFIG)
 
     def test_config_needs_the_password_and_the_rest_only_the_session(self):
-        need = {a: app.needs_panel_password("/api/ajustes", {"action": "cripto_" + a}) for a in ("read", "explorers", "config")}
-        self.assertEqual(need, {"read": False, "explorers": False, "config": True})
+        need = {a: app.needs_panel_password("/api/ajustes", {"action": "cripto_" + a}) for a in ("read", "apply")}
+        self.assertEqual(need, {"read": False, "apply": True})
+
+    def test_prices_only_after_applying(self):
+        c = self.read()["cripto"]
+        self.assertFalse(c["applied"])
+        self.assertIsNone(app.cripto_prices_url())
+        self.assertIn("error", c["price"])        # el nodo de mentira no da precios: se dice y no impide aplicar
+        self.apply(c)
+        self.assertEqual(app.cripto_prices_url(), f"http://{self.node.host}/api/prices.json")
+        self.assertTrue(self.read()["cripto"]["applied"])
+        # Otro nodo leído pero sin aplicar: se sigue usando el anterior.
+        app.CRIPTO_FILE.write_text(json.dumps({**json.loads(app.CRIPTO_FILE.read_text()), "url": "10.0.0.1"}))
+        self.assertFalse(app.cripto_data()["applied"])
+        self.assertEqual(app.cripto_prices_url(), f"http://{self.node.host}/api/prices.json")
+        # Lo guardado por el asistente de alta y las versiones anteriores ya estaba aplicado.
+        app.CRIPTO_FILE.write_text(json.dumps(CN.record("10.0.0.1", DOC)))
+        self.assertEqual(app.cripto_prices_url(), "http://10.0.0.1:8090/api/prices.json")
+
+    def test_a_config_that_fails_leaves_everything_as_it_was(self):
+        c = self.read()["cripto"]
+        with patch.object(app, "save_config", side_effect=app.EditError("no vale")), self.assertRaises(app.EditError):
+            self.apply(c, ["monero.daemon_url"])
+        self.assertFalse(app.cripto_data()["applied"])
+        self.assertFalse(app.EXPLORERS.get()["btc"]["custom"])
+
+    def test_refresh_updates_explorers_and_only_warns_about_the_nodes(self):
+        with patch.object(app.AVISOS, "emit") as emit:
+            c = self.read()["cripto"]
+            app.cripto_refresh()                  # sin aplicar no se relee
+            self.assertEqual(len([p for p in self.node.paths if p.endswith("nodos.json")]), 1)
+            self.apply(c, [x["key"] for x in c["config"]])
+            config = self.config.read_text()
+            app.cripto_refresh()
+            emit.assert_not_called()
+            text = json.dumps(DOC).replace("192.168.10.11", "192.168.10.77")
+            self.node.body = text.encode()
+            app.cripto_refresh()
+            self.assertEqual(app.EXPLORERS.get()["btc"]["root"], "http://192.168.10.77/btc")
+            self.assertEqual(self.config.read_text(), config)
+            self.assertEqual([x.args[0] for x in emit.call_args_list], ["price_node"])
+            self.assertEqual(len(app.cripto_data()["config"]), 2)
+            app.cripto_refresh()                  # se avisa una vez
+            self.assertEqual(emit.call_count, 1)
+            app.EXPLORERS.set({"btc": {"root": "https://mio.example"}})   # puesto a mano: ya no se toca
+            self.node.body = json.dumps(DOC).encode()
+            app.cripto_refresh()
+            self.assertEqual(app.EXPLORERS.get()["btc"]["root"], "https://mio.example")
+
+    def test_notices(self):
+        st = {"since": time.time() - 90, "sent": [], "age": 1000, "hold": None, "error": "apagado", "using": "Kraken"}
+        with patch.object(app.PANEL_AVISOS, "deliver") as bell, patch.object(app.AVISOS, "send") as simplex:
+            app.price_node_notice(False, {**st, "since": time.time()})
+            bell.assert_not_called()              # al arrancar el panel hay un minuto de margen
+            app.price_node_notice(False, st)
+            app.price_node_notice(False, st)
+            self.assertEqual((bell.call_count, simplex.call_count), (1, 0))
+            self.assertIn("Kraken", bell.call_args.args[1])
+            st["since"] -= 600
+            app.price_node_notice(False, st)
+            self.assertEqual((bell.call_count, simplex.call_count), (1, 1))
+            app.price_node_notice(True, st)
+            self.assertEqual((bell.call_count, simplex.call_count), (2, 2))
+
+    def test_old_routes(self):
+        self.assertEqual({k: app.PAGES[app.MOVED[k]] for k in ("/config", "/panel")}, {"/config": "config.html", "/panel": "panel.html"})
+        self.assertEqual(app.PAGES["/config/nodo-cripto"], "nodo-cripto.html")
 
     def test_damaged_file_is_ignored(self):
         for text in ("{", "[]", '{"url": 5, "leido": 1, "datos": {}}', '{"datos": null}'):

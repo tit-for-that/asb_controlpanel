@@ -182,3 +182,45 @@ test("in English: texts, numbers and the percentage with a decimal point", () =>
   assert.match(c.app.innerHTML, /between 1 min and 24 h · default 20 min/);
   assert.doesNotMatch(c.app.innerHTML, /[áéíóúñ¿]/);
 });
+
+function withNode(ok) {
+  const d = data("");
+  d.sources.unshift(row("nodo", "Nodo-cripto", { chosen: ok, sats_per_xmr: 660000, age: 60, note: "tu nodo-cripto; precio de Kraken" }));
+  d.order = ["nodo", ...d.order]; d.node_configured = true;
+  d.intervals.nodo = { every: 120, min: 60, max: 300, default: 120 };
+  d.node = { ok, since: ok ? null : 1800000000, last: 1799999000, age: 60, sats: 660000, eur: { xmr: 330.25, btc: 50000.5 }, from: "Kraken",
+             error: ok ? null : "<b>404", using: ok ? null : "CoinGecko", hold: null, schema: null, swaps: [{ name: "Wagyu", sell: 655000, buy: 666000, age: 60 }] };
+  return d;
+}
+
+test("Nodo-cripto: su precio arriba y el respaldo plegado y en espera", () => {
+  const { ctx, app } = load();
+  show(ctx, withNode(true));
+  const h = app.innerHTML;
+  assert.ok(h.indexOf("nodecard") < h.indexOf("Precio del atomic_xmr"));
+  assert.match(h, /330,25 €/); assert.match(h, /de Kraken/); assert.match(h, /Wagyu: vender 655\.000, comprar 666\.000/);
+  assert.match(h, /<details id="backups"><summary>/);
+  assert.match(h, /en espera/);
+  assert.doesNotMatch(h, /Usando respaldo/);
+});
+
+test("Nodo-cripto caído: dice qué respaldo se usa, desde cuándo y por qué, y abre la lista", () => {
+  for (const [lang, re] of [["es", /Usando respaldo: CoinGecko\. El nodo no da un precio válido desde/], ["en", /Using backup: CoinGecko/]]) {
+    const { ctx, app } = load("", lang);
+    show(ctx, withNode(false));
+    assert.match(app.innerHTML, re);
+    assert.match(app.innerHTML, /&lt;b&gt;404/);
+    assert.match(app.innerHTML, /<details id="backups" open>/);
+    assert.doesNotMatch(app.innerHTML, /en espera|on standby/);
+  }
+});
+
+test("Nodo-cripto: en Configuración va siempre el primero, no se mueve y se puede desactivar", () => {
+  const { ctx, app } = load("#config");
+  show(ctx, withNode(true));
+  const h = app.innerHTML, sel = h.match(/<select id="sel"[\s\S]*?<\/select>/)[0];
+  assert.doesNotMatch(sel, /nodo/);
+  assert.match(h, /Primera de respaldo/);
+  assert.match(h, /data-on="nodo" checked/);
+  assert.match(h, /data-up="0" disabled/); assert.match(h, /data-down="0" disabled/); assert.match(h, /data-up="1" disabled/);
+});

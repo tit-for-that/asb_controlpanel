@@ -226,7 +226,7 @@ class Server(unittest.TestCase):
 
     def test_pages_get_the_helper_and_lang(self):
         app.PS.set({"lang": "en"})
-        for path in ("/", "/swaps", "/swaps/estadisticas", "/wallets", "/config"):
+        for path in ("/", "/swaps", "/swaps/estadisticas", "/wallets", "/config/atomic-xmr", "/config/panel", "/config/nodo-cripto"):
             with self.subTest(path=path):
                 st, html = self.req("GET", path)
                 self.assertEqual(st, 200)

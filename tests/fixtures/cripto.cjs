@@ -26,7 +26,8 @@ const run = (...a) => JSON.parse(execFileSync("python3", ["-I", "-c", PY, path.j
 const setupReply = (lang, patch = {}) => run("setup", lang, JSON.stringify(patch));
 function panelCripto(patch = {}) {
   const v = run("panel", "es", JSON.stringify(patch));
-  return { ...v, url: "192.168.10.11", t: 1798264235, id: "id-1", config: [
+  return { ...v, url: "192.168.10.11", t: 1798264235, id: "id-1", applied: false, using: null,
+    price: { ok: true, sats: 660000, btc: "0.00660000", eur: { btc: 84250.5, xmr: 304.6 }, from: "Kraken", age: 120, error: null }, config: [
     { key: "bitcoin.electrum_rpc_urls", old: ["ssl://respaldo.example:50002"], new: ["tcp://192.168.10.11:50001", "ssl://respaldo.example:50002"], ok: true },
     { key: "monero.daemon_url", old: null, new: "http://192.168.10.11:18089", ok: !patch["monero.sincronizado"] && patch["monero.sincronizado"] !== false }] };
 }

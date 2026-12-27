@@ -1,7 +1,7 @@
 """Cripto-nodo: lee el JSON de un nodo propio (http://<ip>:8090/api/nodos.json) y saca de él los exploradores de
 bloques, el servidor Electrum y el nodo Monero.
 
-Lo usan el panel (Configuración → Panel → Explorador de bloques) y el asistente de alta (deploy/firstboot.py, que lo
+Lo usan el panel (Configuración → Nodo-cripto) y el asistente de alta (deploy/firstboot.py, que lo
 carga suelto): solo biblioteca estándar y nada de textos, los errores llevan su clave (panelcfg.cn.err.*).
 Lo leído se guarda en panel/cripto-nodo.json: {"url": lo escrito, "leido": segundos, "datos": el JSON}.
 """
@@ -14,10 +14,11 @@ import ssl
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 VERSION = 1
 PORT, PATH = 8090, "/api/nodos.json"
+PRICES = "prices.json"   # los precios, junto al anterior (precios.py)
 MAX_BYTES = 64 * 1024
 TIMEOUT = 5       # segundos sin recibir nada
 DEADLINE = 12     # y en total
@@ -83,14 +84,18 @@ def address(value):
     return f"{u.scheme}://{host}:{port or PORT}" + (PATH if u.path in ("", "/") else u.path) + (f"?{u.query}" if u.query else "")
 
 
+def prices_url(value):
+    """La URL de los precios del mismo nodo: la de nodos.json con prices.json al final."""
+    return urljoin(address(value), PRICES)
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
 
 
-def fetch(value):
-    """Descarga el JSON (sin proxy ni redirecciones, con tamaño y tiempo máximos). → el diccionario, ya comprobado."""
-    url = address(value)
+def download(url):
+    """Descarga un JSON (sin proxy ni redirecciones, con tamaño y tiempo máximos) y lo devuelve sin comprobar."""
     # El certificado del cripto-nodo suele ser propio. Por http tampoco habría comprobación, y lo leído se revisa antes de usarlo.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect(),
                                          urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
@@ -114,10 +119,14 @@ def fetch(value):
         raise CriptoError("tiempo" if isinstance(why, TimeoutError) else "dns" if isinstance(why, socket.gaierror)
                           else "rechazada" if isinstance(why, ConnectionRefusedError) else "sin_respuesta", url=url) from None
     try:
-        doc = json.loads(body)
+        return json.loads(body)
     except (ValueError, RecursionError):
         raise CriptoError("no_json", url=url) from None
-    return check(doc)
+
+
+def fetch(value):
+    """El JSON de los nodos (nodos.json), ya comprobado."""
+    return check(download(address(value)))
 
 
 def check(doc):
