@@ -33,7 +33,7 @@ if [ ! -e /etc/systemd/system/atomic-market.service ]; then
   apt-get install -y --no-install-recommends curl ca-certificates openssl iproute2 python3 python3-tomlkit python3-cryptography supervisor xz-utils procps gpg </dev/null
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  base="https://github.com/$repo/releases/download/v1.0.89"
+  base="https://github.com/$repo/releases/download/v1.0.90"
   msg '[2/4] Descargando y comprobando Atomic Market…' '[2/4] Downloading and checking Atomic Market…'
   if [ "$#" -eq 1 ]; then
     cp "$1" "$tmp/atomic-market-amd64.tar.gz"
@@ -60,9 +60,9 @@ else
   setup_hashes='5c065da1dd8e5aaa334532aac6484bea028e3a07d6512f240f7761598e7fbe89  deploy/setup.html
 6600b529646d4ba382ba91f7d7ad458e96081bd55824512ce02011a3cba73f61  deploy/firstboot.py
 620e10c84f4b4298a5e1a94508b90bc60e437c486cff326dcf81bf25614fe036  panel/service.py
-6292a52d9333bd448ccf1d31b6d6577bce97bd450e5169d5f8885c00afcda425  panel/config.html
+3a884b40d2638b276afce0fdd7745285a5f2c0f54cd7d9fc052a7b25dab37f0e  panel/config.html
 70d5ea97bfc9bb2fa17f0d12c15539a81de4ed1516cac6ab212b3fe77e670e93  panel/conexiones.py
-ccbe55ab5c84f3df0fdd42c2e492d03d8a50d754023db1a120d711fde6a46ae6  panel/panel.py
+72c1cf13b04de7eca18710a79cfa6369c4e75d663660e8d1fe694e6a3167ddec  panel/panel.py
 e5cb561fc0149f274b0f66e1c7b8d26ff4fee0c5778d9b2cb0b242bc71a1425c  panel/precios.py
 4ca7d9deefb7dda3be70db720679a0b0ed80e610120ca593bccdad5637294291  panel/mercado.html
 e4ee04a430b0f16b8d9734f395003964bd819bddabeaea137786e661eb833815  scripts/instalar-asb.sh
@@ -71,7 +71,7 @@ e4ee04a430b0f16b8d9734f395003964bd819bddabeaea137786e661eb833815  scripts/instal
 7a37b86b96ede986e161d16fe50eade8a61e703a78ce9da416a1d76a9f79258f  panel/conexiones.html
 1a446d70961b7c1bdeb1332581a22eb7a7904984dcf84cbb79d063bbacf47015  panel/logs.html
 9b46ff8a2cdf5509dfec5c2169a9ff85dff423ecac1e2e3f6958f7de63b1f9df  panel/index.html
-a78afa4bb335762bef462eb0f57943fbb833f5169085eb2adf03cbf186ce0217  deploy/VERSION
+b078941728d21934d1c040ba39f3f5613cbd745310382a87bc19e83cd2cc13c1  deploy/VERSION
 f832889d33093b60f49621484c9ea2b2556f0ed2622f63dc12177e5275a71e89  deploy/update.py
 1b184f475e3b9fef812bee899571cc9197bf693c30105d8000462abddc7c5b34  deploy/atomic-market-update.path
 5fbc06fde9ea85020508b76a1a384924bee7bb97401da6001f76448cd3254cf0  deploy/atomic-market-update.service
@@ -83,17 +83,17 @@ cc2751c7c08fb964290b673b9813f0010f2d2125dcdca824ca6921ca0ace6769  deploy/default
 5dd7c76e4bcdcdfbed5f1ef0114426b24a0d5629752d418da82d59204402488b  deploy/simplex-start
 cb0ae7c0b287a69fd95b6f7873b5f47f25112b8fbc7c54cf25761c5995035c20  deploy/asb-start
 d5e1e920d1e7bf85b4d8e409592b20ae0955f6add44eafd780331579ecdb11bb  panel/panel.html
-9c61eebdf0d1dee6e428b8520fcae3c8c2d2afac717b2e5b1e8e9663661f95cb  panel/compra_xmr.py
-4c0e7d75cc98e040967e9c36a712deaecf2bfab69b1f8921ac4a39e6af7bfb24  panel/compra.html
-200f66da68ed83d6fcb3f995e59b1dc5332eaad953819975e7ff3452e114aa58  bin/atomic_btc-5.1.0.xz
-c180f881eab95a89c1117f629e5d2108ae018919916ab7e7cac9f801be8d7e63  bin/atomic_btc-5.1.0.sha256
-489ec79275cb8623e63d65291ac287787b15211b59eaa23a152047574baa1a44  panel/style.css
+1bdc20e03ec3e35fe182b1bf778478d227162051217c4ca071c5099cbe3723b7  panel/compra_xmr.py
+6b05b3557eb4a6f546c84c61dd0f5fff14d8df57e822e5eb207c993c92b3b0de  panel/compra.html
+cfb793ddbd7afd2df1d2496f600518f372230f2aa1bc342cec578144d1479a10  bin/atomic_btc-5.1.0.xz
+5790c999abc1940724c48c593e13d602f04f77c27422199516643f1f5f8b270b  bin/atomic_btc-5.1.0.sha256
+2dff63ec92e09d31b34c251f7aeb0db516ad4021de210df9b94cbf07ab7d1d64  panel/style.css
 88ac00f7f7489f0f6ade8515857303da2ce900f8df6462868f563d09f4734fc1  panel/nym.py
 07b307af1a46dd9dd68754ed7fa1af9951eb6078baf849f0c3bcfe851098a8da  scripts/nym-helper.py
 3217e233ab91cf74f69b4b5689ead8f0ed300f7229b9a2388d24d1b410b18b4c  scripts/instalar-nym.sh
 0c6bf9f389a12c92fc20ca878be7324a3d07a37e9f7afa075033ebcb4969b80b  deploy/start
 e85c1598a1ac35c6038e56c7f577bf7e5c9446c275be0cee437310bfd84a8baf  panel/avisos.py
-0c0c4efb22e0d3f9c0764f0acc83a56584c7af5879276b618a098106b9ffd926  panel/avisos_textos.py
+04a6e7101cff0fdb5c208ac3e346e07598974bf0633c92cfe5ecf983afc59e82  panel/avisos_textos.py
 6edc9053d954762a265da588a50f3efaa1747173be6b9e3a1cbe7268e969b8e0  panel/avisos_panel.py
 27ecbf771e95364ff1db3bef009013f8b67e9659bce5e87ffda1d55a96004cd2  panel/avisos-panel.html
 7f2799b63c64f0cb349f57aa4894423f60d84a1021b722ea9a8eeb5badef00f9  panel/backup.py
@@ -128,8 +128,8 @@ fded2dbc2c8442ab7a1402a52e992ed077dc1eabfb92407a4f5088cccc4f7cff  deploy/tor-sta
 80756f4565c05f73d09326ae0ddeae828a1382ec8741382a831632cc96792f7d  deploy/torrc
 f49feedd16117a796684e8903e689714851f2e363a14006eeea21a48ab5d4338  panel/i18n.js
 762de0e3358b28ca705315404279baaedd9638ab64bfe28821f4f84ccc6969aa  panel/i18n.py
-c60c83020651475fc56f556d3a0f4acb2945c09c56b541682e90ece1e3585a70  panel/i18n/es.json
-5590818aac62a9e927449debd5839090ede4d0a4b7fd3b0c1f99b2982fb8a627  panel/i18n/en.json
+5fc503750c78a35fb684693303a38848800fe084c86482f1480dd4973dc7dcb9  panel/i18n/es.json
+d0d90e85b3728e32e7408b50575d9994dd042a4872589b256ae838bc6f46c02b  panel/i18n/en.json
 3d5788c4cc6d542cbf9eed5a5a62f56e0d6834d9659fb5df9dbfe56e4761e953  panel/btc_spend.py
 8b3886fd2fdada09d9d8271f17803a9e567ec7625e7702cc448b00ac31c9d707  panel/captcha.py
 ef0ee9a058d6b19a2023acc02253a3c2f4bc3ad76f5601464a7137e1d31c2ddf  panel/criptonodo.py
@@ -162,7 +162,7 @@ c7818a7d04d4c7e2c23e1020ae936bc262e56bd737adced03888b8836e973625  panel/origen_u
   if ! (cd "$target" && printf '%s\n' "$setup_hashes" | sha256sum --check --status); then
     mkdir "$tmp/deploy" "$tmp/panel" "$tmp/panel/i18n" "$tmp/panel/tls" "$tmp/scripts" "$tmp/bin"
     for file in $files; do
-      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.89/$file" -o "$tmp/$file"
+      curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.90/$file" -o "$tmp/$file"
     done
     (cd "$tmp" && printf '%s\n' "$setup_hashes" | sha256sum --check --status)
     install -d -m 755 "$target/panel/i18n" "$target/panel/tls"
@@ -185,7 +185,7 @@ c7818a7d04d4c7e2c23e1020ae936bc262e56bd737adced03888b8836e973625  panel/origen_u
   done
   asb_hash='f73434528fe44725df99c5e776904d26ea66e2079224999c8487dc813209276a  atomic_xmr'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
-    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.89/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
+    curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.90/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
     xz -dc "$tmp/atomic_xmr.xz" > "$tmp/atomic_xmr"
     (cd "$tmp" && printf '%s\n' "$asb_hash" | sha256sum --check --status)
     install -m 755 "$tmp/atomic_xmr" "$target/bin/atomic_xmr.new"
