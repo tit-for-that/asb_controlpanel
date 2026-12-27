@@ -959,6 +959,23 @@ class OnionTest(CompraTest):
         self.srv.close()                                      # sin el Tor del panel, los locales siguen valiendo
         self.assertIsNone(self.c.state()["nodes_problem"])
 
+    def test_network_settings_restart_the_search(self):
+        """La búsqueda en marcha no sigue con los puntos de encuentro ni el Tor de antes; los demás ajustes no la tocan."""
+        self.save(**self.LAN)
+        self.c.act({"action": "buscar"})
+        first = self.c.wproc.pid
+        self.until(self.args.exists)
+        self.save(margin_pct="3")
+        self.assertEqual(self.c.wproc.pid, first)
+        for i, change in enumerate(({"tor_all": True}, {"only_onion_rendezvous": True}), 2):
+            before = self.c.wproc.pid
+            self.save(**change)
+            self.assertFalse(CX._pid_alive(before))
+            self.assertTrue(self.c.state()["watch"]["running"])
+            self.until(lambda: len(self.args.read_text().splitlines()) == i)
+        self.assertEqual(self.opts("--rendezvous-point"), [a for a in CX.DEFAULT_RENDEZVOUS if CX.is_onion(a)])
+        self.assertEqual(self.last_env(), {CX.TOR_ALL_ENV: "1", CX.ONLY_RV_ENV: "1", CX.SOCKS_ENV: "%s:%s" % self.tor})
+
     def test_tor_for_everything_never_starts_without_tor(self):
         self.save(tor_all=True, electrum=[E_CLEAR], monero=["http://node.example:18081"])
         self.c.act({"action": "saldo"})

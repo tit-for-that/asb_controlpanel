@@ -1403,6 +1403,7 @@
       "tor_arranca": "Tor is starting: {pct}%. The rendezvous points are contacted as soon as it finishes.",
       "tor_bloqueado": "Tor is stuck: {error}",
       "sin_respuesta": "no answer in {s} s",
+      "sin_respuesta_consulta": "it did not answer the query in time. It reconnects and asks again by itself.",
       "ultimo_error": "Last error: {error}",
       "lento": "The .onion rendezvous points can take one or several minutes to answer the first time. It retries by itself."
     },

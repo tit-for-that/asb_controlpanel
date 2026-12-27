@@ -68,13 +68,15 @@ for (const lang of ["es", "en"]) {
       await open({ tor: { percent: 100, ready: true, blocked: null }, rendezvous: [
         row(onion("a", 8888), "connecting"), row(onion("b", 8891), "connecting", { error: "No answer in 90 s", failed_dials: 2 }),
         row(onion("c", 8890), "failed", { error: "tor: no descriptor", failed_dials: 1 }), row(onion("d", 8888), "connected", { makers: 42 }),
-        row(`/dns4/rv.example.org/tcp/443/wss/p2p/${ID}`, "connecting", { error: "Connection refused", failed_dials: 1 })] }, "document.querySelectorAll('.rvt tbody tr').length === 5");
+        row(`/dns4/rv.example.org/tcp/443/wss/p2p/${ID}`, "connecting", { error: "Connection refused", failed_dials: 1 }),
+        row(onion("e", 8888), "discover_failed", { error: "No answer in time", makers: 57 })] }, "document.querySelectorAll('.rvt tbody tr').length === 6");
       assert.deepEqual(await table(), [
         { st: rv.st.connecting_tor, err: "", n: "—" },
         { st: fill(rv.st.retrying_tor, { n: 3 }), err: fill(rv.ultimo_error, { error: fill(rv.sin_respuesta, { s: 90 }) }), n: "—" },
         { st: rv.st.failed, err: fill(rv.ultimo_error, { error: "tor: no descriptor" }), n: "—" },
         { st: rv.st.connected, err: "", n: "42" },
-        { st: fill(rv.st.retrying, { n: 2 }), err: fill(rv.ultimo_error, { error: "Connection refused" }), n: "—" }]);
+        { st: fill(rv.st.retrying, { n: 2 }), err: fill(rv.ultimo_error, { error: "Connection refused" }), n: "—" },
+        { st: rv.st.discover_failed, err: fill(rv.ultimo_error, { error: rv.sin_respuesta_consulta }), n: "57" }]);
       assert.deepEqual(await page.eval("[!!document.querySelector('#torboot'), !!document.querySelector('#rvlento')]"), [false, true]);
       await shot(page, "rendezvous-tabla-" + lang);
     } finally { await browser.close(); srv.close(); }

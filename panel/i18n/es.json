@@ -1403,6 +1403,7 @@
       "tor_arranca": "Tor está arrancando: {pct} %. Los puntos de encuentro se buscan en cuanto termine.",
       "tor_bloqueado": "Tor no avanza: {error}",
       "sin_respuesta": "no contestó en {s} s",
+      "sin_respuesta_consulta": "no contestó a tiempo a la consulta. Se vuelve a conectar y a preguntar solo.",
       "ultimo_error": "Último error: {error}",
       "lento": "Los puntos de encuentro .onion pueden tardar uno o varios minutos en contestar la primera vez. Se reintenta solo."
     },

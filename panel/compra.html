@@ -408,6 +408,7 @@ function rvState(r) {
     : [T(onion ? "compra.rv.st.connecting_tor" : "compra.rv.st.connecting"), ""];
 }
 function rvError(e) {
+  if (e === "No answer in time") return T("compra.rv.sin_respuesta_consulta");
   const m = String(e).match(/^No answer in (\d+) s$/);
   return m ? T("compra.rv.sin_respuesta", { s: m[1] }) : String(e);
 }
