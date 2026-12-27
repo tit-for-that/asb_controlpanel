@@ -86,8 +86,8 @@ d5e1e920d1e7bf85b4d8e409592b20ae0955f6add44eafd780331579ecdb11bb  panel/panel.ht
 aa09194bfc98a245979b296a6aadbad2a370c6b4dad583f7c9086030229f2303  panel/compra_xmr.py
 8539ed81a51dbb610ac05befe11abfbe9ac804f460c2e2bdfb2e147b51b14e15  panel/diag_rendezvous.py
 26978ae2739a82d90789c9f00964c25579ea151b779cca68733463dfdca010fa  panel/compra.html
-4139a87ec2b14a154778211e4c787801e6d416fd3045b7c6de66e9456b1aa54f  bin/atomic_btc-5.1.0.xz
-b4db1f060a66937229f6169f3409d4a495283c7fe2a8ebe232aac171af240de2  bin/atomic_btc-5.1.0.sha256
+a7d223212b38326ef3978b7d5489a1de83a8cdb9d9d5f678874291727e692817  bin/atomic_btc-5.1.0.xz
+6413e8b1c50b1d934be851e106a26171dd9e268de41647e32424534203d7ca00  bin/atomic_btc-5.1.0.sha256
 2dff63ec92e09d31b34c251f7aeb0db516ad4021de210df9b94cbf07ab7d1d64  panel/style.css
 8262a5b852ffe07189a8b6d4cd31bb470574f2104f0b986d0ea8121b028eff78  panel/nym.py
 07b307af1a46dd9dd68754ed7fa1af9951eb6078baf849f0c3bcfe851098a8da  scripts/nym-helper.py
@@ -184,7 +184,7 @@ c7818a7d04d4c7e2c23e1020ae936bc262e56bd737adced03888b8836e973625  panel/origen_u
       refresh_setup=1
     fi
   done
-  asb_hash='545456cb1a50e4d99b01cd15830b47da4ec05789797cb6b62521237875fae111  atomic_xmr'
+  asb_hash='267d269a288346fd2b7b70c7e172833d0c1e951b5b46e0038e63e72339709230  atomic_xmr'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
     curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.95/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
     xz -dc "$tmp/atomic_xmr.xz" > "$tmp/atomic_xmr"
