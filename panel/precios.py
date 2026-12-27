@@ -12,11 +12,11 @@
   la consulta cada «every» segundos (900 por defecto; 30 s después de un fallo) y publica lo que da en vez de
   CoinGecko. Devuelve el mismo JSON que antes aceptaba el ASB: {"sats_per_xmr": N, "observed_at": unix}, como mucho
   4 KB, sin redirecciones. Va por Tor si está en marcha (directa a la red local y a localhost); las .onion, solo por Tor.
-- Nodo-cripto (Configuración → Nodo-cripto): si hay uno, es la fuente principal. Se lee su /api/prices.json, directo y
-  sin Tor, y de ahí salen el precio del atomic_xmr, los saldos en euros y las gráficas. Mientras da un precio reciente no
-  se pide nada a las demás fuentes (a CoinGecko, solo la capitalización, el volumen y el máximo histórico, que el nodo no
-  da). Si falla, su precio caduca o da un salto brusco sin confirmar, entran las demás como respaldo, en su orden, hasta
-  que vuelve (node_round, node_confirm, node_ok).
+- Nodo-cripto (Configuración → Nodo-cripto): si hay uno, todos los precios salen de él y no se pide nada a nadie más. Se
+  lee su /api/prices.json, directo y sin Tor: trae lo que da cada exchange y cada swap. El precio del atomic_xmr es el de
+  la primera fuente del nodo, en el orden elegido, con un precio reciente (node_picks, _node_use). Si no hay ninguna, se
+  sigue con el último hasta que caduca para el atomic_xmr, y se avisa. Al dejar de usar el nodo vuelven las fuentes
+  propias, con la configuración que tenían.
 - Estado → Precios: más fuentes de XMR/BTC (Kraken, Wagyu, ChangeNOW; ninguna pide clave), cada 5 min por defecto
   (intervalo de cada una en INTERVALS) mientras estén activadas y por la misma ruta que CoinGecko. El atomic_xmr usa la primera fuente de la lista (la URL propia, si la hay,
   y luego CoinGecko, por defecto) que tenga un precio reciente; si falla o se queda vieja, la siguiente. El archivo se
@@ -30,6 +30,7 @@ import tempfile
 import json
 import math
 import os
+import re
 import socket
 import ssl
 import struct
@@ -275,7 +276,7 @@ SOURCES = {
     "changenow": ("ChangeNOW", ("api.changenow.io", "/v1/exchange-amount/1/xmr_btc", "GET", None), parse_changenow,
                   "estimación de cambio de 1 XMR a BTC: ya lleva su comisión"),
 }
-NODE = "nodo"   # el nodo-cripto: siempre la primera, y solo si está configurado (no va en ALL_SOURCES)
+NODE = "nodo"   # el nodo-cripto: si está en uso, la única (no va en ALL_SOURCES, que son las propias)
 ALL_SOURCES = ["url", "coingecko", *SOURCES]
 LABELS = {NODE: "Nodo-cripto", "url": "URL propia", "coingecko": "CoinGecko", **{k: v[0] for k, v in SOURCES.items()}}
 
@@ -291,10 +292,13 @@ def _sin_tor(via, proxy):
 SOURCE_EVERY = 300         # cada fuente extra, cada 5 min mientras esté activada
 SOURCE_RETRY = 120         # tras un fallo
 STALE_AFTER = 1800         # un precio de más de 30 min no se elige si otra fuente lo tiene más reciente
-NODE_STALE = 900           # el precio del nodo-cripto (él lo renueva cada 5 min), a los 15 min: respaldo
+NODE_STALE = 900           # una fuente del nodo con el precio más viejo que esto (o que 3 veces su intervalo) no vale
 NODE_JUMP = 0.10           # un salto mayor que este no se usa hasta confirmarlo…
-NODE_AGREE = 0.05          # …con el respaldo, si se parece tanto a su mediana,
-NODE_SEEN = 3              # …o, sin respaldo, con este número de lecturas nuevas seguidas
+NODE_AGREE = 0.05          # …con las demás fuentes del nodo, si se parece tanto a su mediana,
+NODE_SEEN = 3              # …o, si no hay más fuentes, con este número de lecturas nuevas seguidas
+NODE_EXTREMES = 300        # cada cuánto se leen los máximos y mínimos
+NODE_RANGES = ("24h", "7d", "30d", "1y", "all")
+NODE_BYTES = 512 * 1024    # tamaño máximo del historial del nodo
 NODE_SCHEMA = 1
 SPREAD_WARN = 3.0          # % de diferencia con la mediana a partir del que se avisa
 # Cada cuánto se pide cada fuente (Estado → Precios → Configuración): (mínimo, máximo, por defecto) en segundos.
@@ -448,51 +452,134 @@ def get_price_url(url, proxy=None, timeout=10):
     return {"sats_per_xmr": sats, "observed_at": at}
 
 
+def _pos(v):
+    v = _num(v)
+    return v if v is not None and math.isfinite(v) and v > 0 else None
+
+
+def _node_at(v, now):
+    """Una hora del nodo → segundos, o None si no la trae o es futura (el reloj del nodo va mal)."""
+    t = _ts(v)
+    return int(min(t, now)) if t and t <= now + 300 else None
+
+
+def _xmr_btc(prices):
+    """(satoshis por XMR, calculado) con los pares de una fuente: el directo o, si no lo da, XMR/EUR ÷ BTC/EUR (o en USD)."""
+    p, calc = prices.get("xmr_btc"), False
+    if not p:
+        fiat = next((c for c in ("eur", "usd") if prices.get("xmr_" + c) and prices.get("btc_" + c)), None)
+        if not fiat:
+            return None, False
+        p, calc = prices["xmr_" + fiat] / prices["btc_" + fiat], True
+    try:
+        return _sats(p, "nodo"), calc
+    except FetchError:
+        return None, calc
+
+
+def _dict(v):
+    return v if isinstance(v, dict) else {}
+
+
+def _list(v, n=40):
+    return [x for x in v if isinstance(x, dict)][:n] if isinstance(v, list) else []
+
+
 def parse_node(d, now):
-    """prices.json del nodo-cripto → {"sats": satoshis por XMR, "at": cuándo lo recogió el nodo, "eur": {"btc", "xmr"},
-    "from": de qué exchange, "every": cada cuánto pregunta el nodo, "schema", "swaps": [{"name", "sell", "buy", "at"}]}.
-    Un par que falta no es un 0: sin XMR/BTC no hay precio, y sin euros, no salen."""
-    pr = d.get("prices") if isinstance(d, dict) else None
-    x = pr.get("xmr_btc") if isinstance(pr, dict) else None
-    at = _ts(x.get("updated")) if isinstance(x, dict) else None
-    if not at:
-        raise FetchError(_tr("err.nodo_sin_par"))
-    if at > now + 300:
-        raise FetchError(_tr("err.nodo_reloj"))
-    if _num(x.get("price")) is None:
-        raise FetchError(_tr("err.no_numerico", fuente=label(NODE)))
-    eur = {}
-    for c in COINS:
-        e = pr.get(f"{c}_eur")
-        v = _num(e.get("price")) if isinstance(e, dict) else None
-        if v and math.isfinite(v) and v > 0:
-            eur[c] = v
+    """prices.json del nodo-cripto (PRICES-API.md del nodo), limpio: lo que falta o no vale sale como None, nunca como 0.
+    "pairs": el precio del nodo de cada par; "sources": cada exchange y swap con sus precios y, si puede, sus satoshis por
+    XMR; "swaps": las cotizaciones en los dos sentidos."""
+    if not isinstance(d, dict) or not isinstance(d.get("prices"), dict):
+        raise FetchError(_tr("err.nodo_formato"))
+    pairs = {}
+    for k, x in list(d["prices"].items())[:20]:
+        x = _dict(x)
+        if not re.fullmatch(r"[a-z]{3}_[a-z]{3}", str(k)) or not _pos(x.get("price")):
+            continue
+        ac = _dict(x.get("across_exchanges"))
+        ends = {m: {"price": _pos(_dict(ac.get(m)).get("price")), "source": CN._text(_dict(ac.get(m)).get("source"), 40)} for m in ("max", "min")}
+        pairs[k] = {"price": _pos(x["price"]), "source": CN._text(x.get("source"), 40), "at": _node_at(x.get("updated"), now),
+                    "computed": x.get("computed") is True,
+                    "across": {"n": ac["sources"], **ends, "pct": _num(ac.get("spread_pct"))}
+                    if type(ac.get("sources")) is int and ends["max"]["price"] and ends["min"]["price"] else None}
+    general = d.get("interval_seconds")
+    general = int(general) if _pos(general) and general <= 86400 else SOURCE_EVERY
     swaps = []
-    for s in d.get("swaps") if isinstance(d.get("swaps"), list) else []:
-        s = s if isinstance(s, dict) else {}
-        sell, buy = (s.get(k) if isinstance(s.get(k), dict) else {} for k in ("sell_xmr", "buy_xmr"))
-        got = []
-        for v in (sell.get("btc_per_xmr"), buy.get("btc_cost_per_xmr")):
-            try:
-                got.append(_sats(v, "swap") if _num(v) is not None else None)
-            except FetchError:
-                got.append(None)
-        if any(got) and _ts(s.get("updated")):
-            swaps.append({"name": CN._text(s.get("name"), 30) or "?", "sell": got[0], "buy": got[1], "at": _ts(s.get("updated"))})
-    every, schema = d.get("interval_seconds"), d.get("schema")
-    return {"sats": _sats(x.get("price"), label(NODE)), "at": int(min(at, now)), "eur": eur,
-            "from": CN._text(x.get("source"), 40), "swaps": swaps[:6],
-            "every": int(every) if _num(every) is not None and 0 < every <= 86400 else SOURCE_EVERY,
-            "schema": schema if isinstance(schema, int) and not isinstance(schema, bool) else NODE_SCHEMA}
+    for w in _list(d.get("swaps")):
+        sell, buy = _dict(w.get("sell_xmr")), _dict(w.get("buy_xmr"))
+        swaps.append({"id": CN._text(w.get("id"), 30), "name": CN._text(w.get("name"), 40) or CN._text(w.get("id"), 30) or "?",
+                      "sell": _pos(sell.get("btc_per_xmr")), "sell_pct": _num(sell.get("vs_market_pct")),
+                      "buy": _pos(buy.get("xmr_per_btc")), "buy_cost": _pos(buy.get("btc_cost_per_xmr")), "buy_pct": _num(buy.get("vs_market_pct")),
+                      "spread": _num(w.get("buy_sell_spread_pct")), "at": _node_at(w.get("updated"), now), "error": CN._text(w.get("error"), 200)})
+    sources, seen = [], set()
+    for f in _list(d.get("sources")):
+        k = f.get("id")
+        if not isinstance(k, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,30}", k) or k in seen:
+            continue
+        seen.add(k)
+        gives = [p for p in f["pairs"] if isinstance(p, str)][:20] if isinstance(f.get("pairs"), list) else []
+        prices = {p: _pos(v) for p, v in list(_dict(f.get("prices")).items())[:20] if re.fullmatch(r"[a-z]{3}_[a-z]{3}", str(p)) and _pos(v)}
+        sats, calc = _xmr_btc(prices)
+        web, mins = CN._text(f.get("website"), 200), _pos(f.get("interval_minutes"))
+        sources.append({
+            "id": k, "name": CN._text(f.get("name"), 40) or k, "web": web if re.match(r"https?://[^\s\"'<>]+$", web or "") else None,
+            "note": CN._text(f.get("note"), 200), "swap": f.get("swap") is True, "active": f.get("active") is not False,
+            "priority": f["priority"] if type(f.get("priority")) is int else None, "custom": f.get("custom_interval") is True,
+            "every": int(mins * 60) if mins and mins <= 1440 else general, "prices": prices, "sats": sats, "computed": calc,
+            "xmr": sats is not None or "xmr_btc" in gives or any({"xmr_" + c, "btc_" + c} <= set(gives) for c in ("eur", "usd")),
+            "at": _node_at(f.get("updated"), now), "error": CN._text(f.get("error"), 200),
+            "error_at": _node_at(f.get("error_at"), now)})
+    schema = d.get("schema")
+    return {"schema": schema if type(schema) is int else NODE_SCHEMA, "generated": _node_at(d.get("generated"), now),
+            "connection": d.get("connection") if d.get("connection") in ("tor", "internet", "off") else None,
+            "every": general, "next": _ts(d.get("next_update")), "pairs": pairs, "swaps": swaps, "sources": sources}
+
+
+def _node_get(url, limit=None):
+    """Un JSON del nodo-cripto, directo (Tor no llega a la red local)."""
+    try:
+        return CN.download(url, limit) if limit else CN.download(url)
+    except CN.CriptoError as e:
+        raise FetchError(i18n.tr("panelcfg.cn.err." + e.key, **e.params)) from None
 
 
 def get_node_prices(url, now=None):
-    """Los precios del nodo-cripto, directos (Tor no llega a la red local)."""
-    try:
-        d = CN.download(url)
-    except CN.CriptoError as e:
-        raise FetchError(i18n.tr("panelcfg.cn.err." + e.key, **e.params)) from None
-    return parse_node(d, int(now or time.time()))
+    return parse_node(_node_get(url), int(now or time.time()))
+
+
+def node_preview(doc, now):
+    """El precio general del nodo, para enseñarlo antes de usarlo (Configuración → Nodo-cripto)."""
+    g = doc["pairs"].get("xmr_btc")
+    if not g:
+        raise FetchError(_tr("err.nodo_apagado" if doc["connection"] == "off" else "err.nodo_sin_par"))
+    names = {x["id"]: x["name"] for x in doc["sources"]}
+    return {"ok": True, "sats": _sats(g["price"], label(NODE)), "eur": {c: doc["pairs"][c + "_eur"]["price"] for c in COINS if c + "_eur" in doc["pairs"]},
+            "from": names.get(g["source"], g["source"]), "age": max(0, now - g["at"]) if g["at"] else None, "error": None}
+
+
+def _points(v):
+    return [[int(p[0] // 1000), p[1]] for p in (v if isinstance(v, list) else [])[:2000]
+            if isinstance(p, list) and len(p) == 2 and _pos(p[0]) and _pos(p[1])]
+
+
+def get_node_history(url, pair, rng, source=None):
+    """Historial guardado en el nodo de un par: {fuente: [[segundos, precio]]}."""
+    q = {"pair": pair, "range": rng if rng in NODE_RANGES else "7d", **({"source": source} if source else {})}
+    d = _dict(_node_get(urllib.parse.urljoin(url, "prices/history?" + urllib.parse.urlencode(q)), NODE_BYTES))
+    return {x["source"]: _points(x.get("points")) for x in _list(d.get("series"))
+            if isinstance(x.get("source"), str) and x.get("pair", pair) == pair}
+
+
+def get_node_extremes(url, rng):
+    """Máximo y mínimo de cada par y fuente: {par: {fuente: {"max": [segundos, precio], "min": …}}}."""
+    d = _dict(_node_get(urllib.parse.urljoin(url, "prices/extremes?" + urllib.parse.urlencode({"range": rng})), NODE_BYTES))
+    out = {}
+    for pair, xs in _dict(d.get("extremes")).items():
+        for x in _list(xs):
+            hi, lo = _points([x.get("max")]), _points([x.get("min")])
+            if hi and lo and isinstance(x.get("source"), str):
+                out.setdefault(pair, {})[x["source"]] = {"max": hi[0], "min": lo[0]}
+    return out
 
 
 def _num(v):
@@ -510,17 +597,28 @@ def _ts(iso):
         return None
 
 
+def _btc8(sats):
+    return format((Decimal(sats) * SAT).quantize(SAT), "f")
+
+
 class Prices:
     def __init__(self, store, proxy=tor_proxy, fetch=get_json, price_file=None, fetch_url=get_price_url,
                  fetch_source=fetch_quote, validity=lambda: 3600, direct_label=lambda: _tr("ruta.directa"),
-                 node_url=lambda: None, fetch_node=get_node_prices, on_node=lambda ok, info: None):
+                 node_url=lambda: None, fetch_node=get_node_prices, on_node=lambda ok, info: None,
+                 fetch_history=get_node_history, fetch_extremes=get_node_extremes, on_node_new=lambda names: None):
         self.store, self.proxy, self.fetch, self.fetch_url = store, proxy, fetch, fetch_url
         self.fetch_source, self.validity, self.direct_label = fetch_source, validity, direct_label
-        self.node_url, self.fetch_node, self.on_node = node_url, fetch_node, on_node
+        self.node_url, self.fetch_node, self.on_node, self.on_node_new = node_url, fetch_node, on_node, on_node_new
+        self.fetch_history, self.fetch_extremes = fetch_history, fetch_extremes
         self.node_st = {"next": 0, "at": 0, "error": None, "route": None}
-        self.node_sample = self.store.meta("precio_nodo") or None   # lleva la "url" de la que salió
-        self.node_hold = None       # salto brusco sin confirmar: {"sample", "ref", "seen"}
-        self.backup = self.store.meta("precio_nodo_respaldo") or None   # {"since", "sent"} mientras se usa el respaldo
+        self.node_doc = self.store.meta("precio_nodo_doc") or None   # lo último leído (parse_node), con su "url"
+        self.node_sample = self.store.meta("precio_nodo") or None    # el precio aceptado, con la "url" de la que salió
+        self.node_hold = None       # salto brusco sin confirmar: {"sample", "seen"}
+        self.node_why = None        # por qué no vale ninguna fuente del nodo
+        self.node_jumps = set()     # fuentes que se han saltado por un salto brusco
+        self.node_ext = {}          # máximos y mínimos: {"next", "data": {"24h": …, "7d": …, "30d": …}}
+        self.node_cache = {}        # historial pedido desde la página
+        self.node_down = self.store.meta("precio_nodo_respaldo") or None   # {"since", "sent"} mientras no da precio
         self.samples = {k: v for k, v in (self.store.meta("precio_fuentes_muestras") or {}).items() if k in SOURCES}
         self.src_st = {k: {"next": 0, "at": 0, "error": None, "route": None} for k in SOURCES}
         self.published = None
@@ -565,7 +663,7 @@ class Prices:
         """Consulta la URL si toca. → segundos hasta la próxima (None si no hay URL)."""
         now = now or time.time()
         conf = self.url_conf()
-        if not conf["url"] or self.node_ok(now):
+        if not conf["url"] or self.node_on():
             return None
         if now >= self.url_st["next"]:
             host = urllib.parse.urlsplit(conf["url"]).hostname or ""
@@ -592,30 +690,138 @@ class Prices:
 
     # ------------------------------------------------------- nodo-cripto ---
     def node_on(self):
-        """La URL de los precios del nodo-cripto, si hay uno y su fuente está activada; si no, None."""
+        """La URL de los precios del nodo-cripto, si hay uno y se usa; si no, None (y valen las fuentes propias)."""
         url = self.node_url()
         return url if url and NODE not in (self.store.meta("precio_fuentes") or {}).get("off", []) else None
+
+    def set_node(self, on):
+        """Usar o no el nodo-cripto. La configuración de las fuentes propias no se toca."""
+        c = dict(self.store.meta("precio_fuentes") or {})
+        off = set(c.get("off") or [])
+        (off.discard if on else off.add)(NODE)
+        self.store.set_meta("precio_fuentes", {**c, "off": sorted(off)})
+        self.node_st["next"] = 0
+        try:
+            self.publish_price()   # ya, si la otra parte tiene un precio reciente
+        except OSError:
+            pass
+        self.wake.set()
 
     def _node_sample(self):
         s = self.node_sample
         return s if s and s.get("url") == self.node_url() else None
 
-    def node_ok(self, now=None):
-        """¿El nodo-cripto da un precio que se pueda usar ahora? Entonces no hace falta ninguna otra fuente."""
-        s = self._node_sample() if self.node_on() else None
-        return bool(s and not self.node_hold and (now or time.time()) - s["at"] <= self.stale_after(NODE))
+    def _node_doc(self):
+        d = self.node_doc
+        return d if d and d.get("url") == self.node_url() else None
 
-    def _node_accept(self, s, now):
-        self.node_hold = None
-        self.node_sample = s
-        self.store.set_meta("precio_nodo", s)
-        for coin, eur in s["eur"].items():
-            self.store.save_prices(coin, [(s["at"], eur, None, None)])
-        self.node_st["error"] = None
+    def _node_limit(self, every):
+        """Edad máxima de un precio del nodo: 15 min o 3 veces lo que tarda en pedirse, y nunca más de lo que admite el atomic_xmr."""
+        return max(60, min(max(NODE_STALE, 3 * (every or 0)), int(self.validity() or 3600)))
+
+    def node_ok(self, now=None):
+        """¿Alguna fuente del nodo da ahora un precio válido? Si no, se sigue con el último hasta que caduque."""
+        s = self._node_sample() if self.node_on() else None
+        return bool(s and not self.node_hold and (now or time.time()) - s["at"] <= self._node_limit(s.get("every")))
+
+    def node_conf(self):
+        """Orden y fuentes desactivadas del nodo: {"order", "off", "new", "saved"}. Sin nada guardado, el orden del nodo: la que
+        él usa, los demás exchanges por su prioridad y los swaps al final. Una fuente nueva entra al final y desactivada."""
+        doc = self._node_doc() or {"sources": [], "pairs": {}}
+        rows = [x for x in doc["sources"] if x["xmr"]]
+        first = (doc["pairs"].get("xmr_btc") or {}).get("source")
+        rows = sorted(rows, key=lambda x: (x["swap"], x["id"] != first, not x["active"], x["priority"] or 99))
+        ids, c = [x["id"] for x in rows], self.store.meta("precio_nodo_fuentes") or {}
+        if not c.get("order"):
+            return {"order": ids, "off": [], "new": [], "saved": False}
+        new = [k for k in ids if k not in c["order"]]
+        return {"order": [k for k in c["order"] if k in ids] + new, "off": [k for k in ids if k in (c.get("off") or []) or k in new],
+                "new": new, "saved": True}
+
+    def set_node_conf(self, order=None, off=None, now=None):
+        """Guarda el orden y las desactivadas (order None: vuelve al orden del nodo) y aplica ya la elegida."""
+        if order is None:
+            self.store.set_meta("precio_nodo_fuentes", None)
+        else:
+            known = {x["id"] for x in (self._node_doc() or {"sources": []})["sources"]}
+            if not isinstance(order, list) or not order or not all(isinstance(k, str) for k in order) or len(set(order)) != len(order) \
+                    or not set(order) <= known:
+                raise SourcesError(_tr("err.orden"))
+            if not isinstance(off, list) or not all(isinstance(k, str) for k in off) or not set(off) <= set(order):
+                raise SourcesError(_tr("err.fuente_desconocida"))
+            if set(order) == set(off):
+                raise SourcesError(_tr("err.nodo_una"))
+            old = self.store.meta("precio_nodo_fuentes") or {}
+            gone = [k for k in old.get("order") or [] if k not in known]   # las que el nodo ya no trae, por si vuelven
+            self.store.set_meta("precio_nodo_fuentes", {"order": order + gone, "off": sorted({*off, *(k for k in old.get("off") or [] if k in gone)})})
+        self._node_use(int(now or time.time()))
+        self.wake.set()
+        return self.node_conf()
+
+    def _node_eur(self, doc, row=None):
+        p = (row or {}).get("prices") or {}
+        if p.get("btc_eur") and p.get("xmr_eur"):
+            return {c: p[c + "_eur"] for c in COINS}
+        return {c: doc["pairs"][c + "_eur"]["price"] for c in COINS if c + "_eur" in doc["pairs"]}
+
+    def _node_fresh(self, x, now):
+        return bool(x["active"] and x["sats"] and x["at"] and now - x["at"] <= self._node_limit(x["every"]))
+
+    def node_picks(self, now):
+        """Los precios que se pueden usar, en el orden elegido: el primero es el del atomic_xmr."""
+        doc = self._node_doc()
+        if not doc:
+            return []
+        conf, by = self.node_conf(), {x["id"]: x for x in doc["sources"]}
+        if not conf["order"]:   # un nodo que no detalla sus fuentes: su precio
+            g = doc["pairs"].get("xmr_btc")
+            sats, _ = _xmr_btc({"xmr_btc": g["price"]}) if g else (None, False)
+            ok = sats and g["at"] and now - g["at"] <= self._node_limit(doc["every"])
+            return [{"src": None, "from": g["source"], "sats": sats, "at": g["at"], "every": doc["every"],
+                     "eur": self._node_eur(doc), "swap": False}] if ok else []
+        return [{"src": k, "from": by[k]["name"], "sats": by[k]["sats"], "at": by[k]["at"], "every": by[k]["every"],
+                 "eur": self._node_eur(doc, by[k]), "swap": by[k]["swap"]}
+                for k in conf["order"] if k not in conf["off"] and self._node_fresh(by[k], now)]
+
+    def _node_use(self, now):
+        """Elige entre lo leído. Un salto brusco respecto al último precio no se usa si las demás fuentes del nodo no lo
+        confirman: se pasa a la siguiente. Sin más fuentes, tiene que repetirse. Así un dato malo no hace vender barato."""
+        doc, picks, self.node_jumps = self._node_doc(), self.node_picks(now), set()
+        if not picks:
+            self.node_hold = None
+            self.node_why = (None if not doc else _tr("err.nodo_apagado") if doc["connection"] == "off" else _tr("err.nodo_ninguna"))
+            return
+        ref = self._node_sample()
+        if not ref:   # recién puesto: el último precio de las fuentes propias, si aún vale
+            ref = next((x for k in ALL_SOURCES if (x := self.sample(k)) and now - x["at"] <= self.stale_after(k)), None)
+        def others(p):
+            return [x["sats"] for x in doc["sources"] if x["id"] != p["src"] and not x["swap"] and self._node_fresh(x, now)]
+        for p in picks:
+            rest = others(p)
+            if not ref or abs(p["sats"] / ref["sats"] - 1) <= NODE_JUMP or (rest and abs(p["sats"] / _median(rest) - 1) <= NODE_AGREE):
+                return self._node_accept(p, now)
+            self.node_jumps.add(p["src"])
+        p, old = picks[0], self.node_hold
+        same = old and old["sample"]["src"] == p["src"] and abs(p["sats"] / old["sample"]["sats"] - 1) <= NODE_AGREE
+        seen = old["seen"] + (p["at"] > old["sample"]["at"]) if same else 1
+        if seen >= NODE_SEEN and (not others(p) or now - ref["at"] > int(self.validity() or 3600)):   # sin quien lo confirme o con el anterior caducado
+            return self._node_accept(p, now)
+        self.node_hold = {"sample": p, "seen": seen}
+        self.node_why = _tr("err.nodo_salto", nuevo=p["sats"], antes=ref["sats"])
+
+    def _node_accept(self, p, now):
+        p = {**p, "url": self.node_url()}
+        self.node_hold = self.node_why = None
+        self.node_jumps.discard(p["src"])
+        if p != self.node_sample:
+            self.node_sample = p
+            self.store.set_meta("precio_nodo", p)
+            for coin, eur in p["eur"].items():
+                self.store.save_prices(coin, [(p["at"], eur, None, None)])
         self.publish_price(now)
 
     def node_round(self, now=None):
-        """Lee el nodo-cripto si toca. → segundos hasta la próxima (None si no hay)."""
+        """Lee el nodo-cripto si toca y elige el precio. → segundos hasta la próxima (None si no hay)."""
         now = now or time.time()
         url, st = self.node_on(), self.node_st
         if not url:
@@ -623,79 +829,118 @@ class Prices:
             return None
         if st.get("url") != url:
             st.update(url=url, next=0, at=0, error=None)
-            self.node_hold = None
+            self.node_hold, self.node_ext, self.node_cache = None, {}, {}
+        if self.fill_days is None:
+            self.fill_days = self._gap(now)
         if now >= st["next"]:
             st["route"] = _tr("ruta.directa")
             try:
-                s = {**self.fetch_node(url, now=now), "url": url}
+                doc = {**self.fetch_node(url, now=now), "url": url}
                 if url != self.node_on():   # cambiado mientras se leía
                     return 0
-                st.update(at=int(now), next=now + self.every(NODE))
-                ref = self._node_sample() or self.choose(now)[1]
-                if ref and abs(s["sats"] / ref["sats"] - 1) > NODE_JUMP:
-                    old = self.node_hold
-                    same = old and abs(s["sats"] / old["sample"]["sats"] - 1) <= NODE_AGREE
-                    seen = (old["seen"] + (s["at"] > old["sample"]["at"])) if same else 1
-                    self.node_hold = {"sample": s, "ref": ref["sats"], "seen": seen}
-                    st["error"] = _tr("err.nodo_salto", nuevo=s["sats"], antes=ref["sats"])
-                else:
-                    self._node_accept(s, now)
+                st.update(at=int(now), next=now + self.every(NODE), error=None)
+                before = set(self.node_conf()["new"])
+                self.node_doc = doc
+                self.store.set_meta("precio_nodo_doc", doc)
+                new = [x["name"] for x in doc["sources"] if x["id"] in set(self.node_conf()["new"]) - before]
+                if new:
+                    self.on_node_new(new)
             except Exception as e:  # noqa: BLE001
                 st.update(error=str(e)[:200], next=now + URL_RETRY)
+        if not st["error"]:   # si no responde, se sigue con el elegido: lo demás que se leyó es igual de viejo
+            self._node_use(int(now))
+            self._node_extras(url, now)
         return max(0, st["next"] - now)
 
-    def node_confirm(self, now=None):
-        """Un salto brusco del nodo se acepta si el respaldo (que se acaba de pedir) dice casi lo mismo; sin ningún precio
-        de respaldo, si se repite en varias lecturas. Así un dato malo no hace vender barato."""
-        now, h = now or time.time(), self.node_hold
-        if not h:
-            return
-        off = self.sources_conf()["off"]
-        others = [s["sats"] for k in ALL_SOURCES if k not in off and (s := self.sample(k)) and now - s["at"] <= self.stale_after(k)]
-        if abs(h["sample"]["sats"] / _median(others) - 1) <= NODE_AGREE if others else h["seen"] >= NODE_SEEN:
-            self._node_accept(h["sample"], now)
+    def _node_extras(self, url, now):
+        """Los máximos y mínimos y, si faltan días en el historial del panel, los que tenga el nodo. Si fallan, no pasa nada."""
+        if now >= self.node_ext.get("next", 0):
+            try:
+                self.node_ext = {"data": {r: self.fetch_extremes(url, r) for r in ("24h", "7d", "30d")}, "next": now + NODE_EXTREMES}
+            except Exception:  # noqa: BLE001
+                self.node_ext = {**self.node_ext, "next": now + NODE_EXTREMES}
+        if self.fill_days and now >= self.node_st.get("fill", 0):
+            try:
+                rng = "1y" if self.fill_days > 30 else "30d" if self.fill_days > 7 else "7d"
+                for coin in COINS:
+                    got = self.fetch_history(url, coin + "_eur", rng)
+                    pts = max(got.values(), key=len, default=[])
+                    self.store.save_prices(coin, [(t, p, None, None) for t, p in pts])
+                self.fill_days = 0
+                self.store.set_meta("precios_backfill", int(now))
+            except Exception:  # noqa: BLE001
+                self.node_st["fill"] = now + 3600
 
     def node_tick(self, now=None):
-        """Tras cada vuelta: publica lo que toque (un precio puede caducar sin que llegue otro) y lleva la cuenta del
-        respaldo. on_node(ok, datos) en cada vuelta con el nodo mal, y una vez cuando vuelve."""
-        now = int(now or time.time())
-        self.publish_price(now)
-        was = self.backup
+        """Tras cada vuelta: si el nodo no da precio, on_node(False, datos) cada vez (apunta en "sent" lo que ya ha avisado);
+        cuando vuelve, on_node(True, datos) una vez."""
+        now, was = int(now or time.time()), self.node_down
         if not self.node_on() or self.node_ok(now):
-            self.backup = None
+            self.node_down = None
             if was:
                 self.store.set_meta("precio_nodo_respaldo", None)
                 if self.node_on():
                     self.on_node(True, was)
             return
         if not was:
-            self.backup = {"since": now, "sent": []}
-        self.on_node(False, {**self.backup, **self.node_state(now)})   # on_node apunta en "sent" lo que ya ha avisado
-        self.store.set_meta("precio_nodo_respaldo", self.backup)
+            self.node_down = {"since": now, "sent": []}
+        self.on_node(False, {**self.node_down, **self.node_state(now)})
+        self.store.set_meta("precio_nodo_respaldo", self.node_down)
 
     def node_state(self, now=None):
-        """Estado → Precios y Configuración → Nodo-cripto: cómo va el nodo-cripto y qué se usa. None si no hay."""
+        """Cómo va el nodo-cripto y qué precio se usa. None si no se usa. "expires": hasta cuándo sirve ese precio al atomic_xmr."""
         now = int(now or time.time())
         if not self.node_on():
             return None
-        s, name = self._node_sample(), self.choose(now)[0]
-        return {"ok": self.node_ok(now), "since": (self.backup or {}).get("since"), "last": s["at"] if s else None,
-                "age": max(0, now - s["at"]) if s else None, "sats": s["sats"] if s else None,
-                "btc": format((Decimal(s["sats"]) * SAT).quantize(SAT), "f") if s else None,
-                "eur": s["eur"] if s else {}, "from": s["from"] if s else None, "error": self.node_st["error"],
+        s, doc = self._node_sample(), self._node_doc() or {}
+        expires = s["at"] + int(self.validity() or 3600) if s else None
+        return {"ok": self.node_ok(now), "since": (self.node_down or {}).get("since"), "last": s["at"] if s else None,
+                "age": max(0, now - s["at"]) if s else None, "sats": s["sats"] if s else None, "btc": _btc8(s["sats"]) if s else None,
+                "eur": s["eur"] if s else {}, "from": s["from"] if s else None, "src": s.get("src") if s else None,
+                "swap": bool(s and s.get("swap")), "error": self.node_st["error"] or self.node_why,
                 "hold": self.node_hold["sample"]["sats"] if self.node_hold else None,
-                "using": label(name) if name and name != NODE else None,
-                "schema": s["schema"] if s and s["schema"] > NODE_SCHEMA else None,
-                "swaps": [{**w, "age": max(0, now - w["at"])} for w in s["swaps"] if now - w["at"] <= 3600] if s else []}
+                "expires": expires, "expired": bool(not s or now > expires), "read_at": self.node_st["at"] or None,
+                "schema": doc["schema"] if doc and doc["schema"] > NODE_SCHEMA else None}
+
+    def node_sources(self, now=None):
+        """Estado → Precios con el nodo: todo lo que da, con el orden elegido. None si no se usa o aún no se ha leído."""
+        now, doc = int(now or time.time()), self._node_doc() if self.node_on() else None
+        if not doc:
+            return None
+        conf, s = self.node_conf(), self._node_sample()
+        fresh = {x["id"]: x["sats"] for x in doc["sources"] if x["id"] in conf["order"] and x["id"] not in conf["off"] and self._node_fresh(x, now)}
+        med = _median([v for k, v in fresh.items() if not next(x["swap"] for x in doc["sources"] if x["id"] == k)] or list(fresh.values()))
+        def row(x):
+            return {**x, "btc": _btc8(x["sats"]) if x["sats"] else None, "age": max(0, now - x["at"]) if x["at"] else None,
+                    "enabled": x["id"] not in conf["off"], "new": x["id"] in conf["new"], "fresh": self._node_fresh(x, now),
+                    "chosen": bool(s and s.get("src") == x["id"]), "jump": x["id"] in self.node_jumps,
+                    "deviation": round((x["sats"] / med - 1) * 100, 2) if med and x["id"] in conf["order"] and self._node_fresh(x, now) else None}
+        by = {x["id"]: row(x) for x in doc["sources"]}
+        names = {k: x["name"] for k, x in by.items()}
+        return {**{k: doc[k] for k in ("connection", "generated", "every", "next", "pairs")}, "saved": conf["saved"], "median": med,
+                "extremes": {r: d.get("xmr_btc", {}) for r, d in (self.node_ext.get("data") or {}).items()},
+                "list": [by[k] for k in conf["order"]], "others": [x for k, x in by.items() if k not in conf["order"]], "names": names,
+                "swaps": [{**w, "age": max(0, now - w["at"]) if w["at"] else None} for w in doc["swaps"]]}
+
+    def node_history(self, source, rng):
+        """El gráfico de la página: XMR/BTC de una fuente del nodo, según lo que él tiene guardado."""
+        url, doc, now = self.node_on(), self._node_doc(), time.time()
+        if not url or not doc or source not in {x["id"] for x in doc["sources"]} or rng not in NODE_RANGES:
+            raise SourcesError(_tr("err.fuente_desconocida"))
+        key = (url, source, rng)
+        got = self.node_cache.get(key)
+        if not got or now - got[0] > 120:
+            if len(self.node_cache) > 60:
+                self.node_cache.clear()
+            got = self.node_cache[key] = (now, self.fetch_history(url, "xmr_btc", rng, source).get(source, []))
+        return {"source": source, "range": rng, "points": got[1]}
 
     # ------------------------------------------------ fuentes y respaldo ---
     def sources_conf(self):
-        """{"order": todas las fuentes en el orden elegido, "off": las desactivadas}."""
+        """Las fuentes propias: {"order": todas en el orden elegido, "off": las desactivadas}."""
         c = self.store.meta("precio_fuentes") or {}
         order = [k for k in c.get("order") or [] if k in ALL_SOURCES]
         order += [k for k in ALL_SOURCES if k not in order]
-        node = [NODE] if self.node_url() else []
-        order = node + order
         off = sorted(k for k in c.get("off") or [] if k in order and k != "coingecko")
         return {"order": order, "off": off}
 
@@ -703,15 +948,14 @@ class Prices:
         cur = self.sources_conf()
         order = cur["order"] if order is None else order
         off = cur["off"] if off is None else off
-        if isinstance(order, list):
-            order = [k for k in order if k != NODE]   # el nodo-cripto no se ordena: va siempre delante
         if not isinstance(order, list) or sorted(order) != sorted(ALL_SOURCES):
             raise SourcesError(_tr("err.orden"))
-        if not isinstance(off, list) or any(k not in LABELS for k in off):
+        if not isinstance(off, list) or any(k not in ALL_SOURCES for k in off):
             raise SourcesError(_tr("err.fuente_desconocida"))
         if "coingecko" in off:
             raise SourcesError(_tr("err.coingecko_fija"))
-        self.store.set_meta("precio_fuentes", {"order": order, "off": sorted(set(off))})
+        node = [k for k in (self.store.meta("precio_fuentes") or {}).get("off") or [] if k == NODE]   # si el nodo está sin usar
+        self.store.set_meta("precio_fuentes", {"order": order, "off": sorted({*off, *node})})
         for k in SOURCES:
             if k not in off and k in cur["off"]:
                 self.src_st[k]["next"] = 0   # recién activada: se pide ya
@@ -755,7 +999,7 @@ class Prices:
     def sample(self, name):
         """{"sats", "at"} del último precio de una fuente, o None."""
         if name == NODE:
-            return self._node_sample() if self.node_on() else None
+            return self._node_sample()
         if name == "coingecko":
             try:
                 ask, _ = self.coingecko_ask()
@@ -770,13 +1014,14 @@ class Prices:
     def stale_after(self, name):
         """Edad a partir de la que el precio de una fuente se da por viejo: el que tenga más margen entre 30 min y
         dos veces su intervalo, pero nunca más que lo que admite el atomic_xmr."""
-        every, base = self.every(name), STALE_AFTER
-        if name == NODE:
-            base = max(NODE_STALE, 2 * (self.node_sample or {}).get("every", 0))
-        return max(60, min(max(base, 2 * every), int(self.validity() or 3600)))
+        if name == NODE:   # sin otra fuente, el último precio vale hasta que lo rechace el atomic_xmr
+            return int(self.validity() or 3600)
+        return max(60, min(max(STALE_AFTER, 2 * self.every(name)), int(self.validity() or 3600)))
 
     def candidates(self):
-        """Fuentes activas y con precio, en el orden elegido (la URL propia, solo si está puesta)."""
+        """Fuentes activas y con precio, en el orden elegido (la URL propia, solo si está puesta). Con el nodo, solo él."""
+        if self.node_on():
+            return [NODE] if self._node_sample() else []
         conf = self.sources_conf()
         return [k for k in conf["order"] if k not in conf["off"] and self.sample(k)]
 
@@ -788,8 +1033,6 @@ class Prices:
         if not cands:
             return None, None, _tr("why.ninguna")
         for k in cands:
-            if k == NODE and self.node_hold:   # el de antes del salto: si hay otra fuente, mejor
-                continue
             smp = self.sample(k)
             if now - smp["at"] <= self.stale_after(k):
                 return k, smp, None
@@ -799,9 +1042,11 @@ class Prices:
     def publish_price(self, now=None):
         if self.price_file is None:
             return
-        name, smp, _ = self.choose(now)
+        name, smp, why = self.choose(now)
         if not smp:
             return
+        if why and self.published and self.published["source"] == NODE and name != NODE and self.published["observed_at"] > smp["at"]:
+            return   # recién quitado el nodo: su último precio, hasta que llegue uno nuevo de las fuentes propias
         source = url_label(self.url_conf()["url"]) if name == "url" else name
         snapshot = {"sats_per_xmr": smp["sats"], "observed_at": smp["at"], "source": source}
         if snapshot != self.published or not self.price_file.exists():
@@ -812,7 +1057,7 @@ class Prices:
     def sources_round(self, now=None):
         """Pide a las fuentes extra activadas a las que les toque. → segundos hasta la próxima (None si ninguna)."""
         now = now or time.time()
-        if self.node_ok(now):   # con el nodo-cripto basta: a los exchanges, solo si hace falta el respaldo
+        if self.node_on():   # con el nodo-cripto no se pide nada a nadie más
             return None
         off = self.sources_conf()["off"]
         waits = []
@@ -849,7 +1094,7 @@ class Prices:
         chosen, _, why = self.choose(now)
         fresh = {}
         rows = []
-        for k in conf["order"]:
+        for k in [] if self.node_on() else conf["order"]:   # con el nodo, las propias ni se piden ni se enseñan
             smp = self.sample(k)
             age = max(0, int(now - smp["at"])) if smp else None
             if k == "coingecko":
@@ -863,7 +1108,7 @@ class Prices:
             else:
                 s = self._st(k)
                 st = {"error": s["error"], "route": s["route"], "at": s["at"] or None, "every": self.every(k)}
-                note = (_tr("nota.nodo_de", x=smp["from"]) if k == NODE and smp and smp["from"] else _tr("nota." + k))
+                note = _tr("nota." + k)
             on = k not in conf["off"] and (k != "url" or bool(url["url"]))
             stale = smp is not None and age > self.stale_after(k)
             if on and smp and not stale:
@@ -878,14 +1123,19 @@ class Prices:
             r["deviation"] = (round((r["sats_per_xmr"] / med - 1) * 100, 2)
                               if med and r["sats_per_xmr"] and r["id"] in fresh else None)
         dev = next((r["deviation"] for r in rows if r["chosen"]), None)
-        warn = None
+        ns, name, warn = self.node_sources(now), label(chosen) if chosen else None, None
+        if ns:
+            med = ns["median"]
+            fresh = [x for x in ns["list"] if x["enabled"] and x["fresh"]]
+            dev, name = next(((x["deviation"], x["name"]) for x in ns["list"] if x["chosen"] and not x["swap"]), (None, None))
         if dev is not None and len(fresh) >= 2 and abs(dev) > SPREAD_WARN:
-            warn = _tr("aviso_mediana", fuente=label(chosen), pct=f"{abs(dev):.1f}", max=f"{SPREAD_WARN:g}")
+            warn = _tr("aviso_mediana", fuente=name, pct=f"{abs(dev):.1f}", max=f"{SPREAD_WARN:g}")
         return {"sources": rows, "order": conf["order"], "off": conf["off"], "chosen": chosen, "why": why,
                 "median_sats": med, "warning": warn, "published": self.published, "validity": int(self.validity() or 3600),
-                "node": self.node_state(now), "node_configured": bool(self.node_url()), "every": SOURCE_EVERY, "spread_warn": SPREAD_WARN, "now": now,
+                "node": self.node_state(now), "node_configured": bool(self.node_url()), "node_sources": ns,
+                "every": SOURCE_EVERY, "spread_warn": SPREAD_WARN, "now": now,
                 "intervals": {k: {"every": self.every(k), "min": lo, "max": hi, "default": d}
-                              for k, (lo, hi, d) in INTERVALS.items() if k in conf["order"]}}
+                              for k, (lo, hi, d) in INTERVALS.items() if k != NODE or self.node_url()}}
 
     def _st(self, name):
         """El estado de una fuente que no es CoinGecko (next, at, error, route)."""
@@ -919,10 +1169,39 @@ class Prices:
                 return None
             obs, sats, at = smp["at"], smp["sats"], None
         nxt = self.next_at(name)
-        return {"source": name, "label": url_label(self.url_conf()["url"]) if name == "url" else LABELS[name],
+        return {"source": name, "label": self.full_label(name),
                 "sats": sats, "observed_at": obs, "age": max(0, now - obs), "published_at": at,
                 "fetched_at": self.fetched_at(name), "every": self.every(name), "next_at": nxt or None,
                 "next_in": nxt - now if nxt else None, "validity": int(self.validity() or 3600)}
+
+    def full_label(self, name):
+        """El nombre de la fuente que se usa; con el nodo-cripto, el exchange del que sale."""
+        if name == NODE:
+            s = self._node_sample()
+            return _tr("label.nodo_de", x=s["from"]) if s and s.get("from") else label(NODE)
+        return url_label(self.url_conf()["url"]) if name == "url" else LABELS[name]
+
+    def _node_cards(self, now):
+        """cards() con el nodo-cripto: las fuentes suyas que están activadas."""
+        ns, st, s = self.node_sources(now), self.node_state(now), self._node_sample()
+        ref = {"eur": s["eur"]["btc"], "source": s.get("src"), "label": s["from"]} if s and s["eur"].get("btc") else None
+        out = {"xmr": [], "btc": [], "ref": ref, "chosen": s.get("src") if s else None, "now": now, "offer": self.offer_timing(now), "node": st}
+        rows = [x for x in ns["list"] if x["enabled"] and x["active"]] if ns else []
+        if not rows and s:   # sin el detalle de sus fuentes: su precio
+            rows = [{"id": s.get("src"), "name": s["from"] or label(NODE), "sats": s["sats"], "at": s["at"], "age": st["age"], "every": s.get("every"),
+                     "prices": {c + "_eur": v for c, v in s["eur"].items()}, "chosen": True, "error": None, "swap": False}]
+        for x in rows:
+            p, limit = x["prices"], self._node_limit(x["every"])
+            base = {"id": x["id"], "label": x["name"], "error": x["error"], "at": x["at"], "age": x["age"], "stale_after": limit,
+                    "stale": x["age"] is not None and x["age"] > limit, "note": _tr("nota.nodo_swap" if x["swap"] else "nota.nodo")}
+            if p.get("btc_eur"):
+                out["btc"].append({**base, "eur": p["btc_eur"]})
+            eur, direct = p.get("xmr_eur"), "xmr_eur" in p
+            if eur is None and x["sats"] and ref:
+                eur = x["sats"] / 1e8 * ref["eur"]
+            out["xmr"].append({**base, "sats": x["sats"], "btc": _btc8(x["sats"]) if x["sats"] else None,
+                               "eur": round(eur, 2) if eur is not None else None, "eur_direct": direct, "chosen": x["chosen"]})
+        return out
 
     def _src_error(self, name):
         return self.st["error"] if name == "coingecko" else self._st(name)["error"]
@@ -932,10 +1211,10 @@ class Prices:
         "xmr": € y BTC por 1 XMR por fuente (el € «directo» si la fuente lo da; si no, BTC × el BTC/EUR de
         referencia); "btc": € por 1 BTC de las fuentes que lo dan (CoinGecko y Kraken); "ref": ese BTC/EUR."""
         now = int(now or time.time())
+        if self.node_on():
+            return self._node_cards(now)
         conf, url = self.sources_conf(), self.url_conf()
         on = [k for k in conf["order"] if k not in conf["off"] and (k != "url" or url["url"])]
-        if self.node_ok(now):   # las demás no se están pidiendo: no se enseñan sus precios viejos
-            on = [NODE]
         chosen, _, _ = self.choose(now)
 
         def when(name, at):
@@ -949,8 +1228,8 @@ class Prices:
                 f = self.feed
                 btc.append({"id": k, "label": LABELS[k], "eur": f["btc"] if f else None,
                             "error": self._src_error(k), **when(k, int(f["src_at"]) if f else None)})
-            elif k in ("kraken", NODE):
-                smp = self.sample(k)
+            elif k == "kraken":
+                smp = self.samples.get(k)
                 e = ((smp or {}).get("eur") or {}).get("btc")
                 if e is None and smp:
                     continue   # Kraken responde, pero sin el par en euros: no es fuente de BTC/EUR
@@ -966,7 +1245,7 @@ class Prices:
             eur, direct = None, False
             if smp and k == "coingecko" and self.feed:
                 eur, direct = self.feed["xmr"], True
-            elif smp and k in ("kraken", NODE) and (smp.get("eur") or {}).get("xmr") is not None:
+            elif smp and k == "kraken" and (smp.get("eur") or {}).get("xmr") is not None:
                 eur, direct = smp["eur"]["xmr"], True
             elif smp and ref:
                 eur = smp["sats"] / 1e8 * ref["eur"]
@@ -975,7 +1254,7 @@ class Prices:
                         "btc": format((Decimal(smp["sats"]) * SAT).quantize(SAT), "f") if smp else None,
                         "eur": round(eur, 2) if eur is not None else None, "eur_direct": direct,
                         "chosen": k == chosen, "error": self._src_error(k),
-                        "note": SOURCES[k][3] if k in SOURCES else _tr("nota.nodo_de", x=smp["from"]) if k == NODE and smp and smp["from"] else None,
+                        "note": SOURCES[k][3] if k in SOURCES else None,
                         **when(k, smp["at"] if smp else None)})
         return {"xmr": xmr, "btc": btc, "ref": ref, "chosen": chosen, "now": now, "offer": self.offer_timing(now)}
 
@@ -1037,8 +1316,7 @@ class Prices:
                 "volume": _num(x.get("total_volume")), "ath": _num(x.get("ath")), "ath_date": _ts(x.get("ath_date")),
                 "updated": _ts(x.get("last_updated")),
             }
-            if not self.node_ok(now):   # con el nodo-cripto, el historial se hace con sus precios
-                self.store.save_prices(coin, [(now, out[coin]["price"], out[coin]["market_cap"], out[coin]["volume"])])
+            self.store.save_prices(coin, [(now, out[coin]["price"], out[coin]["market_cap"], out[coin]["volume"])])
         if not out:
             raise FetchError(_tr("err.coingecko_vacio"))
         if all(c in out and out[c]["price"] > 0 and 0 < (out[c]["updated"] or 0) <= now for c in ("btc", "xmr")):
@@ -1070,6 +1348,8 @@ class Prices:
     def round(self, force=False, now=None):
         """Lo que toque pedir ahora. → True si se pidió algo."""
         now = now or time.time()
+        if self.node_on():
+            return False   # con el nodo-cripto no se pide nada a CoinGecko
         if now < self.st["retry_at"]:
             return False   # CoinGecko pidió esperar: ni con «Actualizar»
         if force and now - self.st["markets_at"] < FORCE_MIN:
@@ -1089,7 +1369,7 @@ class Prices:
                     self.store.set_meta("precios_backfill", int(now))
                     self.fill_days = 0
                     did = True
-                elif now - self.st["charts_at"] >= CHARTS_EVERY and not (self.st["charts_at"] and self.node_ok(now)):
+                elif now - self.st["charts_at"] >= CHARTS_EVERY:
                     self.fetch_chart(7)
                     self.st["charts_at"] = now
                     did = True
@@ -1108,7 +1388,7 @@ class Prices:
         while True:
             force, self.force_pending = self.force_pending, False
             wait = 30
-            for rnd in (self.node_round, self.url_round, self.sources_round, self.node_confirm):
+            for rnd in (self.node_round, self.url_round, self.sources_round):
                 try:
                     nxt = rnd()
                     if nxt is not None:
@@ -1139,23 +1419,49 @@ class Prices:
         for c in COINS:   # sin datos de mercado aún: el último precio guardado
             if coins[c].get("price") is None and series[c]:
                 coins[c]["price"] = series[c][-1][1]
-        node = self._node_sample() if self.node_ok(now) else None
-        for c, eur in (node["eur"] if node else {}).items():
-            coins[c]["price"] = eur
+        node = self.node_on() and (self._node_sample() or {"eur": {}, "sats": None, "src": None})
+        if node:
+            coins = {c: self._node_coin(c, node["eur"].get(c), node.get("src"), now) for c in COINS}
         b, x = coins["btc"], coins["xmr"]
         day = self.store.prices("xmr", now - 86400, 300), dict(self.store.prices("btc", now - 86400, 300))
         r24 = [p / day[1][t] for t, p in day[0] if day[1].get(t)]
-        rate = node["sats"] / 1e8 if node else _ratio(x.get("price"), b.get("price"))
+        rate = node["sats"] / 1e8 if node and node["sats"] else _ratio(x.get("price"), b.get("price"))
         ch = lambda k: (((1 + x[k] / 100) / (1 + b[k] / 100) - 1) * 100 if x.get(k) is not None and b.get(k) is not None else None)  # noqa: E731
         coins["xmrbtc"] = {"price": rate, "ch24": ch("ch24"), "ch7": ch("ch7"),
                            "high24": max(r24 + ([rate] if rate else [])) if r24 or rate else None,
                            "low24": min(r24 + ([rate] if rate else [])) if r24 or rate else None}
+        if node:
+            coins["xmrbtc"].update(self._node_range("xmr_btc", node.get("src")))
+            return {"range": rng, "coins": coins, "series": series, "updated": self.node_st["at"] or None, "charts_at": None,
+                    "route": self.node_st["route"], "error": self.node_st["error"] or self.node_why, "next_in": max(0, int(self.node_st["next"] - now)),
+                    "since": first, "every": self.every(NODE), "charts_every": None, "node": self.node_state(now),
+                    "asb_feed": self.feed_status(now), "cards": self.cards(now)}
         every = self.markets_every(now)
         due = max(self.st["markets_at"] + every, self.st["retry_at"]) if self.st["markets_at"] else self.st["retry_at"]
         return {"range": rng, "coins": coins, "series": series, "updated": self.st["markets_at"] or None,
                 "charts_at": self.st["charts_at"] or None, "route": self.st["route"], "error": self.st["error"],
                 "next_in": max(0, int(due - now)), "since": first, "every": every, "charts_every": CHARTS_EVERY,
-                "node": self.node_state(now), "asb_feed": self.feed_status(now), "cards": self.cards(now)}
+                "node": None, "asb_feed": self.feed_status(now), "cards": self.cards(now)}
+
+    def _node_range(self, pair, src):
+        """Máximos y mínimos de un par en el nodo: los de la fuente en uso o, si no lo tiene, los de la que usa el nodo."""
+        out, doc = {}, self._node_doc() or {"pairs": {}}
+        for r, k in (("24h", "24"), ("7d", "7"), ("30d", "30")):
+            got = ((self.node_ext.get("data") or {}).get(r) or {}).get(pair) or {}
+            x = got.get(src) or got.get((doc["pairs"].get(pair) or {}).get("source"))
+            if x:
+                out.update({"high" + k: x["max"][1], "low" + k: x["min"][1]})
+        return out
+
+    def _node_coin(self, coin, price, src, now):
+        if price is None:
+            last = self.store.price_latest(coin)
+            price = last[1] if last else None
+        out = {"price": price}
+        for k, secs, window in (("ch24", 86400, 7200), ("ch7", 7 * 86400, 43200)):
+            old = self.store.price_near(coin, now - secs, window) if price else None
+            out[k] = (price / old[1] - 1) * 100 if old else None
+        return {**out, **self._node_range(coin + "_eur", src)}
 
     # ------------------------------------------------ fuente para el ASB ---
     def feed_ask(self, now=None):
@@ -1165,6 +1471,9 @@ class Prices:
         now = now or time.time()
         name, smp, _ = self.choose(now)
         if not smp:
+            if self.node_on():
+                raise FeedStale(_tr("feed.sin_nodo") + (_tr("feed.ultimo_error", error=self.node_st["error"] or self.node_why)
+                                                        if self.node_st["error"] or self.node_why else _tr("feed.arrancando")))
             if self.url_conf()["url"] and "url" not in self.sources_conf()["off"]:
                 err = self.url_st.get("error")
                 raise FeedStale(_tr("feed.sin_url") + (_tr("feed.ultimo_error", error=err) if err else ""))
@@ -1187,10 +1496,10 @@ class Prices:
         now = now or time.time()
         conf = self.url_conf()
         name, _, _ = self.choose(now)
-        name = name or ("url" if conf["url"] else "coingecko")
+        name = name or (NODE if self.node_on() else "url" if conf["url"] else "coingecko")
         out = {"every": self.every(name),
                "ask": None, "age": None, "why": None,
-               "source": url_label(conf["url"]) if name == "url" else name, "label": LABELS[name],
+               "source": url_label(conf["url"]) if name == "url" else name, "label": self.full_label(name) if name == NODE else LABELS[name],
                "url_every": conf["every"], "url_error": self.url_st["error"] if conf["url"] else None,
                "url_at": self.url_st["at"] or None, "url_route": self.url_st["route"] if conf["url"] else None}
         try:

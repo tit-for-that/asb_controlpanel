@@ -1,10 +1,322 @@
 {
- "schema": 1, "generated": "2027-01-15T08:00:00Z", "interval_seconds": 300,
- "prices": {
-  "btc_eur": {"price": 50000.5, "source": "Kraken", "updated": "2027-01-15T07:59:00Z", "age_seconds": 60, "computed": false},
-  "xmr_eur": {"price": 330.25, "source": "Kraken", "updated": "2027-01-15T07:59:00Z", "age_seconds": 60, "computed": false},
-  "xmr_btc": {"price": 0.0066, "source": "Kraken", "updated": "2027-01-15T07:59:00Z", "age_seconds": 60, "computed": false}
+ "generated": "2027-01-15T08:00:00Z",
+ "schema": 1,
+ "api": {
+  "history": "/api/prices/history?source=<id>&pair=<pair>&range=24h|7d|30d|1y|all",
+  "extremes": "/api/prices/extremes?range=24h|7d|30d|1y"
  },
- "swaps": [{"id": "wagyu", "name": "Wagyu", "updated": "2027-01-15T07:58:00Z", "error": null,
-   "sell_xmr": {"btc_per_xmr": 0.00655}, "buy_xmr": {"xmr_per_btc": 150.1, "btc_cost_per_xmr": 0.00666}}]
+ "connection": "tor",
+ "interval_seconds": 300,
+ "next_update": "2027-01-15T08:04:00Z",
+ "prices": {
+  "btc_eur": {
+   "price": 50000.5,
+   "source": "kraken",
+   "updated": "2027-01-15T07:59:00Z",
+   "age_seconds": 60,
+   "base": "BTC",
+   "quote": "EUR",
+   "across_exchanges": {
+    "sources": 1,
+    "max": {
+     "price": 50000.5,
+     "source": "kraken"
+    },
+    "min": {
+     "price": 50000.5,
+     "source": "kraken"
+    },
+    "spread_pct": 0.0
+   }
+  },
+  "xmr_eur": {
+   "price": 330.25,
+   "source": "kraken",
+   "updated": "2027-01-15T07:59:00Z",
+   "age_seconds": 60,
+   "base": "XMR",
+   "quote": "EUR",
+   "across_exchanges": {
+    "sources": 1,
+    "max": {
+     "price": 330.25,
+     "source": "kraken"
+    },
+    "min": {
+     "price": 330.25,
+     "source": "kraken"
+    },
+    "spread_pct": 0.0
+   }
+  },
+  "xmr_btc": {
+   "price": 0.0066,
+   "source": "kraken",
+   "updated": "2027-01-15T07:59:00Z",
+   "age_seconds": 60,
+   "base": "XMR",
+   "quote": "BTC",
+   "across_exchanges": {
+    "sources": 3,
+    "max": {
+     "price": 0.00663,
+     "source": "nonkyc"
+    },
+    "min": {
+     "price": 0.00658,
+     "source": "coingecko"
+    },
+    "spread_pct": 0.76
+   }
+  },
+  "btc_usd": {
+   "price": 58000,
+   "source": "kraken",
+   "updated": "2027-01-15T07:59:00Z",
+   "age_seconds": 60,
+   "base": "BTC",
+   "quote": "USD",
+   "across_exchanges": {
+    "sources": 1,
+    "max": {
+     "price": 58000,
+     "source": "kraken"
+    },
+    "min": {
+     "price": 58000,
+     "source": "kraken"
+    },
+    "spread_pct": 0.0
+   }
+  },
+  "xmr_usd": {
+   "price": 383,
+   "source": "kraken",
+   "updated": "2027-01-15T07:59:00Z",
+   "age_seconds": 60,
+   "base": "XMR",
+   "quote": "USD",
+   "across_exchanges": {
+    "sources": 1,
+    "max": {
+     "price": 383,
+     "source": "kraken"
+    },
+    "min": {
+     "price": 383,
+     "source": "kraken"
+    },
+    "spread_pct": 0.0
+   }
+  }
+ },
+ "swaps": [
+  {
+   "id": "wagyu",
+   "name": "Wagyu",
+   "sell_xmr": {
+    "btc_per_xmr": 0.00655,
+    "vs_market_pct": -0.76
+   },
+   "buy_xmr": {
+    "xmr_per_btc": 150.1,
+    "btc_cost_per_xmr": 0.006662225183211193,
+    "vs_market_pct": -0.93
+   },
+   "buy_sell_spread_pct": 1.71,
+   "updated": "2027-01-15T07:59:00Z",
+   "error": null
+  },
+  {
+   "id": "changenow",
+   "name": "ChangeNOW",
+   "sell_xmr": {
+    "btc_per_xmr": 0.00652,
+    "vs_market_pct": -1.21
+   },
+   "buy_xmr": {
+    "xmr_per_btc": 149.2,
+    "btc_cost_per_xmr": 0.006702412868632708,
+    "vs_market_pct": -1.53
+   },
+   "buy_sell_spread_pct": 2.8,
+   "updated": "2027-01-15T07:59:00Z",
+   "error": null
+  }
+ ],
+ "pairs": [
+  {
+   "id": "xmr_btc",
+   "name": "XMR/BTC",
+   "base": "XMR",
+   "quote": "BTC",
+   "active": true
+  }
+ ],
+ "sources": [
+  {
+   "id": "coingecko",
+   "name": "CoinGecko",
+   "website": "https://coingecko.example",
+   "pairs": [
+    "btc_eur",
+    "xmr_eur",
+    "xmr_btc"
+   ],
+   "note": "Gráficas, variaciones y capitalización",
+   "active": true,
+   "priority": 2,
+   "interval_minutes": 10,
+   "custom_interval": false,
+   "prices": {
+    "btc_eur": 49950,
+    "xmr_eur": 328.7,
+    "xmr_btc": 0.00658
+   },
+   "updated": "2027-01-15T07:59:00Z",
+   "error": null,
+   "error_at": null
+  },
+  {
+   "id": "kraken",
+   "name": "Kraken",
+   "website": "https://kraken.example",
+   "pairs": [
+    "btc_eur",
+    "btc_usd",
+    "xmr_eur",
+    "xmr_usd",
+    "xmr_btc"
+   ],
+   "note": null,
+   "active": true,
+   "priority": 1,
+   "interval_minutes": 2,
+   "custom_interval": true,
+   "prices": {
+    "btc_eur": 50000.5,
+    "btc_usd": 58000,
+    "xmr_eur": 330.25,
+    "xmr_usd": 383,
+    "xmr_btc": 0.0066
+   },
+   "updated": "2027-01-15T07:59:00Z",
+   "error": null,
+   "error_at": null
+  },
+  {
+   "id": "bitstamp",
+   "name": "Bitstamp",
+   "website": "https://bitstamp.example",
+   "pairs": [
+    "btc_eur",
+    "btc_usd"
+   ],
+   "note": "Bloquea las peticiones por Tor",
+   "active": true,
+   "priority": 3,
+   "interval_minutes": 5,
+   "custom_interval": false,
+   "prices": {
+    "btc_eur": 49990
+   },
+   "updated": "2027-01-15T07:59:00Z",
+   "error": "HTTP 403",
+   "error_at": "2027-01-15T07:59:00Z"
+  },
+  {
+   "id": "coinbase",
+   "name": "Coinbase",
+   "website": "https://coinbase.example",
+   "pairs": [
+    "btc_eur",
+    "btc_usd"
+   ],
+   "note": null,
+   "active": false,
+   "priority": null,
+   "interval_minutes": 5,
+   "custom_interval": false,
+   "prices": {},
+   "updated": null,
+   "error": null,
+   "error_at": null
+  },
+  {
+   "id": "nonkyc",
+   "name": "NonKYC",
+   "website": "https://nonkyc.example",
+   "pairs": [
+    "xmr_btc",
+    "xmr_usd",
+    "btc_usd"
+   ],
+   "note": null,
+   "active": true,
+   "priority": 4,
+   "interval_minutes": 5,
+   "custom_interval": false,
+   "prices": {
+    "xmr_usd": 384.54,
+    "btc_usd": 58000
+   },
+   "updated": "2027-01-15T07:59:00Z",
+   "error": null,
+   "error_at": null
+  },
+  {
+   "id": "wagyu",
+   "name": "Wagyu",
+   "website": "https://wagyu.example",
+   "pairs": [
+    "xmr_btc"
+   ],
+   "note": null,
+   "swap": true,
+   "active": true,
+   "priority": 5,
+   "interval_minutes": 5,
+   "custom_interval": false,
+   "prices": {
+    "xmr_btc": 0.00655,
+    "btc_xmr": 150.1
+   },
+   "updated": "2027-01-15T07:59:00Z",
+   "error": null,
+   "error_at": null
+  },
+  {
+   "id": "changenow",
+   "name": "ChangeNOW",
+   "website": "https://changenow.example",
+   "pairs": [
+    "xmr_btc"
+   ],
+   "note": null,
+   "swap": true,
+   "active": true,
+   "priority": 6,
+   "interval_minutes": 5,
+   "custom_interval": false,
+   "prices": {
+    "xmr_btc": 0.00652,
+    "btc_xmr": 149.2
+   },
+   "updated": "2027-01-15T07:59:00Z",
+   "error": null,
+   "error_at": null
+  }
+ ],
+ "history": {
+  "saved": {
+   "kraken": [
+    "btc_eur",
+    "xmr_eur",
+    "xmr_btc"
+   ]
+  },
+  "error": null,
+  "pending_downloads": [],
+  "download_errors": {}
+ }
 }

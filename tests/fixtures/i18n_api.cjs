@@ -73,6 +73,7 @@ function precios() {
              xmrbtc: { price: 0.0036154, ch24: -2.0, ch7: 8.9, high24: 0.00366, low24: 0.00356 } },
     cards: {
       now: NOW, ask_spread: 0.02,
+      node: { ok: false, expired: false, expires: NOW + 1200, error: "HTTP 503" },   // nodo-cripto caído: aviso en «Tu oferta»
       ref: { label: "Kraken", source: "kraken" },
       offer: { observed_at: NOW - 140, validity: 900, label: "Kraken", every: 300, next_at: NOW + 160, published_at: NOW - 138, fetched_at: NOW - 140 },
       btc: [{ id: "kraken", label: "Kraken", eur: 84250, age: 140 }, { id: "coingecko", label: "CoinGecko", eur: 84190, age: 700, stale: true, stale_after: 600 }],

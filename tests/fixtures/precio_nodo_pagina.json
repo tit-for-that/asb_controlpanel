@@ -1,0 +1,405 @@
+{
+ "node": {
+  "ok": true,
+  "since": null,
+  "last": 1799999940,
+  "age": 60,
+  "sats": 660000,
+  "btc": "0.00660000",
+  "eur": {
+   "btc": 50000.5,
+   "xmr": 330.25
+  },
+  "from": "Kraken",
+  "src": "kraken",
+  "swap": false,
+  "error": null,
+  "hold": null,
+  "expires": 1800003540,
+  "expired": false,
+  "read_at": 1800000000,
+  "schema": null
+ },
+ "node_sources": {
+  "connection": "tor",
+  "generated": 1800000000,
+  "every": 300,
+  "next": 1800000240,
+  "pairs": {
+   "btc_eur": {
+    "price": 50000.5,
+    "source": "kraken",
+    "at": 1799999940,
+    "computed": false,
+    "across": {
+     "n": 1,
+     "max": {
+      "price": 50000.5,
+      "source": "kraken"
+     },
+     "min": {
+      "price": 50000.5,
+      "source": "kraken"
+     },
+     "pct": 0.0
+    }
+   },
+   "xmr_eur": {
+    "price": 330.25,
+    "source": "kraken",
+    "at": 1799999940,
+    "computed": false,
+    "across": {
+     "n": 1,
+     "max": {
+      "price": 330.25,
+      "source": "kraken"
+     },
+     "min": {
+      "price": 330.25,
+      "source": "kraken"
+     },
+     "pct": 0.0
+    }
+   },
+   "xmr_btc": {
+    "price": 0.0066,
+    "source": "kraken",
+    "at": 1799999940,
+    "computed": false,
+    "across": {
+     "n": 3,
+     "max": {
+      "price": 0.00663,
+      "source": "nonkyc"
+     },
+     "min": {
+      "price": 0.00658,
+      "source": "coingecko"
+     },
+     "pct": 0.76
+    }
+   },
+   "btc_usd": {
+    "price": 58000.0,
+    "source": "kraken",
+    "at": 1799999940,
+    "computed": false,
+    "across": {
+     "n": 1,
+     "max": {
+      "price": 58000.0,
+      "source": "kraken"
+     },
+     "min": {
+      "price": 58000.0,
+      "source": "kraken"
+     },
+     "pct": 0.0
+    }
+   },
+   "xmr_usd": {
+    "price": 383.0,
+    "source": "kraken",
+    "at": 1799999940,
+    "computed": false,
+    "across": {
+     "n": 1,
+     "max": {
+      "price": 383.0,
+      "source": "kraken"
+     },
+     "min": {
+      "price": 383.0,
+      "source": "kraken"
+     },
+     "pct": 0.0
+    }
+   }
+  },
+  "saved": false,
+  "median": 660000,
+  "extremes": {
+   "24h": {
+    "kraken": {
+     "max": [
+      1799999940,
+      0.0067
+     ],
+     "min": [
+      1799991000,
+      0.0064
+     ]
+    }
+   },
+   "7d": {
+    "kraken": {
+     "max": [
+      1799999940,
+      0.0067
+     ],
+     "min": [
+      1799991000,
+      0.0064
+     ]
+    }
+   },
+   "30d": {
+    "kraken": {
+     "max": [
+      1799999940,
+      0.0067
+     ],
+     "min": [
+      1799991000,
+      0.0064
+     ]
+    }
+   }
+  },
+  "list": [
+   {
+    "id": "kraken",
+    "name": "Kraken",
+    "web": "https://kraken.example",
+    "note": null,
+    "swap": false,
+    "active": true,
+    "priority": 1,
+    "custom": true,
+    "every": 120,
+    "prices": {
+     "btc_eur": 50000.5,
+     "btc_usd": 58000.0,
+     "xmr_eur": 330.25,
+     "xmr_usd": 383.0,
+     "xmr_btc": 0.0066
+    },
+    "sats": 660000,
+    "computed": false,
+    "xmr": true,
+    "at": 1799999940,
+    "error": null,
+    "error_at": null,
+    "btc": "0.00660000",
+    "age": 60,
+    "enabled": true,
+    "new": false,
+    "fresh": true,
+    "chosen": true,
+    "jump": false,
+    "deviation": 0.0
+   },
+   {
+    "id": "coingecko",
+    "name": "CoinGecko",
+    "web": "https://coingecko.example",
+    "note": "Gráficas, variaciones y capitalización",
+    "swap": false,
+    "active": true,
+    "priority": 2,
+    "custom": false,
+    "every": 600,
+    "prices": {
+     "btc_eur": 49950.0,
+     "xmr_eur": 328.7,
+     "xmr_btc": 0.00658
+    },
+    "sats": 658000,
+    "computed": false,
+    "xmr": true,
+    "at": 1799999940,
+    "error": null,
+    "error_at": null,
+    "btc": "0.00658000",
+    "age": 60,
+    "enabled": true,
+    "new": false,
+    "fresh": true,
+    "chosen": false,
+    "jump": false,
+    "deviation": -0.3
+   },
+   {
+    "id": "nonkyc",
+    "name": "NonKYC",
+    "web": "https://nonkyc.example",
+    "note": null,
+    "swap": false,
+    "active": true,
+    "priority": 4,
+    "custom": false,
+    "every": 300,
+    "prices": {
+     "xmr_usd": 384.54,
+     "btc_usd": 58000.0
+    },
+    "sats": 663000,
+    "computed": true,
+    "xmr": true,
+    "at": 1799999940,
+    "error": null,
+    "error_at": null,
+    "btc": "0.00663000",
+    "age": 60,
+    "enabled": true,
+    "new": false,
+    "fresh": true,
+    "chosen": false,
+    "jump": false,
+    "deviation": 0.45
+   },
+   {
+    "id": "wagyu",
+    "name": "Wagyu",
+    "web": "https://wagyu.example",
+    "note": null,
+    "swap": true,
+    "active": true,
+    "priority": 5,
+    "custom": false,
+    "every": 300,
+    "prices": {
+     "xmr_btc": 0.00655,
+     "btc_xmr": 150.1
+    },
+    "sats": 655000,
+    "computed": false,
+    "xmr": true,
+    "at": 1799999940,
+    "error": null,
+    "error_at": null,
+    "btc": "0.00655000",
+    "age": 60,
+    "enabled": true,
+    "new": false,
+    "fresh": true,
+    "chosen": false,
+    "jump": false,
+    "deviation": -0.76
+   },
+   {
+    "id": "changenow",
+    "name": "ChangeNOW",
+    "web": "https://changenow.example",
+    "note": null,
+    "swap": true,
+    "active": true,
+    "priority": 6,
+    "custom": false,
+    "every": 300,
+    "prices": {
+     "xmr_btc": 0.00652,
+     "btc_xmr": 149.2
+    },
+    "sats": 652000,
+    "computed": false,
+    "xmr": true,
+    "at": 1799999940,
+    "error": null,
+    "error_at": null,
+    "btc": "0.00652000",
+    "age": 60,
+    "enabled": true,
+    "new": false,
+    "fresh": true,
+    "chosen": false,
+    "jump": false,
+    "deviation": -1.21
+   }
+  ],
+  "others": [
+   {
+    "id": "bitstamp",
+    "name": "Bitstamp",
+    "web": "https://bitstamp.example",
+    "note": "Bloquea las peticiones por Tor",
+    "swap": false,
+    "active": true,
+    "priority": 3,
+    "custom": false,
+    "every": 300,
+    "prices": {
+     "btc_eur": 49990.0
+    },
+    "sats": null,
+    "computed": false,
+    "xmr": false,
+    "at": 1799999940,
+    "error": "HTTP 403",
+    "error_at": 1799999940,
+    "btc": null,
+    "age": 60,
+    "enabled": true,
+    "new": false,
+    "fresh": false,
+    "chosen": false,
+    "jump": false,
+    "deviation": null
+   },
+   {
+    "id": "coinbase",
+    "name": "Coinbase",
+    "web": "https://coinbase.example",
+    "note": null,
+    "swap": false,
+    "active": false,
+    "priority": null,
+    "custom": false,
+    "every": 300,
+    "prices": {},
+    "sats": null,
+    "computed": false,
+    "xmr": false,
+    "at": null,
+    "error": null,
+    "error_at": null,
+    "btc": null,
+    "age": null,
+    "enabled": true,
+    "new": false,
+    "fresh": false,
+    "chosen": false,
+    "jump": false,
+    "deviation": null
+   }
+  ],
+  "names": {
+   "coingecko": "CoinGecko",
+   "kraken": "Kraken",
+   "bitstamp": "Bitstamp",
+   "coinbase": "Coinbase",
+   "nonkyc": "NonKYC",
+   "wagyu": "Wagyu",
+   "changenow": "ChangeNOW"
+  },
+  "swaps": [
+   {
+    "id": "wagyu",
+    "name": "Wagyu",
+    "sell": 0.00655,
+    "sell_pct": -0.76,
+    "buy": 150.1,
+    "buy_cost": 0.006662225183211193,
+    "buy_pct": -0.93,
+    "spread": 1.71,
+    "at": 1799999940,
+    "error": null,
+    "age": 60
+   },
+   {
+    "id": "changenow",
+    "name": "ChangeNOW",
+    "sell": 0.00652,
+    "sell_pct": -1.21,
+    "buy": 149.2,
+    "buy_cost": 0.006702412868632708,
+    "buy_pct": -1.53,
+    "spread": 2.8,
+    "at": 1799999940,
+    "error": null,
+    "age": 60
+   }
+  ]
+ }
+}

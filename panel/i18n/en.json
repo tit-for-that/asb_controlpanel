@@ -1889,12 +1889,11 @@
       "precio_de": "from {x}",
       "hace": "{t} ago",
       "precio_mal": "It gives no valid price: {error}",
-      "respaldo": "Meanwhile the backup is used: {fuente}.",
       "nodos_hay": "Nodes",
       "en_uso": "in use",
       "que_aplica": "What is applied",
       "precios": "Prices",
-      "precios_d_html": "The panel takes the atomic_xmr price, the balances in euros and the charts from here. The other sources stay as a backup: they are only used if the node gives no recent price. You can see them, and turn the node off, in <a href=\"/precios#config\">Status → Prices</a>.",
+      "precios_d_html": "The panel takes from here the atomic_xmr price, the balances in euros and the charts, and stops asking the exchanges. If the node fails, the last price is used until it expires and you are notified. Which exchange is used is chosen in <a href=\"/precios#config\">Status → Prices</a>.",
       "aplicar_reiniciar": "Apply and restart",
       "aplicar_sub": "Asks for the panel password.",
       "con_swaps": "There are swaps in progress: apply it now and restart when they finish.",
@@ -2788,9 +2787,11 @@
         "bot_desvinculado": "Phone unlinked",
         "prueba": "Test alert",
         "nas_fallo": "NAS backup failed",
-        "precio_nodo_mal": "Crypto node without a price: backup",
+        "precio_nodo_mal": "Crypto node without a price",
         "precio_nodo_ok": "Crypto node: price is back",
-        "cripto_cambio": "Crypto node: new data"
+        "cripto_cambio": "Crypto node: new data",
+        "precio_nodo_fin": "Crypto node without a price: expired",
+        "precio_nodo_nuevo": "Crypto node: new price source"
       },
       "var": {
         "swap": "first 8 characters of the swap ID",
@@ -2838,7 +2839,8 @@
         "activada": "activada or desactivada",
         "mensaje": "message received",
         "contacto": "blank line and “Contacto: …”, or empty if no contact was left",
-        "fuente": "price source in use"
+        "fuente": "exchange or swap the price comes from",
+        "hora": "time at which the price expires"
       }
     },
     "err": {
@@ -2938,7 +2940,7 @@
       "onion_selftest": "The .onion fails its own test (3 times in a row) / responds again",
       "peer_rotation": "Peer ID rotated (automatic rotation in Identity)",
       "nas_fail": "Automatic NAS backup failed",
-      "price_node": "Crypto node: no price (backup in use), recovered or new data"
+      "price_node": "Crypto node: no price, recovered, new sources or new data"
     },
     "tono": {
       "campana": "Bell",
@@ -2996,9 +2998,11 @@
       "bot_desvinculado": "This phone has been unlinked from the atomic_xmr panel. You will not receive more alerts.",
       "prueba": "Test alert from the atomic_xmr panel. If you can read it, alerts work.",
       "nas_fallo": "⚠️ The automatic NAS backup failed: {error}. Check it in Settings → Panel → Backups.",
-      "precio_nodo_mal": "🟠 The crypto node has given no valid price for {minutos} min: {motivo}. Meanwhile the backup is used: {fuente}.",
-      "precio_nodo_ok": "🟢 The crypto node gives the price again; the backup is no longer used",
-      "cripto_cambio": "🔧 The crypto node has changed its Electrum server or its Monero node. Check it and apply it in Settings → Crypto node."
+      "precio_nodo_mal": "🟠 The crypto node has given no price for {minutos} min: {motivo}. The atomic_xmr will stop offering at {hora}.",
+      "precio_nodo_ok": "🟢 The crypto node gives a price again",
+      "cripto_cambio": "🔧 The crypto node has changed its Electrum server or its Monero node. Check it and apply it in Settings → Crypto node.",
+      "precio_nodo_fin": "🔴 The crypto node gives no price: {motivo}. The last one expired at {hora} and the atomic_xmr will not offer until it is back.",
+      "precio_nodo_nuevo": "🆕 The crypto node has a new price source: {fuente}. It is disabled: enable it, if you want, in Status → Prices → Settings."
     },
     "estado": {
       "preparando_el_swap": "preparing the swap",
@@ -3349,11 +3353,11 @@
       "meta_pendiente": "Prices pending the first query",
       "meta_err_reintento": "Could not load from the panel: {error} · retrying in 15 s",
       "meta_err_carga": "Could not load the prices: {error} · retrying in 15 s",
-      "err_datos": "Could not update market cap, volume and highs: {error}. The price is up to date, from the crypto node.",
       "del_nodo": "crypto node ({x})",
-      "pie_nodo": "Prices come from your crypto node.",
-      "pie_resto": "Market cap, volume, rank and highs: CoinGecko, requested {ruta} every {min} min.",
-      "pie_grafica": "Chart: {grafica}."
+      "pie_nodo": "Prices, highs and lows from your crypto node, read every {min} min.",
+      "pie_grafica": "Chart: {grafica}.",
+      "rango7": "7 days",
+      "rango30": "30 days"
     },
     "srv": {
       "tu_atomic": "your atomic_xmr",
@@ -3379,8 +3383,7 @@
       "sin_precio": "no price yet",
       "viejo": "stale",
       "ultimo_fallo": "last attempt failed",
-      "al_dia": "up to date",
-      "espera": "on standby"
+      "al_dia": "up to date"
     },
     "reiniciar": "Restart atomic_xmr",
     "reiniciando": "Restarting…",
@@ -3436,9 +3439,7 @@
       "bajar": "Move {fuente} down",
       "guardar_fuentes": "Save sources",
       "fuentes_ayuda": "The panel applies the changes on this card straight away (without restarting the atomic_xmr). Sources are fetched over Tor if it is running. CoinGecko no more often than every minute (it cuts you off if asked more, and over Tor the exit is shared by many); an interval well below the maximum age avoids running out of price.",
-      "iv_mal": "{fuente}: between {min} and {max}, in whole seconds.",
-      "sel_respaldo": "First backup",
-      "sel_respaldo_sub": "The crypto node is the main one; the others are only asked if it fails."
+      "iv_mal": "{fuente}: between {min} and {max}, in whole seconds."
     },
     "url": {
       "titulo": "Custom URL",
@@ -3480,7 +3481,8 @@
     "srv": {
       "label": {
         "url": "Custom URL",
-        "nodo": "Crypto node"
+        "nodo": "Crypto node",
+        "nodo_de": "{x} (crypto node)"
       },
       "nota": {
         "coingecko": "XMR/EUR ÷ BTC/EUR (market average); also provides the Market data",
@@ -3494,8 +3496,8 @@
         "no_cotiza": "Not quoting right now (minimum and maximum 0): the free XMR balance does not even reach the minimum allowed by Bitcoin fees.",
         "max_menor": "The live maximum ({vivo} BTC) is lower than the configured one ({conf} BTC): the free XMR balance (without what is reserved in swaps) does not allow more.",
         "min_mayor": "The live minimum ({vivo} BTC) is higher than the configured one ({conf} BTC): with the current Bitcoin fees, a smaller swap could not pay for its refund.",
-        "nodo": "your crypto node, on the local network",
-        "nodo_de": "your crypto node; price from {x}"
+        "nodo": "from your crypto node",
+        "nodo_swap": "swap from your crypto node: fee included"
       },
       "why": {
         "ninguna": "no enabled source has a price yet",
@@ -3545,7 +3547,11 @@
         "nodo_sin_par": "The crypto node does not give the XMR/BTC price",
         "nodo_reloj": "The crypto node price has a future time: check its clock",
         "nodo_salto": "Sudden jump from {antes} to {nuevo} sats/XMR: not used until confirmed",
-        "nodo_viejo": "its price has not been renewed"
+        "nodo_viejo": "its price has not been renewed",
+        "nodo_formato": "The crypto node does not return prices in the expected format",
+        "nodo_apagado": "Price collection is turned off on the crypto node",
+        "nodo_ninguna": "None of the chosen crypto node sources has a recent price",
+        "nodo_una": "Leave at least one crypto node source enabled."
       },
       "rpc_inesperada": "unexpected RPC response",
       "url_guardada": "Saved: the panel will query the URL every {s} s and the atomic_xmr will use that price.",
@@ -3556,27 +3562,106 @@
         "sin_coingecko": "no price yet from CoinGecko",
         "ultimo_error": " (last error: {error})",
         "arrancando": " (the panel has just started)",
-        "fuera_rango": "XMR/BTC price out of range ({ask})"
+        "fuera_rango": "XMR/BTC price out of range ({ask})",
+        "sin_nodo": "no price yet from the crypto node"
       },
-      "url_respaldo": "Saved: the URL is a backup for the crypto node (if needed, it is checked every {s} s).",
-      "fuentes_nodo": "Saved: the price comes from the crypto node and, if it fails, from the first backup source with a recent one."
+      "nodo_guardado": "Saved: the atomic_xmr uses the price from {fuente} and, if it fails or goes stale, the next one in the list.",
+      "nodo_guardado_sin": "Saved. Right now none of the chosen sources has a recent price.",
+      "nodo_usado": "Done: prices come from the crypto node and nobody else is asked.",
+      "nodo_quitado": "Done: the panel's own sources are back, with the settings they had."
     },
     "nodo": {
       "titulo": "Crypto node price",
       "en_uso": "in use",
       "falla": "no valid price",
-      "respaldo": "Using backup: {fuente}. The node has given no valid price since {desde}.",
-      "sin_respaldo": "The node gives no valid price and no backup source has a recent one.",
-      "swaps": "Instant swaps, for reference:",
-      "vende": "sell {sats}",
-      "compra": "buy {sats} sats/XMR",
-      "de": "from {x}",
       "hace": "{edad} ago",
       "ultimo_fallo": "The last attempt failed: {error}",
       "formato": "The node uses a newer price format ({n}). It works, but you should update Atomic Market.",
       "cambiar": "Change the crypto node",
-      "lista": "Backup sources ({n})",
-      "lista_sub": "They are only asked if the crypto node gives no recent price, in this order."
+      "elegir": "Choose and sort the sources",
+      "dejara": "The crypto node gives no price: the atomic_xmr will stop offering at {hora}.",
+      "caducado": "The crypto node gives no price: the last one expired at {hora} and the atomic_xmr is not offering.",
+      "nunca": "The crypto node has not given any price yet: the atomic_xmr cannot offer.",
+      "fuentes": "Crypto node sources in use",
+      "fuentes_ayuda": "The atomic_xmr uses the first one with a recent price. No exchange is asked: everything comes from the crypto node.",
+      "cab": "Crypto node",
+      "conexion": "Connection for its prices",
+      "con": {
+        "tor": "over Tor",
+        "internet": "over the internet",
+        "off": "off"
+      },
+      "intervalo": "Asks the exchanges every",
+      "proxima": "Next update",
+      "generado": "Data generated",
+      "apagado": "Price collection is turned off on the crypto node: it does not update them. Turn it on in its administration page.",
+      "sin_leer": "Its prices have not been read yet.",
+      "admin": "Configure on the crypto node",
+      "no_usar": "Stop using its prices",
+      "no_usar_confirmar": "Stop using the crypto node prices? The panel will go back to asking its own sources, with the settings they had.",
+      "cab_ayuda": "Which sources the node asks, how often and whether over Tor or the internet is changed on the node itself. Here you choose which ones the atomic_xmr uses and in what order.",
+      "sin_usar": "You have a crypto node configured, but its prices are not used.",
+      "usar": "Use its prices",
+      "elige": "atomic_xmr price: exchanges and swaps",
+      "preferida": "Preferred source",
+      "elige_ayuda": "The first ticked one with a recent price is used; if it fails or goes stale, the next one. Change the order with the arrows.",
+      "sin_detalle": "This crypto node does not detail its sources: its general price is used. Update it to be able to choose.",
+      "est": {
+        "apagada": "disabled on the node",
+        "falla": "failing",
+        "sin_precio": "no price",
+        "viejo": "old price",
+        "salto": "unconfirmed jump",
+        "ultimo_fallo": "last attempt failed",
+        "al_dia": "up to date"
+      },
+      "nueva": "new",
+      "calculado": "computed",
+      "calculado_title": "XMR/BTC comes from dividing its XMR and BTC prices in euros or dollars",
+      "prioridad": "priority {n} on the node",
+      "apagada": "disabled on the node: enable it there to use it",
+      "cada": "every {t}",
+      "cada_propio": "every {t} (own interval)",
+      "actualizado": "updated {fecha} ({edad} ago)",
+      "via": "via crypto node",
+      "error": "Last error: {error}",
+      "vs_mediana": "from the median",
+      "sin_xmr": "no XMR",
+      "compra_par": "1 BTC = {n} XMR",
+      "swap_nota": "Price at which it buys your XMR: its fee is included and it is usually below the market.",
+      "usar_fuente": "Use",
+      "leer_cada": "Read the node every",
+      "guardar": "Save",
+      "reset": "Back to the node's order",
+      "otras": "Other node sources, without an XMR price ({n})",
+      "comparar": "Comparison between exchanges",
+      "par": "Pair",
+      "n_fuentes": "Sources",
+      "maximo": "Highest",
+      "minimo": "Lowest",
+      "diferencia": "Difference",
+      "swaps": "Swaps: selling and buying XMR",
+      "vender": "Sell 1 XMR",
+      "comprar": "Buy with 1 BTC",
+      "compra_venta": "Between buying and selling",
+      "hora": "Updated",
+      "vs_mercado": "{pct} vs the market",
+      "swaps_ayuda": "The quotes include each swap's fee.",
+      "extremos": "XMR/BTC highs and lows (sats)",
+      "extremos_ayuda": "From the history kept by the crypto node. Hover over a figure to see when it was.",
+      "rango": {
+        "24h": "24 h",
+        "7d": "7 days",
+        "30d": "30 days",
+        "1y": "1 year",
+        "all": "All"
+      },
+      "graf": "XMR/BTC history",
+      "graf_cargando": "Loading the history…",
+      "graf_vacio": "The crypto node has no history for this source in that period.",
+      "graf_aria": "XMR/BTC from {fuente}",
+      "graf_rango": "from {min} to {max} sats",
+      "graf_periodo": "Period"
     }
   },
   "nodo": {

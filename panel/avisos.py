@@ -30,7 +30,7 @@ EVENTS = {  # clave: (texto en el panel, activo por defecto)
     "asb": ("atomic_xmr parado / recuperado", True),
     "node": ("Nodo Monero caído o desincronizado", True),
     "quote": ("atomic_xmr sin precio (no puede vender)", True),
-    "price_node": ("Nodo-cripto: sin precio (se usa el respaldo), recuperado o con datos nuevos", True),
+    "price_node": ("Nodo-cripto: sin precio, recuperado, con fuentes nuevas o con datos nuevos", True),
     "xmr_low": ("Saldo XMR bajo", True),
     "disk": ("Disco casi lleno", True),
     "gpu": ("GPU / minero GPU con fallos", True),

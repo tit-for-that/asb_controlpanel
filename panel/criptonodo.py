@@ -94,7 +94,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def download(url):
+def download(url, limit=MAX_BYTES):
     """Descarga un JSON (sin proxy ni redirecciones, con tamaño y tiempo máximos) y lo devuelve sin comprobar."""
     # El certificado del cripto-nodo suele ser propio. Por http tampoco habría comprobación, y lo leído se revisa antes de usarlo.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect(),
@@ -104,7 +104,7 @@ def download(url):
         with opener.open(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=TIMEOUT) as r:
             while chunk := r.read1(16384):
                 body += chunk
-                if len(body) > MAX_BYTES:
+                if len(body) > limit:
                     raise CriptoError("grande", url=url)
                 if time.monotonic() > end:
                     raise CriptoError("tiempo", url=url)

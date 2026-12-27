@@ -25,6 +25,21 @@
   .ivc { white-space: nowrap; }
   .ivc input { width: 5.5em; }
   #app code { overflow-wrap: anywhere; }
+  .nsrc { list-style: none; margin: 0; padding: 0; }
+  .nsrc li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; padding: 12px 0; border-top: 1px solid var(--line); align-items: start; }
+  .nsrc li.off > .inf, .nsrc li.off > .pr { opacity: .6; }
+  .nsrc .ord { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .nsrc .pr { text-align: right; font-variant-numeric: tabular-nums; }
+  .nsrc .pr b { font-size: 17px; }
+  .nsrc .use { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; margin-top: 4px; cursor: pointer; }
+  .nsrc .inf .sub { overflow-wrap: anywhere; }
+  .tag.on { color: var(--ok); border-color: currentColor; }
+  .tag.att { color: var(--warn); border-color: currentColor; }
+  .hchart { position: relative; }
+  .hchart svg { display: block; width: 100%; height: 150px; }
+  .hchart .tip { position: absolute; top: 2px; pointer-events: none; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font-size: 12px; white-space: nowrap; }
+  .hends { display: flex; justify-content: space-between; gap: 12px; }
+  @media (max-width: 560px) { .nsrc li { grid-template-columns: auto minmax(0, 1fr); } .nsrc .pr { grid-column: 2; text-align: left; } }
 </style>
 </head>
 <body>
@@ -81,12 +96,10 @@ const cur = (k) => { const e = ae(k); return e.in_file ?? e.effective; };
 const canAsb = (k) => D.can_edit !== false && ae(k).editable;
 const t = (k, p) => esc(T("precios." + k, p));
 
-let BACKUP_OPEN = false;   // lista de respaldo desplegada (se conserva al refrescar)
 function status(r) {
   const pill = (cls, k) => `<span class="pill ${cls}">${t("estado." + k)}</span>`;
   if (!r.available) return pill("warn", "sin_url");
   if (!r.enabled) return `<span class="tag">${t("estado.desactivada")}</span>`;
-  if (D.node && D.node.ok && r.id !== "nodo") return `<span class="tag">${t("estado.espera")}</span>`;
   if (r.error && r.sats_per_xmr == null) return pill("bad", "falla");
   if (r.sats_per_xmr == null) return pill("warn", "sin_precio");
   if (r.stale) return pill("warn", "viejo");
@@ -120,23 +133,182 @@ function priceCard() {
   return h + "</section>";
 }
 
+// ------------------------------------------------ con el nodo-cripto ---
+// Todos los precios son suyos: las fuentes propias del panel ni se piden ni se enseñan.
+const hhmm = (s) => I18N.time(s, { hour: "2-digit", minute: "2-digit" });
+const fmtBtc = (v) => v == null ? "—" : v.toFixed(8);   // con punto, como en el resto de la página
+const money = (pair, v) => { const c = pair.split("_")[1]; return c === "btc" ? fmtBtc(v) + " BTC" : `${I18N.fixed(v, 2)} ${c === "eur" ? "€" : c === "usd" ? "$" : c.toUpperCase()}`; };
+const pairName = (p) => p.toUpperCase().replace("_", "/");
+const nameOf = (id) => ((D.node_sources || {}).names || {})[id] || id || "—";
+function nodeWarn() {
+  const n = D.node;
+  if (!n || n.ok) return "";
+  const what = n.expired ? t(n.expires ? "nodo.caducado" : "nodo.nunca", n.expires ? { hora: hhmm(n.expires) } : {}) : t("nodo.dejara", { hora: hhmm(n.expires) });
+  return `<div class="notice" id="nodewarn"><b>${what}</b>${n.error ? `<div class="sub">${esc(n.error)}</div>` : ""}</div>`;
+}
 function nodeCard() {
   const n = D.node;
   if (!n) return "";
   const eur = ["xmr", "btc"].filter(k => n.eur && n.eur[k]).map(k => `${k.toUpperCase()} ${esc(I18N.fixed(n.eur[k], 2))} €`).join(" · ");
-  const pill = n.ok ? `<span class="pill ok">${t("nodo.en_uso")}</span>` : `<span class="pill bad">${t("nodo.falla")}</span>`;
-  const warn = n.ok ? "" : `<div class="notice" style="margin-top:8px"><b>${n.using
-      ? t("nodo.respaldo", { fuente: n.using, desde: I18N.date((n.last || n.since) * 1000) }) : t("nodo.sin_respaldo")}</b>${n.error ? `<div class="sub">${esc(n.error)}</div>` : ""}</div>`;
-  const swaps = n.swaps.length ? `<div class="sub" style="margin-top:8px">${t("nodo.swaps")} ${n.swaps.map(s => `${esc(s.name)}: ${[s.sell && t("nodo.vende", { sats: fmtSats(s.sell) }), s.buy && t("nodo.compra", { sats: fmtSats(s.buy) })].filter(Boolean).join(", ")}`).join(" · ")}</div>` : "";
-  return `<section class="card wide" id="nodecard"><h2>${t("nodo.titulo")} ${pill}</h2>
-    <div class="big">${fmtSats(n.sats)} <span class="sub">sats/XMR</span></div>
-    <div class="sub">${[eur, n.from && t("nodo.de", { x: n.from }), n.age != null && t("nodo.hace", { edad: fmtAge(n.age) })].filter(Boolean).join(" · ")}</div>
-    ${warn}${n.ok && n.error ? `<div class="sub">${t("nodo.ultimo_fallo", { error: n.error })}</div>` : ""}${n.schema ? `<div class="notice" style="margin-top:8px">${t("nodo.formato", { n: n.schema })}</div>` : ""}${swaps}
-    <div class="sub" style="margin-top:8px"><a href="/config/nodo-cripto">${t("nodo.cambiar")}</a></div></section>`;
+  return `<section class="card wide" id="nodecard"><h2>${t("nodo.titulo")} <span class="pill ${n.ok ? "ok" : "bad"}">${t(n.ok ? "nodo.en_uso" : "nodo.falla")}</span></h2>
+    ${nodeWarn()}<div class="big">${fmtSats(n.sats)} <span class="sub">sats/XMR</span></div>
+    <div class="sub">${[n.from && `<b>${esc(n.from)}</b>`, eur, n.age != null && t("nodo.hace", { edad: fmtAge(n.age) })].filter(Boolean).join(" · ")}</div>
+    ${n.swap ? `<div class="sub">${t("nodo.swap_nota")}</div>` : ""}${n.ok && n.error ? `<div class="sub">${t("nodo.ultimo_fallo", { error: n.error })}</div>` : ""}${n.schema ? `<div class="notice" style="margin-top:8px">${t("nodo.formato", { n: n.schema })}</div>` : ""}
+    <div class="sub" style="margin-top:8px"><a href="#config">${t("nodo.elegir")}</a> · <a href="/config/nodo-cripto">${t("nodo.cambiar")}</a></div></section>`;
+}
+function nodeState(r) {
+  const pill = (cls, k, p) => `<span class="pill ${cls}">${t("nodo.est." + k, p)}</span>`;
+  if (!r.active) return `<span class="tag">${t("nodo.est.apagada")}</span>`;
+  if (r.sats == null) return pill(r.error ? "bad" : "warn", r.error ? "falla" : "sin_precio");
+  if (!r.fresh) return pill("warn", "viejo");
+  if (r.jump) return pill("warn", "salto");
+  return r.error ? pill("warn", "ultimo_fallo") : pill("ok", "al_dia");
+}
+const devHtml = (r) => r.deviation == null ? "" : Math.abs(r.deviation) > D.spread_warn ? `<span class="lvl-WARN">${fmtDev(r.deviation)}</span>` : fmtDev(r.deviation);
+function nodeTable() {
+  const ns = D.node_sources;
+  if (!ns || !ns.list.length) return "";
+  const rows = ns.list.filter(r => r.enabled && r.active);
+  return `<section class="card wide"><h2>${t("nodo.fuentes")}</h2><div class="scroll"><table>
+    <thead><tr><th>#</th><th>${t("col.fuente")}</th><th class="num">sats / XMR</th><th class="num">BTC / XMR</th><th class="num">${t("col.vs_mediana")}</th><th class="num">${t("col.edad")}</th><th>${t("col.estado")}</th></tr></thead><tbody>
+    ${rows.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b> ${r.chosen ? `<span class="tag on">${t("en_uso")}</span>` : ""}${r.swap ? ` <span class="tag">swap</span>` : ""}</td>
+      <td class="num">${fmtSats(r.sats)}</td><td class="num">${esc(r.btc || "—")}</td><td class="num">${devHtml(r) || "—"}</td><td class="num">${fmtAge(r.age)}</td>
+      <td>${nodeState(r)}${r.error ? `<div class="sub">${esc(r.error)}</div>` : ""}</td></tr>`).join("")}
+    </tbody></table></div><p class="sub">${t("nodo.fuentes_ayuda")}</p></section>`;
+}
+
+function nodeHead() {
+  const n = D.node, ns = D.node_sources, can = D.can_edit !== false, dis = can ? "" : " disabled";
+  const cell = (k, v) => `<div><div class="lbl">${t("nodo." + k)}</div><div>${v}</div></div>`;
+  return `<section class="card wide" id="nodehead"><h2>${t("nodo.cab")} <span class="pill ${n.ok ? "ok" : "bad"}">${t(n.ok ? "nodo.en_uso" : "nodo.falla")}</span></h2>${nodeWarn()}
+    ${ns && ns.connection === "off" ? `<div class="notice" id="nodeoff"><b>${t("nodo.apagado")}</b></div>` : ""}
+    ${ns ? `<div class="pgrid">${cell("conexion", ns.connection ? t("nodo.con." + ns.connection) : "—")}${cell("intervalo", esc(fmtEvery(ns.every)))}
+      ${cell("proxima", ns.next ? esc(I18N.date(ns.next)) : "—")}${cell("generado", ns.generated ? esc(I18N.date(ns.generated)) : "—")}</div>` : `<div class="sub">${t("nodo.sin_leer")}</div>`}
+    <div class="form">${D.node_admin ? `<a class="btn" href="${esc(D.node_admin)}" target="_blank" rel="noopener noreferrer">${t("nodo.admin")} ↗</a>` : ""}<button class="btn" data-nodeuse="0"${dis}>${t("nodo.no_usar")}</button><span id="nmsg"></span></div>
+    <p class="sub" style="margin-bottom:0">${t("nodo.cab_ayuda")}</p></section>`;
+}
+function nodeMeta(r) {
+  const prices = Object.entries(r.prices).filter(([p]) => p !== "xmr_btc").map(([p, v]) =>
+    p === "btc_xmr" ? t("nodo.compra_par", { n: I18N.fixed(v, 4) }) : `${esc(pairName(p))} ${esc(money(p, v))}`);
+  return prices.join(" · ");
+}
+function nodeRow(r, i, n) {
+  const can = D.can_edit !== false, dis = can ? "" : " disabled", on = !off.includes(r.id), listed = i != null;
+  const tags = [r.chosen && `<span class="tag on">${t("en_uso")}</span>`, r.swap && `<span class="tag">swap</span>`, r.new && `<span class="tag att">${t("nodo.nueva")}</span>`,
+    r.computed && `<span class="tag" title="${t("nodo.calculado_title")}">${t("nodo.calculado")}</span>`].filter(Boolean).join(" ");
+  const info = [r.active ? r.priority && t("nodo.prioridad", { n: r.priority }) : t("nodo.apagada"), r.active && t(r.custom ? "nodo.cada_propio" : "nodo.cada", { t: fmtEvery(r.every) }),
+    r.at && t("nodo.actualizado", { fecha: I18N.date(r.at), edad: fmtAge(r.age) })].filter(Boolean).join(" · ");
+  const pairs = nodeMeta(r);
+  return `<li class="${!r.active || (listed && !on) ? "off" : ""}" data-src="${esc(r.id)}">
+    <div class="ord">${listed ? `<button class="btn mv" data-up="${i}" ${i > 0 && can ? "" : "disabled"} aria-label="${t("cfg.subir", { fuente: r.name })}">↑</button><b>${i + 1}</b><button class="btn mv" data-down="${i}" ${i < n - 1 && can ? "" : "disabled"} aria-label="${t("cfg.bajar", { fuente: r.name })}">↓</button>` : "<b>—</b>"}</div>
+    <div class="inf"><b>${esc(r.name)}</b> ${tags} ${nodeState(r)}
+      <div class="sub">${t("nodo.via")}${r.web ? ` · <a href="${esc(r.web)}" target="_blank" rel="noopener noreferrer">${esc(r.web.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</a>` : ""}${r.note ? " · " + esc(r.note) : ""}</div>
+      ${pairs ? `<div>${pairs}</div>` : ""}<div class="sub">${info}</div>
+      ${r.swap && listed ? `<div class="sub">${t("nodo.swap_nota")}</div>` : ""}${r.error ? `<div class="sub msg-bad">${t("nodo.error", { error: r.error })}${r.error_at ? ` (${esc(I18N.date(r.error_at))})` : ""}</div>` : ""}</div>
+    <div class="pr">${r.sats != null ? `<b>${fmtSats(r.sats)}</b> <span class="sub">sats/XMR</span><div class="sub">${esc(r.btc)} BTC</div>${r.deviation != null ? `<div class="sub">${devHtml(r)} ${t("nodo.vs_mediana")}</div>` : ""}` : listed ? "—" : `<span class="sub">${t("nodo.sin_xmr")}</span>`}
+      ${listed ? `<label class="use"><input type="checkbox" data-on="${esc(r.id)}"${on ? " checked" : ""}${dis}> ${t("nodo.usar_fuente")}</label>` : ""}</div></li>`;
+}
+function nodeList() {
+  const ns = D.node_sources, can = D.can_edit !== false, dis = can ? "" : " disabled";
+  if (!ns) return "";
+  const rows = order.map(k => ns.list.find(r => r.id === k)).filter(Boolean), pref = order.find(k => !off.includes(k)), iv = (D.intervals || {}).nodo, v = ivOf("nodo");
+  if (!rows.length) return `<section class="card wide"><h2>${t("nodo.elige")}</h2><div class="sub">${t("nodo.sin_detalle")}</div></section>`;
+  return `<section class="card wide" id="nodelist"><h2>${t("nodo.elige")}</h2>
+    <div class="form" style="margin:0 0 6px"><label for="sel">${t("nodo.preferida")}</label>
+      <select id="sel" class="field"${dis}>${rows.map(r => `<option value="${esc(r.id)}"${r.id === pref ? " selected" : ""}>${esc(r.name)}${r.swap ? " (swap)" : ""}</option>`).join("")}</select></div>
+    <p class="sub" style="margin:0 0 10px">${t("nodo.elige_ayuda")}</p>
+    <ol class="nsrc">${rows.map((r, i) => nodeRow(r, i, rows.length)).join("")}</ol>
+    ${iv ? `<div class="form ivc"><label>${t("nodo.leer_cada")} <input class="field" data-iv="nodo" inputmode="numeric" value="${esc(v.n)}"${dis}></label>
+      <select class="field" data-ivu="nodo" aria-label="${t("cfg.unidad")}"${dis}><option value="s"${v.unit === "s" ? " selected" : ""}>s</option><option value="min"${v.unit === "min" ? " selected" : ""}>min</option></select>
+      <span class="sub">${t("cfg.iv_rango", { min: fmtEvery(iv.min), max: fmtEvery(iv.max), def: fmtEvery(iv.default) })}</span></div>` : ""}
+    <div class="form"><button class="btn primary" id="save" ${(dirty || F.iv) && can ? "" : "disabled"}>${t("nodo.guardar")}</button>${ns.saved ? `<button class="btn" id="nreset"${dis}>${t("nodo.reset")}</button>` : ""}<span id="msg"></span></div>
+    ${ns.others.length ? `<details style="margin-top:10px"><summary>${t("nodo.otras", { n: ns.others.length })}</summary><ul class="nsrc" style="margin-top:8px">${ns.others.map(r => nodeRow(r, null)).join("")}</ul></details>` : ""}</section>`;
+}
+function nodeCompare() {
+  const ns = D.node_sources, ps = Object.entries(ns.pairs).filter(([p, x]) => x.across && /^(xmr|btc)_/.test(p) && !/_xmr$/.test(p));
+  if (!ps.length) return "";
+  return `<section class="card wide"><h2>${t("nodo.comparar")}</h2><div class="scroll"><table><thead><tr><th>${t("nodo.par")}</th><th class="num">${t("nodo.n_fuentes")}</th><th class="num">${t("nodo.maximo")}</th><th class="num">${t("nodo.minimo")}</th><th class="num">${t("nodo.diferencia")}</th></tr></thead><tbody>
+    ${ps.map(([p, x]) => { const a = x.across, e = (m) => `${esc(money(p, a[m].price))}<div class="sub">${esc(nameOf(a[m].source))}</div>`; return `<tr><td><b>${esc(pairName(p))}</b></td><td class="num">${a.n}</td><td class="num">${e("max")}</td><td class="num">${e("min")}</td><td class="num">${a.pct == null ? "—" : I18N.fixed(a.pct, 2) + " %"}</td></tr>`; }).join("")}
+    </tbody></table></div></section>`;
+}
+function nodeSwaps() {
+  const sw = D.node_sources.swaps, vs = (v) => v == null ? "" : `<div class="sub">${t("nodo.vs_mercado", { pct: fmtDev(v) })}</div>`;
+  if (!sw.length) return "";
+  return `<section class="card wide"><h2>${t("nodo.swaps")}</h2><div class="scroll"><table><thead><tr><th>${t("col.fuente")}</th><th class="num">${t("nodo.vender")}</th><th class="num">${t("nodo.comprar")}</th><th class="num">${t("nodo.compra_venta")}</th><th>${t("nodo.hora")}</th></tr></thead><tbody>
+    ${sw.map(w => `<tr><td><b>${esc(w.name)}</b></td><td class="num">${w.sell ? fmtBtc(w.sell) + " BTC" + vs(w.sell_pct) : "—"}</td><td class="num">${w.buy ? I18N.fixed(w.buy, 4) + " XMR" + vs(w.buy_pct) : "—"}</td>
+      <td class="num">${w.spread == null ? "—" : I18N.fixed(w.spread, 2) + " %"}</td><td>${w.at ? `${esc(I18N.date(w.at))}<div class="sub">${t("nodo.hace", { edad: fmtAge(w.age) })}</div>` : "—"}${w.error ? `<div class="sub msg-bad">${esc(w.error)}</div>` : ""}</td></tr>`).join("")}
+    </tbody></table></div><p class="sub">${t("nodo.swaps_ayuda")}</p></section>`;
+}
+function nodeExtremes() {
+  const ex = D.node_sources.extremes || {}, rs = ["24h", "7d", "30d"].filter(r => Object.keys(ex[r] || {}).length), ids = [...new Set(rs.flatMap(r => Object.keys(ex[r])))];
+  if (!ids.length) return "";
+  const sats = (p) => `<span title="${esc(I18N.date(p[0]))}">${fmtSats(Math.round(p[1] * 1e8))}</span>`;
+  return `<section class="card wide"><h2>${t("nodo.extremos")}</h2><div class="scroll"><table><thead><tr><th>${t("col.fuente")}</th>${rs.map(r => `<th class="num">${t("nodo.rango." + r)}</th>`).join("")}</tr></thead><tbody>
+    ${ids.map(k => `<tr><td><b>${esc(nameOf(k))}</b></td>${rs.map(r => { const x = ex[r][k]; return `<td class="num">${x ? `↑ ${sats(x.max)}<br>↓ ${sats(x.min)}` : "—"}</td>`; }).join("")}</tr>`).join("")}
+    </tbody></table></div><p class="sub">${t("nodo.extremos_ayuda")}</p></section>`;
+}
+
+// Gráfico de una fuente: se pide al abrir la pestaña y al cambiar de fuente o de periodo.
+const HR = ["24h", "7d", "30d", "1y", "all"];
+let H = { src: null, rng: "7d", key: null, pts: null, err: null };
+function histSvg() {
+  if (H.err) return `<p class="sub msg-bad">${esc(H.err)}</p>`;
+  if (!H.pts) return `<p class="empty">${t("nodo.graf_cargando")}</p>`;
+  if (H.pts.length < 2) return `<p class="empty">${t("nodo.graf_vacio")}</p>`;
+  const W = 600, h = 150, vs = H.pts.map(p => p[1]), lo = Math.min(...vs), hi = Math.max(...vs), t0 = H.pts[0][0], t1 = H.pts[H.pts.length - 1][0];
+  const X = (s) => (s - t0) / Math.max(1, t1 - t0) * W, Y = (v) => 6 + (hi - v) / ((hi - lo) || 1) * (h - 12);
+  const line = H.pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+  return `<div class="hchart" id="hchart"><svg viewBox="0 0 ${W} ${h}" preserveAspectRatio="none" role="img" aria-label="${t("nodo.graf_aria", { fuente: nameOf(H.src) })}">
+      <path d="${line}L${W},${h}L0,${h}Z" fill="var(--s2)" fill-opacity=".12"/><path d="${line}" fill="none" stroke="var(--s2)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+      <line class="xhair" x1="0" x2="0" y1="0" y2="${h}" vector-effect="non-scaling-stroke" visibility="hidden"/></svg><span class="tip" hidden></span></div>
+    <div class="sub hends"><span>${esc(I18N.date(t0))}</span><span>${t("nodo.graf_rango", { min: fmtSats(Math.round(lo * 1e8)), max: fmtSats(Math.round(hi * 1e8)) })}</span><span>${esc(I18N.date(t1))}</span></div>`;
+}
+function nodeChart() {
+  const ns = D.node_sources, all = [...ns.list, ...ns.others].filter(r => r.xmr);
+  if (!all.length) return "";
+  if (!all.some(r => r.id === H.src)) H = { ...H, src: (all.find(r => r.chosen) || all[0]).id, key: null };
+  return `<section class="card wide"><h2>${t("nodo.graf")}</h2><div class="form" style="margin:0 0 10px"><select class="field" id="hsrc" aria-label="${t("col.fuente")}">${all.map(r => `<option value="${esc(r.id)}"${r.id === H.src ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select>
+    <div class="seg" role="group" aria-label="${t("nodo.graf_periodo")}">${HR.map(r => `<button data-hrng="${r}" class="${r === H.rng ? "on" : ""}">${t("nodo.rango." + r)}</button>`).join("")}</div></div><div id="hbox">${histSvg()}</div></section>`;
+}
+async function loadHist() {
+  const key = H.src + "|" + H.rng;
+  if (!H.src || H.key === key) return;
+  H = { ...H, key, pts: null, err: null };
+  const put = (o) => { if (H.key === key) { Object.assign(H, o); const b = $("#hbox"); if (b) b.innerHTML = histSvg(); } };
+  put({});
+  try {
+    const r = await fetch(`/api/precio-nodo?source=${encodeURIComponent(H.src)}&range=${H.rng}`, { cache: "no-store" }), j = await r.json();
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    put({ pts: j.points });
+  } catch (e) { put({ err: e.message }); }
+}
+document.addEventListener("mousemove", (e) => {
+  const box = $("#hchart");
+  if (!box || !H.pts) return;
+  const on = box.contains(e.target), tip = box.querySelector(".tip"), xh = box.querySelector(".xhair");
+  tip.hidden = !on; xh.setAttribute("visibility", on ? "visible" : "hidden");
+  if (!on) return;
+  const b = box.getBoundingClientRect(), a = H.pts[0][0], z = H.pts[H.pts.length - 1][0], s = a + (e.clientX - b.left) / b.width * (z - a);
+  const p = H.pts.reduce((m, q) => Math.abs(q[0] - s) < Math.abs(m[0] - s) ? q : m), f = (p[0] - a) / Math.max(1, z - a);
+  xh.setAttribute("x1", f * 600); xh.setAttribute("x2", f * 600);
+  tip.textContent = `${fmtSats(Math.round(p[1] * 1e8))} sats/XMR · ${I18N.date(p[0])}`;
+  tip.style.left = Math.max(0, Math.min(b.width - tip.offsetWidth, f * b.width - tip.offsetWidth / 2)) + "px";
+});
+
+async function saveNode(btn, node, out) {
+  const p = await pw();
+  if (!p) return;
+  btn.disabled = true; out.innerHTML = "…";
+  const id = "#" + out.id;
+  try {
+    const j = await post("/api/precio-fuentes", { password: p, node });
+    rpcPw = p; dirty = false; delete F.iv; fresh(j); render();
+    const o = $(id) || $("#nmsg2") || $("#msg"); if (o) o.innerHTML = `<span class="msg-ok">${esc(j.message)}</span>`;
+  } catch (err) { out.innerHTML = `<span class="msg-bad">${esc(err.message)}</span>`; btn.disabled = false; }
 }
 
 function viewPrecios() {
-  const d = D, rows = d.order.map(k => d.sources.find(r => r.id === k)).filter(r => r && !(d.node && r.id === "nodo"));
+  const d = D, rows = d.order.map(k => d.sources.find(r => r.id === k)).filter(Boolean);
   const tile = (title, v, s = "") => `<section class="card"><h2>${title}</h2><div class="big">${v}</div><div class="sub">${s}</div></section>`;
   let html = nodeCard() + `<div class="kpis">${priceCard()}
     ${tile(t("mediana"), d.median_sats ? fmtSats(Math.round(d.median_sats)) + ' <span class="sub">sats/XMR</span>' : "—",
@@ -145,9 +317,9 @@ function viewPrecios() {
   </div>`;
   html += restartNotice();
   if (d.warning) html += `<div class="wide notice">${esc(d.warning)}</div>`;
-  if (d.why) html += `<div class="wide notice">${esc(d.why)}</div>`;
-  const fold = d.node && d.node.ok;
-  html += `<section class="card wide">${d.node ? `<details id="backups"${!fold || BACKUP_OPEN ? " open" : ""}><summary><b>${t("nodo.lista", { n: rows.filter(r => r.enabled && r.available).length })}</b></summary><div class="sub" style="margin:6px 0">${t("nodo.lista_sub")}</div>` : `<h2>${t("fuentes_titulo")}</h2>`}
+  if (d.why && !d.node) html += `<div class="wide notice">${esc(d.why)}</div>`;
+  if (d.node) return html + nodeTable();
+  html += `<section class="card wide"><h2>${t("fuentes_titulo")}</h2>
     <div class="scroll"><table>
     <thead><tr><th>#</th><th>${t("col.fuente")}</th><th class="num">sats / XMR</th><th class="num">BTC / XMR</th><th class="num">${t("col.vs_mediana")}</th>
       <th class="num">${t("col.edad")}</th><th>${t("col.estado")}</th><th>${t("col.como")}</th></tr></thead><tbody>
@@ -161,7 +333,7 @@ function viewPrecios() {
       <td class="sub">${esc(r.route || "—")}<div>${t("cada", { t: fmtAge(r.every) })}</div></td>
     </tr>`).join("")}
     </tbody></table></div>
-    <p class="sub">${T("precios.fuentes_ayuda_html", { pct: esc(d.spread_warn) })}</p>${d.node ? "</details>" : ""}
+    <p class="sub">${T("precios.fuentes_ayuda_html", { pct: esc(d.spread_warn) })}</p>
   </section>`;
   return html;
 }
@@ -176,12 +348,12 @@ const ivSecs = (k) => { const v = ivOf(k); return Number(String(v.n).replace(","
 
 function sourcesCard() {
   const d = D, can = d.can_edit !== false, rows = order.map(k => d.sources.find(r => r.id === k)).filter(Boolean);
-  const node = !!D.node_configured, firstOn = order.find(k => k !== "nodo" && !off.includes(k) && (d.sources.find(r => r.id === k) || {}).available);
+  const firstOn = order.find(k => !off.includes(k) && (d.sources.find(r => r.id === k) || {}).available);
   const dis = can ? "" : " disabled";
   return `<section class="card wide"><h2>${t("cfg.fuentes")}</h2>
-    <div class="form" style="margin:0 0 12px"><label for="sel">${t(node ? "cfg.sel_respaldo" : "cfg.sel")}</label>
-      <select id="sel" class="field"${dis}>${rows.filter(r => r.available && r.id !== "nodo").map(r => `<option value="${r.id}"${r.id === firstOn ? " selected" : ""}>${esc(r.label)}</option>`).join("")}</select>
-      <span class="sub">${t(node ? "cfg.sel_respaldo_sub" : "cfg.sel_sub")}</span></div>
+    <div class="form" style="margin:0 0 12px"><label for="sel">${t("cfg.sel")}</label>
+      <select id="sel" class="field"${dis}>${rows.filter(r => r.available).map(r => `<option value="${r.id}"${r.id === firstOn ? " selected" : ""}>${esc(r.label)}</option>`).join("")}</select>
+      <span class="sub">${t("cfg.sel_sub")}</span></div>
     <div class="scroll"><table>
     <thead><tr><th>#</th><th>${t("col.fuente")}</th><th>${t("cfg.col.activada")}</th><th>${t("cfg.col.cada")}</th><th>${t("cfg.col.orden")}</th></tr></thead><tbody>
     ${rows.map((r, i) => { const iv = (d.intervals || {})[r.id] || {}, v = ivOf(r.id); return `<tr class="${off.includes(r.id) || !r.available ? "off" : ""}">
@@ -191,7 +363,7 @@ function sourcesCard() {
       <td class="ivc keep"><input class="field" data-iv="${r.id}" inputmode="numeric" value="${esc(v.n)}" aria-label="${t("cfg.iv_aria", { fuente: r.label })}"${dis}>
         <select class="field" data-ivu="${r.id}" aria-label="${t("cfg.unidad")}"${dis}><option value="s"${v.unit === "s" ? " selected" : ""}>s</option><option value="min"${v.unit === "min" ? " selected" : ""}>min</option></select>
         <div class="sub">${t("cfg.iv_rango", { min: fmtEvery(iv.min), max: fmtEvery(iv.max), def: fmtEvery(iv.default) })}</div></td>
-      <td style="white-space:nowrap"><button class="btn mv" data-up="${i}" ${i > (node ? 1 : 0) && can ? "" : "disabled"} aria-label="${t("cfg.subir", { fuente: r.label })}">↑</button><button class="btn mv" data-down="${i}" ${i < rows.length - 1 && r.id !== "nodo" && can ? "" : "disabled"} aria-label="${t("cfg.bajar", { fuente: r.label })}">↓</button></td>
+      <td style="white-space:nowrap"><button class="btn mv" data-up="${i}" ${i > 0 && can ? "" : "disabled"} aria-label="${t("cfg.subir", { fuente: r.label })}">↑</button><button class="btn mv" data-down="${i}" ${i < rows.length - 1 && can ? "" : "disabled"} aria-label="${t("cfg.bajar", { fuente: r.label })}">↓</button></td>
     </tr>`; }).join("")}
     </tbody></table></div>
     <div class="form"><button class="btn primary" id="save" ${(dirty || F.iv) && can ? "" : "disabled"}>${t("cfg.guardar_fuentes")}</button><span id="msg"></span></div>
@@ -229,7 +401,8 @@ function viewConfig() {
   const v = D.validity_edit || {};
   const spreadNow = cur("spread"), sp = ae("spread"), lo = sp.min ?? 0, hi = sp.max ?? 1;
   const typed = F.spread != null ? pctToFraction(F.spread, lo, hi) : null;
-  let html = restartNotice() + sourcesCard() + urlCard();
+  const unused = D.node_configured && !D.node ? `<section class="card wide"><div class="form" style="margin:0"><span>${t("nodo.sin_usar")}</span><button class="btn primary" data-nodeuse="1"${D.can_edit === false ? " disabled" : ""}>${t("nodo.usar")}</button><span id="nmsg2"></span></div></section>` : "";
+  let html = restartNotice() + (D.node ? nodeHead() + nodeList() + (D.node_sources ? nodeCompare() + nodeSwaps() + nodeExtremes() + nodeChart() : "") : unused + sourcesCard() + urlCard());
   html += asbCard(t("asb.comision"), ["spread"],
     (can) => inp("spread", t("asb.porcentaje"), F.spread ?? pctText(spreadNow), can, 6, T("precios.asb.entre", { lo: pctText(lo), hi: pctText(hi) })) + '<span class="sub">%</span>',
     T("precios.asb.comision_ayuda_html", { pct: esc(fmtPct(spreadNow)), valor: esc(spreadNow ?? "—"), lo: esc(pctText(lo)), hi: esc(pctText(hi)),
@@ -254,12 +427,14 @@ function render() {
   const kid = keep && (keep.id || (keep.dataset && (keep.dataset.f || keep.dataset.iv) && (keep.dataset.f ? `[data-f="${keep.dataset.f}"]` : `[data-iv="${keep.dataset.iv}"]`)));
   $("#app").innerHTML = nav + (tab === "config" ? viewConfig() : viewPrecios());
   if (kid && (kid === "purl" || kid.startsWith("["))) $(kid.startsWith("[") ? kid : "#" + kid)?.focus();
+  if (tab === "config" && D.node && D.node_sources) loadHist();
   $("#meta").textContent = T("precios.meta", { hora: I18N.time(new Date()) });
 }
 
 function fresh(j) {
   D = j;
-  if (!dirty) { order = [...j.order]; off = [...j.off]; }
+  const l = j.node && (j.node_sources || { list: [] }).list;   // con el nodo, sus fuentes; si no, las propias
+  if (!dirty) { order = l ? l.map(r => r.id) : [...j.order]; off = l ? l.filter(r => !r.enabled).map(r => r.id) : j.off.filter(k => k !== "nodo"); }
 }
 
 document.addEventListener("click", async (e) => {
@@ -272,7 +447,19 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.asb) return saveAsb(t, t.dataset.asb);
   if (t.id === "vdef") return saveAsb(t, "validity", true);
   if (t.dataset.restart) return restart(t);
+  if (t.id === "save" && D.node) {
+    const s = ivSecs("nodo"), iv = D.intervals.nodo;
+    if (!Number.isInteger(s) || s < iv.min || s > iv.max) { $("#msg").innerHTML = `<span class="msg-bad">${esc(T("precios.cfg.iv_mal", { fuente: T("precios.nodo.cab"), min: fmtEvery(iv.min), max: fmtEvery(iv.max) }))}</span>`; return; }
+    return saveNode(t, { ...(dirty ? { order, off } : {}), every: s }, $("#msg"));
+  }
   if (t.id === "save") return saveSources(t);
+  if (t.id === "nreset") return saveNode(t, { reset: true }, $("#msg"));
+  if (t.dataset.nodeuse) {
+    const use = t.dataset.nodeuse === "1";
+    if (!use && !confirm(T("precios.nodo.no_usar_confirmar"))) return;
+    return saveNode(t, { use }, $(use ? "#nmsg2" : "#nmsg"));
+  }
+  if (t.dataset.hrng) { H = { ...H, rng: t.dataset.hrng }; render(); }
 });
 document.addEventListener("input", (e) => {
   const t = e.target;
@@ -288,10 +475,9 @@ document.addEventListener("change", (e) => {
   const t = e.target;
   if (t.dataset.on) { off = t.checked ? off.filter(k => k !== t.dataset.on) : [...off, t.dataset.on]; dirty = true; render(); }
   if (t.dataset.ivu) { F.iv = F.iv || {}; F.iv[t.dataset.ivu] = { ...ivOf(t.dataset.ivu), unit: t.value }; render(); }
-  if (t.id === "sel") { order = [...order.filter(k => k === "nodo"), t.value, ...order.filter(k => k !== t.value && k !== "nodo")]; off = off.filter(k => k !== t.value); dirty = true; render(); }
+  if (t.id === "hsrc") { H = { ...H, src: t.value }; render(); }
+  if (t.id === "sel") { order = [t.value, ...order.filter(k => k !== t.value)]; off = off.filter(k => k !== t.value); dirty = true; render(); }
 });
-
-document.addEventListener("toggle", (e) => { if (e.target.id === "backups" && D.node && D.node.ok) BACKUP_OPEN = e.target.open; }, true);
 
 async function saveSources(btn) {
   const intervals = {};

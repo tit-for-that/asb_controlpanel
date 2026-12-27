@@ -1,5 +1,5 @@
-"""Nodo-cripto como fuente principal de precios (precios.py): lectura, respaldo, saltos bruscos y vuelta. El nodo es un
-servidor local de mentira; a los exchanges no se les pide nada."""
+"""Todos los precios desde el nodo-cripto (precios.py): lectura, orden entre sus exchanges y swaps, saltos bruscos, caída hasta
+que caduca y vuelta a las fuentes propias. El nodo es un servidor local de mentira; pedir algo a un exchange hace fallar la prueba."""
 import copy
 import json
 import sys
@@ -23,49 +23,62 @@ def iso(t):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
 
-def doc(price=0.0066, at=NOW - 60, **top):
+def doc(at=NOW - 60, drop=(), **prices):
+    """El ejemplo con todo recogido a la hora «at»; kraken=0.007 cambia el XMR/BTC de esa fuente (None: sin precio)."""
     d = copy.deepcopy(DOC)
-    d["prices"]["xmr_btc"]["price"] = price
-    for p in d["prices"].values():
+    for p in [*d["prices"].values(), *d["swaps"], *(x for x in d["sources"] if x["updated"])]:
         p["updated"] = iso(at)
-    d["swaps"][0]["updated"] = iso(at)
-    d.update(top)
+    d["sources"] = [x for x in d["sources"] if x["id"] not in drop]
+    for x in d["sources"]:
+        if x["id"] in prices:
+            x["prices"] = {"xmr_btc": prices[x["id"]]} if prices[x["id"]] else {}
     return d
+
+
+def by_id(rows):
+    return {x["id"]: x for x in rows}
 
 
 class Parse(unittest.TestCase):
     def test_document(self):
         r = PR.parse_node(DOC, NOW)
-        self.assertEqual((r["sats"], r["at"], r["eur"], r["from"], r["every"], r["schema"]),
-                         (660000, NOW - 60, {"btc": 50000.5, "xmr": 330.25}, "Kraken", 300, 1))
-        self.assertEqual(r["swaps"], [{"name": "Wagyu", "sell": 655000, "buy": 666000, "at": NOW - 120}])
+        self.assertEqual((r["connection"], r["every"], r["schema"], r["generated"], r["next"]), ("tor", 300, 1, NOW, NOW + 240))
+        self.assertEqual({k: r["pairs"]["xmr_btc"][k] for k in ("price", "source", "at")}, {"price": 0.0066, "source": "kraken", "at": NOW - 60})
+        self.assertEqual(r["pairs"]["xmr_btc"]["across"], {"n": 3, "max": {"price": 0.00663, "source": "nonkyc"},
+                                                           "min": {"price": 0.00658, "source": "coingecko"}, "pct": 0.76})
+        x = by_id(r["sources"])
+        self.assertEqual((x["kraken"]["sats"], x["kraken"]["custom"], x["kraken"]["every"], x["kraken"]["priority"]), (660000, True, 120, 1))
+        self.assertEqual((x["nonkyc"]["sats"], x["nonkyc"]["computed"]), (663000, True))   # XMR/USD ÷ BTC/USD
+        self.assertEqual((x["wagyu"]["sats"], x["wagyu"]["swap"]), (655000, True))
+        self.assertEqual([k for k, v in x.items() if not v["xmr"]], ["bitstamp", "coinbase"])
+        self.assertEqual((x["bitstamp"]["error"], x["coinbase"]["active"], x["coinbase"]["at"]), ("HTTP 403", False, None))
+        self.assertEqual((r["swaps"][0]["sell"], r["swaps"][0]["buy"]), (0.00655, 150.1))
 
-    def test_missing_pairs_are_never_zero(self):
+    def test_missing_or_wrong_fields_are_never_zero(self):
         d = doc()
-        del d["prices"]["btc_eur"]
-        d["prices"]["xmr_eur"]["price"] = None
-        d["swaps"][0]["sell_xmr"] = None
+        d.update(connection="x", interval_seconds="x", next_update=None, generated=5, swaps=[{"id": "w", "sell_xmr": None}, 3, None], schema="z")
+        d["prices"].update(xmr_btc={"price": None}, btc_eur=None, xmr_eur={"price": True, "updated": iso(NOW)}, raro="x")
+        d["sources"] = [None, 5, {}, {"id": "<b>"}, {"id": "a", "prices": None, "pairs": None, "website": "javascript:alert(1)", "interval_minutes": -1},
+                        {"id": "b", "prices": {"xmr_btc": "0.006", "btc_eur": 0}, "updated": iso(NOW + 9999)}, {"id": "b"},
+                        {"id": "c", "prices": {"xmr_btc": 5}}, {"id": "d", "prices": {"xmr_btc": -1, "xmr_eur": 1e400}}]
         r = PR.parse_node(d, NOW)
-        self.assertEqual((r["eur"], r["swaps"][0]["sell"]), ({}, None))
-
-    def test_bad_ones_say_why(self):
-        no_pair = doc()
-        del no_pair["prices"]["xmr_btc"]
-        for d, why in ((no_pair, "XMR/BTC"), ({}, "XMR/BTC"), ([], "XMR/BTC"), ({"prices": []}, "XMR/BTC"), (doc(None), "numérico"),
-                       (doc(True), "numérico"), (doc(0), "rango"), (doc(-1), "rango"), (doc(5), "rango"), (doc(at=NOW + 4000), "reloj")):
-            with self.subTest(why=why), self.assertRaisesRegex(PR.FetchError, why):
-                PR.parse_node(d, NOW)
-        self.assertEqual(PR.parse_node(doc(at=NOW + 100), NOW)["at"], NOW)   # poco adelantado: es ahora
-        self.assertEqual(PR.parse_node(doc(swaps="x", interval_seconds="x", schema=2), NOW)["schema"], 2)
+        self.assertEqual((r["connection"], r["every"], r["next"], r["schema"]), (None, PR.SOURCE_EVERY, None, 1))
+        self.assertFalse({"xmr_btc", "btc_eur", "xmr_eur"} & set(r["pairs"]))
+        self.assertEqual([(x["id"], x["sats"], x["at"], x["web"]) for x in r["sources"]],
+                         [("a", None, None, None), ("b", None, None, None), ("c", None, None, None), ("d", None, None, None)])
+        self.assertEqual((len(r["swaps"]), r["swaps"][0]["sell"], r["swaps"][0]["name"]), (1, None, "w"))
+        for bad in ({}, [], None, {"prices": []}):
+            with self.assertRaisesRegex(PR.FetchError, "formato"):
+                PR.parse_node(bad, NOW)
 
 
 class Base(unittest.TestCase):
+    node_only = True   # pedir algo a CoinGecko, un exchange o la URL propia hace fallar la prueba
+
     def setUp(self):
         d = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.store, self.file = DB.Store(d / "h.sqlite3"), d / "p.json"
-        self.body, self.status, self.asked, self.events = doc(), 200, [], []
-        self.others = {"kraken": 658000, "wagyu": 650000, "changenow": 652000}
-        self.gecko_ok = True
+        self.body, self.status, self.read, self.direct, self.events, self.new = doc(), 200, [], [], [], []
         case = self
 
         class H(BaseHTTPRequestHandler):
@@ -73,10 +86,18 @@ class Base(unittest.TestCase):
                 pass
 
             def do_GET(self):
-                case.asked.append(self.path)
+                case.read.append(self.path)
+                out = case.body
+                if "/history" in self.path:
+                    pair = self.path.split("pair=")[1].split("&")[0]
+                    out = {"series": [{"source": "kraken", "pair": pair, "points": [[(NOW - 7200) * 1000, 300], [(NOW - 3600) * 1000, 310], ["x", 1], [5]]},
+                                      {"source": "kraken", "pair": "otro", "points": []}, None]}
+                elif "/extremes" in self.path:
+                    out = {"extremes": {"xmr_btc": [{"source": "kraken", "max": [(NOW - 60) * 1000, 0.0067], "min": [(NOW - 90) * 1000, 0.0064]},
+                                                    {"source": "x", "max": None}], "xmr_eur": None}}
                 self.send_response(case.status)
                 self.end_headers()
-                self.wfile.write(json.dumps(case.body).encode())
+                self.wfile.write(json.dumps(out).encode())
         srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=srv.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(srv.server_close)
@@ -84,160 +105,241 @@ class Base(unittest.TestCase):
         self.url = f"http://127.0.0.1:{srv.server_port}/api/prices.json"
         self.make()
 
+    def tearDown(self):
+        if self.node_only:
+            self.assertEqual(self.direct, [], "con el nodo no se pide nada a nadie más")
+
     def make(self):
-        self.p = PR.Prices(self.store, lambda: (None, "directo"), self.gecko, self.file, fetch_source=self.source,
-                           node_url=lambda: self.url, on_node=self.on_node)
+        self.p = PR.Prices(self.store, lambda: (None, "directo"), self.gecko, self.file, fetch_source=self.source, fetch_url=self.own,
+                           node_url=lambda: self.url, on_node=self.on_node, on_node_new=self.new.append)
 
     def on_node(self, ok, st):
-        self.events.append((ok, st.get("using")))
+        self.events.append((ok, st.get("expired")))
         if not ok and "panel" not in st["sent"]:
             st["sent"].append("panel")
 
     def gecko(self, path, proxy=None):
-        self.asked.append("coingecko")
-        if not self.gecko_ok:
-            raise PR.FetchError("sin CoinGecko")
+        self.direct.append("coingecko")
         if "markets" not in path:
             return {"prices": []}
         return [{"id": "bitcoin", "current_price": 40000, "market_cap": 9, "last_updated": iso(self.now)},
                 {"id": "monero", "current_price": 260, "market_cap": 5, "last_updated": iso(self.now)}]
 
     def source(self, name, proxy=None):
-        self.asked.append(name)
-        if self.others[name] is None:
-            raise PR.FetchError("caído")
-        return self.others[name]
+        self.direct.append(name)
+        return 650000
 
-    def turn(self, now):
+    def own(self, url, proxy=None):
+        self.direct.append("url")
+        return {"sats_per_xmr": 640000, "observed_at": self.now}
+
+    def turn(self, now, force=False):
         """Una vuelta como la de Prices.loop, a la hora «now»."""
-        self.now, self.asked = now, []
-        for f in (self.p.node_round, self.p.url_round, self.p.sources_round, self.p.node_confirm):
+        self.now, self.read = now, []
+        for f in (self.p.node_round, self.p.url_round, self.p.sources_round):
             f(now=now)
-        self.p.round(now=now)
+        self.p.round(force, now=now)
         self.p.node_tick(now)
         return json.loads(self.file.read_text()) if self.file.exists() else None
 
+    def src(self):
+        return self.p.node_state(self.now)["src"]
 
-class Primary(Base):
-    def test_node_first_and_the_exchanges_are_not_asked(self):
+
+class Order(Base):
+    def test_first_time_the_order_of_the_node(self):
         got = self.turn(NOW)
-        self.assertEqual((got["sats_per_xmr"], got["observed_at"]), (660000, NOW - 60))
-        self.assertEqual(self.p.choose(NOW)[0], "nodo")
-        self.assertFalse(set(self.asked) & set(PR.SOURCES))
-        # Euros, historial y Mercado: del nodo; la capitalización, de CoinGecko.
-        self.assertEqual(self.store.price_latest("xmr"), (NOW - 60, 330.25))
-        d = self.p.data("7d", now=NOW)
-        self.assertEqual((d["coins"]["xmr"]["price"], d["coins"]["btc"]["price"], d["coins"]["xmr"]["market_cap"]), (330.25, 50000.5, 5))
-        self.assertEqual(self.p.node_state(NOW)["from"], "Kraken")
-        self.assertEqual([e for e in self.events if not e[0]], [])
+        self.assertEqual((got["sats_per_xmr"], got["observed_at"], got["source"]), (660000, NOW - 60, "nodo"))
+        self.assertEqual(self.p.node_conf(), {"order": ["kraken", "coingecko", "nonkyc", "wagyu", "changenow"], "off": [], "new": [], "saved": False})
+        ns = self.p.node_sources(NOW)
+        self.assertEqual([x["id"] for x in ns["list"] if x["chosen"]], ["kraken"])
+        self.assertEqual([x["id"] for x in ns["others"]], ["bitstamp", "coinbase"])
+        self.assertEqual((ns["median"], by_id(ns["list"])["wagyu"]["deviation"]), (660000, -0.76))
 
-    def test_down_then_backup_then_back(self):
+    def test_the_chosen_one_is_published_at_once(self):
+        self.turn(NOW)
+        self.p.set_node_conf(["nonkyc", "wagyu", "kraken", "coingecko", "changenow"], ["nonkyc"], NOW)
+        got = json.loads(self.file.read_text())   # el primero está desactivado: el swap, por lo que paga por vender
+        self.assertEqual((got["sats_per_xmr"], self.src(), self.p.node_state(NOW)["swap"]), (655000, "wagyu", True))
+        self.make()                               # se guarda
+        self.assertEqual(self.p.node_conf()["order"][:2], ["nonkyc", "wagyu"])
+        self.p.set_node_conf(now=NOW)             # y se puede volver al orden del nodo
+        self.assertEqual((self.src(), self.p.node_conf()["saved"]), ("kraken", False))
+
+    def test_old_or_missing_price_goes_to_the_next(self):
+        self.turn(NOW)
+        d = doc(NOW + 1000)
+        by_id(d["sources"])["kraken"]["updated"] = iso(NOW - 60)
+        self.body = d
+        self.assertEqual((self.turn(NOW + 1060)["sats_per_xmr"], self.src()), (658000, "coingecko"))
+        self.body = doc(NOW + 1200, kraken=None, coingecko=None)
+        self.assertEqual((self.turn(NOW + 1260)["sats_per_xmr"], self.src()), (663000, "nonkyc"))
+        self.body = doc(NOW + 1400)                # vuelve la preferida
+        self.turn(NOW + 1460)
+        self.assertEqual((self.src(), self.events), ("kraken", []))
+
+    def test_a_source_disabled_on_the_node_is_not_used(self):
+        by_id(self.body["sources"])["kraken"]["active"] = False
+        self.turn(NOW)
+        self.assertEqual(self.src(), "coingecko")
+
+    def test_a_new_source_enters_last_and_disabled(self):
+        self.body = doc(drop=("coingecko",))
+        self.turn(NOW)
+        self.p.set_node_conf(["nonkyc", "kraken", "wagyu", "changenow"], ["wagyu"], NOW)
+        self.assertEqual(self.new, [])
+        self.body = doc(NOW + 200)
+        self.turn(NOW + 200)
+        self.turn(NOW + 400)
+        c = self.p.node_conf()
+        self.assertEqual((c["order"][-1], c["new"], c["off"], self.new), ("coingecko", ["coingecko"], ["coingecko", "wagyu"], [["CoinGecko"]]))
+        self.p.set_node_conf(c["order"], ["wagyu"], NOW + 400)
+        self.assertEqual((self.p.node_conf()["new"], self.p.node_conf()["off"]), ([], ["wagyu"]))
+        self.body = doc(NOW + 600, drop=("wagyu",))   # una que se va y vuelve conserva su sitio
+        self.turn(NOW + 600)
+        self.p.set_node_conf(["kraken", "nonkyc", "changenow", "coingecko"], [], NOW + 600)
+        self.body = doc(NOW + 800)
+        self.turn(NOW + 800)
+        self.assertEqual((self.p.node_conf()["order"][-1], self.p.node_conf()["off"], self.p.node_conf()["new"]), ("wagyu", ["wagyu"], []))
+
+    def test_bad_orders_are_rejected(self):
+        self.turn(NOW)
+        for order, off in ((["kraken", "kraken"], []), (["otro"], []), ([], []), ("kraken", []), (["kraken"], ["wagyu"]), (["kraken"], ["kraken"]), (["kraken"], None)):
+            with self.subTest(order=order), self.assertRaises(PR.SourcesError):
+                self.p.set_node_conf(order, off, NOW)
+        self.assertFalse(self.p.node_conf()["saved"])
+
+    def test_node_without_details_uses_its_price(self):
+        del self.body["sources"]
+        got = self.turn(NOW)
+        self.assertEqual((got["sats_per_xmr"], self.p.node_conf()["order"], self.p.node_ok(NOW)), (660000, [], True))
+        self.assertEqual(self.p.cards(NOW)["xmr"][0]["sats"], 660000)
+
+
+class Everything(Base):
+    def test_market_and_cards_come_from_the_node(self):
+        self.p.set_url_conf("https://precio.example/x", 900)
+        self.turn(NOW, force=True)
+        d = self.p.data("7d", now=NOW)
+        self.assertEqual((d["coins"]["xmr"]["price"], d["coins"]["btc"]["price"]), (330.25, 50000.5))
+        self.assertNotIn("market_cap", d["coins"]["xmr"])
+        self.assertEqual((d["coins"]["xmrbtc"]["high24"], d["coins"]["xmrbtc"]["low30"]), (0.0067, 0.0064))
+        self.assertGreaterEqual(len(d["series"]["xmr"]), 2)      # con lo que tenía guardado el nodo
+        c = d["cards"]
+        self.assertEqual([x["id"] for x in c["xmr"]], ["kraken", "coingecko", "nonkyc", "wagyu", "changenow"])
+        self.assertEqual((c["offer"]["label"], c["chosen"]), ("Kraken (nodo-cripto)", "kraken"))
+        s = self.p.sources_data(NOW)
+        self.assertEqual((s["sources"], s["chosen"]), ([], "nodo"))   # las propias, ni se enseñan
+        self.assertEqual(self.p.node_history("kraken", "7d")["points"], [[NOW - 7200, 300], [NOW - 3600, 310]])
+        for bad in (("otro", "7d"), ("kraken", "5y")):
+            with self.assertRaises(PR.SourcesError):
+                self.p.node_history(*bad)
+
+    def test_down_until_it_expires_then_back(self):
         self.turn(NOW)
         self.status = 500
-        self.turn(NOW + 200)                       # falla, pero su precio aún vale
-        self.assertEqual(self.p.choose(NOW + 200)[0], "nodo")
-        self.assertFalse(set(self.asked) & set(PR.SOURCES))
-        got = self.turn(NOW + 900)                 # caducado: respaldo
-        self.assertIn("kraken", self.asked)
-        self.assertNotEqual(self.p.choose(NOW + 900)[0], "nodo")
-        self.assertNotEqual(got["sats_per_xmr"], 660000)
-        self.assertEqual(self.events[-1][0], False)
-        st = self.p.node_state(NOW + 900)
-        self.assertFalse(st["ok"])
-        self.assertTrue(st["using"])
-        self.assertEqual(self.p.backup["sent"], ["panel"])
+        self.turn(NOW + 600)
+        self.assertEqual((self.p.node_ok(NOW + 600), self.events), (True, []))
+        got = self.turn(NOW + 1200)                # ya no es reciente: se avisa, pero se sigue con él
+        st = self.p.node_state(NOW + 1200)
+        self.assertEqual((got["sats_per_xmr"], got["observed_at"], st["ok"], st["expired"], st["expires"]), (660000, NOW - 60, False, False, NOW + 3540))
+        self.assertEqual(self.events, [(False, False)])
         self.make()                                # el panel se reinicia: ni pierde la cuenta ni repite el aviso
-        self.assertEqual(self.p.backup, {"since": NOW + 900, "sent": ["panel"]})
-        self.status, self.body = 200, doc(at=NOW + 950)
-        got = self.turn(NOW + 960)
-        self.assertEqual((got["sats_per_xmr"], self.events[-1]), (660000, (True, None)))
-        self.assertIsNone(self.p.backup)
-        self.turn(NOW + 1300)
-        self.assertFalse(set(self.asked) & set(PR.SOURCES))   # en cuanto vuelve, se deja de preguntar
+        self.assertEqual(self.p.node_down, {"since": NOW + 1200, "sent": ["panel"]})
+        got = self.turn(NOW + 4000)                # caducado: el atomic_xmr lo rechaza por su hora
+        self.assertEqual((got["observed_at"], self.p.node_state(NOW + 4000)["expired"]), (NOW - 60, True))
+        self.status, self.body = 200, doc(NOW + 4100)
+        got = self.turn(NOW + 4160)
+        self.assertEqual((got["observed_at"], self.events[-1], self.p.node_down), (NOW + 4100, (True, None), None))
 
-    def test_a_node_stuck_on_an_old_price_expires(self):
+    def test_price_collection_off_says_so(self):
         self.turn(NOW)
-        self.turn(NOW + 1000)
-        self.assertEqual(self.status, 200)
-        self.assertNotEqual(self.p.choose(NOW + 1000)[0], "nodo")
+        self.body = {**doc(), "connection": "off"}
+        self.turn(NOW + 2000)
+        self.assertIn("apagada", self.p.node_state(NOW + 2000)["error"])
 
-    def test_order_of_the_backup(self):
-        self.p.set_sources_conf(["wagyu", "kraken", "url", "coingecko", "changenow"], ["kraken"])
-        self.assertEqual(self.p.sources_conf()["order"][:2], ["nodo", "wagyu"])
+    def test_never_read(self):
         self.status = 404
-        self.turn(NOW)
-        self.assertEqual(self.p.choose(NOW)[0], "wagyu")
-        self.assertNotIn("kraken", self.asked)
-
-    def test_everything_down_gives_no_fresh_price(self):
-        self.turn(NOW)
-        self.status, self.gecko_ok, self.others = 500, False, dict.fromkeys(self.others)
-        got = self.turn(NOW + 4000)
-        self.assertEqual(got["observed_at"], NOW - 60)   # viejo: el atomic_xmr lo rechaza por su validez
-        self.assertFalse(self.p.node_ok(NOW + 4000))
+        self.assertIsNone(self.turn(NOW))
+        d = self.p.data("7d", now=NOW)
+        self.assertEqual((d["cards"]["xmr"], d["node"]["expired"], d["node"]["expires"]), ([], True, None))
+        self.assertIsNone(self.p.sources_data(NOW)["node_sources"])
 
 
 class Jump(Base):
-    def test_not_used_until_a_backup_agrees(self):
+    def test_a_wrong_source_is_skipped(self):
         self.turn(NOW)
-        self.body = doc(0.0040, NOW + 200)          # un 40 % menos: sería vender barato
+        self.body = doc(NOW + 200, kraken=0.0040)   # un 40 % menos solo en una: sería vender barato
         got = self.turn(NOW + 200)
-        self.assertGreater(got["sats_per_xmr"], 640000)
-        self.assertIsNotNone(self.p.node_hold)
-        self.assertIn("kraken", self.asked)
-        self.assertNotEqual(self.p.choose(NOW + 200)[0], "nodo")
-        # Repetirlo no basta mientras haya respaldo que diga otra cosa.
-        for i in range(2, 8):
-            self.body = doc(0.0040, NOW + 200 * i)
-            self.turn(NOW + 200 * i)
-        self.assertIsNotNone(self.p.node_hold)
-        # El mercado sí ha caído: el respaldo coincide y se acepta.
-        self.others = {k: 401000 for k in self.others}
-        for s in self.p.src_st.values():
-            s["next"] = 0
-        self.p.st["markets_at"] = 0
-        self.p.feed = {}
-        self.body = doc(0.0040, NOW + 1800)
-        self.p.node_st["next"] = 0
-        got = self.turn(NOW + 1800)
-        self.assertIsNone(self.p.node_hold)
-        self.assertEqual(got["sats_per_xmr"], 400000)
+        self.assertEqual((got["sats_per_xmr"], self.src()), (658000, "coingecko"))
+        self.assertTrue(by_id(self.p.node_sources(NOW + 200)["list"])["kraken"]["jump"])
 
-    def test_without_backup_it_needs_several_readings(self):
-        self.gecko_ok, self.others = False, dict.fromkeys(self.others)
+    def test_the_whole_market_moves(self):
+        self.turn(NOW)
+        self.body = doc(NOW + 200, kraken=0.0050, coingecko=0.00501, nonkyc=0.00499)
+        self.assertEqual((self.turn(NOW + 200)["sats_per_xmr"], self.p.node_hold), (500000, None))
+
+    def test_alone_it_needs_several_readings(self):
+        off = ("coingecko", "nonkyc", "wagyu", "changenow")
+        self.body = doc(drop=off)
         self.turn(NOW)
         for i, held in ((1, True), (2, True), (3, False)):
-            self.body = doc(0.0050, NOW + 200 * i)
-            self.turn(NOW + 200 * i)
-            self.assertEqual(bool(self.p.node_hold), held, i)
-        self.assertEqual(self.p.sample("nodo")["sats"], 500000)
+            self.body = doc(NOW + 200 * i, off, kraken=0.0050)
+            got = self.turn(NOW + 200 * i)
+            self.assertEqual((bool(self.p.node_hold), got["sats_per_xmr"]), (held, 660000 if held else 500000), i)
 
     def test_a_glitch_goes_away(self):
+        self.body = doc(drop=("coingecko", "nonkyc", "wagyu", "changenow"))
         self.turn(NOW)
-        self.body = doc(0.0040, NOW + 200)
+        self.body = doc(NOW + 200, ("coingecko", "nonkyc", "wagyu", "changenow"), kraken=0.0040)
         self.turn(NOW + 200)
-        self.body = doc(0.0065, NOW + 400)
-        got = self.turn(NOW + 400)
-        self.assertEqual((got["sats_per_xmr"], self.p.node_hold), (650000, None))
+        self.assertIsNotNone(self.p.node_hold)
+        self.body = doc(NOW + 400, kraken=0.0065)
+        self.assertEqual((self.turn(NOW + 400)["sats_per_xmr"], self.p.node_hold), (650000, None))
+
+    def test_disagreeing_forever_does_not_get_stuck(self):
+        self.turn(NOW)
+        for i in range(1, 25):
+            self.body = doc(NOW + 200 * i, ("nonkyc", "wagyu", "changenow"), kraken=0.0050, coingecko=0.0080)
+            got = self.turn(NOW + 200 * i)
+            if NOW + 200 * i - (NOW - 60) <= 3600:
+                self.assertEqual(got["sats_per_xmr"], 660000)
+        self.assertEqual(got["sats_per_xmr"], 500000)
 
 
-class Off(Base):
+class Own(Base):
+    node_only = False
+
     def test_without_node_nothing_changes(self):
         self.url = None
         self.turn(NOW)
         self.assertEqual(self.p.sources_conf()["order"], PR.ALL_SOURCES)
         self.assertNotIn("nodo", self.p.intervals())
         self.assertIsNone(self.p.node_state(NOW))
-        self.assertTrue(set(self.asked) >= set(PR.SOURCES))
-        self.assertEqual(self.events, [])
+        self.assertTrue(set(self.direct) >= set(PR.SOURCES) | {"coingecko"})
+        self.assertEqual((self.events, len(self.p.sources_data(NOW)["sources"])), ([], len(PR.ALL_SOURCES)))
 
-    def test_can_be_turned_off_and_is_always_first(self):
-        self.p.set_sources_conf([*PR.ALL_SOURCES, "nodo"], ["nodo"])
-        self.assertEqual(self.p.sources_conf()["order"][0], "nodo")
+    def test_turning_the_node_off_brings_back_the_own_sources_as_they_were(self):
+        url, self.url = self.url, None
+        mine = ["wagyu", "kraken", "url", "coingecko", "changenow"]
+        self.p.set_sources_conf(mine, ["changenow"])
+        self.p.set_url_conf("https://precio.example/x", 900)
+        self.url = url
         self.turn(NOW)
-        self.assertNotIn("/api/prices.json", self.asked)
-        self.assertNotEqual(self.p.choose(NOW)[0], "nodo")
-        self.assertEqual(self.events, [])
+        self.p.set_node_conf(["nonkyc", "kraken", "coingecko", "wagyu", "changenow"], [], NOW)
+        self.assertEqual(self.direct, [])
+        self.p.set_node(False)
+        self.turn(NOW + 60)
+        self.assertEqual(self.p.sources_conf(), {"order": mine, "off": ["changenow"]})
+        self.assertEqual((self.p.url_conf()["url"], self.p.choose(NOW + 60)[0], self.read), ("https://precio.example/x", "wagyu", []))
+        self.assertNotIn("changenow", self.direct)
+        self.assertEqual(json.loads(self.file.read_text())["source"], "wagyu")
+        self.p.set_sources_conf(["kraken", "wagyu", "url", "coingecko", "changenow"], [])   # guardar las propias no enciende el nodo
+        self.assertIsNone(self.p.node_on())
+        self.p.set_node(True)
+        self.direct.clear()
+        self.turn(NOW + 300)
+        self.assertEqual((self.direct, self.src(), self.p.sources_conf()["order"][0]), ([], "nonkyc", "kraken"))
 
     def test_another_node_does_not_use_the_old_price(self):
         self.turn(NOW)

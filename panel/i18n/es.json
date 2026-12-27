@@ -1889,12 +1889,11 @@
       "precio_de": "de {x}",
       "hace": "hace {t}",
       "precio_mal": "No da un precio válido: {error}",
-      "respaldo": "Mientras tanto se usa el respaldo: {fuente}.",
       "nodos_hay": "Nodos",
       "en_uso": "en uso",
       "que_aplica": "Qué se aplica",
       "precios": "Precios",
-      "precios_d_html": "El panel saca de aquí el precio del atomic_xmr, los saldos en euros y las gráficas. Las demás fuentes quedan de respaldo: solo se usan si el nodo no da un precio reciente. Se ven, y se puede desactivar el nodo, en <a href=\"/precios#config\">Estado → Precios</a>.",
+      "precios_d_html": "El panel saca de aquí el precio del atomic_xmr, los saldos en euros y las gráficas, y deja de preguntar a los exchanges. Si el nodo falla, se sigue con el último precio hasta que caduca y se avisa. Qué exchange se usa se elige en <a href=\"/precios#config\">Estado → Precios</a>.",
       "aplicar_reiniciar": "Aplicar y reiniciar",
       "aplicar_sub": "Pide la contraseña del panel.",
       "con_swaps": "Hay swaps en curso: se aplica ahora y se reinicia cuando terminen.",
@@ -2788,9 +2787,11 @@
         "bot_desvinculado": "Móvil desvinculado",
         "prueba": "Aviso de prueba",
         "nas_fallo": "Copia en el NAS fallida",
-        "precio_nodo_mal": "Nodo-cripto sin precio: respaldo",
+        "precio_nodo_mal": "Nodo-cripto sin precio",
         "precio_nodo_ok": "Nodo-cripto: vuelve el precio",
-        "cripto_cambio": "Nodo-cripto: datos nuevos"
+        "cripto_cambio": "Nodo-cripto: datos nuevos",
+        "precio_nodo_fin": "Nodo-cripto sin precio: caducado",
+        "precio_nodo_nuevo": "Nodo-cripto: fuente de precio nueva"
       },
       "var": {
         "swap": "primeros 8 caracteres del ID del swap",
@@ -2838,7 +2839,8 @@
         "activada": "activada o desactivada",
         "mensaje": "mensaje recibido",
         "contacto": "línea en blanco y «Contacto: …», o vacío si no dejó contacto",
-        "fuente": "fuente de precio que se usa"
+        "fuente": "exchange o swap del que sale el precio",
+        "hora": "hora a la que caduca el precio"
       }
     },
     "err": {
@@ -2938,7 +2940,7 @@
       "onion_selftest": "El .onion no responde a la prueba propia (3 veces seguidas) / vuelve a responder",
       "peer_rotation": "Peer ID rotado (rotación automática en Identidad)",
       "nas_fail": "Copia automática en el NAS fallida",
-      "price_node": "Nodo-cripto: sin precio (se usa el respaldo), recuperado o con datos nuevos"
+      "price_node": "Nodo-cripto: sin precio, recuperado, con fuentes nuevas o con datos nuevos"
     },
     "tono": {
       "campana": "Campana",
@@ -2996,9 +2998,11 @@
       "bot_desvinculado": "Este móvil se ha desvinculado del panel atomic_xmr. No recibirás más avisos.",
       "prueba": "Aviso de prueba del panel atomic_xmr. Si lo lees, los avisos funcionan.",
       "nas_fallo": "⚠️ La copia automática en el NAS ha fallado: {error}. Revísala en Configuración → Panel → Backups.",
-      "precio_nodo_mal": "🟠 El nodo-cripto no da un precio válido desde hace {minutos} min: {motivo}. Mientras tanto se usa el respaldo: {fuente}.",
-      "precio_nodo_ok": "🟢 El nodo-cripto vuelve a dar el precio; el respaldo deja de usarse",
-      "cripto_cambio": "🔧 El nodo-cripto ha cambiado su servidor Electrum o su nodo Monero. Revísalo y aplícalo en Configuración → Nodo-cripto."
+      "precio_nodo_mal": "🟠 El nodo-cripto no da precio desde hace {minutos} min: {motivo}. El atomic_xmr dejará de ofertar a las {hora}.",
+      "precio_nodo_ok": "🟢 El nodo-cripto vuelve a dar precio",
+      "cripto_cambio": "🔧 El nodo-cripto ha cambiado su servidor Electrum o su nodo Monero. Revísalo y aplícalo en Configuración → Nodo-cripto.",
+      "precio_nodo_fin": "🔴 El nodo-cripto no da precio: {motivo}. El último caducó a las {hora} y el atomic_xmr no oferta hasta que vuelva.",
+      "precio_nodo_nuevo": "🆕 El nodo-cripto trae una fuente de precio nueva: {fuente}. Está desactivada: actívala, si quieres, en Estado → Precios → Configuración."
     },
     "estado": {
       "preparando_el_swap": "preparando el swap",
@@ -3349,11 +3353,11 @@
       "meta_pendiente": "Precios pendientes de la primera consulta",
       "meta_err_reintento": "No se pudo cargar del panel: {error} · se reintenta en 15 s",
       "meta_err_carga": "No se pudieron cargar los precios: {error} · se reintenta en 15 s",
-      "err_datos": "No se pudieron actualizar la capitalización, el volumen y los máximos: {error}. El precio sí, del nodo-cripto.",
       "del_nodo": "nodo-cripto ({x})",
-      "pie_nodo": "Los precios son de tu nodo-cripto.",
-      "pie_resto": "Capitalización, volumen, puesto y máximos: CoinGecko, pedidos {ruta} cada {min} min.",
-      "pie_grafica": "Gráfica: {grafica}."
+      "pie_nodo": "Precios, máximos y mínimos de tu nodo-cripto, leídos cada {min} min.",
+      "pie_grafica": "Gráfica: {grafica}.",
+      "rango7": "7 días",
+      "rango30": "30 días"
     },
     "srv": {
       "tu_atomic": "tu atomic_xmr",
@@ -3379,8 +3383,7 @@
       "sin_precio": "sin precio aún",
       "viejo": "viejo",
       "ultimo_fallo": "último intento falló",
-      "al_dia": "al día",
-      "espera": "en espera"
+      "al_dia": "al día"
     },
     "reiniciar": "Reiniciar atomic_xmr",
     "reiniciando": "Reiniciando…",
@@ -3436,9 +3439,7 @@
       "bajar": "Bajar {fuente}",
       "guardar_fuentes": "Guardar fuentes",
       "fuentes_ayuda": "Los cambios de esta tarjeta los aplica el panel al momento (sin reiniciar el atomic_xmr). Las fuentes se piden por Tor si está en marcha. CoinGecko no menos de cada minuto (corta si se le pide más, y por Tor la salida la comparten muchos); un intervalo bastante menor que la antigüedad máxima evita quedarse sin precio.",
-      "iv_mal": "{fuente}: entre {min} y {max}, en segundos enteros.",
-      "sel_respaldo": "Primera de respaldo",
-      "sel_respaldo_sub": "La principal es el nodo-cripto; las demás solo se piden si falla."
+      "iv_mal": "{fuente}: entre {min} y {max}, en segundos enteros."
     },
     "url": {
       "titulo": "URL propia",
@@ -3480,7 +3481,8 @@
     "srv": {
       "label": {
         "url": "URL propia",
-        "nodo": "Nodo-cripto"
+        "nodo": "Nodo-cripto",
+        "nodo_de": "{x} (nodo-cripto)"
       },
       "nota": {
         "coingecko": "XMR/EUR ÷ BTC/EUR (media de mercados); también da los datos de Mercado",
@@ -3494,8 +3496,8 @@
         "no_cotiza": "Ahora no cotiza (mínimo y máximo 0): el saldo XMR libre no llega ni al mínimo que permiten las comisiones de Bitcoin.",
         "max_menor": "El máximo en vivo ({vivo} BTC) es menor que el configurado ({conf} BTC): el saldo XMR libre (sin lo reservado en swaps) no da para más.",
         "min_mayor": "El mínimo en vivo ({vivo} BTC) es mayor que el configurado ({conf} BTC): con las comisiones de Bitcoin de ahora, un swap más pequeño no podría pagar su reembolso.",
-        "nodo": "tu nodo-cripto, en la red local",
-        "nodo_de": "tu nodo-cripto; precio de {x}"
+        "nodo": "de tu nodo-cripto",
+        "nodo_swap": "swap de tu nodo-cripto: lleva comisión"
       },
       "why": {
         "ninguna": "ninguna fuente activada tiene precio todavía",
@@ -3545,7 +3547,11 @@
         "nodo_sin_par": "El nodo-cripto no trae el precio XMR/BTC",
         "nodo_reloj": "El precio del nodo-cripto tiene una hora futura: revisa su reloj",
         "nodo_salto": "Salto brusco de {antes} a {nuevo} sats/XMR: no se usa hasta confirmarlo",
-        "nodo_viejo": "su precio no se ha renovado"
+        "nodo_viejo": "su precio no se ha renovado",
+        "nodo_formato": "El nodo-cripto no devuelve precios con el formato esperado",
+        "nodo_apagado": "El nodo-cripto tiene apagada la recogida de precios",
+        "nodo_ninguna": "Ninguna de las fuentes elegidas del nodo-cripto tiene un precio reciente",
+        "nodo_una": "Deja activada al menos una fuente del nodo-cripto."
       },
       "rpc_inesperada": "respuesta del RPC inesperada",
       "url_guardada": "Guardado: el panel consultará la URL cada {s} s y el atomic_xmr usará ese precio.",
@@ -3556,27 +3562,106 @@
         "sin_coingecko": "todavía no hay precio de CoinGecko",
         "ultimo_error": " (último error: {error})",
         "arrancando": " (el panel acaba de arrancar)",
-        "fuera_rango": "precio XMR/BTC fuera de rango ({ask})"
+        "fuera_rango": "precio XMR/BTC fuera de rango ({ask})",
+        "sin_nodo": "todavía no hay precio del nodo-cripto"
       },
-      "url_respaldo": "Guardado: la URL queda de respaldo del nodo-cripto (si hace falta, se consulta cada {s} s).",
-      "fuentes_nodo": "Guardado: el precio sale del nodo-cripto y, si falla, de la primera fuente de respaldo que lo tenga reciente."
+      "nodo_guardado": "Guardado: el atomic_xmr usa el precio de {fuente} y, si falla o se queda viejo, el de la siguiente de la lista.",
+      "nodo_guardado_sin": "Guardado. Ahora mismo ninguna de las fuentes elegidas tiene un precio reciente.",
+      "nodo_usado": "Hecho: los precios salen del nodo-cripto y no se pregunta a nadie más.",
+      "nodo_quitado": "Hecho: vuelven las fuentes propias del panel, con la configuración que tenían."
     },
     "nodo": {
       "titulo": "Precio del nodo-cripto",
       "en_uso": "en uso",
       "falla": "sin precio válido",
-      "respaldo": "Usando respaldo: {fuente}. El nodo no da un precio válido desde {desde}.",
-      "sin_respaldo": "El nodo no da un precio válido y ninguna fuente de respaldo tiene uno reciente.",
-      "swaps": "Cambios instantáneos, como referencia:",
-      "vende": "vender {sats}",
-      "compra": "comprar {sats} sats/XMR",
-      "de": "de {x}",
       "hace": "hace {edad}",
       "ultimo_fallo": "El último intento falló: {error}",
       "formato": "El nodo usa un formato de precios más nuevo ({n}). Funciona, pero conviene actualizar Atomic Market.",
       "cambiar": "Cambiar el nodo-cripto",
-      "lista": "Fuentes de respaldo ({n})",
-      "lista_sub": "Solo se piden si el nodo-cripto no da un precio reciente, en este orden."
+      "elegir": "Elegir y ordenar las fuentes",
+      "dejara": "El nodo-cripto no da precio: el atomic_xmr dejará de ofertar a las {hora}.",
+      "caducado": "El nodo-cripto no da precio: el último caducó a las {hora} y el atomic_xmr no oferta.",
+      "nunca": "El nodo-cripto todavía no ha dado ningún precio: el atomic_xmr no puede ofertar.",
+      "fuentes": "Fuentes del nodo-cripto en uso",
+      "fuentes_ayuda": "El atomic_xmr usa la primera con un precio reciente. No se pregunta a ningún exchange: todo viene del nodo-cripto.",
+      "cab": "Nodo-cripto",
+      "conexion": "Conexión de sus precios",
+      "con": {
+        "tor": "por Tor",
+        "internet": "por internet",
+        "off": "apagada"
+      },
+      "intervalo": "Consulta los exchanges cada",
+      "proxima": "Próxima actualización",
+      "generado": "Datos generados",
+      "apagado": "El nodo-cripto tiene apagada la recogida de precios: no los actualiza. Actívala en su administración.",
+      "sin_leer": "Todavía no se han leído sus precios.",
+      "admin": "Configurar en el nodo-cripto",
+      "no_usar": "Dejar de usar sus precios",
+      "no_usar_confirmar": "¿Dejar de usar los precios del nodo-cripto? El panel volverá a preguntar a sus propias fuentes, con la configuración que tenían.",
+      "cab_ayuda": "Qué fuentes consulta el nodo, cada cuánto y si va por Tor o por internet se cambia en el propio nodo. Aquí se elige cuáles usa el atomic_xmr y en qué orden.",
+      "sin_usar": "Tienes un nodo-cripto configurado, pero sus precios no se usan.",
+      "usar": "Usar sus precios",
+      "elige": "Precio del atomic_xmr: exchanges y swaps",
+      "preferida": "Fuente preferida",
+      "elige_ayuda": "Se usa la primera marcada que tenga un precio reciente; si falla o se queda viejo, la siguiente. Cambia el orden con las flechas.",
+      "sin_detalle": "Este nodo-cripto no detalla sus fuentes: se usa su precio general. Actualízalo para poder elegir.",
+      "est": {
+        "apagada": "desactivada en el nodo",
+        "falla": "falla",
+        "sin_precio": "sin precio",
+        "viejo": "precio viejo",
+        "salto": "salto sin confirmar",
+        "ultimo_fallo": "último intento fallido",
+        "al_dia": "al día"
+      },
+      "nueva": "nueva",
+      "calculado": "calculado",
+      "calculado_title": "El XMR/BTC sale de dividir sus precios de XMR y BTC en euros o dólares",
+      "prioridad": "prioridad {n} en el nodo",
+      "apagada": "desactivada en el nodo: actívala allí para usarla",
+      "cada": "cada {t}",
+      "cada_propio": "cada {t} (intervalo propio)",
+      "actualizado": "actualizado {fecha} (hace {edad})",
+      "via": "vía nodo-cripto",
+      "error": "Último error: {error}",
+      "vs_mediana": "de la mediana",
+      "sin_xmr": "no da XMR",
+      "compra_par": "1 BTC = {n} XMR",
+      "swap_nota": "Precio al que compra tu XMR: incluye su comisión y suele estar por debajo del mercado.",
+      "usar_fuente": "Usar",
+      "leer_cada": "Leer el nodo cada",
+      "guardar": "Guardar",
+      "reset": "Volver al orden del nodo",
+      "otras": "Otras fuentes del nodo, sin precio de XMR ({n})",
+      "comparar": "Comparación entre exchanges",
+      "par": "Par",
+      "n_fuentes": "Fuentes",
+      "maximo": "Más alto",
+      "minimo": "Más bajo",
+      "diferencia": "Diferencia",
+      "swaps": "Swaps: vender y comprar XMR",
+      "vender": "Vender 1 XMR",
+      "comprar": "Comprar con 1 BTC",
+      "compra_venta": "Entre compra y venta",
+      "hora": "Actualizado",
+      "vs_mercado": "{pct} frente al mercado",
+      "swaps_ayuda": "Las cotizaciones llevan la comisión de cada swap.",
+      "extremos": "Máximos y mínimos de XMR/BTC (sats)",
+      "extremos_ayuda": "Según el historial que guarda el nodo-cripto. Pasa el ratón por una cifra para ver cuándo fue.",
+      "rango": {
+        "24h": "24 h",
+        "7d": "7 días",
+        "30d": "30 días",
+        "1y": "1 año",
+        "all": "Todo"
+      },
+      "graf": "Historial de XMR/BTC",
+      "graf_cargando": "Cargando el historial…",
+      "graf_vacio": "El nodo-cripto no tiene historial de esta fuente en ese periodo.",
+      "graf_aria": "XMR/BTC de {fuente}",
+      "graf_rango": "de {min} a {max} sats",
+      "graf_periodo": "Periodo"
     }
   },
   "nodo": {

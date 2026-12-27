@@ -47,7 +47,7 @@ El primer entero expresa satoshis por un XMR. El segundo es la hora Unix en segu
 
 Todo se configura en **Estado → Precios**:
 
-- **Nodo-cripto**: con su IP en **Configuración → Nodo-cripto**, el precio sale de tu nodo y las fuentes de abajo quedan de respaldo automático.
+- **Nodo-cripto**: con su IP en **Configuración → Nodo-cripto**, todos los precios salen de tu nodo y no se pregunta a nadie más. Eliges qué exchange o swap suyo se usa y en qué orden; si el nodo falla, se sigue con el último precio hasta que caduca y te avisa.
 - **Fuentes**: URL propia, CoinGecko, Kraken, Wagyu y ChangeNOW (ninguna pide clave). atomic_xmr usa la primera de la lista con un precio reciente; si falla o se queda vieja, pasa sola a la siguiente. Si una fuente se separa más de un 3 % de la mediana, aparece un aviso.
 - **Configuración**: orden y fuentes activas, intervalo de cada una (CoinGecko, como mínimo cada minuto; Kraken, 30 s), comisión en %, cantidades mínima y máxima por swap (`maker.min_buy_btc`, `maker.max_buy_btc`) y antigüedad máxima del precio. Lo que vive en `config.toml` se aplica al reiniciar atomic_xmr.
 - **URL propia**: el panel la consulta (por defecto cada 15 minutos, de 10 s a 1 día; tras un fallo, a los 30 s). Tiene que devolver `{"sats_per_xmr": …, "observed_at": …}`, como mucho 4 KB y sin redirecciones. Va por Tor si está en marcha, salvo las direcciones de la red local. Las antiguas `maker.get_price_url` y `maker.time_interval_price` de `config.toml` pasan solas a este ajuste y se quitan del archivo.

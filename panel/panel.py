@@ -2362,6 +2362,7 @@ def precio_fuentes_data():
     out["price_url"] = {"url": conf["url"], "every": conf["every"], "min": PR.URL_EVERY_MIN, "max": PR.URL_EVERY_MAX,
                         "default": PR.URL_EVERY}
     out["can_edit"] = PASSWORD_FILE.exists()
+    out["node_admin"] = cripto_admin() if out["node_configured"] else None
     try:
         cur = tomllib.loads(CONFIG_FILE.read_text())
     except Exception:  # noqa: BLE001
@@ -2444,7 +2445,10 @@ def live_quote():
 def offer_data(d, flat, pending):
     """Tarjeta «Precio del atomic_xmr»: precio de mercado que usa, el que ofrece con la comisión (como lo calcula el
     ASB), las cantidades por swap de config.toml y, si el RPC responde, la cotización en vivo y en qué difiere."""
-    ch = next((r for r in d.get("sources") or [] if r.get("chosen")), None)
+    ch, n = next((r for r in d.get("sources") or [] if r.get("chosen")), None), d.get("node")
+    if n and n["sats"]:
+        ch = {"sats_per_xmr": n["sats"], "btc_per_xmr": n["btc"], "age": n["age"],
+              "label": I18N.tr("precios.srv.label.nodo_de", x=n["from"]) if n["from"] else PR.label(PR.NODE)}
     spread = _dec(flat.get("maker.ask_spread"))
     if spread is not None and not MIN_ASK_SPREAD <= spread <= 1:
         spread = None
@@ -2497,14 +2501,69 @@ def price_url_action(data):
                                               "cada": before["every"]},
                                     "ahora": {"url": PR.url_label(conf["url"]) if conf["url"] else "CoinGecko",
                                               "cada": conf["every"]}}})
-    msg = (I18N.tr("precios.srv.url_respaldo", s=conf["every"]) if conf["url"] and PRECIOS.node_on()
-           else I18N.tr("precios.srv.fuentes_nodo") if PRECIOS.node_on()
-           else I18N.tr("precios.srv.url_guardada", s=conf["every"]) if conf["url"] else I18N.tr("precios.srv.url_quitada"))
+    msg = I18N.tr("precios.srv.url_guardada", s=conf["every"]) if conf["url"] else I18N.tr("precios.srv.url_quitada")
     return {**precio_fuentes_data(), "ok": True, "message": msg}
+
+
+def price_node_action(n):
+    """Estado → Precios con el nodo-cripto: {"use"} (usar sus precios o las fuentes propias), {"reset"} (el orden del nodo) u
+    {"order", "off", "every"}: qué exchange o swap suyo se usa primero, cuáles no y cada cuánto se lee."""
+    if not isinstance(n, dict) or not PRECIOS.node_url():
+        raise EditError(I18N.tr("precios.srv.err.fuente_desconocida"))
+    if isinstance(n.get("use"), bool):
+        if n["use"] != bool(PRECIOS.node_on()):
+            PRECIOS.set_node(n["use"])
+            _log_change({"precio_nodo_usar": {"antes": not n["use"], "ahora": n["use"]}})
+        return {"ok": True, "message": I18N.tr("precios.srv.nodo_usado" if n["use"] else "precios.srv.nodo_quitado"), **precio_fuentes_data()}
+    if not PRECIOS.node_on():
+        raise EditError(I18N.tr("precios.srv.err.fuente_desconocida"))
+    before, ibefore = PRECIOS.node_conf(), PRECIOS.every(PR.NODE)
+    try:
+        if n.get("every") is not None:
+            PR.check_intervals({PR.NODE: n["every"]})
+        if n.get("reset") is True:
+            PRECIOS.set_node_conf()
+        elif n.get("order") is not None:
+            PRECIOS.set_node_conf(n["order"], n.get("off"))
+        if n.get("every") is not None:
+            PRECIOS.set_intervals({PR.NODE: n["every"]})
+    except PR.SourcesError as e:
+        raise EditError(str(e)) from None
+    conf = PRECIOS.node_conf()
+    if (conf["order"], conf["off"]) != (before["order"], before["off"]):
+        names = lambda c: [k + (" (desactivada)" if k in c["off"] else "") for k in c["order"]]  # noqa: E731
+        _log_change({"precio_nodo_fuentes": {"antes": names(before), "ahora": names(conf)}})
+    if PRECIOS.every(PR.NODE) != ibefore:
+        _log_change({"precio_nodo_intervalo": {"antes": ibefore, "ahora": PRECIOS.every(PR.NODE)}})
+    out = precio_fuentes_data()
+    src = (out["node"] or {}).get("from")
+    return {"ok": True, "message": I18N.tr("precios.srv.nodo_guardado", fuente=src) if src and out["node"]["ok"] else I18N.tr("precios.srv.nodo_guardado_sin"), **out}
+
+
+def price_node_history(qs):
+    """El gráfico de XMR/BTC de una fuente del nodo-cripto (lo que él tiene guardado)."""
+    try:
+        return PRECIOS.node_history(qs.get("source", [""])[0], qs.get("range", ["7d"])[0])
+    except (PR.SourcesError, PR.FetchError) as e:
+        raise EditError(str(e)) from None
+
+
+def cripto_admin():
+    """La página de precios de la administración del nodo-cripto: ahí se activan sus fuentes y se pone Tor o internet."""
+    try:
+        web = (cripto_saved()["datos"].get("nodo") or {}).get("panel")
+        if isinstance(web, str) and re.match(r"https?://[A-Za-z0-9.:\[\]-]+/?$", web):
+            return web.rstrip("/") + "/admin#precios"
+    except (AttributeError, KeyError, TypeError):
+        pass
+    url = cripto_prices_url()
+    return urllib.parse.urljoin(url, "/admin#precios") if url else None
 
 
 def price_sources_action(data):
     """Estado → Precios: orden de las fuentes (la primera con precio reciente es la del atomic_xmr) y cuáles se piden."""
+    if data.get("node") is not None:
+        return price_node_action(data["node"])
     before, ibefore = PRECIOS.sources_conf(), PRECIOS.intervals()
     try:
         if data.get("intervals") is not None:
@@ -2523,7 +2582,7 @@ def price_sources_action(data):
         _log_change({"precio_intervalos": {"antes": {PR.LABELS[k]: v for k, v in ibefore.items() if v != iv[k]},
                                            "ahora": {PR.LABELS[k]: v for k, v in iv.items() if v != ibefore[k]}}})
     first = next((k for k in conf["order"] if k not in conf["off"] and (k != "url" or PRECIOS.url_conf()["url"])), None)
-    msg = I18N.tr("precios.srv.fuentes_nodo") if first == PR.NODE else I18N.tr("precios.srv.fuentes_guardadas", fuente=PR.label(first))
+    msg = I18N.tr("precios.srv.fuentes_guardadas", fuente=PR.label(first))
     return {"ok": True, "message": msg, **precio_fuentes_data()}
 
 
@@ -3733,7 +3792,7 @@ def price_direct_label():
 
 PRECIOS = PR.Prices(DATOS, price_file=CONFIG_FILE.with_name("coingecko-price.json"), validity=asb_price_validity,
                     direct_label=price_direct_label, node_url=lambda: cripto_prices_url(),
-                    on_node=lambda ok, st: price_node_notice(ok, st))
+                    on_node=lambda ok, st: price_node_notice(ok, st), on_node_new=lambda names: price_node_new(names))
 
 import compra_xmr as CPX  # noqa: E402
 
@@ -6352,9 +6411,7 @@ def cripto_price(d):
 
 def cripto_read_price(url):
     try:
-        s = PR.get_node_prices(CN.prices_url(url))
-        out = {"ok": True, "sats": s["sats"], "btc": _btc_text(s["sats"]), "eur": s["eur"], "from": s["from"],
-               "age": max(0, int(time.time()) - s["at"]), "error": None}
+        out = PR.node_preview(PR.get_node_prices(CN.prices_url(url)), int(time.time()))
     except (PR.FetchError, CN.CriptoError) as e:
         out = {"ok": False, "error": str(e)}
     _cripto_price.update(url=url, price=out)
@@ -6446,11 +6503,11 @@ def cripto_loop():
         time.sleep(CRIPTO_EVERY)
         try:
             cripto_refresh()
-        except Exception as e:  # noqa: BLE001  (apagado o sin red: ya avisa el respaldo de precios)
+        except Exception as e:  # noqa: BLE001  (apagado o sin red: ya avisa price_node_notice)
             print("nodo-cripto:", repr(e)[:200], flush=True)
 
 
-NODE_SIMPLEX_AFTER = 600     # por SimpleX, solo si el respaldo de precios dura más de 10 min
+NODE_SIMPLEX_AFTER = 600     # por SimpleX, si dura más de 10 min (o antes, si al precio le queda menos)
 
 
 def price_node_notice(ok, st):
@@ -6463,17 +6520,24 @@ def price_node_notice(ok, st):
         if "simplex" in st["sent"]:
             AVISOS.send(text)
         return
-    mins = int(((st["age"] or 0) if not st["hold"] else now - st["since"]) / 60)
-    for channel, after in (("panel", 60), ("simplex", NODE_SIMPLEX_AFTER)):
+    left = (st["expires"] or 0) - now
+    for channel, after in (("panel", 60), ("simplex", 60 if left < NODE_SIMPLEX_AFTER else NODE_SIMPLEX_AFTER)):
         if channel in st["sent"] or now - st["since"] < after:
             continue
-        text = AT.render("precio_nodo_mal", motivo=(st["error"] or I18N.tr("precios.srv.err.nodo_viejo")).rstrip("."), minutos=mins,
-                         fuente=st["using"] or "—")
+        why = (st["error"] or I18N.tr("precios.srv.err.nodo_viejo")).rstrip(".")
+        hour = time.strftime("%H:%M", time.localtime(st["expires"])) if st["expires"] else "—"
+        text = AT.render("precio_nodo_fin" if st["expired"] else "precio_nodo_mal", motivo=why, hora=hour,
+                         minutos=int(((st["age"] or 0) if not st["hold"] else now - st["since"]) / 60), fuente=st["from"] or "—")
         st["sent"].append(channel)
         if channel == "panel":
             PANEL_AVISOS.deliver("price_node", text)
         elif AVISOS.settings()["events"].get("price_node", True):
             AVISOS.send(text)
+
+
+def price_node_new(names):
+    """El nodo-cripto trae exchanges o swaps que no estaban: entran desactivados, y se dice."""
+    AVISOS.emit("price_node", AT.render("precio_nodo_nuevo", fuente=", ".join(names)))
 
 
 def asb_cmdline(pid):
@@ -7644,6 +7708,7 @@ class Handler(LanOnly, BaseHTTPRequestHandler):
             "/api/movimientos": lambda: movimientos_data(qs),
             "/api/precios": lambda: precios_data(qs),
             "/api/precio-fuentes": lambda: precio_fuentes_data(),
+            "/api/precio-nodo": lambda: price_node_history(qs),
             "/api/node": node_data,
             "/api/conexiones": lambda: conexiones_data(qs.get("publica", ["0"])[0] == "1"),
             "/api/red/info": RI.local_info,

@@ -376,19 +376,60 @@ class Panel(unittest.TestCase):
             self.assertEqual(app.EXPLORERS.get()["btc"]["root"], "https://mio.example")
 
     def test_notices(self):
-        st = {"since": time.time() - 90, "sent": [], "age": 1000, "hold": None, "error": "apagado", "using": "Kraken"}
+        now = time.time()
+        st = {"since": now - 90, "sent": [], "age": 1000, "hold": None, "error": "apagado.", "from": "Kraken", "expires": now + 2600, "expired": False}
         with patch.object(app.PANEL_AVISOS, "deliver") as bell, patch.object(app.AVISOS, "send") as simplex:
-            app.price_node_notice(False, {**st, "since": time.time()})
+            app.price_node_notice(False, {**st, "since": now})
             bell.assert_not_called()              # al arrancar el panel hay un minuto de margen
             app.price_node_notice(False, st)
             app.price_node_notice(False, st)
             self.assertEqual((bell.call_count, simplex.call_count), (1, 0))
-            self.assertIn("Kraken", bell.call_args.args[1])
+            hour = time.strftime("%H:%M", time.localtime(st["expires"]))
+            self.assertIn(f"apagado. El atomic_xmr dejará de ofertar a las {hour}", bell.call_args.args[1])
             st["since"] -= 600
             app.price_node_notice(False, st)
             self.assertEqual((bell.call_count, simplex.call_count), (1, 1))
             app.price_node_notice(True, st)
             self.assertEqual((bell.call_count, simplex.call_count), (2, 2))
+            # Al precio le queda poco: también por SimpleX sin esperar. Y si ya ha caducado, se dice.
+            app.price_node_notice(False, {**st, "since": now - 90, "sent": [], "expires": now + 300})
+            app.price_node_notice(False, {**st, "since": now - 90, "sent": [], "expires": now - 5, "expired": True})
+            self.assertEqual((bell.call_count, simplex.call_count), (4, 4))
+            self.assertIn("caducó", simplex.call_args.args[0])
+
+    def test_link_to_the_node_administration(self):
+        c = self.read()["cripto"]
+        self.apply(c)
+        self.assertEqual(app.cripto_admin(), "http://192.168.10.11:8090/admin#precios")
+        d = json.loads(app.CRIPTO_FILE.read_text())
+        d["datos"]["nodo"]["panel"] = "javascript:alert(1)"
+        app.CRIPTO_FILE.write_text(json.dumps(d))
+        self.assertEqual(app.cripto_admin(), f"http://{self.node.host}/admin#precios")
+
+    def test_choose_the_source_from_the_page(self):
+        self.apply(self.read()["cripto"])
+        prices = json.loads((ROOT / "tests/fixtures/cripto_precios.json").read_text())
+        for x in prices["sources"]:
+            x["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 30))
+        with tempfile.TemporaryDirectory() as tmp:
+            p = app.PR.Prices(app.DB.Store(Path(tmp) / "h.sqlite3"), lambda: None, node_url=lambda: app.cripto_prices_url(),
+                              fetch_node=lambda url, now: app.PR.parse_node(prices, int(now)), fetch_extremes=lambda u, r: {}, fetch_history=lambda *a: {})
+            with patch.object(app, "PRECIOS", p), patch.object(app, "live_quote", return_value=None), patch.object(app, "_log_change") as log:
+                p.node_round()
+                d = app.precio_fuentes_data()
+                self.assertEqual((d["offer"]["label"], d["offer"]["market_sats"]), ("Kraken (nodo-cripto)", 660000))
+                r = app.price_sources_action({"node": {"order": ["wagyu", "kraken", "coingecko", "nonkyc", "changenow"], "off": ["nonkyc"], "every": 180}})
+                self.assertIn("Wagyu", r["message"])
+                self.assertEqual((r["offer"]["market_sats"], r["intervals"]["nodo"]["every"], log.call_count), (655000, 180, 2))
+                self.assertFalse(app.price_sources_action({"node": {"reset": True}})["node_sources"]["saved"])
+                for bad in ({"order": ["x"], "off": []}, {"every": 5}, {"order": ["kraken"], "off": ["kraken"]}, "x"):
+                    with self.subTest(bad=bad), self.assertRaises(app.EditError):
+                        app.price_sources_action({"node": bad})
+                r = app.price_sources_action({"node": {"use": False}})
+                self.assertEqual((r["node"], r["node_configured"], len(r["sources"])), (None, True, 5))
+                with self.assertRaises(app.EditError):
+                    app.price_sources_action({"node": {"order": ["kraken"], "off": []}})
+                self.assertTrue(app.price_sources_action({"node": {"use": True}})["node"]["ok"])
 
     def test_old_routes(self):
         self.assertEqual({k: app.PAGES[app.MOVED[k]] for k in ("/config", "/panel")}, {"/config": "config.html", "/panel": "panel.html"})

@@ -297,20 +297,18 @@ function renderPrices() {
   const cap = (o) => `${esc(big(o.market_cap))}${o.rank ? ` · ${esc(T("mercado.pr.rank", { n: o.rank }))}` : ""}`;
   const ath = (o) => o.ath ? `${esc(eurU(o.ath))} <small>(${esc(month(o.ath_date))})</small>` : "—";
   const seg = `<div class="seg" role="group" aria-label="${esc(T("mercado.pr.periodo_aria"))}">${RANGES.map(([k, t]) => `<button data-range="${k}" class="${PRANGE === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>`;
-  const nd = d.node && d.node.ok ? d.node : null;
-  const err = d.error ? `<div class="notice" style="grid-column:1/-1">${esc(T(nd ? "mercado.pr.err_datos" : b.price ? "mercado.pr.err_guardados" : "mercado.pr.err", { error: d.error }))}</div>` : "";
+  const nd = d.node;   // con el nodo-cripto todo es suyo: no hay capitalización, volumen ni puesto
+  const err = d.error ? `<div class="notice" style="grid-column:1/-1">${esc(T(b.price ? "mercado.pr.err_guardados" : "mercado.pr.err", { error: d.error }))}</div>` : "";
+  const more = (o, f) => ["7", "30"].filter(k => o["high" + k] != null).map(k => [L("rango" + k), `${esc(f(o["low" + k]))} – ${esc(f(o["high" + k]))}`]);
+  const rest = (o) => nd ? more(o, eurU) : [[L("cap"), cap(o)], [L("vol24"), esc(big(o.volume))], [L("ath"), ath(o)]];
   const html = `<div class="pbar">${seg}<button class="btn" data-pr="reload">${esc(T("mercado.actualizar"))}</button></div>${err}<div class="pcards">
     ${card("btc", "₿", "", "BTC / EUR", eur(b.price), "€", "", [b.ch24, b.ch7], spark("btc", s.btc, eur, "#f7931a"), [
-      [L("max24"), esc(eurU(b.high24))], [L("min24"), esc(eurU(b.low24))],
-      [L("cap"), cap(b)], [L("vol24"), esc(big(b.volume))],
-      [L("ath"), ath(b)]])}
+      [L("max24"), esc(eurU(b.high24))], [L("min24"), esc(eurU(b.low24))], ...rest(b)])}
     ${card("xmr", "ɱ", "xmr", "XMR / EUR", eur(x.price), "€", "", [x.ch24, x.ch7], spark("xmr", s.xmr, eur, "#f26822"), [
-      [L("max24"), esc(eurU(x.high24))], [L("min24"), esc(eurU(x.low24))],
-      [L("cap"), cap(x)], [L("vol24"), esc(big(x.volume))],
-      [L("ath"), ath(x)]])}
+      [L("max24"), esc(eurU(x.high24))], [L("min24"), esc(eurU(x.low24))], ...rest(x)])}
     ${card("xmrbtc", "ɱ", "xmr", "XMR / BTC", r.price ? fx(r.price) : "—", "BTC",
       sats ? esc(T("mercado.pr.sats_por_xmr", { sats: nf(sats, 0), xmr: nf(1 / r.price, 2) })) : "", [r.ch24, r.ch7], spark("xmrbtc", s.xmrbtc, v => nf(v, 8) + " BTC", "#f26822"), [
-      [L("max24"), r.high24 ? `${fx(r.high24)} BTC` : "—"], [L("min24"), r.low24 ? `${fx(r.low24)} BTC` : "—"], [L("calculo"), nd ? esc(T("mercado.pr.del_nodo", { x: nd.from || "—" })) : "XMR/EUR ÷ BTC/EUR"]])}
+      [L("max24"), r.high24 ? `${fx(r.high24)} BTC` : "—"], [L("min24"), r.low24 ? `${fx(r.low24)} BTC` : "—"], ...(nd ? more(r, v => fx(v)) : []), [L("calculo"), nd ? esc(T("mercado.pr.del_nodo", { x: nd.from || "—" })) : "XMR/EUR ÷ BTC/EUR"]])}
   </div>
   <section class="card wide conv"><h2>${L("conversor")}</h2><div class="grid4">
     <label>${L("conv_eur")}<input class="field" data-conv="eur" inputmode="decimal" autocomplete="off"></label>
@@ -332,8 +330,8 @@ function foot() {
   const left = Math.max(0, Math.round((NEXT_AT - Date.now()) / 1000));
   const el = $("#prfoot");
   const route = d.route ? (d.route.startsWith("Tor") ? T("mercado.pr.ruta_por", { ruta: d.route }) : d.route) : T("mercado.pr.ruta_tor_si_hay");
-  const node = d.node && d.node.ok;
-  if (el) el.textContent = (node ? T("mercado.pr.pie_nodo") + " " : "") + T(node ? "mercado.pr.pie_resto" : "mercado.pr.pie", { ruta: route, min: d.every / 60, graf: d.charts_every / 60 })
+  const node = d.node;
+  if (el) el.textContent = T(node ? "mercado.pr.pie_nodo" : "mercado.pr.pie", { ruta: route, min: d.every / 60, graf: d.charts_every / 60 })
     + " " + T(node ? "mercado.pr.pie_grafica" : "mercado.pr.pie_calculo", { grafica: label })
     + (d.since ? " " + T("mercado.pr.pie_desde", { fecha: I18N.dateOnly(d.since) }) : "")
     + " " + T("mercado.pr.pie_proxima", { s: left });

@@ -183,44 +183,77 @@ test("in English: texts, numbers and the percentage with a decimal point", () =>
   assert.doesNotMatch(c.app.innerHTML, /[áéíóúñ¿]/);
 });
 
-function withNode(ok) {
-  const d = data("");
-  d.sources.unshift(row("nodo", "Nodo-cripto", { chosen: ok, sats_per_xmr: 660000, age: 60, note: "tu nodo-cripto; precio de Kraken" }));
-  d.order = ["nodo", ...d.order]; d.node_configured = true;
+const NODO = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/precio_nodo_pagina.json"), "utf8"));   // lo que manda precios.py con el ejemplo del nodo
+function withNode(change = () => {}) {
+  const d = { ...data(""), ...structuredClone(NODO), sources: [], node_configured: true, node_admin: "http://192.168.10.11:8090/admin#precios" };
   d.intervals.nodo = { every: 120, min: 60, max: 300, default: 120 };
-  d.node = { ok, since: ok ? null : 1800000000, last: 1799999000, age: 60, sats: 660000, eur: { xmr: 330.25, btc: 50000.5 }, from: "Kraken",
-             error: ok ? null : "<b>404", using: ok ? null : "CoinGecko", hold: null, schema: null, swaps: [{ name: "Wagyu", sell: 655000, buy: 666000, age: 60 }] };
+  change(d);
   return d;
 }
+const showNode = (ctx, d) => { ctx.D_ = d; vm.runInContext("dirty = false; fresh(D_); render()", ctx); };
+const down = (d) => Object.assign(d.node, { ok: false, expired: false, error: "<b>404" });
 
-test("Nodo-cripto: su precio arriba y el respaldo plegado y en espera", () => {
+test("Nodo-cripto: su precio y sus fuentes en uso; las propias no salen", () => {
   const { ctx, app } = load();
-  show(ctx, withNode(true));
+  showNode(ctx, withNode());
   const h = app.innerHTML;
-  assert.ok(h.indexOf("nodecard") < h.indexOf("Precio del atomic_xmr"));
-  assert.match(h, /330,25 €/); assert.match(h, /de Kraken/); assert.match(h, /Wagyu: vender 655\.000, comprar 666\.000/);
-  assert.match(h, /<details id="backups"><summary>/);
-  assert.match(h, /en espera/);
-  assert.doesNotMatch(h, /Usando respaldo/);
+  assert.match(h, /id="nodecard"/); assert.match(h, /<b>Kraken<\/b> · XMR 330,25 € · BTC 50\.000,50 €/);
+  for (const n of ["Kraken", "CoinGecko", "NonKYC", "Wagyu", "ChangeNOW"]) assert.match(h, new RegExp(`<td><b>${n}</b>`));
+  assert.doesNotMatch(h, /URL propia|Bitstamp|id="nodewarn"|respaldo/);
 });
 
-test("Nodo-cripto caído: dice qué respaldo se usa, desde cuándo y por qué, y abre la lista", () => {
-  for (const [lang, re] of [["es", /Usando respaldo: CoinGecko\. El nodo no da un precio válido desde/], ["en", /Using backup: CoinGecko/]]) {
-    const { ctx, app } = load("", lang);
-    show(ctx, withNode(false));
-    assert.match(app.innerHTML, re);
-    assert.match(app.innerHTML, /&lt;b&gt;404/);
-    assert.match(app.innerHTML, /<details id="backups" open>/);
-    assert.doesNotMatch(app.innerHTML, /en espera|on standby/);
+test("Nodo-cripto caído: hasta qué hora se oferta, o que ya no", () => {
+  for (const [lang, will, over] of [["es", /dejará de ofertar a las \d\d:\d\d/, /caducó a las/], ["en", /will stop offering at \d\d:\d\d/, /expired at/]]) {
+    for (const hash of ["", "#config"]) {
+      const { ctx, app } = load(hash, lang);
+      showNode(ctx, withNode(down));
+      assert.match(app.innerHTML, will); assert.match(app.innerHTML, /&lt;b&gt;404/);
+      showNode(ctx, withNode(d => { down(d); d.node.expired = true; }));
+      assert.match(app.innerHTML, over);
+      showNode(ctx, withNode(d => { down(d); Object.assign(d.node, { expired: true, expires: null, sats: null, from: null, eur: {} }); d.node_sources = null; }));   // aún sin leer
+      assert.match(app.innerHTML, lang === "es" ? /todavía no ha dado ningún precio/ : /has not given any price yet/);
+    }
   }
 });
 
-test("Nodo-cripto: en Configuración va siempre el primero, no se mueve y se puede desactivar", () => {
+test("Nodo-cripto, Configuración: todo lo que da, en el orden elegido", () => {
   const { ctx, app } = load("#config");
-  show(ctx, withNode(true));
-  const h = app.innerHTML, sel = h.match(/<select id="sel"[\s\S]*?<\/select>/)[0];
-  assert.doesNotMatch(sel, /nodo/);
-  assert.match(h, /Primera de respaldo/);
-  assert.match(h, /data-on="nodo" checked/);
-  assert.match(h, /data-up="0" disabled/); assert.match(h, /data-down="0" disabled/); assert.match(h, /data-up="1" disabled/);
+  showNode(ctx, withNode());
+  const h = app.innerHTML;
+  assert.match(h, /por Tor/); assert.match(h, /href="http:\/\/192\.168\.10\.11:8090\/admin#precios"/);
+  assert.deepEqual([...h.matchAll(/data-src="(\w+)"/g)].map(m => m[1]), ["kraken", "coingecko", "nonkyc", "wagyu", "changenow", "bitstamp", "coinbase"]);
+  for (const re of [/XMR\/EUR 330,25 €/, /BTC\/USD 58\.000,00 \$/, /cada 2 min \(intervalo propio\)/, /prioridad 1 en el nodo/, /Bloquea las peticiones por Tor/, /Último error: HTTP 403/,
+    /desactivada en el nodo/, /calculado/, /incluye su comisión/, /1 BTC = 150,1000 XMR/, /0\.00655000 BTC/, /-0\.76 % frente al mercado/, /↑ <span title="[^"]+">670\.000/, /id="hsrc"/, /Más alto/]) assert.match(h, re);
+  assert.match(h, /<option value="kraken" selected>/); assert.match(h, /data-up="0" disabled/); assert.match(h, /data-down="4" disabled/);
+  assert.doesNotMatch(h, /id="purl"|data-iv="kraken"|id="nreset"|null|undefined|NaN/);
+  assert.match(h, /id="save" disabled/);
+});
+
+test("Nodo-cripto, Configuración: recogida apagada, fuente nueva y campos que faltan", () => {
+  const { ctx, app } = load("#config");
+  showNode(ctx, withNode(d => {
+    const ns = d.node_sources;
+    Object.assign(ns, { connection: "off", next: null, generated: null, swaps: [{ id: "x", name: "<i>X", sell: null, buy: null, sell_pct: null, buy_pct: null, spread: null, at: null, age: null, error: "no" }], extremes: {}, saved: true });
+    ns.pairs.xmr_btc.across.max.source = null; ns.pairs.btc_eur.across = null;
+    Object.assign(ns.list[4], { new: true, enabled: false, at: null, age: null, sats: null, btc: null, fresh: false, deviation: null, web: null, note: "<img>" });
+  }));
+  const h = app.innerHTML;
+  assert.match(h, /id="nodeoff"/); assert.match(h, /tag att">nueva/); assert.match(h, /id="nreset"/); assert.match(h, /&lt;i&gt;X/); assert.match(h, /&lt;img&gt;/);
+  assert.doesNotMatch(h, /<img>|null|undefined|NaN/);
+});
+
+test("Nodo-cripto configurado sin usar: las fuentes propias y un botón para volver", () => {
+  const { ctx, app } = load("#config");
+  showNode(ctx, { ...data(""), node: null, node_sources: null, node_configured: true, off: ["nodo"] });
+  assert.match(app.innerHTML, /data-nodeuse="1"/); assert.match(app.innerHTML, /id="purl"/); assert.match(app.innerHTML, /data-on="coingecko"/);
+  assert.equal(vm.runInContext("off.length", ctx), 0);
+});
+
+test("Nodo-cripto en inglés: sin textos en español", () => {
+  const { spanishIn } = require("./i18n_detect.cjs");
+  for (const hash of ["", "#config"]) {
+    const { ctx, app } = load(hash, "en");
+    showNode(ctx, withNode(d => { down(d); d.node.error = null; d.asb_edit = {}; d.node_sources.connection = "off"; for (const r of [...d.node_sources.list, ...d.node_sources.others]) r.note = null; d.node_sources.list[4].new = true; d.node_sources.saved = true; d.offer.label = "Kraken"; }));
+    for (const x of app.innerHTML.replace(/<code>.*?<\/code>/g, "").split(/<[^>]*>/).map(x => x.trim()).filter(Boolean)) assert.ok(!spanishIn(x), x);
+  }
 });

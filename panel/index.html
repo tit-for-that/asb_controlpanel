@@ -802,15 +802,21 @@ function nextTxt(at) {
 }
 const fmtWhen = (t) => new Date(t * 1000).toLocaleString(I18N.locale, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const agoAt = (t) => ago(srvNow() - t);
+function nodeWarn() {   // el nodo-cripto no da precio: hasta cuándo se oferta con el último
+  const n = CARDS && CARDS.node;
+  if (!n || n.ok) return "";
+  const hora = n.expires ? I18N.time(n.expires, { hour: "2-digit", minute: "2-digit" }) : "";
+  return `<div class="notice" id="nodewarn" title="${esc(n.error || "")}">${esc(T(!n.expires ? "precios.nodo.nunca" : n.expired ? "precios.nodo.caducado" : "precios.nodo.dejara", { hora }))} <a href="/precios">${esc(T("estado.oferta.fuentes"))}</a></div>`;
+}
 function offerTimes() {
   const o = CARDS && CARDS.offer;
-  if (!o || !o.observed_at) return "";
+  if (!o || !o.observed_at) return nodeWarn();
   const old = srvNow() - o.observed_at > o.validity;
   const O = (k, p) => T("estado.oferta." + k, p);
   const tip = [O("tip_fecha", { label: o.label, max: fmtEvery(o.validity) }), O("tip_vivo"),
     o.published_at ? O("tip_escrito", { when: fmtWhen(o.published_at) }) : "",
     o.fetched_at ? O("tip_consulta", { label: o.label, when: fmtWhen(o.fetched_at) }) : ""].filter(Boolean).join("\n");
-  return `<div class="otimes">
+  return nodeWarn() + `<div class="otimes">
     <div><span class="k">${esc(O("publicada"))}</span><span class="v${old ? " bad" : ""}" title="${esc(tip)}">${esc(fmtWhen(o.observed_at))} · <span data-ago="${o.observed_at}">${esc(agoAt(o.observed_at))}</span>${old ? " · " + esc(O("caducado")) : ""}</span></div>
     <div><span class="k">${esc(O("cada"))}</span><span class="v" title="${esc(O("cada_title", { label: o.label }))}">${esc(fmtEvery(o.every))} · ${esc(o.label)}</span></div>
     <div><span class="k">${esc(O("proxima"))}</span><span class="v" data-next="${o.next_at || 0}" title="${esc(O("proxima_title", { label: o.label }))}">${esc(nextTxt(o.next_at))}</span></div></div>`;

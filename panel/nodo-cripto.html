@@ -80,7 +80,7 @@ function priceBox(c) {
   return (p.sats ? `<div class="cnprice">${esc(I18N.num(p.sats))} <small class="sub">sats/XMR</small></div>
       <div class="sub">${eur ? eur + " · " : ""}${p.from ? t("precio_de", { x: p.from }) + " · " : ""}${t("hace", { t: mins(p.age) })}</div>` : "")
     + (p.error ? `<div class="alert">${t("precio_mal", { error: p.error })}</div>` : "")
-    + (c.applied && !p.ok && p.using ? `<div class="alert">${t("respaldo", { fuente: p.using })}</div>` : "");
+    + (c.applied && !p.ok && p.expires && !p.expired ? `<div class="alert">${esc(T("precios.nodo.dejara", { hora: I18N.time(p.expires, { hour: "2-digit", minute: "2-digit" }) }))}</div>` : "");
 }
 function foundCard(c) {
   const state = (x) => !x.active ? ["bad", "inactivo"] : x.synced === false ? ["warn", "no_sync"] : x.synced ? ["ok", "sync"] : ["", ""];
