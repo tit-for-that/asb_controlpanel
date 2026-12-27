@@ -151,6 +151,8 @@ TEMPLATES = {
                                   "Compra de XMR: la compra se cortó antes de empezar el swap ({error}). Reanudar solo está desactivado: vuelve a lanzarla en Swaps → BTC → XMR."),
     "compra_abandonada": _t("Comprar XMR", "Compra: abandonada tras varios intentos",
                             "Compra de XMR: la compra no llegó a empezar tras {intentos} intentos ({error}). El panel la deja; vuelve a lanzarla en Swaps → BTC → XMR."),
+    "compra_sin_reserva": _t("Comprar XMR", "Compra: el maker no demuestra su XMR",
+                             "Compra de XMR: no se ha comprado ni bloqueado BTC. {error} Elige otro maker en Swaps → BTC → XMR."),
     "compra_sin_nodos": _t("Comprar XMR", "Compra: faltan nodos para seguir",
                            "⚠️ Compra de XMR: hay un swap o una compra pendiente que el panel no puede reanudar. {error} Revísalo en Swaps → BTC → XMR → Ajustes."),
     "compra_no_empezo_auto": _t("Comprar XMR", "Compra: no empezó (se relanza sola)",

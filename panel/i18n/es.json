@@ -136,7 +136,8 @@
       "sin_permiso_arrancar": "El panel no tiene permiso para arrancar {unidad}. Vuelve a ejecutar install.sh: crea la regla de sudo que lo permite (solo parar y arrancar el atomic_xmr y SimpleX).",
       "sin_permiso_parar": "El panel no tiene permiso para parar {unidad}. Vuelve a ejecutar install.sh: crea la regla de sudo que lo permite (solo parar y arrancar el atomic_xmr y SimpleX).",
       "bootout": "{nombre} sigue cargado tras bootout"
-    }
+    },
+    "saldo_desconocido": "saldo desconocido"
   },
   "estado": {
     "en_marcha": "En marcha",
@@ -1541,7 +1542,12 @@
       "nodos_max": "Como mucho {n} nodos",
       "sin_rv_onion": "Está marcado «Sólo rendezvous .onion» y no hay ningún punto de encuentro .onion. Añádelo en Ajustes o quita la casilla.",
       "sin_tor": "Hace falta el Tor del panel para llegar a los nodos y no responde.",
-      "maker_no_onion": "Está marcado «Sólo makers .onion» y ese maker no tiene dirección .onion"
+      "maker_no_onion": "Está marcado «Sólo makers .onion» y ese maker no tiene dirección .onion",
+      "prueba_missing": "El maker no da prueba de reserva: no demuestra que tenga el XMR.",
+      "prueba_invalid": "La prueba de reserva del maker no es válida.",
+      "prueba_too_small": "La reserva que demuestra el maker no cubre lo que vende.",
+      "prueba_node_unreachable": "El nodo Monero no contesta y no se ha podido comprobar la prueba de reserva del maker. No se ha bloqueado BTC.",
+      "prueba_maker_unreachable": "El maker no contesta al pedirle otra prueba de reserva. No se ha bloqueado BTC."
     },
     "val": {
       "formato": "No parece una dirección válida: {ej}",
@@ -1581,6 +1587,20 @@
       "btc": "búsqueda: {pct} % de un núcleo",
       "ram": "RAM libre: {gb} GB",
       "swap": "swap libre: {gb} GB"
+    },
+    "prueba": {
+      "valid": "prueba de reserva: válida",
+      "invalid": "prueba de reserva: no válida",
+      "too_small": "prueba de reserva: no válida (no cubre lo que ofrece)",
+      "missing": "sin prueba de reserva",
+      "unchecked": "prueba de reserva: sin comprobar",
+      "tip_valid": "Comprobada con tu nodo Monero: el maker tiene el XMR que ofrece.",
+      "tip_invalid": "La prueba no pasa la comprobación: no se le puede comprar.",
+      "tip_too_small": "Demuestra menos XMR del que ofrece vender: no se le puede comprar.",
+      "tip_missing": "El maker no demuestra que tenga el XMR: no se le puede comprar.",
+      "tip_unchecked": "Aún no se ha podido comprobar con el nodo Monero.",
+      "demuestra": "Demuestra {xmr} XMR.",
+      "al_comprar": "La prueba de reserva de este maker está sin comprobar. Se comprueba antes de bloquear BTC: si no es válida o el nodo Monero no contesta, la compra no empieza."
     }
   },
   "panelcfg": {
@@ -2924,7 +2944,8 @@
         "precio_nodo_nuevo": "Nodo-cripto: fuente de precio nueva",
         "precio_tope": "Tope mínimo de venta activo",
         "precio_tope_fin": "Tope mínimo de venta: deja de actuar",
-        "compra_sin_nodos": "Compra: faltan nodos para seguir"
+        "compra_sin_nodos": "Compra: faltan nodos para seguir",
+        "compra_sin_reserva": "Compra: el maker no demuestra su XMR"
       },
       "var": {
         "swap": "primeros 8 caracteres del ID del swap",
@@ -3141,7 +3162,8 @@
       "precio_nodo_nuevo": "🆕 El nodo-cripto trae una fuente de precio nueva: {fuente}. Está desactivada: actívala, si quieres, en Estado → Precios → Configuración.",
       "precio_tope": "🛡️ Tope mínimo activo: el atomic_xmr ofrece a {tope} BTC por XMR en vez de a {calculado}. El mercado, con tu comisión, está por debajo del tope.",
       "precio_tope_fin": "🟢 El tope mínimo ya no actúa: el atomic_xmr vuelve a ofrecer al precio de mercado con tu comisión ({calculado} BTC por XMR; tope: {tope}).",
-      "compra_sin_nodos": "⚠️ Compra de XMR: hay un swap o una compra pendiente que el panel no puede reanudar. {error} Revísalo en Swaps → BTC → XMR → Ajustes."
+      "compra_sin_nodos": "⚠️ Compra de XMR: hay un swap o una compra pendiente que el panel no puede reanudar. {error} Revísalo en Swaps → BTC → XMR → Ajustes.",
+      "compra_sin_reserva": "Compra de XMR: no se ha comprado ni bloqueado BTC. {error} Elige otro maker en Swaps → BTC → XMR."
     },
     "estado": {
       "preparando_el_swap": "preparando el swap",

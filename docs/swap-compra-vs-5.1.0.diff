@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 307cf36..f6e12d4 100644
+index 307cf36..788d28a 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -269,14 +269,10 @@ name = "arrayvec"
@@ -163,7 +163,24 @@ index 307cf36..f6e12d4 100644
   "serde",
   "sqlx",
   "swap-serde",
-@@ -7257,7 +7190,6 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+@@ -6607,6 +6540,7 @@ dependencies = [
+  "curve25519-dalek",
+  "hex",
+  "monero-address",
++ "monero-base58",
+  "monero-daemon-rpc",
+  "monero-harness",
+  "monero-interface",
+@@ -6679,6 +6613,8 @@ dependencies = [
+  "chacha20 0.9.1",
+  "curve25519-dalek",
+  "hex",
++ "monero-address",
++ "monero-base58",
+  "monero-daemon-rpc",
+  "monero-interface",
+  "monero-oxide",
+@@ -7257,7 +7193,6 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
  [[package]]
  name = "oneshot-fused-workaround"
  version = "0.8.0"
@@ -171,7 +188,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "futures",
  ]
-@@ -8149,16 +8081,6 @@ dependencies = [
+@@ -8149,16 +8084,6 @@ dependencies = [
   "quote",
  ]
  
@@ -188,7 +205,7 @@ index 307cf36..f6e12d4 100644
  [[package]]
  name = "proc-macro-error2"
  version = "2.0.1"
-@@ -8171,18 +8093,6 @@ dependencies = [
+@@ -8171,18 +8096,6 @@ dependencies = [
   "syn 2.0.117",
  ]
  
@@ -207,7 +224,7 @@ index 307cf36..f6e12d4 100644
  [[package]]
  name = "proc-macro-hack"
  version = "0.5.20+deprecated"
-@@ -8889,7 +8799,6 @@ checksum = "1e061d1b48cb8d38042de4ae0a7a6401009d6143dc80d2e2d6f31f0bdd6470c7"
+@@ -8889,7 +8802,6 @@ checksum = "1e061d1b48cb8d38042de4ae0a7a6401009d6143dc80d2e2d6f31f0bdd6470c7"
  [[package]]
  name = "retry-error"
  version = "0.14.0"
@@ -215,7 +232,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "humantime",
   "web-time",
-@@ -9327,7 +9236,6 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+@@ -9327,7 +9239,6 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
  [[package]]
  name = "safelog"
  version = "0.10.0"
@@ -223,7 +240,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "derive_more 2.1.1",
   "educe",
-@@ -9357,7 +9265,6 @@ dependencies = [
+@@ -9357,7 +9268,6 @@ dependencies = [
  [[package]]
  name = "saturating-time"
  version = "0.5.0"
@@ -231,7 +248,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "web-time-compat",
  ]
-@@ -10119,7 +10026,6 @@ dependencies = [
+@@ -10119,7 +10029,6 @@ dependencies = [
  [[package]]
  name = "slotmap-careful"
  version = "0.9.0"
@@ -239,7 +256,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "paste",
   "serde",
-@@ -10774,6 +10680,7 @@ dependencies = [
+@@ -10774,6 +10683,7 @@ dependencies = [
   "thiserror 1.0.69",
   "time",
   "tokio",
@@ -247,7 +264,7 @@ index 307cf36..f6e12d4 100644
   "tokio-util",
   "toml 0.9.12+spec-1.1.0",
   "toml_edit 0.25.8+spec-1.1.0",
-@@ -10793,6 +10700,7 @@ dependencies = [
+@@ -10793,6 +10703,7 @@ dependencies = [
   "uuid",
   "vergen-git2",
   "void",
@@ -255,7 +272,7 @@ index 307cf36..f6e12d4 100644
   "zeroize",
  ]
  
-@@ -11114,16 +11022,6 @@ dependencies = [
+@@ -11114,16 +11025,6 @@ dependencies = [
   "unicode-ident",
  ]
  
@@ -272,7 +289,7 @@ index 307cf36..f6e12d4 100644
  [[package]]
  name = "sync_wrapper"
  version = "0.1.2"
-@@ -12130,7 +12028,6 @@ checksum = "d282ade6016312faf3e41e57ebbba0c073e4056dab1232ab1cb624199648f8ed"
+@@ -12130,7 +12031,6 @@ checksum = "d282ade6016312faf3e41e57ebbba0c073e4056dab1232ab1cb624199648f8ed"
  [[package]]
  name = "tor-async-utils"
  version = "0.47.0"
@@ -280,7 +297,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "cfg-if",
   "derive-deftly",
-@@ -12155,7 +12052,6 @@ dependencies = [
+@@ -12155,7 +12055,6 @@ dependencies = [
  [[package]]
  name = "tor-basic-utils"
  version = "0.47.0"
@@ -288,7 +305,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "derive-deftly",
   "derive_more 2.1.1",
-@@ -12180,7 +12076,6 @@ dependencies = [
+@@ -12180,7 +12079,6 @@ dependencies = [
  [[package]]
  name = "tor-bytes"
  version = "0.47.0"
@@ -296,7 +313,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "bytes",
   "derive-deftly",
-@@ -12197,7 +12092,6 @@ dependencies = [
+@@ -12197,7 +12095,6 @@ dependencies = [
  [[package]]
  name = "tor-cell"
  version = "0.47.0"
@@ -304,7 +321,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "amplify",
   "bitflags 2.11.0",
-@@ -12227,7 +12121,6 @@ dependencies = [
+@@ -12227,7 +12124,6 @@ dependencies = [
  [[package]]
  name = "tor-cert"
  version = "0.47.0"
@@ -312,7 +329,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "caret",
   "derive_builder_fork_arti",
-@@ -12244,7 +12137,6 @@ dependencies = [
+@@ -12244,7 +12140,6 @@ dependencies = [
  [[package]]
  name = "tor-chanmgr"
  version = "0.47.0"
@@ -320,7 +337,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "async-trait",
   "base64ct",
-@@ -12286,7 +12178,6 @@ dependencies = [
+@@ -12286,7 +12181,6 @@ dependencies = [
  [[package]]
  name = "tor-checkable"
  version = "0.47.0"
@@ -328,7 +345,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "humantime",
   "itertools 0.15.0",
-@@ -12299,7 +12190,6 @@ dependencies = [
+@@ -12299,7 +12193,6 @@ dependencies = [
  [[package]]
  name = "tor-circmgr"
  version = "0.47.0"
@@ -336,7 +353,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "amplify",
   "async-trait",
-@@ -12348,7 +12238,6 @@ dependencies = [
+@@ -12348,7 +12241,6 @@ dependencies = [
  [[package]]
  name = "tor-config"
  version = "0.47.0"
@@ -344,7 +361,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "amplify",
   "cfg-if",
-@@ -12382,7 +12271,6 @@ dependencies = [
+@@ -12382,7 +12274,6 @@ dependencies = [
  [[package]]
  name = "tor-config-path"
  version = "0.47.0"
@@ -352,7 +369,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "directories",
   "serde",
-@@ -12395,7 +12283,6 @@ dependencies = [
+@@ -12395,7 +12286,6 @@ dependencies = [
  [[package]]
  name = "tor-consdiff"
  version = "0.47.0"
@@ -360,7 +377,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "derive_more 2.1.1",
   "digest 0.10.7",
-@@ -12411,7 +12298,6 @@ dependencies = [
+@@ -12411,7 +12301,6 @@ dependencies = [
  [[package]]
  name = "tor-dirclient"
  version = "0.47.0"
@@ -368,7 +385,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "async-compression",
   "base64ct",
-@@ -12438,7 +12324,6 @@ dependencies = [
+@@ -12438,7 +12327,6 @@ dependencies = [
  [[package]]
  name = "tor-dircommon"
  version = "0.47.0"
@@ -376,7 +393,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "base64ct",
   "derive-deftly",
-@@ -12458,7 +12343,6 @@ dependencies = [
+@@ -12458,7 +12346,6 @@ dependencies = [
  [[package]]
  name = "tor-dirmgr"
  version = "0.47.0"
@@ -384,7 +401,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "async-trait",
   "base64ct",
-@@ -12514,7 +12398,6 @@ dependencies = [
+@@ -12514,7 +12401,6 @@ dependencies = [
  [[package]]
  name = "tor-error"
  version = "0.47.0"
@@ -392,7 +409,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "derive_more 2.1.1",
   "futures",
-@@ -12531,7 +12414,6 @@ dependencies = [
+@@ -12531,7 +12417,6 @@ dependencies = [
  [[package]]
  name = "tor-general-addr"
  version = "0.47.0"
@@ -400,7 +417,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "derive_more 2.1.1",
   "thiserror 2.0.18",
-@@ -12541,7 +12423,6 @@ dependencies = [
+@@ -12541,7 +12426,6 @@ dependencies = [
  [[package]]
  name = "tor-guardmgr"
  version = "0.47.0"
@@ -408,7 +425,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "amplify",
   "base64ct",
-@@ -12584,7 +12465,6 @@ dependencies = [
+@@ -12584,7 +12468,6 @@ dependencies = [
  [[package]]
  name = "tor-hsclient"
  version = "0.47.0"
@@ -416,7 +433,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "async-trait",
   "cfg-if",
-@@ -12629,16 +12509,12 @@ dependencies = [
+@@ -12629,16 +12512,12 @@ dependencies = [
  [[package]]
  name = "tor-hscrypto"
  version = "0.47.0"
@@ -433,7 +450,7 @@ index 307cf36..f6e12d4 100644
   "hex",
   "humantime",
   "itertools 0.15.0",
-@@ -12664,10 +12540,8 @@ dependencies = [
+@@ -12664,10 +12543,8 @@ dependencies = [
  [[package]]
  name = "tor-hsservice"
  version = "0.47.0"
@@ -444,7 +461,7 @@ index 307cf36..f6e12d4 100644
   "async-trait",
   "base64ct",
   "cfg-if",
-@@ -12676,7 +12550,6 @@ dependencies = [
+@@ -12676,7 +12553,6 @@ dependencies = [
   "derive_more 2.1.1",
   "digest 0.10.7",
   "educe",
@@ -452,7 +469,7 @@ index 307cf36..f6e12d4 100644
   "fs-mistrust",
   "futures",
   "growable-bloom-filter",
-@@ -12684,7 +12557,6 @@ dependencies = [
+@@ -12684,7 +12560,6 @@ dependencies = [
   "humantime",
   "itertools 0.15.0",
   "k12",
@@ -460,7 +477,7 @@ index 307cf36..f6e12d4 100644
   "once_cell",
   "oneshot-fused-workaround",
   "postage",
-@@ -12700,7 +12572,6 @@ dependencies = [
+@@ -12700,7 +12575,6 @@ dependencies = [
   "tor-basic-utils",
   "tor-bytes",
   "tor-cell",
@@ -468,7 +485,7 @@ index 307cf36..f6e12d4 100644
   "tor-circmgr",
   "tor-config",
   "tor-config-path",
-@@ -12726,7 +12597,6 @@ dependencies = [
+@@ -12726,7 +12600,6 @@ dependencies = [
  [[package]]
  name = "tor-key-forge"
  version = "0.47.0"
@@ -476,7 +493,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "derive-deftly",
   "derive_more 2.1.1",
-@@ -12747,7 +12617,6 @@ dependencies = [
+@@ -12747,7 +12620,6 @@ dependencies = [
  [[package]]
  name = "tor-keymgr"
  version = "0.47.0"
@@ -484,7 +501,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "amplify",
   "arrayvec",
-@@ -12788,7 +12657,6 @@ dependencies = [
+@@ -12788,7 +12660,6 @@ dependencies = [
  [[package]]
  name = "tor-linkspec"
  version = "0.47.0"
@@ -492,7 +509,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "base64ct",
   "by_address",
-@@ -12814,7 +12682,6 @@ dependencies = [
+@@ -12814,7 +12685,6 @@ dependencies = [
  [[package]]
  name = "tor-llcrypto"
  version = "0.47.0"
@@ -500,7 +517,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "aes 0.9.3",
   "base64ct",
-@@ -12856,7 +12723,6 @@ dependencies = [
+@@ -12856,7 +12726,6 @@ dependencies = [
  [[package]]
  name = "tor-log-ratelim"
  version = "0.47.0"
@@ -508,7 +525,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "futures",
   "humantime",
-@@ -12871,7 +12737,6 @@ dependencies = [
+@@ -12871,7 +12740,6 @@ dependencies = [
  [[package]]
  name = "tor-memquota"
  version = "0.47.0"
@@ -516,7 +533,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "cfg-if",
   "derive-deftly",
-@@ -12902,7 +12767,6 @@ dependencies = [
+@@ -12902,7 +12770,6 @@ dependencies = [
  [[package]]
  name = "tor-memquota-cost"
  version = "0.47.0"
@@ -524,7 +541,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "derive-deftly",
   "itertools 0.15.0",
-@@ -12913,7 +12777,6 @@ dependencies = [
+@@ -12913,7 +12780,6 @@ dependencies = [
  [[package]]
  name = "tor-netdir"
  version = "0.47.0"
@@ -532,7 +549,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "async-trait",
   "bitflags 2.11.0",
-@@ -12945,7 +12808,6 @@ dependencies = [
+@@ -12945,7 +12811,6 @@ dependencies = [
  [[package]]
  name = "tor-netdoc"
  version = "0.47.0"
@@ -540,7 +557,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "amplify",
   "base64ct",
-@@ -12997,7 +12859,6 @@ dependencies = [
+@@ -12997,7 +12862,6 @@ dependencies = [
  [[package]]
  name = "tor-persist"
  version = "0.47.0"
@@ -548,7 +565,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "amplify",
   "derive-deftly",
-@@ -13025,7 +12886,6 @@ dependencies = [
+@@ -13025,7 +12889,6 @@ dependencies = [
  [[package]]
  name = "tor-proto"
  version = "0.47.0"
@@ -556,7 +573,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "aes 0.9.3",
   "amplify",
-@@ -13093,7 +12953,6 @@ dependencies = [
+@@ -13093,7 +12956,6 @@ dependencies = [
  [[package]]
  name = "tor-protover"
  version = "0.47.0"
@@ -564,7 +581,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "caret",
   "derive-deftly",
-@@ -13107,7 +12966,6 @@ dependencies = [
+@@ -13107,7 +12969,6 @@ dependencies = [
  [[package]]
  name = "tor-relay-selection"
  version = "0.47.0"
@@ -572,7 +589,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "rand 0.10.1",
   "serde",
-@@ -13120,7 +12978,6 @@ dependencies = [
+@@ -13120,7 +12981,6 @@ dependencies = [
  [[package]]
  name = "tor-rtcompat"
  version = "0.47.0"
@@ -580,7 +597,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "amplify",
   "async-trait",
-@@ -13156,7 +13013,6 @@ dependencies = [
+@@ -13156,7 +13016,6 @@ dependencies = [
  [[package]]
  name = "tor-rtmock"
  version = "0.47.0"
@@ -588,7 +605,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "amplify",
   "assert_matches",
-@@ -13185,7 +13041,6 @@ dependencies = [
+@@ -13185,7 +13044,6 @@ dependencies = [
  [[package]]
  name = "tor-socksproto"
  version = "0.47.0"
@@ -596,7 +613,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "caret",
   "derive-deftly",
-@@ -13200,7 +13055,6 @@ dependencies = [
+@@ -13200,7 +13058,6 @@ dependencies = [
  [[package]]
  name = "tor-units"
  version = "0.47.0"
@@ -604,7 +621,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "derive-deftly",
   "derive_more 2.1.1",
-@@ -14204,7 +14058,6 @@ dependencies = [
+@@ -14204,7 +14061,6 @@ dependencies = [
  [[package]]
  name = "web-time-compat"
  version = "0.3.0"
@@ -612,7 +629,7 @@ index 307cf36..f6e12d4 100644
  dependencies = [
   "web-time",
  ]
-@@ -15609,3 +15462,11 @@ dependencies = [
+@@ -15609,3 +15465,11 @@ dependencies = [
   "syn 2.0.117",
   "winnow 0.7.15",
  ]
@@ -625,10 +642,18 @@ index 307cf36..f6e12d4 100644
 +name = "hashx"
 +version = "0.10.0"
 diff --git a/Cargo.toml b/Cargo.toml
-index 720807c..7b1d147 100644
+index 720807c..8e9682c 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -116,12 +116,17 @@ vergen = { version = "8.3", default-features = false, features = ["build", "git"
+@@ -42,6 +42,7 @@ bitcoin = { version = "0.32", features = ["rand", "serde"] }
+ 
+ # monero-oxide
+ monero-address = { git = "https://github.com/kayabaNerve/monero-oxide.git" }
++monero-base58 = { git = "https://github.com/kayabaNerve/monero-oxide.git" }
+ monero-daemon-rpc = { git = "https://github.com/kayabaNerve/monero-oxide.git" }
+ monero-interface = { git = "https://github.com/kayabaNerve/monero-oxide.git" }
+ monero-oxide = { git = "https://github.com/kayabaNerve/monero-oxide.git" }
+@@ -116,12 +117,17 @@ vergen = { version = "8.3", default-features = false, features = ["build", "git"
  vergen-git2 = { version = "1", features = ["build"] }
  
  [patch.crates-io]
@@ -1912,19 +1937,675 @@ index 2b2710d..2a19318 100644
  }
  
  impl TransactionInfoHandle {
+diff --git a/monero-tests/Cargo.toml b/monero-tests/Cargo.toml
+index 56d9b26..decb525 100644
+--- a/monero-tests/Cargo.toml
++++ b/monero-tests/Cargo.toml
+@@ -5,6 +5,7 @@ edition = "2024"
+ 
+ [dev-dependencies]
+ monero-address = { workspace = true }
++monero-base58 = { workspace = true }
+ monero-daemon-rpc = { workspace = true }
+ monero-harness = { path = "../monero-harness" }
+ monero-interface = { workspace = true }
+diff --git a/monero-tests/tests/reserve_proof.rs b/monero-tests/tests/reserve_proof.rs
+index 20960b8..fea9329 100644
+--- a/monero-tests/tests/reserve_proof.rs
++++ b/monero-tests/tests/reserve_proof.rs
+@@ -1,7 +1,12 @@
+ use monero_harness::Cli;
+ use monero_sys::WalletHandle;
++use monero_wallet_ng::reserve_proof::{
++    InvalidReserveProof, Reserve, ReserveProofError, check_reserve_proof,
++};
+ use testcontainers::Container;
+ 
++const ONE_XMR: u64 = 1_000_000_000_000;
++
+ type TestSetup<'a> = (
+     WalletHandle,
+     u64,
+@@ -143,3 +148,82 @@ async fn reserve_proof_invalid_signature() -> anyhow::Result<()> {
+ 
+     Ok(())
+ }
++
++#[tokio::test]
++async fn oxide_verifier_accepts_wallet2_proofs_and_rejects_manipulated_ones() -> anyhow::Result<()>
++{
++    let cli = Cli::default();
++    let (monero, _c, _wc) =
++        monero_harness::Monero::new_with_sync_specified(&cli, vec!["alice"], false).await?;
++    monero.init_and_start_miner().await?;
++    let miner = monero.wallet("miner")?;
++    let alice = monero.wallet("alice")?;
++
++    let subaddress = {
++        alice.create_subaddress(0, "sub").await?;
++        alice.address_at(0, 1).await?
++    };
++    let address = alice.address().await?;
++    miner.transfer(&address, 3 * ONE_XMR).await?;
++    miner.transfer(&subaddress, 2 * ONE_XMR).await?;
++    monero.monerod().stop_miner().await;
++    monero.generate_blocks().await?;
++    alice.refresh().await?;
++
++    let node = monero.monerod().client();
++    let proof = alice.wallet().get_reserve_proof(0, None, "maker").await?;
++
++    let reserve = check_reserve_proof(node, &address, "maker", &proof).await?;
++    assert_eq!(
++        reserve,
++        Reserve {
++            total: 5 * ONE_XMR,
++            spent: 0
++        }
++    );
++
++    let invalid = |result: Result<Reserve, ReserveProofError>| match result {
++        Err(ReserveProofError::Invalid(reason)) => reason,
++        other => panic!("Expected an invalid proof but got {other:?}"),
++    };
++
++    assert_eq!(
++        invalid(check_reserve_proof(node, &address, "other maker", &proof).await),
++        InvalidReserveProof::SpendKeySignature
++    );
++    assert_eq!(
++        invalid(check_reserve_proof(node, &miner.address().await?, "maker", &proof).await),
++        InvalidReserveProof::SpendKeySignature
++    );
++    assert_eq!(
++        invalid(
++            check_reserve_proof(node, &address, "maker", &list_first_output_twice(&proof)).await
++        ),
++        InvalidReserveProof::DuplicateOutput
++    );
++
++    alice.sweep(&miner.address().await?).await?;
++    let in_pool = check_reserve_proof(node, &address, "maker", &proof).await?;
++    assert_eq!(in_pool.unspent(), 0);
++    monero.generate_blocks().await?;
++    let confirmed = check_reserve_proof(node, &address, "maker", &proof).await?;
++    assert_eq!(
++        confirmed,
++        Reserve {
++            total: 5 * ONE_XMR,
++            spent: 5 * ONE_XMR
++        }
++    );
++
++    Ok(())
++}
++
++fn list_first_output_twice(proof: &str) -> String {
++    const HEADER: &str = "ReserveProofV2";
++    let bytes = monero_base58::decode(proof.strip_prefix(HEADER).unwrap()).unwrap();
++    let entry_length = 1 + 32 + 1 + 32 + 32 + 64 + 64;
++    let (count, entries) = bytes.split_first().unwrap();
++    let manipulated = [&[count + 1], &entries[..entry_length], entries].concat();
++
++    format!("{HEADER}{}", monero_base58::encode(&manipulated))
++}
+diff --git a/monero-wallet-ng/Cargo.toml b/monero-wallet-ng/Cargo.toml
+index c77e6df..8ff4847 100644
+--- a/monero-wallet-ng/Cargo.toml
++++ b/monero-wallet-ng/Cargo.toml
+@@ -25,6 +25,8 @@ tokio = { workspace = true, features = ["time"] }
+ tracing = { workspace = true }
+ 
+ # monero-oxide crates
++monero-address = { workspace = true }
++monero-base58 = { workspace = true }
+ monero-daemon-rpc = { workspace = true }
+ monero-interface = { workspace = true }
+ monero-oxide = { workspace = true }
+diff --git a/monero-wallet-ng/src/lib.rs b/monero-wallet-ng/src/lib.rs
+index 8eabfe4..76b5285 100644
+--- a/monero-wallet-ng/src/lib.rs
++++ b/monero-wallet-ng/src/lib.rs
+@@ -2,6 +2,7 @@ pub mod confirmations;
+ pub mod double_spend;
+ pub mod empty;
+ pub mod hermes;
++pub mod reserve_proof;
+ pub mod retry;
+ pub mod rpc;
+ pub mod scanner;
+diff --git a/monero-wallet-ng/src/reserve_proof.rs b/monero-wallet-ng/src/reserve_proof.rs
+new file mode 100644
+index 0000000..5e0ddc6
+--- /dev/null
++++ b/monero-wallet-ng/src/reserve_proof.rs
+@@ -0,0 +1,464 @@
++
++use std::collections::HashSet;
++use std::io::{self, Read};
++
++use curve25519_dalek::constants::ED25519_BASEPOINT_TABLE;
++use curve25519_dalek::{EdwardsPoint, Scalar as DalekScalar};
++use monero_address::MoneroAddress;
++use monero_interface::{InterfaceError, ProvidesTransactions, TransactionsError};
++use monero_oxide_wallet::ed25519::{Commitment, CompressedPoint, Point, Scalar};
++use monero_oxide_wallet::extra::Extra;
++use monero_oxide_wallet::io::{VarInt, read_bytes};
++use monero_oxide_wallet::primitives::keccak256;
++use monero_oxide_wallet::ring_signatures::RingSignature;
++use monero_oxide_wallet::ringct::EncryptedAmount;
++use monero_oxide_wallet::transaction::{Pruned, Transaction};
++
++use crate::rpc::{
++    IsKeyImageSpent, KeyImageSpentStatus, MempoolTransactionsError, ProvidesMempoolTransactions,
++};
++
++const HEADER: &str = "ReserveProofV2";
++
++const TX_PROOF_DOMAIN_SEPARATOR: &[u8] = b"TXPROOF_V2";
++
++const MAX_OUTPUTS: usize = 5000;
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct Reserve {
++    pub total: u64,
++    pub spent: u64,
++}
++
++impl Reserve {
++    pub fn unspent(&self) -> u64 {
++        self.total - self.spent
++    }
++}
++
++#[derive(Debug, thiserror::Error)]
++pub enum ReserveProofError {
++    #[error("The reserve proof is invalid: {0}")]
++    Invalid(#[from] InvalidReserveProof),
++    #[error("Failed to query the Monero node: {0}")]
++    Node(#[from] InterfaceError),
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
++pub enum InvalidReserveProof {
++    #[error("it does not start with {HEADER}")]
++    Header,
++    #[error("it is malformed")]
++    Encoding,
++    #[error("it lists no outputs")]
++    NoOutputs,
++    #[error("it lists more than {MAX_OUTPUTS} outputs")]
++    TooManyOutputs,
++    #[error("it lists more spend keys than its outputs need")]
++    TooManySpendKeys,
++    #[error("it lists the same output more than once")]
++    DuplicateOutput,
++    #[error("it does not contain the given address")]
++    AddressMissing,
++    #[error("the signature of a spend key is invalid")]
++    SpendKeySignature,
++    #[error("the node does not know a listed transaction")]
++    UnknownTransaction,
++    #[error("a listed transaction is not confirmed")]
++    UnconfirmedTransaction,
++    #[error("a listed transaction does not have the listed output")]
++    UnknownOutput,
++    #[error("the signature of a shared secret is invalid")]
++    SharedSecretSignature,
++    #[error("the signature of a key image is invalid")]
++    KeyImageSignature,
++    #[error("the address did not receive a listed output")]
++    ForeignOutput,
++    #[error("the amount of an output does not match its commitment")]
++    Amount,
++}
++
++pub async fn check_reserve_proof<P>(
++    provider: &P,
++    address: &MoneroAddress,
++    message: &str,
++    proof: &str,
++) -> Result<Reserve, ReserveProofError>
++where
++    P: ProvidesTransactions + ProvidesMempoolTransactions + IsKeyImageSpent,
++{
++    let proof = ReserveProof::parse(proof)?;
++    let prefix_hash = proof.prefix_hash(address, message);
++    let spend_keys = proof.verify_spend_keys(address, &prefix_hash)?;
++
++    let tx_ids: Vec<_> = proof.outputs.iter().map(|output| output.tx_id).collect();
++    let transactions = provider
++        .pruned_transactions(&tx_ids)
++        .await
++        .map_err(|err| match err {
++            TransactionsError::TransactionNotFound => {
++                ReserveProofError::Invalid(InvalidReserveProof::UnknownTransaction)
++            }
++            TransactionsError::InterfaceError(err) => ReserveProofError::Node(err),
++            err @ TransactionsError::PrunedTransaction => {
++                ReserveProofError::Node(InterfaceError::InterfaceError(err.to_string()))
++            }
++        })?;
++
++    let mempool: HashSet<_> = provider
++        .mempool_transaction_hashes()
++        .await
++        .map_err(|MempoolTransactionsError::Interface(err)| err)?
++        .into_iter()
++        .collect();
++    if tx_ids.iter().any(|tx_id| mempool.contains(tx_id)) {
++        return Err(InvalidReserveProof::UnconfirmedTransaction.into());
++    }
++
++    let key_images: Vec<_> = proof
++        .outputs
++        .iter()
++        .map(|output| output.key_image.to_bytes())
++        .collect();
++    let spent_statuses = provider.is_key_image_spent(&key_images).await?;
++
++    let mut reserve = Reserve { total: 0, spent: 0 };
++    for ((output, transaction), spent_status) in
++        proof.outputs.iter().zip(&transactions).zip(spent_statuses)
++    {
++        let amount = output.verify(transaction, address, &prefix_hash, &spend_keys)?;
++
++        reserve.total = reserve
++            .total
++            .checked_add(amount)
++            .ok_or(InvalidReserveProof::Amount)?;
++        if spent_status != KeyImageSpentStatus::Unspent {
++            reserve.spent += amount;
++        }
++    }
++
++    Ok(reserve)
++}
++
++struct ReserveProof {
++    outputs: Vec<ProvenOutput>,
++    spend_keys: Vec<(CompressedPoint, Signature)>,
++}
++
++struct ProvenOutput {
++    tx_id: [u8; 32],
++    index_in_tx: u64,
++    shared_secret: CompressedPoint,
++    key_image: CompressedPoint,
++    shared_secret_signature: Signature,
++    key_image_signature: RingSignature,
++}
++
++struct Signature {
++    c: Scalar,
++    r: Scalar,
++}
++
++impl ReserveProof {
++    fn parse(proof: &str) -> Result<Self, InvalidReserveProof> {
++        let encoded = proof
++            .strip_prefix(HEADER)
++            .ok_or(InvalidReserveProof::Header)?;
++        let bytes = monero_base58::decode(encoded).ok_or(InvalidReserveProof::Encoding)?;
++
++        let mut reader = bytes.as_slice();
++        let proof = Self::read(&mut reader).map_err(|_| InvalidReserveProof::Encoding)?;
++        if !reader.is_empty() {
++            return Err(InvalidReserveProof::Encoding);
++        }
++
++        if proof.outputs.is_empty() {
++            return Err(InvalidReserveProof::NoOutputs);
++        }
++        if proof.outputs.len() > MAX_OUTPUTS {
++            return Err(InvalidReserveProof::TooManyOutputs);
++        }
++        if proof.spend_keys.len() > proof.outputs.len() + 1 {
++            return Err(InvalidReserveProof::TooManySpendKeys);
++        }
++
++        let mut key_images = HashSet::new();
++        if !proof
++            .outputs
++            .iter()
++            .all(|output| key_images.insert(output.key_image))
++        {
++            return Err(InvalidReserveProof::DuplicateOutput);
++        }
++
++        Ok(proof)
++    }
++
++    fn read(reader: &mut impl Read) -> io::Result<Self> {
++        Ok(Self {
++            outputs: read_container(reader, ProvenOutput::read)?,
++            spend_keys: read_container(reader, |reader| {
++                read_expected_varint(reader, 2)?;
++                Ok((CompressedPoint::read(reader)?, Signature::read(reader)?))
++            })?,
++        })
++    }
++
++    fn prefix_hash(&self, address: &MoneroAddress, message: &str) -> [u8; 32] {
++        let mut data = message.as_bytes().to_vec();
++        data.extend(address.spend().compress().to_bytes());
++        data.extend(address.view().compress().to_bytes());
++        for output in &self.outputs {
++            data.extend(output.key_image.to_bytes());
++        }
++
++        keccak256(data)
++    }
++
++    fn verify_spend_keys(
++        &self,
++        address: &MoneroAddress,
++        prefix_hash: &[u8; 32],
++    ) -> Result<HashSet<CompressedPoint>, InvalidReserveProof> {
++        let all_valid = self
++            .spend_keys
++            .iter()
++            .all(|(key, signature)| signature.verify(prefix_hash, key));
++        if !all_valid {
++            return Err(InvalidReserveProof::SpendKeySignature);
++        }
++
++        let spend_keys: HashSet<_> = self.spend_keys.iter().map(|(key, _)| *key).collect();
++        if !spend_keys.contains(&address.spend().compress()) {
++            return Err(InvalidReserveProof::AddressMissing);
++        }
++
++        Ok(spend_keys)
++    }
++}
++
++impl ProvenOutput {
++    fn read(reader: &mut impl Read) -> io::Result<Self> {
++        read_expected_varint(reader, 0)?;
++
++        Ok(Self {
++            tx_id: read_bytes(reader)?,
++            index_in_tx: VarInt::read(reader)?,
++            shared_secret: CompressedPoint::read(reader)?,
++            key_image: CompressedPoint::read(reader)?,
++            shared_secret_signature: Signature::read(reader)?,
++            key_image_signature: RingSignature::read(1, reader)?,
++        })
++    }
++
++    fn verify(
++        &self,
++        transaction: &Transaction<Pruned>,
++        address: &MoneroAddress,
++        prefix_hash: &[u8; 32],
++        spend_keys: &HashSet<CompressedPoint>,
++    ) -> Result<u64, InvalidReserveProof> {
++        let index =
++            usize::try_from(self.index_in_tx).map_err(|_| InvalidReserveProof::UnknownOutput)?;
++        let output = transaction
++            .prefix()
++            .outputs
++            .get(index)
++            .ok_or(InvalidReserveProof::UnknownOutput)?;
++        let output_key = output
++            .key
++            .decompress()
++            .ok_or(InvalidReserveProof::UnknownOutput)?;
++
++        let shared_secret = self
++            .shared_secret
++            .decompress()
++            .ok_or(InvalidReserveProof::SharedSecretSignature)?;
++        let is_shared_secret_valid =
++            tx_public_keys(transaction, index)
++                .into_iter()
++                .any(|tx_public_key| {
++                    self.shared_secret_signature.verify_shared_secret(
++                        prefix_hash,
++                        tx_public_key,
++                        address.view(),
++                        shared_secret,
++                    )
++                });
++        if !is_shared_secret_valid {
++            return Err(InvalidReserveProof::SharedSecretSignature);
++        }
++
++        if !self
++            .key_image_signature
++            .verify(prefix_hash, &[output.key], &self.key_image)
++        {
++            return Err(InvalidReserveProof::KeyImageSignature);
++        }
++
++        let shared_key = shared_key(shared_secret, index);
++        let spend_key = output_key.into() - &shared_key.into() * ED25519_BASEPOINT_TABLE;
++        if !spend_keys.contains(&Point::from(spend_key).compress()) {
++            return Err(InvalidReserveProof::ForeignOutput);
++        }
++
++        if let Some(amount) = output.amount {
++            return Ok(amount);
++        }
++
++        let Transaction::V2 {
++            proofs: Some(proofs),
++            ..
++        } = transaction
++        else {
++            return Err(InvalidReserveProof::Amount);
++        };
++        let encrypted_amount = proofs
++            .base
++            .encrypted_amounts
++            .get(index)
++            .ok_or(InvalidReserveProof::Amount)?;
++        let commitment = decrypt_amount(encrypted_amount, shared_key);
++        if proofs.base.commitments.get(index) != Some(&commitment.commit().compress()) {
++            return Err(InvalidReserveProof::Amount);
++        }
++
++        Ok(commitment.amount)
++    }
++}
++
++impl Signature {
++    fn read(reader: &mut impl Read) -> io::Result<Self> {
++        Ok(Self {
++            c: Scalar::read(reader)?,
++            r: Scalar::read(reader)?,
++        })
++    }
++
++    fn verify(&self, prefix_hash: &[u8; 32], public_key: &CompressedPoint) -> bool {
++        let Some(point) = public_key.decompress() else {
++            return false;
++        };
++        if self.c == Scalar::ZERO {
++            return false;
++        }
++
++        let commitment = self.commitment_to_base(point);
++        if commitment == CompressedPoint::IDENTITY {
++            return false;
++        }
++
++        let challenge =
++            Scalar::hash([*prefix_hash, public_key.to_bytes(), commitment.to_bytes()].concat());
++        challenge == self.c
++    }
++
++    fn verify_shared_secret(
++        &self,
++        prefix_hash: &[u8; 32],
++        tx_public_key: Point,
++        view_key: Point,
++        shared_secret: Point,
++    ) -> bool {
++        let x = self.commitment_to_base(view_key);
++        let c: DalekScalar = self.c.into();
++        let r: DalekScalar = self.r.into();
++        let y: EdwardsPoint = c * shared_secret.into() + r * tx_public_key.into();
++
++        let challenge = Scalar::hash(
++            [
++                *prefix_hash,
++                shared_secret.compress().to_bytes(),
++                x.to_bytes(),
++                Point::from(y).compress().to_bytes(),
++                keccak256(TX_PROOF_DOMAIN_SEPARATOR),
++                view_key.compress().to_bytes(),
++                tx_public_key.compress().to_bytes(),
++                [0; 32],
++            ]
++            .concat(),
++        );
++        challenge == self.c
++    }
++
++    fn commitment_to_base(&self, public_key: Point) -> CompressedPoint {
++        Point::from(EdwardsPoint::vartime_double_scalar_mul_basepoint(
++            &self.c.into(),
++            &public_key.into(),
++            &self.r.into(),
++        ))
++        .compress()
++    }
++}
++
++fn tx_public_keys(transaction: &Transaction<Pruned>, index: usize) -> Vec<Point> {
++    let Some((mut keys, additional)) = Extra::read(&mut transaction.prefix().extra.as_slice())
++        .ok()
++        .and_then(|extra| extra.keys())
++    else {
++        return Vec::new();
++    };
++
++    keys.extend(additional.and_then(|additional| additional.get(index).copied()));
++    keys
++}
++
++fn shared_key(shared_secret: Point, index: usize) -> Scalar {
++    let derivation = Point::from(shared_secret.into().mul_by_cofactor());
++    let mut data = derivation.compress().to_bytes().to_vec();
++    VarInt::write(&index, &mut data).expect("writing to a Vec to succeed");
++
++    Scalar::hash(data)
++}
++
++fn decrypt_amount(encrypted: &EncryptedAmount, shared_key: Scalar) -> Commitment {
++    let shared_key = <[u8; 32]>::from(shared_key);
++
++    match encrypted {
++        EncryptedAmount::Original { mask, amount } => {
++            let mask_key = Scalar::hash(shared_key);
++            let amount_key = Scalar::hash(<[u8; 32]>::from(mask_key));
++
++            let mask = DalekScalar::from_bytes_mod_order(*mask) - mask_key.into();
++            let amount = DalekScalar::from_bytes_mod_order(*amount) - amount_key.into();
++
++            Commitment::new(Scalar::from(mask), first_u64(&amount.to_bytes()))
++        }
++        EncryptedAmount::Compact { amount } => {
++            let mask = Scalar::hash([b"commitment_mask".as_slice(), &shared_key].concat());
++            let amount_key = keccak256([b"amount".as_slice(), &shared_key].concat());
++
++            Commitment::new(mask, u64::from_le_bytes(*amount) ^ first_u64(&amount_key))
++        }
++    }
++}
++
++fn first_u64(bytes: &[u8; 32]) -> u64 {
++    let (first, _) = bytes
++        .split_first_chunk()
++        .expect("32 bytes to have a first chunk of 8 bytes");
++    u64::from_le_bytes(*first)
++}
++
++fn read_container<R: Read, T>(
++    reader: &mut R,
++    mut read_element: impl FnMut(&mut R) -> io::Result<T>,
++) -> io::Result<Vec<T>> {
++    let length: u64 = VarInt::read(reader)?;
++
++    let mut elements = Vec::new();
++    for _ in 0..length {
++        elements.push(read_element(reader)?);
++    }
++    Ok(elements)
++}
++
++fn read_expected_varint(reader: &mut impl Read, expected: u64) -> io::Result<()> {
++    let value: u64 = VarInt::read(reader)?;
++    if value != expected {
++        return Err(io::Error::other(format!(
++            "Expected {expected} but got {value}"
++        )));
++    }
++    Ok(())
++}
 diff --git a/monero-wallet/src/wallets.rs b/monero-wallet/src/wallets.rs
-index 5453015..7b49180 100644
+index 5453015..0461fcf 100644
 --- a/monero-wallet/src/wallets.rs
 +++ b/monero-wallet/src/wallets.rs
-@@ -301,7 +301,7 @@ impl Wallets {
+@@ -9,8 +9,10 @@ pub use monero_sys::{Daemon, TxReceipt, WalletHandle as Wallet, WalletHandleList
+ use anyhow::{Context, Result};
+ use monero_address::Network;
+ use monero_daemon_rpc::MoneroDaemon;
++use monero_interface::InterfaceError;
+ use monero_oxide_wallet::transaction::{NotPruned, Transaction};
+ use monero_simple_request_rpc::SimpleRequestTransport;
++use monero_wallet_ng::reserve_proof::{Reserve, ReserveProofError};
+ use std::time::Duration;
+ use std::{path::PathBuf, sync::Arc};
+ use swap_core::monero::primitives::{Amount, BlockHeight, PrivateViewKey, TxHash};
+@@ -288,6 +290,13 @@ impl Wallets {
+     }
+ }
+ 
++/// An RPC client for a daemon, without any wallet.
++pub async fn connect_rpc(daemon: &Daemon) -> Result<MoneroDaemon<SimpleRequestTransport>> {
++    SimpleRequestTransport::new(daemon.to_url_string_with_login())
++        .await
++        .context("Failed to connect to Monero daemon")
++}
++
+ impl Wallets {
+     /// Get the RPC client for direct daemon communication, connecting lazily on
+     /// first use (and after a node change) so an unreachable node never blocks init.
+@@ -301,9 +310,7 @@ impl Wallets {
              return Ok(rpc_client.clone());
          }
  
 -        let rpc_client = SimpleRequestTransport::new(guard.0.to_url_string())
-+        let rpc_client = SimpleRequestTransport::new(guard.0.to_url_string_with_login())
-             .await
-             .context("Failed to connect to Monero daemon")?;
+-            .await
+-            .context("Failed to connect to Monero daemon")?;
++        let rpc_client = connect_rpc(&guard.0).await?;
          guard.1 = Some(rpc_client.clone());
+ 
+         Ok(rpc_client)
+@@ -400,6 +407,21 @@ impl Wallets {
+         Ok(height as u64)
+     }
+ 
++    pub async fn check_reserve_proof(
++        &self,
++        address: &monero_address::MoneroAddress,
++        message: &str,
++        proof: &str,
++    ) -> Result<Reserve, ReserveProofError> {
++        let rpc_client = self
++            .rpc_client()
++            .await
++            .map_err(|err| InterfaceError::InterfaceError(format!("{err:#}")))?;
++
++        monero_wallet_ng::reserve_proof::check_reserve_proof(&rpc_client, address, message, proof)
++            .await
++    }
++
+     /// Scans from `start_height` to `target_tip` or the current tip, then the mempool; this can take a long time.
+     pub async fn has_received_outputs(
+         &self,
 diff --git a/swap-asb/src/main.rs b/swap-asb/src/main.rs
 index 96756a8..9b09d3e 100644
 --- a/swap-asb/src/main.rs
@@ -3057,10 +3738,10 @@ index 5d3bd42..b16393f 100644
  # Randomness
  rand = { workspace = true }
 diff --git a/swap/src/cli.rs b/swap/src/cli.rs
-index 2631ebb..d575ef0 100644
+index 2631ebb..3377bf6 100644
 --- a/swap/src/cli.rs
 +++ b/swap/src/cli.rs
-@@ -1,6 +1,7 @@
+@@ -1,12 +1,14 @@
  pub mod api;
  pub mod cancel_and_refund;
  pub mod command;
@@ -3068,8 +3749,15 @@ index 2631ebb..d575ef0 100644
  pub mod transport;
  pub mod watcher;
  
+ mod behaviour;
+ mod event_loop;
+ mod list_sellers;
++mod reserve_proof;
+ 
+ pub use behaviour::{Behaviour, OutEvent};
+ pub use cancel_and_refund::{advance_refund, cancel, cancel_and_refund, refund};
 diff --git a/swap/src/cli/api.rs b/swap/src/cli/api.rs
-index 46c860b..0ebcb50 100644
+index 46c860b..e7b6f87 100644
 --- a/swap/src/cli/api.rs
 +++ b/swap/src/cli/api.rs
 @@ -440,9 +440,14 @@ mod context {
@@ -3488,7 +4176,7 @@ index 46c860b..0ebcb50 100644
  
          if let Some(handle) = tauri_handle_option {
              builder = builder.tauri_handle(handle.clone());
-@@ -1064,6 +1129,66 @@ pub mod eigenwallet_data {
+@@ -1064,6 +1129,67 @@ pub mod eigenwallet_data {
      }
  }
  
@@ -3499,7 +4187,8 @@ index 46c860b..0ebcb50 100644
 +
 +/// The daemon of a single node URL. A login in the URL (`http://user:pass@host:port`) wins
 +/// over [`MONERO_DAEMON_LOGIN_ENV`].
-+fn single_node_daemon(url: &str) -> Result<monero_sys::Daemon> {
++/// The daemon of a node given by the user, with the login of the environment if the URL has none.
++pub(crate) fn single_node_daemon(url: &str) -> Result<monero_sys::Daemon> {
 +    let mut daemon = monero_sys::Daemon::try_from(url)?;
 +    if daemon.login.is_none() {
 +        daemon.login = daemon_login_from_env(std::env::var(MONERO_DAEMON_LOGIN_ENV).ok())?;
@@ -3556,10 +4245,18 @@ index 46c860b..0ebcb50 100644
      fn from(monero: Monero) -> Self {
          match monero.monero_node_address {
 diff --git a/swap/src/cli/api/request.rs b/swap/src/cli/api/request.rs
-index 072f77d..0a8ab24 100644
+index 072f77d..d14886b 100644
 --- a/swap/src/cli/api/request.rs
 +++ b/swap/src/cli/api/request.rs
-@@ -76,7 +76,36 @@ impl Request for BuyXmrArgs {
+@@ -5,6 +5,7 @@ use crate::cli::api::tauri_bindings::{
+     TauriSwapProgressEvent,
+ };
+ use crate::cli::list_sellers::QuoteWithAddress;
++use crate::cli::reserve_proof::verify_before_swap;
+ use crate::common::{get_logs, redact};
+ use crate::monero::MoneroAddressPool;
+ use crate::monero::wallet_rpc::MoneroDaemon;
+@@ -76,7 +77,36 @@ impl Request for BuyXmrArgs {
          let swap_id = Uuid::new_v4();
          let swap_span = get_swap_tracing_span(swap_id);
  
@@ -3597,7 +4294,7 @@ index 072f77d..0a8ab24 100644
      }
  }
  
-@@ -1059,9 +1088,17 @@ pub async fn buy_xmr(
+@@ -1059,9 +1089,17 @@ pub async fn buy_xmr(
      buy_xmr: BuyXmrArgs,
      swap_id: Uuid,
      context: Arc<Context>,
@@ -3615,7 +4312,25 @@ index 072f77d..0a8ab24 100644
      let BuyXmrArgs {
          bitcoin_change_address,
          monero_receive_pool,
-@@ -1195,7 +1232,39 @@ pub async fn buy_xmr(
+@@ -1187,15 +1225,56 @@ pub async fn buy_xmr(
+             },
+             {
+                 let wallet = Arc::clone(&bitcoin_wallet_for_closures);
++                let tauri_handle = tauri_handle.clone();
+                 move || {
+                     let w = wallet.clone();
+-                    async move { w.sync().await }
++                    let tauri_handle = tauri_handle.clone();
++                    async move {
++                        w.sync().await?;
++                        match w.balance_split().await {
++                            Ok(balance) => tauri_handle.emit_balance_update_event(balance),
++                            Err(e) => tracing::warn!(error = %format!("{e:#}"), "Failed to read Bitcoin balance after a sync"),
++                        }
++                        Ok(())
++                    }
+                 }
+             },
              tauri_handle_for_determine,
              swap_id,
              enable_apollo.then(|| apollo_fee_rx.clone()),
@@ -3656,6 +4371,537 @@ index 072f77d..0a8ab24 100644
                  let tauri_handle_clone = tauri_handle_for_selection.clone();
                  Box::new(async move {
                      let details = SelectMakerDetails {
+@@ -1227,6 +1306,38 @@ pub async fn buy_xmr(
+         return Ok(());
+     };
+ 
++    // Add the seller's address to the swarm
++    event_loop_handle
++        .queue_peer_address(seller_peer_id, seller_multiaddr.clone())
++        .await?;
++
++    // Nothing is stored or locked yet: without a verified reserve there is no swap.
++    let verification = tokio::select! {
++        result = verify_before_swap(
++            &monero_wallet,
++            &mut event_loop_handle,
++            seller_peer_id,
++            &quote,
++            tx_lock_amount,
++        ) => result,
++        _ = context.swap_lock.listen_for_swap_force_suspension() => {
++            context.swap_lock.release_swap_lock().await?;
++            tauri_handle.emit_swap_progress_event(swap_id, TauriSwapProgressEvent::Released);
++
++            return Ok(());
++        },
++    };
++
++    if let Err(problem) = verification {
++        // The panel recognises the code in brackets
++        tracing::error!(%swap_id, maker = %seller_peer_id, "No swap was started: {problem} [reserve_proof:{}]", problem.code());
++        context.swap_lock.release_swap_lock().await?;
++        tauri_handle.emit_swap_progress_event(swap_id, TauriSwapProgressEvent::Released);
++
++        // An error, so that the command line does not end as if it had bought something
++        return Err(problem.into());
++    }
++
+     let accepted_quote_terms = AcceptedQuoteTerms {
+         quoted_price: quote.price,
+         max_offer_difference_to_quote_percent,
+@@ -1249,11 +1360,6 @@ pub async fn buy_xmr(
+     db.insert_monero_address_pool(swap_id, monero_receive_pool.clone())
+         .await?;
+ 
+-    // Add the seller's address to the swarm
+-    event_loop_handle
+-        .queue_peer_address(seller_peer_id, seller_multiaddr.clone())
+-        .await?;
+-
+     tauri_handle.emit_swap_progress_event(
+         swap_id,
+         TauriSwapProgressEvent::ReceivedQuote(quote.clone()),
+@@ -1583,15 +1689,27 @@ pub async fn get_current_swap(context: Arc<Context>) -> Result<GetCurrentSwapRes
+     Ok(GetCurrentSwapResponse { swap_id })
+ }
+ 
+-// TODO: Let this take a refresh interval as an argument
+-pub async fn refresh_wallet_task<FMG, TMG, FB, TB, FS, TS>(
++#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
++struct WalletFunds {
++    balance: Option<bitcoin::Amount>,
++    max_lock: Option<(bitcoin::Amount, bitcoin::Amount)>,
++    is_sync_attempted: bool,
++}
++
++#[derive(Debug, Clone, Copy, Default)]
++struct SyncStatus {
++    is_attempted: bool,
++    has_succeeded: bool,
++}
++
++fn refresh_wallet_task<FMG, TMG, FB, TB, FS, TS>(
+     max_giveable_fn: FMG,
+     balance_fn: FB,
+     sync_fn: FS,
+-) -> Result<(
++) -> (
+     tokio::task::JoinHandle<()>,
+-    ::tokio::sync::watch::Receiver<(bitcoin::Amount, bitcoin::Amount, bitcoin::Amount)>,
+-)>
++    ::tokio::sync::watch::Receiver<WalletFunds>,
++)
+ where
+     TMG: Future<Output = Result<(bitcoin::Amount, bitcoin::Amount)>> + Send + 'static,
+     FMG: Fn() -> TMG + Send + 'static,
+@@ -1600,38 +1718,120 @@ where
+     TS: Future<Output = Result<()>> + Send + 'static,
+     FS: Fn() -> TS + Send + 'static,
+ {
+-    let (tx, rx) = ::tokio::sync::watch::channel((
+-        bitcoin::Amount::ZERO,
+-        bitcoin::Amount::ZERO,
+-        bitcoin::Amount::ZERO,
+-    ));
++    const REFRESH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
++    const BALANCE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
++
++    let (funds_tx, funds_rx) = ::tokio::sync::watch::channel(WalletFunds::default());
++    let (sync_tx, mut sync_rx) = ::tokio::sync::watch::channel(SyncStatus::default());
+ 
+     let handle = tokio::task::spawn(async move {
+-        loop {
+-            if let Err(e) = sync_fn().await {
+-                tracing::warn!(?e, "Failed to sync Bitcoin wallet in refresh_wallet_task");
++        let funds_tx = &funds_tx;
++
++        let sync_loop = async move {
++            loop {
++                let result = sync_fn().await;
++                if let Err(e) = &result {
++                    tracing::warn!(error = %format!("{e:#}"), "Failed to sync Bitcoin wallet");
++                }
++
++                sync_tx.send_modify(|sync| {
++                    sync.is_attempted = true;
++                    sync.has_succeeded |= result.is_ok();
++                });
++
++                tokio::time::sleep(REFRESH_INTERVAL).await;
+             }
++        };
+ 
+-            let balance_result = balance_fn().await;
+-            let max_giveable_result = max_giveable_fn().await;
++        let balance_loop = async move {
++            loop {
++                let sync = *sync_rx.borrow_and_update();
++
++                match balance_fn().await {
++                    Ok(balance) => {
++                        let is_known = balance != bitcoin::Amount::ZERO || sync.has_succeeded;
++                        WalletFunds::publish_balance(
++                            funds_tx,
++                            is_known.then_some(balance),
++                            sync.is_attempted,
++                        );
++                    }
++                    Err(e) => {
++                        tracing::warn!(error = %format!("{e:#}"), "Failed to fetch Bitcoin balance");
++                    }
++                }
+ 
+-            match (&balance_result, &max_giveable_result) {
+-                (Ok(balance), Ok((max_giveable, fee))) => {
+-                    let _ = tx.send((*balance, *max_giveable, *fee));
++                tokio::select! {
++                    _ = sync_rx.changed() => {}
++                    _ = tokio::time::sleep(BALANCE_INTERVAL) => {}
+                 }
+-                (Err(e), _) => {
+-                    tracing::warn!(?e, "Failed to fetch Bitcoin balance in refresh_wallet_task");
++            }
++        };
++
++        let max_lock_loop = async move {
++            let mut funds_rx = funds_tx.subscribe();
++
++            loop {
++                let Some(balance) = funds_rx.borrow_and_update().balance else {
++                    let _ = funds_rx.changed().await;
++                    continue;
++                };
++
++                tokio::select! {
++                    max_lock = max_giveable_fn() => match max_lock {
++                        Ok(max_lock) => WalletFunds::publish_max_lock(funds_tx, balance, max_lock),
++                        Err(e) => {
++                            tracing::warn!(error = %format!("{e:#}"), "Failed to compute max_giveable");
++                        }
++                    },
++                    _ = funds_rx.wait_for(|funds| funds.balance != Some(balance)) => continue,
+                 }
+-                (_, Err(e)) => {
+-                    tracing::warn!(?e, "Failed to compute max_giveable in refresh_wallet_task");
++
++                tokio::select! {
++                    _ = funds_rx.wait_for(|funds| funds.balance != Some(balance)) => {}
++                    _ = tokio::time::sleep(REFRESH_INTERVAL) => {}
+                 }
+             }
++        };
+ 
+-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+-        }
++        tokio::join!(sync_loop, balance_loop, max_lock_loop);
+     });
+ 
+-    Ok((handle, rx))
++    (handle, funds_rx)
++}
++
++impl WalletFunds {
++    fn publish_balance(
++        funds_tx: &::tokio::sync::watch::Sender<Self>,
++        balance: Option<bitcoin::Amount>,
++        is_sync_attempted: bool,
++    ) {
++        funds_tx.send_if_modified(|funds| {
++            let new_funds = Self {
++                balance,
++                max_lock: funds.max_lock.filter(|_| funds.balance == balance),
++                is_sync_attempted,
++            };
++            let is_modified = *funds != new_funds;
++            *funds = new_funds;
++            is_modified
++        });
++    }
++
++    fn publish_max_lock(
++        funds_tx: &::tokio::sync::watch::Sender<Self>,
++        balance: bitcoin::Amount,
++        max_lock: (bitcoin::Amount, bitcoin::Amount),
++    ) {
++        funds_tx.send_if_modified(|funds| {
++            if funds.balance != Some(balance) || funds.max_lock == Some(max_lock) {
++                return false;
++            }
++
++            funds.max_lock = Some(max_lock);
++            true
++        });
++    }
+ }
+ 
+ #[allow(clippy::too_many_arguments)]
+@@ -1663,22 +1863,21 @@ where
+     FS: Fn() -> TS + Send + 'static,
+ {
+     // Start background tasks with watch channels
+-    let (wallet_refresh_handle, mut balance_rx): (
+-        _,
+-        ::tokio::sync::watch::Receiver<(bitcoin::Amount, bitcoin::Amount, bitcoin::Amount)>,
+-    ) = refresh_wallet_task(max_giveable_fn, balance, sync).await?;
++    let (wallet_refresh_handle, mut funds_rx) = refresh_wallet_task(max_giveable_fn, balance, sync);
+ 
+     // Get the abort handles to kill the background tasks when we exit the function
+     let wallet_refresh_abort_handle = AbortOnDropHandle::new(wallet_refresh_handle);
+ 
+-    let mut pending_approvals = FuturesUnordered::new();
+-
+     let deposit_address = get_new_address.await?;
+ 
+     loop {
+         // Get the latest quotes, balance and max_giveable
+-        let quotes = quotes_rx.borrow().clone();
+-        let (balance, max_giveable, tx_lock_fee) = *balance_rx.borrow();
++        let quotes = quotes_rx.borrow_and_update().clone();
++        let WalletFunds {
++            balance,
++            max_lock,
++            is_sync_attempted,
++        } = *funds_rx.borrow_and_update();
+         let tx_apollo_fee = apollo_fee.as_ref().and_then(|rx| *rx.borrow());
+         // Offers stay unselectable until the Apollo fee is known, because the lock amount depends on it.
+         let apollo_fee_pending = apollo_fee.is_some() && tx_apollo_fee.is_none();
+@@ -1689,8 +1888,8 @@ where
+             TauriSwapProgressEvent::WaitingForBtcDeposit {
+                 deposit_address: deposit_address.clone(),
+                 balance,
+-                max_giveable,
+-                min_bitcoin_lock_tx_fee: tx_lock_fee,
++                max_giveable: max_lock.map(|(max_giveable, _)| max_giveable),
++                min_bitcoin_lock_tx_fee: max_lock.map(|(_, tx_lock_fee)| tx_lock_fee),
+                 apollo_fee: tx_apollo_fee,
+                 known_quotes: quotes.clone(),
+             },
+@@ -1699,9 +1898,10 @@ where
+         // Iterate through quotes and find ones that match the balance and max_giveable
+         let matching_quotes = quotes
+             .iter()
+-            .filter(|_| !apollo_fee_pending)
++            .filter(|_| is_sync_attempted && !apollo_fee_pending)
+             .filter_map(|quote_with_address| {
+                 let quote = &quote_with_address.quote;
++                let (max_giveable, tx_lock_fee) = max_lock?;
+ 
+                 if quote.min_quantity <= max_giveable && quote.max_quantity > bitcoin::Amount::ZERO
+                 {
+@@ -1714,6 +1914,8 @@ where
+             })
+             .collect::<Vec<_>>();
+ 
++        let mut pending_approvals = FuturesUnordered::new();
++
+         // Put approval requests into FuturesUnordered
+         for (quote, tx_lock_amount, tx_lock_fee) in matching_quotes {
+             let future = request_approval(quote.clone());
+@@ -1773,15 +1975,9 @@ where
+                 }
+             }
+             // Balance changed - drop all pending approval requests and and re-calculate
+-            _ = balance_rx.changed() => {
+-                pending_approvals.clear();
+-                None
+-            }
++            _ = funds_rx.changed() => None,
+             // Quotes changed - drop all pending approval requests and re-calculate
+-            _ = quotes_rx.changed() => {
+-                pending_approvals.clear();
+-                None
+-            }
++            _ = quotes_rx.changed() => None,
+         };
+ 
+         // If user accepted an offer, return it to start the swap
+@@ -1791,6 +1987,8 @@ where
+             return Ok((multiaddr, peer_id, quote, tx_lock_amount, tx_lock_fee));
+         }
+ 
++        drop(pending_approvals);
++
+         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+     }
+ }
+@@ -2063,3 +2261,6 @@ impl Request for RefreshP2PArgs {
+         Ok(RefreshP2PResponse {})
+     }
+ }
++
++#[cfg(test)]
++mod tests;
+diff --git a/swap/src/cli/api/request/tests.rs b/swap/src/cli/api/request/tests.rs
+new file mode 100644
+index 0000000..7700494
+--- /dev/null
++++ b/swap/src/cli/api/request/tests.rs
+@@ -0,0 +1,180 @@
++use super::*;
++use ::bitcoin::Amount;
++use std::sync::atomic::{AtomicU64, Ordering};
++use std::time::Duration;
++
++const BALANCE: Amount = Amount::from_sat(100_000);
++const MAX_LOCK: (Amount, Amount) = (Amount::from_sat(99_000), Amount::from_sat(1_000));
++
++const KNOWN: WalletFunds = WalletFunds {
++    balance: Some(BALANCE),
++    max_lock: Some(MAX_LOCK),
++    is_sync_attempted: true,
++};
++
++const A_WHILE: Duration = Duration::from_secs(60);
++
++#[tokio::test(start_paused = true)]
++async fn funds_are_known_while_the_first_sync_hangs() {
++    let (task, funds) = refresh_wallet_task(
++        || async { Ok(MAX_LOCK) },
++        || async { Ok(BALANCE) },
++        std::future::pending::<Result<()>>,
++    );
++    let _task = AbortOnDropHandle::new(task);
++
++    tokio::time::sleep(A_WHILE).await;
++
++    assert_eq!(
++        *funds.borrow(),
++        WalletFunds {
++            is_sync_attempted: false,
++            ..KNOWN
++        }
++    );
++}
++
++#[tokio::test(start_paused = true)]
++async fn balance_is_known_while_the_fee_estimate_fails() {
++    let (task, funds) = refresh_wallet_task(
++        || async { bail!("no fee estimate") },
++        || async { Ok(BALANCE) },
++        || async { Ok(()) },
++    );
++    let _task = AbortOnDropHandle::new(task);
++
++    tokio::time::sleep(A_WHILE).await;
++
++    assert_eq!(
++        *funds.borrow(),
++        WalletFunds {
++            balance: Some(BALANCE),
++            max_lock: None,
++            is_sync_attempted: true,
++        }
++    );
++}
++
++#[tokio::test(start_paused = true)]
++async fn empty_wallet_is_unknown_until_a_sync_succeeds() {
++    let syncs = Arc::new(AtomicU64::new(0));
++    let (task, mut funds) = refresh_wallet_task(
++        || async { Ok((Amount::ZERO, MAX_LOCK.1)) },
++        || async { Ok(Amount::ZERO) },
++        move || {
++            let failed = syncs.fetch_add(1, Ordering::SeqCst) < 3;
++            async move {
++                match failed {
++                    true => bail!("no server"),
++                    false => Ok(()),
++                }
++            }
++        },
++    );
++    let _task = AbortOnDropHandle::new(task);
++
++    tokio::time::sleep(Duration::from_secs(12)).await;
++    assert_eq!(funds.borrow_and_update().balance, None);
++
++    funds.changed().await.unwrap();
++    assert_eq!(funds.borrow().balance, Some(Amount::ZERO));
++}
++
++#[tokio::test(start_paused = true)]
++async fn maximum_of_an_old_balance_is_withdrawn_after_a_deposit() {
++    let balance = Arc::new(AtomicU64::new(BALANCE.to_sat()));
++    let (task, mut funds) = refresh_wallet_task(
++        {
++            let balance = balance.clone();
++            move || {
++                let deposited = balance.load(Ordering::SeqCst) != BALANCE.to_sat();
++                async move {
++                    match deposited {
++                        true => bail!("no fee estimate"),
++                        false => Ok(MAX_LOCK),
++                    }
++                }
++            }
++        },
++        {
++            let balance = balance.clone();
++            move || {
++                let balance = Amount::from_sat(balance.load(Ordering::SeqCst));
++                async move { Ok(balance) }
++            }
++        },
++        || async { Ok(()) },
++    );
++    let _task = AbortOnDropHandle::new(task);
++
++    tokio::time::sleep(A_WHILE).await;
++    assert_eq!(*funds.borrow_and_update(), KNOWN);
++
++    tokio::time::sleep(A_WHILE).await;
++    assert!(!funds.has_changed().unwrap());
++
++    balance.store(250_000, Ordering::SeqCst);
++    tokio::time::sleep(A_WHILE).await;
++    assert_eq!(
++        *funds.borrow(),
++        WalletFunds {
++            balance: Some(Amount::from_sat(250_000)),
++            max_lock: None,
++            is_sync_attempted: true,
++        }
++    );
++}
++
++#[tokio::test(start_paused = true)]
++async fn deposit_is_known_while_the_fee_estimate_hangs() {
++    let balance = Arc::new(AtomicU64::new(0));
++    let (task, funds) = refresh_wallet_task(
++        std::future::pending::<Result<(Amount, Amount)>>,
++        {
++            let balance = balance.clone();
++            move || {
++                let balance = Amount::from_sat(balance.load(Ordering::SeqCst));
++                async move { Ok(balance) }
++            }
++        },
++        || async { Ok(()) },
++    );
++    let _task = AbortOnDropHandle::new(task);
++
++    tokio::time::sleep(A_WHILE).await;
++    assert_eq!(funds.borrow().balance, Some(Amount::ZERO));
++
++    balance.store(BALANCE.to_sat(), Ordering::SeqCst);
++    tokio::time::sleep(A_WHILE).await;
++    assert_eq!(funds.borrow().balance, Some(BALANCE));
++}
++
++#[tokio::test(start_paused = true)]
++async fn funds_that_were_spent_before_the_first_sync_are_withdrawn() {
++    let balance = Arc::new(AtomicU64::new(BALANCE.to_sat()));
++    let (task, funds) = refresh_wallet_task(
++        || async { Ok(MAX_LOCK) },
++        {
++            let balance = balance.clone();
++            move || {
++                let balance = Amount::from_sat(balance.load(Ordering::SeqCst));
++                async move { Ok(balance) }
++            }
++        },
++        || async { bail!("no server") },
++    );
++    let _task = AbortOnDropHandle::new(task);
++
++    tokio::time::sleep(A_WHILE).await;
++    assert_eq!(*funds.borrow(), KNOWN);
++
++    balance.store(0, Ordering::SeqCst);
++    tokio::time::sleep(A_WHILE).await;
++    assert_eq!(
++        *funds.borrow(),
++        WalletFunds {
++            is_sync_attempted: true,
++            ..WalletFunds::default()
++        }
++    );
++}
+diff --git a/swap/src/cli/api/tauri_bindings.rs b/swap/src/cli/api/tauri_bindings.rs
+index f99a12c..0ffa43d 100644
+--- a/swap/src/cli/api/tauri_bindings.rs
++++ b/swap/src/cli/api/tauri_bindings.rs
+@@ -1084,13 +1084,12 @@ pub enum TauriSwapProgressEvent {
+     WaitingForBtcDeposit {
+         #[typeshare(serialized_as = "string")]
+         deposit_address: bitcoin::Address,
+-        #[typeshare(serialized_as = "number")]
+-        balance: bitcoin::Amount,
+-        /// The balance without the fees below
+-        #[typeshare(serialized_as = "number")]
+-        max_giveable: bitcoin::Amount,
+-        #[typeshare(serialized_as = "number")]
+-        min_bitcoin_lock_tx_fee: bitcoin::Amount,
++        #[typeshare(serialized_as = "Option<number>")]
++        balance: Option<bitcoin::Amount>,
++        #[typeshare(serialized_as = "Option<number>")]
++        max_giveable: Option<bitcoin::Amount>,
++        #[typeshare(serialized_as = "Option<number>")]
++        min_bitcoin_lock_tx_fee: Option<bitcoin::Amount>,
+         /// The Apollo transaction fee.
+         /// `None` means no Apollo for the swap.
+         #[typeshare(serialized_as = "Option<number>")]
 diff --git a/swap/src/cli/api/wallet_setup.rs b/swap/src/cli/api/wallet_setup.rs
 index d565b5f..910ea28 100644
 --- a/swap/src/cli/api/wallet_setup.rs
@@ -3722,10 +4968,10 @@ index d565b5f..910ea28 100644
      async fn legacy_seed_file_keeps_bitcoin_key_stable() {
          let temp_dir = tempfile::tempdir().unwrap();
 diff --git a/swap/src/cli/command.rs b/swap/src/cli/command.rs
-index 37b338a..b3c36ce 100644
+index 37b338a..083b52f 100644
 --- a/swap/src/cli/command.rs
 +++ b/swap/src/cli/command.rs
-@@ -1,12 +1,18 @@
+@@ -1,12 +1,19 @@
  use crate::cli::api::Context;
  use crate::cli::api::request::{
 -    BalanceArgs, CancelAndRefundArgs, ExportBitcoinWalletArgs, GetConfigArgs, GetHistoryArgs,
@@ -3734,6 +4980,7 @@ index 37b338a..b3c36ce 100644
      MoneroRecoveryArgs, Request, ResumeSwapArgs, WithdrawBtcArgs,
  };
 -use anyhow::Result;
++use crate::cli::reserve_proof::ReserveChecks;
 +use crate::monero::MoneroAddressPool;
 +use anyhow::{Context as _, Result, bail};
  use bitcoin::address::NetworkUnchecked;
@@ -3746,7 +4993,7 @@ index 37b338a..b3c36ce 100644
  use std::ffi::OsString;
  use std::path::PathBuf;
  use std::sync::Arc;
-@@ -23,8 +29,158 @@ const DEFAULT_ELECTRUM_RPC_URL: &str = "ssl://blockstream.info:700";
+@@ -23,8 +30,162 @@ const DEFAULT_ELECTRUM_RPC_URL: &str = "ssl://blockstream.info:700";
  pub const DEFAULT_ELECTRUM_RPC_URL_TESTNET: &str = "tcp://electrum.blockstream.info:60001";
  
  const DEFAULT_BITCOIN_CONFIRMATION_TARGET: u16 = 1;
@@ -3825,7 +5072,10 @@ index 37b338a..b3c36ce 100644
 +}
 +
 +/// The quotes as the JSON objects `list-sellers` prints.
-+fn sellers_json(quotes: &[crate::cli::QuoteWithAddress]) -> Vec<serde_json::Value> {
++fn sellers_json(
++    quotes: &[crate::cli::QuoteWithAddress],
++    proofs: &ReserveChecks,
++) -> Vec<serde_json::Value> {
 +    quotes
 +        .iter()
 +        .map(|q| {
@@ -3839,6 +5089,7 @@ index 37b338a..b3c36ce 100644
 +                "min_quantity_sat": q.quote.min_quantity.to_sat(),
 +                "max_quantity_sat": q.quote.max_quantity.to_sat(),
 +                "version": q.version.as_ref().map(|v| v.to_string()),
++                "reserve_proof": proofs.report(q),
 +            })
 +        })
 +        .collect()
@@ -3905,7 +5156,7 @@ index 37b338a..b3c36ce 100644
  /// Represents the result of parsing the command-line parameters.
  
  #[derive(Debug)]
-@@ -121,6 +277,7 @@ async fn apply_defaults(
+@@ -121,6 +282,7 @@ async fn apply_defaults(
          }
          CliCommand::Balance { bitcoin } => {
              ContextBuilder::new(is_testnet)
@@ -3913,7 +5164,7 @@ index 37b338a..b3c36ce 100644
                  .with_bitcoin(bitcoin)
                  .with_data_dir(data)
                  .with_json(json)
-@@ -141,6 +298,7 @@ async fn apply_defaults(
+@@ -141,6 +303,7 @@ async fn apply_defaults(
              let address = bitcoin_address::validate(address, is_testnet)?;
  
              ContextBuilder::new(is_testnet)
@@ -3921,7 +5172,7 @@ index 37b338a..b3c36ce 100644
                  .with_bitcoin(bitcoin)
                  .with_data_dir(data)
                  .with_json(json)
-@@ -171,6 +329,7 @@ async fn apply_defaults(
+@@ -171,6 +334,7 @@ async fn apply_defaults(
              bitcoin,
          } => {
              ContextBuilder::new(is_testnet)
@@ -3929,7 +5180,7 @@ index 37b338a..b3c36ce 100644
                  .with_bitcoin(bitcoin)
                  .with_data_dir(data)
                  .with_json(json)
-@@ -200,6 +359,225 @@ async fn apply_defaults(
+@@ -200,6 +364,231 @@ async fn apply_defaults(
  
              MoneroRecoveryArgs { swap_id }.request(context).await?;
          }
@@ -3951,6 +5202,7 @@ index 37b338a..b3c36ce 100644
 +            watch,
 +            tor,
 +            bitcoin,
++            monero,
 +        } => {
 +            let rendezvous_points = rendezvous_points_or_default(rendezvous_point)?;
 +            let rendezvous_for_status = rendezvous_points.clone();
@@ -3973,6 +5225,11 @@ index 37b338a..b3c36ce 100644
 +            let mut quotes_rx = event_loop_handle.cached_quotes();
 +            let db = context.try_get_db().await?;
 +            let mut stored = std::collections::HashSet::new();
++            // Without a node every proof stays unchecked
++            let proofs = ReserveChecks::default();
++            if let Some(url) = monero.monero_node_address {
++                tokio::spawn(proofs.clone().run(url.to_string(), quotes_rx.clone()));
++            }
 +
 +            if !watch {
 +                tracing::info!(wait_secs, "Waiting for makers to be discovered and to send quotes");
@@ -3980,7 +5237,7 @@ index 37b338a..b3c36ce 100644
 +
 +                let quotes = quotes_rx.borrow().clone();
 +                remember_sellers(&db, &quotes, &mut stored).await;
-+                let sellers = sellers_json(&quotes);
++                let sellers = sellers_json(&quotes, &proofs);
 +                tracing::info!(count = sellers.len(), "Makers with a quote");
 +                println!("{}", serde_json::Value::Array(sellers));
 +                return Ok(());
@@ -3994,7 +5251,7 @@ index 37b338a..b3c36ce 100644
 +            loop {
 +                let quotes = quotes_rx.borrow_and_update().clone();
 +                remember_sellers(&db, &quotes, &mut stored).await;
-+                let sellers = sellers_json(&quotes);
++                let sellers = sellers_json(&quotes, &proofs);
 +                let rendezvous = rendezvous_json(&rendezvous_for_status);
 +                let current = (sellers, rendezvous);
 +                if last.as_ref() != Some(&current)
@@ -4155,7 +5412,7 @@ index 37b338a..b3c36ce 100644
      }
      Ok(())
  }
-@@ -320,13 +698,109 @@ enum CliCommand {
+@@ -320,13 +709,112 @@ enum CliCommand {
          #[structopt(flatten)]
          swap_id: SwapId,
      },
@@ -4200,6 +5457,9 @@ index 37b338a..b3c36ce 100644
 +
 +        #[structopt(flatten)]
 +        bitcoin: Bitcoin,
++
++        #[structopt(flatten)]
++        monero: Monero,
 +    },
 +    /// Buys XMR from one maker with the BTC already in the internal Bitcoin wallet, without the GUI
 +    BuyXmr {
@@ -5005,6 +6265,511 @@ index 0000000..5d18dce
 +        assert!(rules.allows(&addr(format!("/ip4/192.168.1.5/tcp/8888/p2p/{RV}"))));
 +        assert!(!rules.allows(&addr(format!("/ip4/192.168.1.5/tcp/9939/p2p/{MAKER}"))));
 +        assert!(rules.allows(&addr(format!("/dns4/maker.example/tcp/9939/p2p/{MAKER}"))));
++    }
++}
+diff --git a/swap/src/cli/reserve_proof.rs b/swap/src/cli/reserve_proof.rs
+new file mode 100644
+index 0000000..e73ad81
+--- /dev/null
++++ b/swap/src/cli/reserve_proof.rs
+@@ -0,0 +1,499 @@
++//! Checks that a maker has the Monero it offers, with the reserve proof of its quote.
++//!
++//! [`verify_before_swap`] runs before a new swap is stored and any Bitcoin is locked; it follows
++//! eigenwallet 5.3.1 (#1324). [`ReserveChecks`] does it in the background for the makers that
++//! `list-sellers` prints.
++
++use std::collections::HashMap;
++use std::sync::{Arc, Mutex};
++use std::time::Duration;
++
++use anyhow::{Context, Result};
++use futures::StreamExt;
++use libp2p::PeerId;
++use monero_wallet_ng::reserve_proof::{Reserve, ReserveProofError};
++use serde_json::json;
++use swap_core::bitcoin;
++use tokio::time::Instant;
++
++use crate::cli::EventLoopHandle;
++use crate::cli::list_sellers::QuoteWithAddress;
++use crate::monero::{self, AmountExt};
++use crate::network::quote::{BidQuote, ReserveProofWithAddress};
++
++const MAX_ELAPSED_TIME: Duration = Duration::from_secs(180);
++
++const MAX_NEW_QUOTES: u32 = 5;
++
++/// Makers compute a new quote, thus a new proof, about every 30 s.
++const NEW_QUOTE_INTERVAL: Duration = Duration::from_secs(32);
++
++const NETWORK_RETRY_INTERVAL: Duration = Duration::from_secs(5);
++
++/// The longest one proof may take: a node that hangs must not stop the checks.
++const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
++pub enum ReserveProblem {
++    #[error("the Monero node did not answer, so the reserve proof of the maker is unchecked")]
++    NodeUnreachable,
++    #[error("the maker did not answer when asked for a new reserve proof")]
++    MakerUnreachable,
++    #[error("the maker gives no reserve proof")]
++    Missing,
++    #[error("the reserve proof of the maker is invalid")]
++    Invalid,
++    #[error("the reserve of the maker does not cover the swap")]
++    TooSmall,
++}
++
++impl ReserveProblem {
++    /// A stable name for the panel.
++    pub fn code(self) -> &'static str {
++        match self {
++            Self::NodeUnreachable => "node_unreachable",
++            Self::MakerUnreachable => "maker_unreachable",
++            Self::Missing => "missing",
++            Self::Invalid => "invalid",
++            Self::TooSmall => "too_small",
++        }
++    }
++}
++
++fn covers(reserve: &Reserve, price: bitcoin::Amount, btc_amount: bitcoin::Amount) -> bool {
++    monero::Amount::from_pico(reserve.unspent())
++        .max_bitcoin_for_price(price)
++        .is_some_and(|max_btc| max_btc >= btc_amount)
++}
++
++/// Verifies that the reserve of the maker covers `btc_amount`. A problem is tried again with a
++/// new quote of the maker, because the proof of a cached one may list outputs spent since then.
++pub async fn verify_before_swap(
++    monero_wallets: &monero::Wallets,
++    event_loop_handle: &mut EventLoopHandle,
++    maker: PeerId,
++    quote: &BidQuote,
++    btc_amount: bitcoin::Amount,
++) -> Result<(), ReserveProblem> {
++    let mut verification = Verification {
++        monero_wallets,
++        event_loop_handle,
++        maker,
++        price: quote.price,
++        btc_amount,
++        last_problem: ReserveProblem::NodeUnreachable,
++    };
++
++    tracing::info!(%maker, "Checking the reserve proof of the maker before the swap");
++    let run = verification.run(quote.reserve_proof.clone());
++    match tokio::time::timeout(MAX_ELAPSED_TIME, run).await {
++        Ok(result) => result,
++        Err(_) => Err(verification.last_problem),
++    }
++}
++
++struct Verification<'a> {
++    monero_wallets: &'a monero::Wallets,
++    event_loop_handle: &'a mut EventLoopHandle,
++    maker: PeerId,
++    price: bitcoin::Amount,
++    btc_amount: bitcoin::Amount,
++    last_problem: ReserveProblem,
++}
++
++impl Verification<'_> {
++    async fn run(
++        &mut self,
++        mut proof: Option<ReserveProofWithAddress>,
++    ) -> Result<(), ReserveProblem> {
++        for attempt in 1..=MAX_NEW_QUOTES {
++            let Err(problem) = self.check_until_node_answers(proof.as_ref()).await else {
++                return Ok(());
++            };
++            self.last_problem = problem;
++            tracing::warn!(maker = %self.maker, attempt, max_attempts = MAX_NEW_QUOTES, "Asking the maker for a new quote: {problem}");
++
++            if attempt > 1 {
++                tokio::time::sleep(NEW_QUOTE_INTERVAL).await;
++            }
++
++            proof = self.request_new_proof().await;
++        }
++
++        self.check_until_node_answers(proof.as_ref()).await
++    }
++
++    async fn check_until_node_answers(
++        &mut self,
++        proof: Option<&ReserveProofWithAddress>,
++    ) -> Result<(), ReserveProblem> {
++        let proof = proof.ok_or(ReserveProblem::Missing)?;
++
++        loop {
++            self.last_problem = ReserveProblem::NodeUnreachable;
++
++            match self.check(proof).await {
++                Err(ReserveProblem::NodeUnreachable) => {
++                    tokio::time::sleep(NETWORK_RETRY_INTERVAL).await;
++                }
++                result => return result,
++            }
++        }
++    }
++
++    async fn check(&self, proof: &ReserveProofWithAddress) -> Result<(), ReserveProblem> {
++        // The peer id of the maker, not `proof.message`: a copied proof is worth nothing.
++        let message = self.maker.to_string();
++        let check =
++            self.monero_wallets
++                .check_reserve_proof(&proof.address, &message, &proof.proof);
++        let reserve = match tokio::time::timeout(CHECK_TIMEOUT, check).await {
++            Ok(Ok(reserve)) => reserve,
++            Ok(Err(err)) => {
++                tracing::warn!(maker = %self.maker, error = %format!("{err:#}"), "Failed to verify the reserve proof of the maker");
++                return Err(match err {
++                    ReserveProofError::Invalid(_) => ReserveProblem::Invalid,
++                    ReserveProofError::Node(_) => ReserveProblem::NodeUnreachable,
++                });
++            }
++            Err(_) => return Err(ReserveProblem::NodeUnreachable),
++        };
++
++        let unspent = monero::Amount::from_pico(reserve.unspent());
++        if !covers(&reserve, self.price, self.btc_amount) {
++            tracing::warn!(maker = %self.maker, %unspent, btc_amount = %self.btc_amount, price = %self.price, "The reserve of the maker does not cover the swap");
++            return Err(ReserveProblem::TooSmall);
++        }
++
++        tracing::info!(maker = %self.maker, %unspent, "Verified the reserve proof of the maker");
++        Ok(())
++    }
++
++    async fn request_new_proof(&mut self) -> Option<ReserveProofWithAddress> {
++        self.last_problem = ReserveProblem::MakerUnreachable;
++
++        loop {
++            match self.event_loop_handle.request_quote(self.maker).await {
++                Ok(quote) => return quote.reserve_proof,
++                Err(err) => {
++                    tracing::warn!(maker = %self.maker, error = %format!("{err:#}"), "Failed to request a new quote for its reserve proof");
++                    tokio::time::sleep(NETWORK_RETRY_INTERVAL).await;
++                }
++            }
++        }
++    }
++}
++
++/// How often the makers with something to check are looked for.
++const POLL_INTERVAL: Duration = Duration::from_secs(2);
++
++/// Every quote brings a new proof; one that was fine is not checked again before this.
++const RECHECK_INTERVAL: Duration = Duration::from_secs(5 * 60);
++
++/// The same for a maker whose last proof was not good enough, or that the node did not check.
++const RETRY_INTERVAL: Duration = Duration::from_secs(60);
++
++const PARALLEL_CHECKS: usize = 3;
++
++#[derive(Debug, Clone)]
++enum Outcome {
++    Reserve(Reserve),
++    Invalid(String),
++    Unknown(String),
++}
++
++#[derive(Debug, Clone)]
++struct Check {
++    proof: ReserveProofWithAddress,
++    outcome: Outcome,
++    at: Instant,
++}
++
++/// The last check of the reserve proof of each maker.
++#[derive(Debug, Clone, Default)]
++pub struct ReserveChecks(Arc<Mutex<HashMap<PeerId, Check>>>);
++
++impl ReserveChecks {
++    /// Checks the proofs of the quotes against the Monero node for as long as they arrive.
++    pub async fn run(
++        self,
++        node_url: String,
++        quotes: tokio::sync::watch::Receiver<Vec<QuoteWithAddress>>,
++    ) {
++        // Kept once it works: a node behind Tor gets a forwarder for each call
++        let mut daemon = None;
++        let mut client = None;
++        let mut node_failed = false;
++
++        while quotes.has_changed().is_ok() {
++            let due = self.due(&quotes.borrow());
++            if due.is_empty() {
++                tokio::time::sleep(POLL_INTERVAL).await;
++                continue;
++            }
++
++            let connected = match client.take() {
++                Some(connected) => Ok(connected),
++                None => {
++                    async {
++                        let daemon = match &mut daemon {
++                            Some(daemon) => daemon,
++                            None => daemon.insert(route(&node_url).await?),
++                        };
++                        tokio::time::timeout(CHECK_TIMEOUT, monero::wallet::connect_rpc(daemon))
++                            .await
++                            .context("The Monero node did not answer in time")?
++                    }
++                    .await
++                }
++            };
++            let provider = match connected {
++                Ok(provider) => provider,
++                Err(err) => {
++                    let error = format!("{err:#}");
++                    if !std::mem::replace(&mut node_failed, true) {
++                        tracing::warn!(%error, "Reserve proofs stay unchecked: the Monero node does not answer");
++                    }
++                    for (peer_id, proof) in due {
++                        self.store(peer_id, proof, Outcome::Unknown(error.clone()));
++                    }
++                    continue;
++                }
++            };
++
++            futures::stream::iter(due)
++                .for_each_concurrent(PARALLEL_CHECKS, |(peer_id, proof)| {
++                    let (checks, provider) = (&self, &provider);
++                    async move {
++                        let message = peer_id.to_string();
++                        let check = monero_wallet_ng::reserve_proof::check_reserve_proof(
++                            provider,
++                            &proof.address,
++                            &message,
++                            &proof.proof,
++                        );
++                        let outcome = match tokio::time::timeout(CHECK_TIMEOUT, check).await {
++                            Ok(Ok(reserve)) => Outcome::Reserve(reserve),
++                            Ok(Err(ReserveProofError::Invalid(err))) => {
++                                Outcome::Invalid(err.to_string())
++                            }
++                            Ok(Err(err)) => Outcome::Unknown(err.to_string()),
++                            Err(_) => Outcome::Unknown("The Monero node did not answer in time".into()),
++                        };
++                        tracing::debug!(%peer_id, ?outcome, "Checked the reserve proof of a maker");
++                        checks.store(peer_id, proof, outcome);
++                    }
++                })
++                .await;
++            node_failed = false;
++            client = Some(provider);
++        }
++    }
++
++    /// The makers whose proof has to be checked now.
++    fn due(&self, quotes: &[QuoteWithAddress]) -> Vec<(PeerId, ReserveProofWithAddress)> {
++        let mut checks = self.lock();
++        checks.retain(|peer_id, _| quotes.iter().any(|q| q.peer_id == *peer_id));
++
++        quotes
++            .iter()
++            .filter_map(|q| {
++                let proof = q.quote.reserve_proof.as_ref()?;
++                let is_due = checks.get(&q.peer_id).is_none_or(|check| {
++                    let interval = match &check.outcome {
++                        Outcome::Reserve(reserve)
++                            if covers(reserve, q.quote.price, q.quote.max_quantity) =>
++                        {
++                            RECHECK_INTERVAL
++                        }
++                        _ => RETRY_INTERVAL,
++                    };
++                    check.at.elapsed() >= interval
++                });
++                is_due.then(|| (q.peer_id, proof.clone()))
++            })
++            .collect()
++    }
++
++    /// `{"status", "reason", "unspent_pico"}` for the quote of a maker. `status` is `valid`,
++    /// `invalid`, `too_small` (it does not cover what the quote offers), `missing` or `unchecked`.
++    pub fn report(&self, q: &QuoteWithAddress) -> serde_json::Value {
++        let report = |status: &str, reason: Option<&str>, unspent: Option<u64>| {
++            json!({ "status": status, "reason": reason, "unspent_pico": unspent })
++        };
++        let Some(proof) = &q.quote.reserve_proof else {
++            return report("missing", None, None);
++        };
++        let checks = self.lock();
++        let Some(check) = checks.get(&q.peer_id) else {
++            return report("unchecked", None, None);
++        };
++
++        match &check.outcome {
++            Outcome::Unknown(reason) => report("unchecked", Some(reason), None),
++            Outcome::Invalid(reason) => report("invalid", Some(reason), None),
++            Outcome::Reserve(reserve) => {
++                let unspent = Some(reserve.unspent());
++                if covers(reserve, q.quote.price, q.quote.max_quantity) {
++                    report("valid", None, unspent)
++                } else if check.proof == *proof {
++                    report("too_small", None, unspent)
++                } else {
++                    // It offers more since then, with a proof that we have not checked yet
++                    report("unchecked", None, unspent)
++                }
++            }
++        }
++    }
++
++    fn store(&self, peer_id: PeerId, proof: ReserveProofWithAddress, outcome: Outcome) {
++        let check = Check {
++            proof,
++            outcome,
++            at: Instant::now(),
++        };
++        self.lock().insert(peer_id, check);
++    }
++
++    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<PeerId, Check>> {
++        self.0.lock().expect("no panic while the lock is held")
++    }
++}
++
++/// The daemon of the node, through Tor if it needs it.
++async fn route(node_url: &str) -> Result<monero::Daemon> {
++    let url = crate::cli::onion::OnionPolicy::from_env()?
++        .route(node_url)
++        .await?;
++
++    crate::cli::api::single_node_daemon(&url)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::network::quote::RefundPolicyWire;
++
++    const ADDRESS: &str = "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A";
++    const ONE_XMR: u64 = 1_000_000_000_000;
++
++    fn quote(peer_id: PeerId, proof: Option<&str>, max_btc: f64) -> QuoteWithAddress {
++        QuoteWithAddress {
++            multiaddr: "/ip4/127.0.0.1/tcp/9939".parse().unwrap(),
++            peer_id,
++            quote: BidQuote {
++                price: bitcoin::Amount::from_btc(0.005).unwrap(),
++                min_quantity: bitcoin::Amount::ZERO,
++                max_quantity: bitcoin::Amount::from_btc(max_btc).unwrap(),
++                refund_policy: RefundPolicyWire::FullRefund,
++                reserve_proof: proof.map(|proof| ReserveProofWithAddress {
++                    address: swap_serde::monero::address::parse(ADDRESS).unwrap(),
++                    proof: proof.to_string(),
++                    message: peer_id.to_string(),
++                }),
++            },
++            version: None,
++        }
++    }
++
++    fn store(checks: &ReserveChecks, q: &QuoteWithAddress, outcome: Outcome) {
++        checks.store(q.peer_id, q.quote.reserve_proof.clone().unwrap(), outcome);
++    }
++
++    fn status(checks: &ReserveChecks, q: &QuoteWithAddress) -> String {
++        checks.report(q)["status"].as_str().unwrap().to_string()
++    }
++
++    fn unspent(total: u64, spent: u64) -> Outcome {
++        Outcome::Reserve(Reserve { total, spent })
++    }
++
++    #[test]
++    fn report_tells_what_each_proof_is_worth() {
++        let checks = ReserveChecks::default();
++        let maker = PeerId::random();
++        let q = quote(maker, Some("a"), 0.01);
++
++        assert_eq!(status(&checks, &quote(maker, None, 0.01)), "missing");
++        assert_eq!(status(&checks, &q), "unchecked");
++
++        store(&checks, &q, unspent(3 * ONE_XMR, 0));
++        assert_eq!(status(&checks, &q), "valid");
++        assert_eq!(checks.report(&q)["unspent_pico"], 3 * ONE_XMR);
++
++        // What was spent does not count
++        store(&checks, &q, unspent(3 * ONE_XMR, 2 * ONE_XMR));
++        assert_eq!(status(&checks, &q), "too_small");
++        // With a newer proof we do not know
++        assert_eq!(status(&checks, &quote(maker, Some("b"), 0.01)), "unchecked");
++
++        store(&checks, &q, Outcome::Invalid("bad".into()));
++        assert_eq!(status(&checks, &q), "invalid");
++        store(&checks, &q, Outcome::Unknown("no node".into()));
++        assert_eq!(status(&checks, &q), "unchecked");
++        // A proof that disappears is not hidden by the last check
++        store(&checks, &q, unspent(3 * ONE_XMR, 0));
++        assert_eq!(status(&checks, &quote(maker, None, 0.01)), "missing");
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn proofs_are_checked_again_after_a_while() {
++        let checks = ReserveChecks::default();
++        let good = quote(PeerId::random(), Some("a"), 0.01);
++        let bad = quote(PeerId::random(), Some("b"), 0.01);
++        let unproven = quote(PeerId::random(), None, 0.01);
++        let quotes = [good.clone(), bad.clone(), unproven];
++
++        assert_eq!(checks.due(&quotes).len(), 2);
++        store(&checks, &good, unspent(3 * ONE_XMR, 0));
++        store(&checks, &bad, Outcome::Unknown("no node".into()));
++        assert!(checks.due(&quotes).is_empty());
++
++        tokio::time::sleep(RETRY_INTERVAL).await;
++        let due = checks.due(&quotes);
++        assert_eq!(due.len(), 1);
++        assert_eq!(due[0].0, bad.peer_id);
++
++        tokio::time::sleep(RECHECK_INTERVAL).await;
++        assert_eq!(checks.due(&quotes).len(), 2);
++
++        // A maker that is gone is forgotten
++        checks.due(&[bad]);
++        assert_eq!(status(&checks, &good), "unchecked");
++    }
++
++    #[tokio::test]
++    async fn without_an_answer_of_the_node_every_proof_is_unchecked() {
++        // main() does it; it fails if another test already did
++        let _ = rustls::crypto::ring::default_provider().install_default();
++
++        let checks = ReserveChecks::default();
++        let q = quote(PeerId::random(), Some("a"), 0.01);
++        let (quotes_tx, quotes_rx) = tokio::sync::watch::channel(vec![q.clone()]);
++        // Nothing listens on port 1
++        let task = tokio::spawn(checks.clone().run("http://127.0.0.1:1".into(), quotes_rx));
++
++        tokio::time::timeout(Duration::from_secs(30), async {
++            while checks.lock().is_empty() {
++                tokio::time::sleep(Duration::from_millis(50)).await;
++            }
++        })
++        .await
++        .unwrap();
++
++        assert_eq!(status(&checks, &q), "unchecked");
++        assert!(checks.report(&q)["reason"].is_string());
++        drop(quotes_tx);
++        tokio::time::timeout(Duration::from_secs(10), task)
++            .await
++            .unwrap()
++            .unwrap();
++    }
++
++    #[test]
++    fn problems_have_stable_codes() {
++        let problem = anyhow::Error::from(ReserveProblem::TooSmall);
++        assert!(problem.to_string().contains("does not cover"));
++        assert_eq!(ReserveProblem::NodeUnreachable.code(), "node_unreachable");
 +    }
 +}
 diff --git a/swap/src/cli/transport.rs b/swap/src/cli/transport.rs

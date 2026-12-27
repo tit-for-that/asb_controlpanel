@@ -82,6 +82,9 @@ elif cmd in ("buy-xmr", "resume"):
 if cmd in ("buy-xmr", "resume", "withdraw-btc"):
     if os.environ.get("FAKE_SLEEP"):
         time.sleep(float(os.environ["FAKE_SLEEP"]))
+    if os.environ.get("FAKE_PROOF"):
+        log("No swap was started: x [reserve_proof:" + os.environ["FAKE_PROOF"] + "]", level="ERROR")
+        sys.exit(1)
     if os.environ.get("FAKE_FAIL"):
         log("Network error", level="ERROR")
         sys.exit(1)
@@ -97,7 +100,7 @@ class CompraTest(unittest.TestCase):
         b.chmod(0o755)
         self.args = self.tmp / "args.jsonl"
         self.env = {CX.BIN_ENV: str(b), "FAKE_ARGS": str(self.args)}
-        self.old = {k: os.environ.get(k) for k in list(self.env) + ["FAKE_SLEEP", "FAKE_FAIL", "FAKE_SNAPS", "FAKE_WATCH_FAIL", "FAKE_RV", "FAKE_LOCK", "FAKE_HIDDEN", "FAKE_TOR"]}
+        self.old = {k: os.environ.get(k) for k in list(self.env) + ["FAKE_SLEEP", "FAKE_FAIL", "FAKE_PROOF", "FAKE_SNAPS", "FAKE_WATCH_FAIL", "FAKE_RV", "FAKE_LOCK", "FAKE_HIDDEN", "FAKE_TOR"]}
         os.environ.update(self.env)
         self.addCleanup(self._restore)
         self.checked, self.recorded, self.enabled, self.net, self.reserved, self.book = [], [], True, "testnet", {}, []
@@ -585,6 +588,80 @@ class CompraTest(unittest.TestCase):
         os.environ.pop("FAKE_FAIL")
         c.act({"action": "compra", "peer_id": PEER, "max_price": "0.0069"})
         self.assertIsNone(self.wait(c)["order"])                           # salió bien: nada pendiente
+
+    BUY = {"action": "compra", "peer_id": PEER, "multiaddr": f"/onion3/abc:9939/p2p/{PEER}", "max_price": "0.0069"}
+
+    def proven(self, status, **kw):
+        return {**self.seller(PEER, 690000), "reserve_proof": {"status": status, "reason": None, "unspent_pico": None, **kw}}
+
+    def test_reserve_proof_of_each_maker(self):
+        self.c.merge_sellers([self.seller(PEER, 690000)])
+        self.assertIsNone(self.c.state()["sellers"][0]["proof"])              # la herramienta de antes no la da
+        self.c.merge_sellers([self.proven("valid", unspent_pico=3 * 10**12)])
+        self.assertEqual(self.c.state()["sellers"][0]["proof"], {"status": "valid", "reason": None, "unspent": 3 * 10**12})
+        self.c.merge_sellers([self.proven("<b>")])
+        self.assertIsNone(self.c.state()["sellers"][0]["proof"])
+
+    def test_a_maker_without_a_valid_proof_cannot_be_bought_from(self):
+        for bad in CX.PROOF_BAD:
+            self.c.merge_sellers([self.proven(bad)])
+            with self.assertRaises(CX.CompraError) as e:
+                self.c.act(self.BUY)
+            self.assertEqual(str(e.exception), CX.i18n.tr("compra.err.prueba_" + bad))
+        self.assertFalse(self.args.exists())
+        self.c.merge_sellers([self.proven("unchecked")])                       # la herramienta la comprueba antes de bloquear BTC
+        self.c.act(self.BUY)
+        self.assertTrue(self.wait()["last"]["ok"])
+
+    def test_a_purchase_stopped_by_the_proof_is_not_relaunched(self):
+        sent = []
+        self.c.notify = sent.append
+        for code in CX.PROOF_BAD:
+            self.c.merge_sellers([self.proven("valid")])
+            os.environ["FAKE_PROOF"] = code
+            self.c.act(self.BUY)
+            st = self.wait()
+            why = CX.i18n.tr("compra.err.prueba_" + code)
+            self.assertEqual((st["last"]["ok"], st["last"]["error"], st["order"]), (False, why, None))
+            self.assertEqual(st["sellers"][0]["proof"]["status"], code)
+            self.assertIn(why, sent[-1])
+        self.assertIsNone(self.c.resume_pending(time.time() + 99999))
+
+    def test_a_node_that_does_not_answer_is_not_the_fault_of_the_maker(self):
+        self.c.merge_sellers([self.proven("valid")])
+        os.environ["FAKE_PROOF"] = "node_unreachable"
+        self.c.act(self.BUY)
+        st = self.wait()
+        self.assertEqual((st["order"]["fails"], st["sellers"][0]["proof"]["status"]), (1, "unchecked"))
+        self.assertIn("nodo Monero", st["last"]["error"])
+        n = len(self.args.read_text().splitlines())
+        sent = []
+        self.c.notify = sent.append
+        self.c.merge_sellers([self.proven("invalid")])                          # la búsqueda la comprueba entretanto: se deja
+        self.assertIsNone(self.c.resume_pending(time.time() + 99999))
+        self.assertIsNone(self.c.state()["order"])
+        self.assertEqual((len(self.args.read_text().splitlines()), len(sent)), (n, 1))
+
+    def test_a_swap_already_started_is_resumed_whatever_the_proof(self):
+        self.c.merge_sellers([self.proven("invalid")])
+        self.c.act({"action": "reanudar", "swap_id": SID})
+        self.assertTrue(self.wait()["last"]["ok"])
+        self.assertIn("resume", self.last_args())
+
+    def test_the_search_gets_the_monero_node_to_check_the_proofs(self):
+        self.node = ("http://node.example:18089", "alice:s3cret")
+        self.c.act({"action": "buscar"})
+        self.until(self.args.exists)
+        a = self.last_args()
+        self.assertEqual(a[a.index("--monero-node-address") + 1], "http://node.example:18089")
+        self.assertFalse(any("s3cret" in x for x in a))
+        self.assertEqual(self.logins()[-1], "alice:s3cret")
+
+    def test_an_onion_monero_node_without_tor_does_not_stop_the_search(self):
+        self.node = "http://" + "a" * 56 + ".onion:18089"
+        self.assertIsNone(self.c.nodes_problem("makers"))
+        self.assertIsNotNone(self.c.nodes_problem("compra"))
+        self.assertTrue(self.c._needs_tor("makers", with_checks=True))
 
     def test_gives_up_after_many_failures(self):
         os.environ["FAKE_FAIL"] = "1"

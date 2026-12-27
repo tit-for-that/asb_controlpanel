@@ -142,6 +142,15 @@ function ava(peer) {
   }
   return `<svg class="ava" viewBox="0 0 43 43" aria-hidden="true">${cells}</svg>`;
 }
+// Prueba de reserva: si el maker demuestra que tiene el XMR que ofrece (la comprueba el atomic_btc con el nodo Monero).
+const PROOF_BAD = ["missing", "invalid", "too_small"];
+const proofBad = (x) => !!(x && x.proof && PROOF_BAD.includes(x.proof.status));
+function proofChip(p) {
+  if (!p) return "";
+  const tip = [T(`compra.prueba.tip_${p.status}`), p.unspent != null ? T("compra.prueba.demuestra", { xmr: x4(p.unspent) }) : ""].filter(Boolean).join(" ");
+  return `<span class="chip ${p.status === "valid" ? "good" : p.status === "unchecked" ? "" : "warn"}" data-proof="${esc(p.status)}" title="${esc(tip)}">${esc(T("compra.prueba." + p.status))}</span>`;
+}
+const unk = (v, txt, unit) => v == null ? `<div class="big" style="font-size:1.05rem">${esc(T("comun.saldo_desconocido"))}</div>` : `<div class="big">${txt} <small>${unit}</small></div>`;
 function makerCard(x, i, market) {
   const mk = market && x.price ? (x.price / 1e8 / market - 1) * 100 : null;
   return `<label class="card mk ${x.peer_id === CSEL ? "on" : ""} ${x.stale ? "stale" : ""}"><input type="radio" name="cpsel" value="${esc(x.peer_id)}" ${x.peer_id === CSEL ? "checked" : ""} aria-label="${esc(T("compra.mk.elegir"))}">
@@ -156,6 +165,7 @@ function makerCard(x, i, market) {
         ${x.version ? `<span class="chip">v${esc(x.version)}</span>` : ""}
         ${x.age_days != null ? `<span class="chip">${esc(T("compra.mk.dias_registro", { n: x.age_days }))}</span>` : ""}
         ${x.recommended ? `<span class="chip good">${esc(T("compra.mk.recomendado"))}</span>` : ""}
+        ${proofChip(x.proof)}
         ${x.stale ? `<span class="chip warn">${esc(T("compra.mk.visto_hace", { t: ago(x.last_seen) }))}</span>` : ""}
       </div></div>
     <div class="rank">#${i + 1}</div></label>`;
@@ -207,8 +217,8 @@ function secXmr(c) {
   return `<section class="card"><h2>${esc(T("compra.xmr.titulo"))}</h2>
     <div class="note">${esc(T("compra.xmr.intro"))}</div>
     <div class="kp" style="margin-top:12px">
-      <div><div class="sub">${esc(T("compra.xmr.saldo"))}</div><div class="big">${x4(x.balance)} <small>XMR</small></div></div>
-      <div><div class="sub">${esc(T("compra.xmr.desbloqueado"))}</div><div class="big">${x4(x.unlocked)} <small>XMR</small></div></div>
+      <div><div class="sub">${esc(T("compra.xmr.saldo"))}</div>${unk(x.balance, x4(x.balance), "XMR")}</div>
+      <div><div class="sub">${esc(T("compra.xmr.desbloqueado"))}</div>${unk(x.unlocked, x4(x.unlocked), "XMR")}</div>
       <div><div class="sub">${esc(T("compra.xmr.terminadas"))}</div><div class="big">${done}</div></div>
     </div>
     <div class="note" style="margin-top:12px">${esc(T("compra.xmr.direccion"))}</div>
@@ -270,7 +280,7 @@ function secBtc(c, busy) {
   let h = `<section class="card"><h2>${esc(T("compra.btc.titulo"))}</h2>
     <div class="note">${esc(T("compra.btc.intro"))}</div>
     <div class="kp" style="margin-top:12px">
-      <div><div class="sub">${esc(T("compra.btc.disponible"))}</div><div class="big">${bal == null ? "—" : s8(bal)} <small>BTC</small></div><div class="sub">${esc(c.balance_at ? T("compra.btc.leido", { hora: hhmm(c.balance_at) }) : T("compra.btc.sin_leer"))}</div></div>
+      <div><div class="sub">${esc(T("compra.btc.disponible"))}</div>${unk(bal, s8(bal), "BTC")}<div class="sub">${esc(c.balance_at ? T("compra.btc.leido", { hora: hhmm(c.balance_at) }) : T("compra.btc.sin_leer"))}</div></div>
       ${c.balance_total != null && c.balance_total !== bal ? `<div><div class="sub">${esc(T("compra.btc.total"))}</div><div class="big">${s8(c.balance_total)} <small>BTC</small></div><div class="sub">${esc(T("compra.btc.resto"))}</div></div>` : ""}
     </div>
     <div class="row2"><button class="btn" data-cp="saldo" ${busy ? "disabled" : ""}>${esc(T("compra.btc.leer"))}</button></div>
@@ -304,7 +314,7 @@ function secSwaps(c, busy) {
   if (sel && !CMAX) CMAX = (Math.ceil(sel.price * (1 + margin / 100)) / 1e8).toFixed(8);
   const bal = c.balance;
   const off = !!c.asb_off, offT = off ? ` title="${esc(T("compra.off.boton"))}"` : "";
-  const canBuy = !busy && !off && sel && c.xmr_address && bal != null && bal >= sel.min && Number(CMAX) > 0;
+  const canBuy = !busy && !off && sel && !proofBad(sel) && c.xmr_address && bal != null && bal >= sel.min && Number(CMAX) > 0;
   let h = "";
   if (job) {
     h += `<section class="card"><h2>${esc(T("compra.en_marcha_que", { orden: kindTitle(job) }))}</h2>
@@ -358,6 +368,7 @@ function secSwaps(c, busy) {
       <div><span>${esc(T("compra.buy.destino"))}</span><span>${esc(T("compra.buy.tu_asb", { dir: (c.xmr_address || "—").slice(0, 10) }))}</span></div></div>
       <div class="row2"><label class="note">${esc(T("compra.buy.precio_max"))} <input class="field mono" id="cmax" value="${esc(CMAX)}" inputmode="decimal" style="max-width:160px"></label></div>
       ${Number(CMAX) > 0 && Math.round(Number(CMAX) * 1e8) < sel.price ? `<div class="notice">${esc(T("compra.buy.max_bajo"))}</div>` : ""}
+      ${proofBad(sel) ? `<div class="notice" id="noprueba">${esc(T(`compra.err.prueba_${sel.proof.status}`))}</div>` : sel.proof && sel.proof.status === "unchecked" ? `<div class="note" id="sinprueba">${esc(T("compra.prueba.al_comprar"))}</div>` : ""}
       ${sel.stale ? `<div class="notice">${esc(T("compra.buy.no_contesta", { t: ago(sel.last_seen) }))}</div>` : ""}
       ${bal != null && bal < sel.min ? `<div class="notice">${esc(T("compra.buy.no_llega", { min: s8(sel.min) }))}</div>` : ""}`
       : `<p class="note">${esc(T("compra.buy.elige"))}</p>`}

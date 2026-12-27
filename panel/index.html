@@ -290,6 +290,7 @@ const fmtBtc = (x, d = 8) => x == null || !isFinite(x) ? "—" : trim(x.toFixed(
 const fmtXmrN = (x, d = 6) => x == null || !isFinite(x) ? "—" : trim(x.toFixed(d)) + " XMR";
 const fmtEur = (x) => x == null || !isFinite(x) ? "" : x.toLocaleString(I18N.locale, { style: "currency", currency: "EUR", maximumFractionDigits: x < 100 ? 2 : 0 });
 const balOf = (r) => { const x = val(r); if (x.err) return { err: x.err }; const o = typeof x.v === "object" && x.v !== null ? x.v : { balance: x.v };
+  if (o.balance == null) return { err: T("comun.saldo_desconocido") };     // sin dato no es 0
   const blk = Number(o.blocks_to_unlock), tun = Number(o.time_to_unlock);
   return { bal: Number(o.balance), unl: o.unlocked_balance != null ? Number(o.unlocked_balance) : null,
            blk: isFinite(blk) && blk > 0 ? blk : null, tun: isFinite(tun) && tun > 0 ? tun : null }; };
@@ -931,7 +932,7 @@ function btcCard(r, internal, lq) {
     extra = ib.err ? `<div class="detail">${esc(ib.err)}</div>` : srcRows("btc") + invRows(lq) + `<div class="grow"></div><div class="foot"><span>${esc(T("estado.btc.wallet_interna"))}</span>${TO_WALLETS()}</div>`;
   }
   return `<section class="card"><h2>${ico("wallet")}${esc(T("estado.btc.titulo"))}</h2>
-    <div class="amt">${COIN.btc}<div><div class="big">${big == null ? "—" : fmtBtc(big)}</div>${big != null && EUR.btc ? `<div class="eur">≈ ${fmtEur(big * EUR.btc)}</div>` : ""}</div></div>${extra}</section>`;
+    <div class="amt">${COIN.btc}<div><div class="big">${big == null ? esc(T("comun.saldo_desconocido")) : fmtBtc(big)}</div>${big != null && EUR.btc ? `<div class="eur">≈ ${fmtEur(big * EUR.btc)}</div>` : ""}</div></div>${extra}</section>`;
 }
 
 // Saldo XMR del atomic_xmr: el total lo da su RPC (todo lo que ve su cartera, también lo bloqueado y el mempool);
@@ -962,7 +963,7 @@ function xmrPendingHtml(det) {
 function xmrCard(r, det) {
   const b = xmrBal(r, det);
   const X = (k, p) => esc(T("estado.xmr." + k, p));
-  if (b.err) return `<section class="card"><h2>${ico("wallet")}${X("titulo")}</h2><div class="amt">${COIN.xmr}<div class="big">—</div></div><div class="detail">${esc(b.err)}</div></section>`;
+  if (b.err) return `<section class="card"><h2>${ico("wallet")}${X("titulo")}</h2><div class="amt">${COIN.xmr}<div class="big">${esc(T("comun.saldo_desconocido"))}</div></div>${b.err === T("comun.saldo_desconocido") ? "" : `<div class="detail">${esc(b.err)}</div>`}</section>`;
   const tot = b.bal / 1e12, unl = b.unl != null ? b.unl / 1e12 : null, pct = unl != null && tot > 0 ? Math.min(100, unl / tot * 100) : null;
   const pend = xmrPendingHtml(det);
   const rest = pend ? "" : X("resto");

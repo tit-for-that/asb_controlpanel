@@ -70,7 +70,7 @@ e4ee04a430b0f16b8d9734f395003964bd819bddabeaea137786e661eb833815  scripts/instal
 6c52849421941976ac66480a0c5dbe78af8b99eef69d6586f8b1882374a8b94f  panel/nav.js
 3cc7c492ae3671e0cb340db9e70e003adcc5ff9b38a04a81d1ff0e51437a1d90  panel/conexiones.html
 1a446d70961b7c1bdeb1332581a22eb7a7904984dcf84cbb79d063bbacf47015  panel/logs.html
-bbbe71a7bdb5199ff90de50753e7641d23f71b5205c9b2279415bd76b4d08de8  panel/index.html
+03e542657253e7fc7f8a51a99756c3d8f936b679b553f96b147ccc6d90881832  panel/index.html
 526ac15e0688d978208ff553c7a8617fb690c9a2fd9ad655fa6b39b4338e77a8  deploy/VERSION
 f832889d33093b60f49621484c9ea2b2556f0ed2622f63dc12177e5275a71e89  deploy/update.py
 1b184f475e3b9fef812bee899571cc9197bf693c30105d8000462abddc7c5b34  deploy/atomic-market-update.path
@@ -83,18 +83,18 @@ cc2751c7c08fb964290b673b9813f0010f2d2125dcdca824ca6921ca0ace6769  deploy/default
 5dd7c76e4bcdcdfbed5f1ef0114426b24a0d5629752d418da82d59204402488b  deploy/simplex-start
 cb0ae7c0b287a69fd95b6f7873b5f47f25112b8fbc7c54cf25761c5995035c20  deploy/asb-start
 d5e1e920d1e7bf85b4d8e409592b20ae0955f6add44eafd780331579ecdb11bb  panel/panel.html
-aa09194bfc98a245979b296a6aadbad2a370c6b4dad583f7c9086030229f2303  panel/compra_xmr.py
+581ae08cbba2378b12e5c790f6575b890bd936aeddcd17e42a240ec241f82316  panel/compra_xmr.py
 8539ed81a51dbb610ac05befe11abfbe9ac804f460c2e2bdfb2e147b51b14e15  panel/diag_rendezvous.py
-26978ae2739a82d90789c9f00964c25579ea151b779cca68733463dfdca010fa  panel/compra.html
-a7d223212b38326ef3978b7d5489a1de83a8cdb9d9d5f678874291727e692817  bin/atomic_btc-5.1.0.xz
-6413e8b1c50b1d934be851e106a26171dd9e268de41647e32424534203d7ca00  bin/atomic_btc-5.1.0.sha256
+cdf3d607fa6459289cd452e56637af4dcf4c48f2850f514dfad8bfdd82bdce79  panel/compra.html
+8014c1da9820665fa70ecacccbc4f7543fbe7e7292a29817b23155f050dfc3a2  bin/atomic_btc-5.1.0.xz
+2851b8ea4494e578675b74f3c20a50420fb6ec32b7e0af54ab5efa12b0eb286d  bin/atomic_btc-5.1.0.sha256
 2dff63ec92e09d31b34c251f7aeb0db516ad4021de210df9b94cbf07ab7d1d64  panel/style.css
 8262a5b852ffe07189a8b6d4cd31bb470574f2104f0b986d0ea8121b028eff78  panel/nym.py
 07b307af1a46dd9dd68754ed7fa1af9951eb6078baf849f0c3bcfe851098a8da  scripts/nym-helper.py
 3217e233ab91cf74f69b4b5689ead8f0ed300f7229b9a2388d24d1b410b18b4c  scripts/instalar-nym.sh
 0c6bf9f389a12c92fc20ca878be7324a3d07a37e9f7afa075033ebcb4969b80b  deploy/start
 e85c1598a1ac35c6038e56c7f577bf7e5c9446c275be0cee437310bfd84a8baf  panel/avisos.py
-04a6e7101cff0fdb5c208ac3e346e07598974bf0633c92cfe5ecf983afc59e82  panel/avisos_textos.py
+20bb1767c1a91bb0e67e417c4a4c58b2dce37b75202b19ee73e49212dd355022  panel/avisos_textos.py
 6edc9053d954762a265da588a50f3efaa1747173be6b9e3a1cbe7268e969b8e0  panel/avisos_panel.py
 27ecbf771e95364ff1db3bef009013f8b67e9659bce5e87ffda1d55a96004cd2  panel/avisos-panel.html
 7f2799b63c64f0cb349f57aa4894423f60d84a1021b722ea9a8eeb5badef00f9  panel/backup.py
@@ -108,7 +108,7 @@ f5aa4e54aae3d96c95a86a4b6c270890d606be5b271fcac65a0512cd281bb68e  panel/avisos.h
 565cd0f8f03fed925f40de06cf28cc7a1ec1dc8b25cac5e76eef19b44ca7aeb5  panel/login.html
 02e9cda112dba5ac08c42fe04c3f6f1b738f43d3b7b716e07df6e5530fd8c7f5  panel/node.html
 1e60ecd464b53c518948ff901e286b29aac3c0e11f658963ddef3817f6d56e9c  panel/swaps.html
-3966ce47bafba07a754361d5b0936e412fe1b17b55b2b0199fd21345b02307c1  panel/wallets.html
+03200f010889012d8ff3bf3327e67bf178b1fb4c46b5fa3e424ba0201b727011  panel/wallets.html
 fa81dcbe0a2902bb1512e8315c36281f6dd3e377eeb4f3972536a43186190921  panel/precios.html
 707433fb45ef6bb535e14f99dde70b6a4357b083293f6565e287882e640a298e  panel/exportar.py
 a5320e91906a709609580dfe159b3096d2ac7c7654a5ba5068092f3eb418a42b  panel/wallet_export.py
@@ -129,8 +129,8 @@ fded2dbc2c8442ab7a1402a52e992ed077dc1eabfb92407a4f5088cccc4f7cff  deploy/tor-sta
 80756f4565c05f73d09326ae0ddeae828a1382ec8741382a831632cc96792f7d  deploy/torrc
 f49feedd16117a796684e8903e689714851f2e363a14006eeea21a48ab5d4338  panel/i18n.js
 762de0e3358b28ca705315404279baaedd9638ab64bfe28821f4f84ccc6969aa  panel/i18n.py
-dba48bf91978a96e2d0da49115b4caec7dcddef1194f61e87b7e5ae9f25a3466  panel/i18n/es.json
-97bb28bae19a19ae1475e29cd66c5e4c7d8f5ba7ae4a1c19020794224749c400  panel/i18n/en.json
+93e1862b1a269fb30a8e5ddfebc95383a54f02408aceb701e98b0367673a96d5  panel/i18n/es.json
+15083fc3fa00c445c3ce775dba2f248a95070d83cb193dd7fe1aedcfb4c9d446  panel/i18n/en.json
 3d5788c4cc6d542cbf9eed5a5a62f56e0d6834d9659fb5df9dbfe56e4761e953  panel/btc_spend.py
 8b3886fd2fdada09d9d8271f17803a9e567ec7625e7702cc448b00ac31c9d707  panel/captcha.py
 ef0ee9a058d6b19a2023acc02253a3c2f4bc3ad76f5601464a7137e1d31c2ddf  panel/criptonodo.py
@@ -184,7 +184,7 @@ c7818a7d04d4c7e2c23e1020ae936bc262e56bd737adced03888b8836e973625  panel/origen_u
       refresh_setup=1
     fi
   done
-  asb_hash='267d269a288346fd2b7b70c7e172833d0c1e951b5b46e0038e63e72339709230  atomic_xmr'
+  asb_hash='aea31cf7cb7097dd88975d513cd62e11b320488752b6206d019bcb98f4479567  atomic_xmr'
   if ! (cd "$target/bin" && printf '%s\n' "$asb_hash" | sha256sum --check --status); then
     curl -fsSL "https://raw.githubusercontent.com/$repo/v1.0.96/bin/atomic_xmr-amd64.xz" -o "$tmp/atomic_xmr.xz"
     xz -dc "$tmp/atomic_xmr.xz" > "$tmp/atomic_xmr"

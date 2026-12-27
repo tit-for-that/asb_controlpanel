@@ -136,7 +136,8 @@
       "sin_permiso_arrancar": "The panel is not allowed to start {unidad}. Run install.sh again: it creates the sudo rule that allows it (only stopping and starting atomic_xmr and SimpleX).",
       "sin_permiso_parar": "The panel is not allowed to stop {unidad}. Run install.sh again: it creates the sudo rule that allows it (only stopping and starting atomic_xmr and SimpleX).",
       "bootout": "{nombre} is still loaded after bootout"
-    }
+    },
+    "saldo_desconocido": "unknown balance"
   },
   "estado": {
     "en_marcha": "Running",
@@ -1541,7 +1542,12 @@
       "nodos_max": "At most {n} nodes",
       "sin_rv_onion": "“Only .onion rendezvous points” is checked and there is no .onion rendezvous point. Add one in Settings or uncheck the box.",
       "sin_tor": "The panel's Tor is needed to reach the nodes and it does not answer.",
-      "maker_no_onion": "“Only .onion makers” is checked and that maker has no .onion address"
+      "maker_no_onion": "“Only .onion makers” is checked and that maker has no .onion address",
+      "prueba_missing": "The maker gives no reserve proof: it does not prove that it has the XMR.",
+      "prueba_invalid": "The maker's reserve proof is not valid.",
+      "prueba_too_small": "The reserve the maker proves does not cover what it sells.",
+      "prueba_node_unreachable": "The Monero node does not answer, so the maker's reserve proof could not be checked. No BTC was locked.",
+      "prueba_maker_unreachable": "The maker does not answer when asked for another reserve proof. No BTC was locked."
     },
     "val": {
       "formato": "This does not look like a valid address: {ej}",
@@ -1581,6 +1587,20 @@
       "btc": "search: {pct}% of one core",
       "ram": "free RAM: {gb} GB",
       "swap": "free swap: {gb} GB"
+    },
+    "prueba": {
+      "valid": "reserve proof: valid",
+      "invalid": "reserve proof: not valid",
+      "too_small": "reserve proof: not valid (does not cover its offer)",
+      "missing": "no reserve proof",
+      "unchecked": "reserve proof: not checked",
+      "tip_valid": "Checked with your Monero node: the maker has the XMR it offers.",
+      "tip_invalid": "The proof does not pass the check: you cannot buy from it.",
+      "tip_too_small": "It proves less XMR than it offers to sell: you cannot buy from it.",
+      "tip_missing": "The maker does not prove that it has the XMR: you cannot buy from it.",
+      "tip_unchecked": "It could not be checked with the Monero node yet.",
+      "demuestra": "It proves {xmr} XMR.",
+      "al_comprar": "This maker's reserve proof has not been checked. It is checked before any BTC is locked: if it is not valid or the Monero node does not answer, the purchase does not start."
     }
   },
   "panelcfg": {
@@ -2924,7 +2944,8 @@
         "precio_nodo_nuevo": "Crypto node: new price source",
         "precio_tope": "Minimum selling price active",
         "precio_tope_fin": "Minimum selling price: no longer applies",
-        "compra_sin_nodos": "Purchase: no nodes to continue"
+        "compra_sin_nodos": "Purchase: no nodes to continue",
+        "compra_sin_reserva": "Purchase: the maker does not prove its XMR"
       },
       "var": {
         "swap": "first 8 characters of the swap ID",
@@ -3141,7 +3162,8 @@
       "precio_nodo_nuevo": "🆕 The crypto node has a new price source: {fuente}. It is disabled: enable it, if you want, in Status → Prices → Settings.",
       "precio_tope": "🛡️ Minimum price active: the atomic_xmr offers at {tope} BTC per XMR instead of {calculado}. The market, with your fee, is below your minimum.",
       "precio_tope_fin": "🟢 The minimum price no longer applies: the atomic_xmr offers at the market price with your fee again ({calculado} BTC per XMR; minimum: {tope}).",
-      "compra_sin_nodos": "⚠️ XMR purchase: there is a swap or a purchase pending that the panel cannot resume. {error} Check it in Swaps → BTC → XMR → Settings."
+      "compra_sin_nodos": "⚠️ XMR purchase: there is a swap or a purchase pending that the panel cannot resume. {error} Check it in Swaps → BTC → XMR → Settings.",
+      "compra_sin_reserva": "XMR purchase: nothing was bought and no BTC was locked. {error} Choose another maker in Swaps → BTC → XMR."
     },
     "estado": {
       "preparando_el_swap": "preparing the swap",

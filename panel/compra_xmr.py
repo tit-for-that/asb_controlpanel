@@ -111,6 +111,11 @@ RV_STATES = ("connecting", "connected", "disconnected", "failed", "discover_fail
 SETTINGS = {"auto_resume": True, "margin_pct": 0.5, "rendezvous": list(DEFAULT_RENDEZVOUS),
             "electrum": [], "monero": [],          # vacías: los nodos del atomic_xmr
             "only_onion_rendezvous": False, "only_onion_makers": False, "tor_all": False}   # Ajustes de la pestaña
+# Prueba de reserva de un maker (list-sellers --watch, «reserve_proof»): con estas no se le compra. «unchecked» es que el nodo
+# Monero no ha contestado; al comprar, la herramienta la comprueba siempre y sin prueba válida no bloquea BTC.
+PROOF_BAD = ("missing", "invalid", "too_small")
+PROOF_STATES = ("valid", "unchecked") + PROOF_BAD
+PROOF_CODE_RE = re.compile(r"\[reserve_proof:(\w+)\]")
 ORDER_MAX_FAILS = 8                      # una compra que no llega a empezar se deja tras 8 fallos seguidos (~3 h)
 # Logs. La herramienta escribe en datos/<red>/logs/ (tracing*.log cada hora, swap-all*.log cada día) y el panel guarda
 # en registros/ la salida de cada orden. Hasta v1.0.55 la búsqueda de makers llegaba a ~350 MB por hora en cada uno
@@ -299,6 +304,15 @@ def parse_nodes(kind, v, saved=()):
     if len(out) > NODES_MAX[kind]:
         raise CompraError(i18n.tr("compra.err.nodos_max", n=NODES_MAX[kind]))
     return out
+
+
+def _proof(x):
+    """{"status", "reason", "unspent_pico"} de la prueba de reserva de un maker, o None (la herramienta no la da)."""
+    if not isinstance(x, dict) or x.get("status") not in PROOF_STATES:
+        return None
+    n = x.get("unspent_pico")
+    return {"status": x["status"], "reason": str(x["reason"])[:200] if x.get("reason") else None,
+            "unspent": n if isinstance(n, int) and not isinstance(n, bool) else None}
 
 
 def _dial_error(text):
@@ -630,11 +644,12 @@ class Compra:
             return split_node(pick_nodes(s["monero"])[0])
         return self._asb_node()
 
-    def _needs_tor(self, kind):
+    def _needs_tor(self, kind, with_checks=False):
         """¿Llega esa orden por el Tor del panel a algún Electrum o al nodo Monero? A los .onion siempre; con «Usar Tor
-        para todo», a los que no son de la red local."""
+        para todo», a los que no son de la red local. with_checks: también el nodo Monero con el que la búsqueda comprueba
+        las pruebas de reserva; sin él se busca igual y quedan sin comprobar."""
         node = self._node()[0]
-        urls = self.electrum() + ([node] if kind in LONG and node else [])
+        urls = self.electrum() + ([node] if kind in LONG + (("makers",) if with_checks else ()) and node else [])
         every = self.settings()["tor_all"]
         return any(is_onion(u) or (every and not is_local(u)) for u in urls)
 
@@ -663,7 +678,7 @@ class Compra:
         la orden: la línea de órdenes la ve cualquier usuario con ps; el entorno, solo el dueño del proceso y root."""
         env = {k: v for k, v in os.environ.items() if k not in (LOGIN_ENV, SOCKS_ENV, ONLY_RV_ENV, ONLY_MAKERS_ENV, TOR_ALL_ENV)}
         s = self.settings()
-        proxy = self.tor_proxy() if s["tor_all"] or self._needs_tor(kind) else None
+        proxy = self.tor_proxy() if s["tor_all"] or self._needs_tor(kind, with_checks=True) else None
         if proxy:
             try:
                 env[SOCKS_ENV] = f"{socket.gethostbyname(proxy[0])}:{proxy[1]}"
@@ -971,6 +986,10 @@ class Compra:
         err = next((e["msg"] for e in reversed(log) if e["level"] == "ERROR"), None)
         if code != 0:
             self._tor_damaged([e["msg"] for e in log])
+        proof = next((m.group(1) for e in reversed(log) for m in [PROOF_CODE_RE.search(e["msg"])] if m), None) if code != 0 and j["kind"] == "compra" else None
+        if proof:
+            err = i18n.tr(f"compra.err.prueba_{proof}", default=err or proof)
+            self._mark_proof(j.get("peer_id"), proof)
         busy = code != 0 and any(BUSY_RE.search(e["msg"]) for e in log)
         if busy:                    # en vez del volcado de la herramienta
             err = i18n.tr("compra.err.cartera_ocupada")
@@ -1033,6 +1052,8 @@ class Compra:
             o = self.st.get("order")
             if code == 0 or res["stopped"] or in_db or not o:
                 self.st["order"] = None
+            elif proof in PROOF_BAD:                   # a ese maker no se le compra: no se insiste
+                self.st["order"], relaunch = None, "proof"
             elif not self.settings()["auto_resume"]:   # reanudar solo, desactivado en Ajustes: no se relanza
                 self.st["order"], relaunch = None, "manual"
             else:
@@ -1059,12 +1080,25 @@ class Compra:
                 elif code != 0 and in_db and self.st["retries"].get(swap_id, [0])[0] in (1, 4):
                     self.notify(AT.render("compra_cortada_auto" if self.settings()["auto_resume"] else "compra_cortada_manual",
                                           orden=res["title"], error=err or "sin mensaje"))
+                elif relaunch == "proof":
+                    self.notify(AT.render("compra_sin_reserva", error=err))
                 elif relaunch == "manual":
                     self.notify(AT.render("compra_no_empezo_manual", error=err or "sin mensaje"))
                 elif relaunch == "gave_up":
                     self.notify(AT.render("compra_abandonada", intentos=ORDER_MAX_FAILS, error=err or "sin mensaje"))
                 elif relaunch in (1, 4):
                     self.notify(AT.render("compra_no_empezo_auto", error=err or "sin mensaje"))
+
+    def _seller_proof(self, peer):
+        """Estado de la última prueba de reserva vista de ese maker, o None."""
+        x = next((x for x in self.st["sellers"] or [] if x.get("peer_id") == peer), None)
+        return ((x or {}).get("proof") or {}).get("status")
+
+    def _mark_proof(self, peer, code):
+        """Lo que dijo la comprobación de antes de comprar pasa a la lista de makers, hasta que la búsqueda dé algo nuevo."""
+        for x in self.st["sellers"] or []:
+            if x.get("peer_id") == peer:
+                x["proof"] = {"status": code if code in PROOF_BAD else "unchecked", "reason": None, "unspent": None}
 
     @staticmethod
     def _seller(x):
@@ -1073,7 +1107,8 @@ class Compra:
             return v if isinstance(v, int) and not isinstance(v, bool) else _amount_from_text(x.get(k))
         return {"peer_id": str(x.get("peer_id") or ""), "multiaddr": str(x.get("multiaddr") or ""),
                 "version": str(x.get("version") or "") or None,
-                "price": sats("price"), "min": sats("min_quantity"), "max": sats("max_quantity")}
+                "price": sats("price"), "min": sats("min_quantity"), "max": sats("max_quantity"),
+                "proof": _proof(x.get("reserve_proof"))}
 
     # -------------------------------------------------------- direcciones ---
     def _add_address(self, addr, index=None, select=False):
@@ -1223,7 +1258,7 @@ class Compra:
         jobs.mkdir(mode=0o700, parents=True, exist_ok=True)
         jid = time.strftime("%Y%m%d-%H%M%S") + "-makers"
         out_f, log_f = jobs / f"{jid}.out", jobs / f"{jid}.log"
-        cmd = self._base(b) + ["list-sellers", "--watch", "--enable-tor"] + self._rv_opts() + self._btc_opts()
+        cmd = self._base(b) + ["list-sellers", "--watch", "--enable-tor"] + self._rv_opts() + self._btc_opts() + self._xmr_opts()
         with open(out_f, "ab") as o, open(log_f, "ab") as e:    # «a»: se pueden vaciar mientras escribe
             os.chmod(out_f, 0o600)
             os.chmod(log_f, 0o600)
@@ -1369,7 +1404,7 @@ class Compra:
             return None
         wait = lambda n, last: n and now - last < RESUME_BACKOFF[min(n, len(RESUME_BACKOFF)) - 1]  # noqa: E731
         sid = order = None
-        drop = False
+        drop = None
         with self.lock:
             self._reap()
             if self.st["job"] or not self.settings()["auto_resume"]:
@@ -1383,14 +1418,18 @@ class Compra:
                 break
             o = self.st.get("order")
             if not sid and o and o.get("fails") and not wait(o["fails"], o.get("last", 0)):
+                bad = self._seller_proof(o.get("peer_id"))
                 if self.settings()["only_onion_makers"] and not is_onion(o.get("multiaddr")):
-                    self.st["order"] = None         # su maker ya no vale: se deja, no se compra a otro
+                    drop = AT.render("compra_abandonada", intentos=o["fails"], error=i18n.tr("compra.err.maker_no_onion"))
+                elif bad in PROOF_BAD:
+                    drop = AT.render("compra_sin_reserva", error=i18n.tr(f"compra.err.prueba_{bad}"))
+                if drop:                            # su maker ya no vale: se deja, no se compra a otro
+                    self.st["order"] = None
                     self._save()
-                    drop = True
                 else:
                     order = dict(o)
         if drop:
-            self.notify(AT.render("compra_abandonada", intentos=o["fails"], error=i18n.tr("compra.err.maker_no_onion")))
+            self.notify(drop)
             return None
         why = self.nodes_problem("reanudar" if sid else "compra") if sid or order else None
         if why:                      # un swap a medias no puede quedar parado sin que nadie lo sepa
@@ -1625,6 +1664,9 @@ class Compra:
             raise CompraError(i18n.tr("compra.err.maddr"))
         if self.settings()["only_onion_makers"] and not is_onion(maddr):
             raise CompraError(i18n.tr("compra.err.maker_no_onion"))
+        bad = self._seller_proof(peer)
+        if bad in PROOF_BAD:
+            raise CompraError(i18n.tr(f"compra.err.prueba_{bad}"))
         price = str(data.get("max_price") or "").strip()
         ps = _btc_to_sats(price)
         if not ps or ps >= 100_000_000:

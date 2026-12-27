@@ -95,7 +95,9 @@ const W = (k, p) => T("wallets." + k, p);
 const E = (k, p) => esc(W(k, p));
 const fmtTime = (ts) => { if (!ts) return "—"; const d = typeof ts === "number" ? new Date(ts * 1000) : new Date(ts); return isNaN(d) ? esc(ts) : I18N.date(d); };
 const trim = (s) => { const n = Number(s); return isFinite(n) ? String(s).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") : esc(s); };
-const coins = (raw, div, dec) => { const n = Number(raw); return isFinite(n) ? trim((n / div).toFixed(dec)) : "—"; };
+const coins = (raw, div, dec) => { const n = raw == null ? NaN : Number(raw); return isFinite(n) ? trim((n / div).toFixed(dec)) : "—"; };
+// Un saldo que no se sabe se dice así, no como 0.
+const huge = (txt, unit) => txt === "—" ? `<div class="huge" style="font-size:1.3rem">${esc(T("comun.saldo_desconocido"))}</div>` : `<div class="huge">${txt} <small>${unit}</small></div>`;
 const r = (x) => !x ? { err: T("comun.sin_datos") } : x.error ? { err: x.error } : { v: x.result };
 const hhmm = (t) => I18N.time(t, { hour: "2-digit", minute: "2-digit" });
 
@@ -126,7 +128,7 @@ function xmrCard(d) {
   const a = addr.err ? null : (addr.v?.address ?? addr.v);
   return `<section class="card wcard xmr">
     <div class="whead"><div class="coin">ɱ</div><div><h2>Monero</h2><div class="sub">${E("xmr.sub")}</div></div></div>
-    <div class="huge">${total} <small>XMR</small></div><div class="sub">${E("xmr.saldo_total")}${bal.err ? " " + E("xmr.del_log") : ""}</div>
+    ${huge(total, "XMR")}<div class="sub">${E("xmr.saldo_total")}${bal.err ? " " + E("xmr.del_log") : ""}</div>
     ${xmrPending(det)}
     <div class="grid3">
       <div class="mini"><div class="l">${E("xmr.desbloqueado")}</div><div class="v">${unlocked}</div></div>
@@ -221,14 +223,14 @@ function btcCard(d) {
       <td class="mono" title="${esc(t.txid)}">${esc(t.txid.slice(0, 10))}…${esc(t.txid.slice(-6))} ${copyBtn(t.txid)}</td></tr>`).join("");
   return `<section class="card wcard btc">
     ${rb ? `<div class="whead"><div class="coin">₿</div><div><h2>Bitcoin</h2><div class="sub">${E("btc.sub_ext")}</div></div></div>
-    <div class="huge">${rb.confirmed == null ? "—" : coins(rb.confirmed, 1e8, 8)} <small>BTC</small></div>
+    ${huge(coins(rb.confirmed, 1e8, 8), "BTC")}
     <div class="sub">${rb.confirmed == null ? esc(rb.error || W("btc.consultando")) : `${E("btc.en_cobro")}${rb.unconfirmed
       ? ` · ${E("btc.pendiente", { signo: rb.unconfirmed > 0 ? "+" : "−", btc: coins(Math.abs(rb.unconfirmed), 1e8, 8) })}${rb.unconfirmed < 0 ? " " + E("btc.saliendo") : ""}` : ""}${rb.ok_at ? ` · ${ago(rb.ok_at)}` : ""}`}</div>
     ${rb.error && rb.confirmed != null ? `<div class="sub"><span class="pill warn">${E("btc.dato_antiguo")}</span> Electrum: ${esc(rb.error)}</div>` : ""}
 `
     : `<div class="whead"><div class="coin">₿</div><div><h2>Bitcoin</h2><div class="sub">${E("btc.sub_int")}</div></div></div>
-    <div class="huge">${bal.err ? "—" : coins(bal.v?.balance ?? bal.v, 1e8, 8)} <small>BTC</small></div>
-    <div class="sub">${bal.err ? esc(bal.err) : `${esc(bal.v?.balance ?? bal.v)} sats`}</div>`}
+    ${huge(bal.err ? "—" : coins(bal.v?.balance ?? bal.v, 1e8, 8), "BTC")}
+    <div class="sub">${bal.err ? esc(bal.err) : (bal.v?.balance ?? bal.v) == null ? "" : `${esc(bal.v?.balance ?? bal.v)} sats`}</div>`}
     <div class="grid3">
       ${rb ? `<div class="mini"><div class="l">${E("btc.interna")}</div><div class="v">${bal.err ? "—" : coins(bal.v?.balance ?? bal.v, 1e8, 8) + " BTC"}</div></div>` : ""}
       <div class="mini"><div class="l">${E("btc.transacciones")}</div><div class="v">${txs.length}</div></div>
