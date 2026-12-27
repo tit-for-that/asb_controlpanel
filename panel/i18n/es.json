@@ -1209,7 +1209,12 @@
       },
       "leyenda": "Precio en BTC por cada XMR (más bajo, mejor para comprar); «Máximo» pone primero a los que aceptan más BTC y «Mínimo» a los que piden menos. Markup frente al precio de mercado que usa tu atomic_xmr; mínimo y máximo de BTC que acepta cada maker. Toca uno para elegirlo.",
       "todavia": "Todavía ninguno: los primeros suelen tardar uno o dos minutos (arrancar Tor y preguntar a los puntos de encuentro).",
-      "ninguno": "Ningún maker con liquidez."
+      "ninguno": "Ningún maker con liquidez.",
+      "ocultos": {
+        "one": "Sólo makers .onion: {n} oculto.",
+        "other": "Sólo makers .onion: {n} ocultos."
+      },
+      "solo_onion": "Sólo makers .onion."
     },
     "xmr": {
       "titulo": "Cartera XMR · destino de lo que compras",
@@ -1381,38 +1386,69 @@
     "aj": {
       "titulo": "Ajustes",
       "auto": "Reanudar solos los swaps cortados y volver a lanzar una compra que no llegó a empezar",
-      "margen": "Margen del precio máximo sobre el precio del maker (%)",
-      "rv": "Puntos de encuentro (rendezvous) donde buscar makers, uno por línea",
-      "rv_nota_html": "Direcciones libp2p acabadas en <code>/p2p/&lt;peer id&gt;</code> (<code>/dns4/…/wss/…</code>, <code>/onion3/…</code>, <code>/ip4/…</code>), hasta 30. Se usan al buscar makers y al comprar.",
       "rv_oficial": "Ahora: los de la app oficial de eigenwallet.",
       "rv_propia": "Ahora: una lista propia.",
-      "rv_reinicia": "Al guardar una lista distinta, la búsqueda en marcha vuelve a empezar con ella.",
       "restaurar": "Restaurar los de la app oficial",
       "conexion": "Conexión y datos",
       "red": "Red",
-      "electrum_ninguno": "ninguno sin .onion",
-      "electrum_de": "los del atomic_xmr (Configuración → bitcoin.electrum_rpc_urls)",
-      "onion_no": {
-        "one": "{n} .onion no se usa",
-        "other": "{n} .onion no se usan"
-      },
-      "directa_no_tor": "conexión directa, no por Tor",
-      "nodo": "Nodo Monero",
-      "con_login": "con usuario y contraseña;",
-      "directa": "conexión directa",
-      "publicos": "los nodos públicos de la herramienta",
-      "solo_comprar": "solo hacen falta al comprar y reanudar, no para buscar makers",
       "why_formato": "la dirección del nodo no es http(s)://máquina:puerto",
       "why_sin_nodo": "no hay nodo configurado",
-      "from_asb": "el del atomic_xmr (Configuración → monero.daemon_url)",
-      "from_panel": "el de respaldo del panel (Nodo)",
       "tor": "búsqueda de makers, puntos de encuentro y swaps por el Tor propio de la herramienta (Arti), también las direcciones /dns4/…/wss",
       "herramienta": "Herramienta",
       "datos": "Datos",
-      "nota": "Electrum y nodo Monero se toman de la configuración del atomic_xmr y se cambian allí. La herramienta es la línea de comandos de eigenwallet 5.1.0 con un parche para comprar sin la app; viene con el panel.",
+      "nota": "La herramienta es la línea de comandos de eigenwallet 5.1.0 con un parche para comprar sin la app; viene con el panel.",
       "otra": "Otra forma",
       "otra_html": "También puedes comprar con la app de escritorio de eigenwallet y enviar el BTC desde la wallet del atomic_xmr: lo tienes en <a href=\"/mercado\">Mercado → Makers</a>.",
-      "guardados": "Ajustes guardados ✓"
+      "guardados": "Ajustes guardados ✓",
+      "g": {
+        "rendezvous": "Rendezvous",
+        "electrum": "Electrum",
+        "monero": "Nodo Monero",
+        "onion": "Sólo .onion",
+        "comportamiento": "Comportamiento"
+      },
+      "only_onion": "Sólo conectarse a nodos .onion",
+      "only_onion_d": "Los puntos de encuentro, los servidores Electrum y el nodo Monero que no sean .onion no se usan. A los .onion se llega por el Tor del panel. Tampoco se consulta mempool.space para las comisiones.",
+      "only_makers": "Sólo makers .onion",
+      "only_makers_d": "La lista de makers solo enseña los que tienen dirección .onion, y solo se compra a esos. Un swap ya empezado se termina con su maker aunque no sea .onion.",
+      "rv_n": "Puntos de encuentro",
+      "rv_d": "Donde se anuncian los makers. Direcciones libp2p acabadas en /p2p/<peer id>, hasta 30. Se usan al buscar makers y al comprar.",
+      "el_n": "Servidores Electrum",
+      "el_d": "Para el monedero BTC y los swaps: tcp://máquina:puerto o ssl://máquina:puerto. Sin la casilla «Sólo .onion», los .onion solo se usan si no hay otros.",
+      "xm_n": "Nodo Monero",
+      "xm_d": "Solo hace falta al comprar y al reanudar: http://máquina:puerto, con usuario:contraseña@ si lo pide. Se usa el primero de la lista que valga.",
+      "usar_asb": "Usar los del atomic_xmr",
+      "usar_asb_uno": "Usar el del atomic_xmr",
+      "de_asb": "del atomic_xmr",
+      "de_panel": "de respaldo del panel",
+      "ignorado": "ignorado: sólo .onion",
+      "sin_usar_onion": "sin usar: hay otros sin .onion",
+      "sin_usar_primero": "sin usar: vale el primero",
+      "con_clave": "con contraseña",
+      "lista_vacia": "Vacía: al guardar se usarán los del atomic_xmr.",
+      "rv_vacia": "Vacía: añade al menos uno o restaura los de la app oficial.",
+      "falta": "No queda ningún nodo .onion de este tipo. Añade uno para poder marcar «Sólo conectarse a nodos .onion».",
+      "publicos_nota": "Sin nodo, se usan los nodos Monero públicos de la herramienta.",
+      "nueva": "nueva",
+      "quitar": "Quitar",
+      "quitar_aria": "Quitar {valor}",
+      "anadir": "Añadir",
+      "anadir_aria": "Añadir a {lista}",
+      "ej_rv": "/onion3/…:8888/p2p/12D3KooW…",
+      "ej_el": "ssl://electrum.ejemplo.org:50002",
+      "ej_xm": "http://….onion:18081",
+      "n_entradas": {
+        "one": "{n} entrada",
+        "other": "{n} entradas"
+      },
+      "auto_n": "Reanudar solo",
+      "margen_n": "Margen del precio máximo",
+      "margen_d": "Lo que se suma al precio del maker para proponer el precio máximo de la compra (de 0 a 20 %).",
+      "cambios": "Hay cambios sin guardar",
+      "sin_cambios": "Sin cambios",
+      "corrige": "Corrige lo marcado para guardar",
+      "descartar": "Descartar",
+      "reinicia": "Al guardar nodos distintos, la búsqueda de makers en marcha vuelve a empezar."
     },
     "confirm": {
       "enviar": "¿Enviar {cantidad} desde {cartera} al monedero de compra?",
@@ -1422,7 +1458,7 @@
       "reembolso": "¿Cancelar el swap y pedir el reembolso del BTC? Solo funciona si ya venció el plazo.",
       "retirar": "¿Sacar {cantidad} del monedero de compra a",
       "todo": "TODO el saldo",
-      "rv_restore": "¿Volver a los puntos de encuentro de la app oficial de eigenwallet? Se guarda ya (con los demás ajustes de esta página).",
+      "rv_restore": "¿Volver a los puntos de encuentro de la app oficial de eigenwallet? Se guarda ya; los demás cambios sin guardar de esta página se descartan.",
       "comprar": "¿Comprar XMR al maker {maker}… con el saldo del monedero de compra (hasta {max} BTC), a {precio} BTC/XMR como mucho?\nEl XMR irá a tu atomic_xmr.\n\nSi el maker pide más, la orden espera hasta que el precio encaje o pulses «Detener».\nUna vez bloqueado el BTC no se puede deshacer: el swap termina o se reembolsa."
     },
     "why": {
@@ -1459,7 +1495,22 @@
       "orden_en_marcha": "Ya hay una orden en marcha: {orden}",
       "busqueda_sigue": ". La búsqueda sigue sola cuando termine.",
       "sin_bin": "Falta la herramienta atomic_btc en este nodo (ver Swaps → BTC → XMR)",
-      "sin_electrum": "El atomic_xmr no tiene servidor Electrum (sin .onion) en config.toml"
+      "sin_electrum": "No hay ningún servidor Electrum: pon uno en Ajustes o en la configuración del atomic_xmr",
+      "nodos_no_validos": "Lista de nodos no válida",
+      "electrum_formato": "El servidor Electrum tiene que ser tcp://máquina:puerto o ssl://máquina:puerto: {valor}",
+      "monero_formato": "El nodo Monero tiene que ser http://máquina:puerto (o https://): {valor}",
+      "onion_formato": "La dirección .onion no es válida: {valor}",
+      "onion_https": "Un nodo Monero .onion se pone con http://, no con https://: {valor}",
+      "nodos_max": "Como mucho {n} nodos",
+      "sin_onion": "Está marcado «Sólo conectarse a nodos .onion» y no hay ninguno .onion de: {tipos}. Añádelo en Ajustes o quita la casilla.",
+      "sin_tor": "Hace falta el Tor del panel para llegar a los nodos .onion y no responde.",
+      "maker_no_onion": "Está marcado «Sólo makers .onion» y ese maker no tiene dirección .onion"
+    },
+    "val": {
+      "formato": "No parece una dirección válida: {ej}",
+      "repetida": "Ya está en la lista",
+      "onion": "La dirección .onion no es válida (56 letras y números antes de .onion)",
+      "onion_https": "Un nodo Monero .onion se pone con http://, no con https://"
     }
   },
   "panelcfg": {
@@ -2796,7 +2847,8 @@
         "precio_nodo_fin": "Nodo-cripto sin precio: caducado",
         "precio_nodo_nuevo": "Nodo-cripto: fuente de precio nueva",
         "precio_tope": "Tope mínimo de venta activo",
-        "precio_tope_fin": "Tope mínimo de venta: deja de actuar"
+        "precio_tope_fin": "Tope mínimo de venta: deja de actuar",
+        "compra_sin_nodos": "Compra: faltan nodos para seguir"
       },
       "var": {
         "swap": "primeros 8 caracteres del ID del swap",
@@ -3012,7 +3064,8 @@
       "precio_nodo_fin": "🔴 El nodo-cripto no da precio: {motivo}. El último caducó a las {hora} y el atomic_xmr no oferta hasta que vuelva.",
       "precio_nodo_nuevo": "🆕 El nodo-cripto trae una fuente de precio nueva: {fuente}. Está desactivada: actívala, si quieres, en Estado → Precios → Configuración.",
       "precio_tope": "🛡️ Tope mínimo activo: el atomic_xmr ofrece a {tope} BTC por XMR en vez de a {calculado}. El mercado, con tu comisión, está por debajo del tope.",
-      "precio_tope_fin": "🟢 El tope mínimo ya no actúa: el atomic_xmr vuelve a ofrecer al precio de mercado con tu comisión ({calculado} BTC por XMR; tope: {tope})."
+      "precio_tope_fin": "🟢 El tope mínimo ya no actúa: el atomic_xmr vuelve a ofrecer al precio de mercado con tu comisión ({calculado} BTC por XMR; tope: {tope}).",
+      "compra_sin_nodos": "⚠️ Compra de XMR: hay un swap o una compra pendiente que el panel no puede reanudar. {error} Revísalo en Swaps → BTC → XMR → Ajustes."
     },
     "estado": {
       "preparando_el_swap": "preparando el swap",

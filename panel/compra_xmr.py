@@ -35,12 +35,14 @@ import json
 import os
 import re
 import signal
+import socket
 import sqlite3
 import subprocess
 import threading
 import time
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from urllib.parse import quote, unquote
 
 import avisos_textos as AT
 import i18n
@@ -88,8 +90,16 @@ DEFAULT_RENDEZVOUS = (
 )
 RENDEZVOUS_MAX = 30
 RENDEZVOUS_RE = re.compile(r"^/(dns4|dns6|dns|ip4|ip6|onion3)/[^\s/]+(/[^\s/]+)*/p2p/12D3Koo[1-9A-HJ-NP-Za-km-z]{40,52}$")
+ELECTRUM_RE = re.compile(r"^(tcp|ssl)://(\[[0-9A-Fa-f:.]+\]|[^\s\"'\\/:\[\]@]+):(\d{1,5})/?$")
+MONERO_RE = re.compile(r"^(https?)://(?:([^\s/@]+)@)?(\[[0-9A-Fa-f:.]+\]|[^\s\"'\\/:\[\]@]+):(\d{1,5})/?$")
+ONION_RE = re.compile(r"^[a-z2-7]{56}\.onion$")
+NODES_MAX = {"electrum": 20, "monero": 10}
+# Solo .onion: la herramienta llega a los nodos .onion por el SOCKS del Tor del panel (swap/src/cli/onion.rs).
+SOCKS_ENV, ONLY_ONION_ENV, ONLY_MAKERS_ENV = "ATOMIC_BTC_TOR_SOCKS", "ATOMIC_BTC_ONLY_ONION", "ATOMIC_BTC_ONLY_ONION_MAKERS"
 RV_STATES = ("connecting", "connected", "disconnected", "failed", "discover_failed")
-SETTINGS = {"auto_resume": True, "margin_pct": 0.5, "rendezvous": list(DEFAULT_RENDEZVOUS)}   # Ajustes de la pestaña
+SETTINGS = {"auto_resume": True, "margin_pct": 0.5, "rendezvous": list(DEFAULT_RENDEZVOUS),
+            "electrum": [], "monero": [],          # vacías: los nodos del atomic_xmr
+            "only_onion": False, "only_onion_makers": False}   # Ajustes de la pestaña
 ORDER_MAX_FAILS = 8                      # una compra que no llega a empezar se deja tras 8 fallos seguidos (~3 h)
 # Logs. La herramienta escribe en datos/<red>/logs/ (tracing*.log cada hora, swap-all*.log cada día) y el panel guarda
 # en registros/ la salida de cada orden. Hasta v1.0.55 la búsqueda de makers llegaba a ~350 MB por hora en cada uno
@@ -213,6 +223,59 @@ def parse_rendezvous(v):
         raise CompraError(i18n.tr("compra.err.rv_ninguno"))
     if len(out) > RENDEZVOUS_MAX:
         raise CompraError(i18n.tr("compra.err.rv_max", n=RENDEZVOUS_MAX))
+    return out
+
+
+def is_onion(v):
+    """¿Es .onion una dirección libp2p (/onion3/…) o la URL de un nodo?"""
+    v = str(v or "")
+    if v.startswith("/"):
+        return v.startswith("/onion3/")
+    m = re.match(r"^[a-z]+://(?:[^/@]*@)?([^/:]+)", v, re.I)
+    return bool(m and m.group(1).lower().endswith(".onion"))
+
+
+def pick_nodes(urls, only_onion):
+    """Los nodos (Electrum o Monero) que se usan de una lista: con only_onion, los .onion; si no, los demás, y los
+    .onion solo cuando no hay otros."""
+    onion = [u for u in urls if is_onion(u)]
+    return onion if only_onion else [u for u in urls if not is_onion(u)] or onion
+
+
+def split_node(url):
+    """http://usuario:contraseña@máquina:puerto → (url sin credenciales, «usuario:contraseña» o None)."""
+    m = MONERO_RE.match(str(url or ""))
+    if not m:
+        return None, None
+    login = ":".join(unquote(x) for x in m.group(2).split(":", 1)) if m.group(2) else None
+    return f"{m.group(1)}://{m.group(3)}:{m.group(4)}", login
+
+
+def parse_nodes(kind, v, saved=()):
+    """Lista propia de nodos («electrum» o «monero») comprobada y sin repetir; vacía = los del atomic_xmr. saved: la
+    guardada; una URL de Monero que vuelve sin credenciales conserva las suyas."""
+    if not isinstance(v, (list, tuple)):
+        raise CompraError(i18n.tr("compra.err.nodos_no_validos"))
+    keep = {split_node(u)[0]: u for u in saved} if kind == "monero" else {}
+    out, seen = [], set()
+    for x in v:
+        x = str(x).strip().rstrip("/")
+        m = (ELECTRUM_RE if kind == "electrum" else MONERO_RE).match(x) if len(x) <= 300 else None
+        shown = re.sub(r"//[^/@]*@", "//", x)[:80]      # nunca la contraseña en un mensaje
+        if not m or not 0 < int(m.groups()[-1]) <= 65535 or (kind == "monero" and m.group(2) and ":" not in m.group(2)):
+            raise CompraError(i18n.tr(f"compra.err.{kind}_formato", valor=shown))
+        host = m.group(2 if kind == "electrum" else 3).lower()
+        if host.endswith(".onion") and not ONION_RE.match(host):
+            raise CompraError(i18n.tr("compra.err.onion_formato", valor=shown))
+        if kind == "monero" and host.endswith(".onion") and m.group(1) == "https":
+            raise CompraError(i18n.tr("compra.err.onion_https", valor=shown))
+        key = split_node(x)[0] if kind == "monero" else x
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(keep.get(x, x))
+    if len(out) > NODES_MAX[kind]:
+        raise CompraError(i18n.tr("compra.err.nodos_max", n=NODES_MAX[kind]))
     return out
 
 
@@ -393,13 +456,15 @@ def prune_logs(base, busy=(), shrink_ok=(), now=None):
 class Compra:
     def __init__(self, data_dir, here, *, network, electrum_urls, monero_node, xmr_address, validate_btc=None,
                  check_withdraw=None, withdraw_enabled=None, record=None, reserve=None, release=None,
-                 on_deposit=None, log_change=None, notify=None, asb_off=None, asb_pause=None):
+                 on_deposit=None, log_change=None, notify=None, asb_off=None, asb_pause=None,
+                 tor_proxy=None):
         """network, electrum_urls, monero_node y xmr_address son funciones: la config del ASB puede cambiar.
         validate_btc(addr) normaliza una dirección o lanza; check_withdraw(addr, sats) aplica las reglas de retirada
         del panel (libreta, límite en 24 h) a lo que sale de la herramienta hacia fuera.
         asb_off() → None si el atomic_xmr está en marcha o el texto de por qué no (entonces no se compra, ni se reanuda,
         ni se buscan makers); asb_pause() → True si lleva apagado lo bastante como para parar lo que esté en marcha
-        (el vigilante lo para; un reinicio de unos segundos no corta nada)."""
+        (el vigilante lo para; un reinicio de unos segundos no corta nada). electrum_urls y monero_node dan los nodos
+        del atomic_xmr, también los .onion; tor_proxy() → (máquina, puerto) del SOCKS del Tor del panel o None."""
         self.dir = Path(data_dir)
         self.here = here
         self.network, self.electrum_urls, self.monero_node, self.xmr_address = network, electrum_urls, monero_node, xmr_address
@@ -414,6 +479,8 @@ class Compra:
         self.notify = notify or (lambda t: None)
         self.asb_off = asb_off or (lambda: None)
         self.asb_pause = asb_pause or (lambda: False)
+        self.tor_proxy = tor_proxy or (lambda: None)
+        self.nodes_warned = False
         self.wake = threading.Event()     # despierta al vigilante (p. ej. al volver a encender el atomic_xmr)
         self.lock = threading.RLock()
         self.proc = None
@@ -465,33 +532,91 @@ class Compra:
 
     def _btc_opts(self):
         out = []
-        for u in self.electrum_urls() or []:
+        for u in self.electrum():
             out += ["--electrum-rpc", u]
         return out
 
     def _rv_opts(self):
         out = []
-        for a in self.settings()["rendezvous"]:
+        for a in self.rendezvous():
             out += ["--rendezvous-point", a]
         return out
 
-    def _node(self):
-        """(url sin credenciales, «usuario:contraseña» o None) del nodo Monero, o (None, None).
+    # --------------------------------------------------------------- nodos ---
+    def rendezvous(self, s=None):
+        s = s or self.settings()
+        return [a for a in s["rendezvous"] if is_onion(a)] if s["only_onion"] else list(s["rendezvous"])
+
+    def electrum(self, s=None):
+        s = s or self.settings()
+        return pick_nodes(s["electrum"] or list(self.electrum_urls() or []), s["only_onion"])
+
+    def _asb_node(self):
+        """(url sin credenciales, login o None) del nodo del atomic_xmr, o (None, None) si no vale.
         monero_node() devuelve None, la url o (url, login)."""
         node = self.monero_node()
         url, login = node if isinstance(node, (tuple, list)) else (node, None)
-        if not url or not re.match(r"^https?://[^\s@/]+(:\d+)?/?$", url):
+        if not url or not re.match(r"^https?://[^\s@/]+(:\d+)?/?$", url) or (is_onion(url) and url.startswith("https")):
             return None, None
         return url, (login or None)
+
+    def _node(self, s=None):
+        """(url sin credenciales, «usuario:contraseña» o None) del nodo Monero que se usa, o (None, None)."""
+        s = s or self.settings()
+        if s["monero"]:
+            return split_node((pick_nodes(s["monero"], s["only_onion"]) or [None])[0])
+        url, login = self._asb_node()
+        return (None, None) if s["only_onion"] and not is_onion(url) else (url, login)
+
+    def _missing(self, s=None):
+        """Con «solo nodos .onion», los tipos de nodo que no tienen ninguno: ["rendezvous", "electrum", "monero"]."""
+        s = s or self.settings()
+        if not s["only_onion"]:
+            return []
+        return [k for k, v in (("rendezvous", self.rendezvous(s)), ("electrum", self.electrum(s)), ("monero", self._node(s)[0])) if not v]
+
+    @staticmethod
+    def _missing_text(kinds):
+        return i18n.tr("compra.err.sin_onion", tipos=", ".join(i18n.tr("compra.aj.g." + k) for k in kinds))
+
+    def nodes_problem(self, kind="compra"):
+        """Por qué no se puede lanzar una orden de ese tipo con los nodos de Ajustes, o None."""
+        s = self.settings()
+        need = {"electrum"} | ({"rendezvous"} if kind in ("compra", "makers") else set()) | ({"monero"} if kind in LONG else set())
+        miss = [k for k in self._missing(s) if k in need]
+        if miss:
+            return self._missing_text(miss)
+        urls = self.electrum(s)
+        if not urls:
+            return i18n.tr("compra.err.sin_electrum")
+        if any(is_onion(u) for u in urls) or (kind in LONG and is_onion(self._node(s)[0])):
+            proxy = self.tor_proxy()
+            try:
+                if not proxy:
+                    raise OSError
+                socket.create_connection(proxy, timeout=2).close()
+            except OSError:
+                return i18n.tr("compra.err.sin_tor")
+        return None
 
     def _xmr_opts(self):
         url = self._node()[0]
         return ["--monero-node-address", url] if url else []
 
-    def _env(self):
+    def _env(self, kind):
         """Entorno de la herramienta. El usuario y la contraseña del nodo van en MONERO_DAEMON_LOGIN y no en
         la orden: la línea de órdenes la ve cualquier usuario con ps; el entorno, solo el dueño del proceso y root."""
-        env = {k: v for k, v in os.environ.items() if k != LOGIN_ENV}
+        env = {k: v for k, v in os.environ.items() if k not in (LOGIN_ENV, SOCKS_ENV, ONLY_ONION_ENV, ONLY_MAKERS_ENV)}
+        s, proxy = self.settings(), self.tor_proxy()
+        if proxy:
+            try:
+                env[SOCKS_ENV] = f"{socket.gethostbyname(proxy[0])}:{proxy[1]}"
+            except OSError:
+                pass
+        if s["only_onion"]:
+            env[ONLY_ONION_ENV] = "1"
+        if s["only_onion_makers"] and kind in ("compra", "makers"):     # un swap ya empezado se termina con su maker
+            env[ONLY_MAKERS_ENV] = "1"
         login = self._node()[1]
         if login:
             env[LOGIN_ENV] = login
@@ -588,9 +713,10 @@ class Compra:
                     "sellers": self._sellers_view(), "sellers_at": self.st["sellers_at"], "sellers_error": self.st["sellers_error"],
                     "addresses": [dict(a) for a in self.st["addresses"]], "addr_at": self.st["addr_at"],
                     "watch": self._watch_view(),
-                    "job": job, "last": last, "xmr_address": self.xmr_address(), "electrum": bool(self.electrum_urls()),
+                    "job": job, "last": last, "xmr_address": self.xmr_address(), "electrum": bool(self.electrum()), "electrum_used": self.electrum(),
+                    "nodes_problem": self.nodes_problem(), "sellers_hidden": self._sellers_hidden(),
                     "withdraw": bool(self.withdraw_enabled()), "order": self.st["order"],
-                    "history": self.st["history"][-100:][::-1], "settings": self.settings(),
+                    "history": self.st["history"][-100:][::-1], "settings": self.settings_view(),
                     "asb_off": self.asb_off(),
                     "data_dir": str(self.dir / "datos"), "monero_node": self._node()[0], "monero_login": bool(self._node()[1]),
                     "swaps": [dict(x, paused=x["swap_id"] in self.st["stopped"],
@@ -609,8 +735,9 @@ class Compra:
         b = self.bin()
         if not b:
             raise CompraError(i18n.tr("compra.err.sin_bin"))
-        if not self.electrum_urls():
-            raise CompraError(i18n.tr("compra.err.sin_electrum"))
+        why = self.nodes_problem(kind)
+        if why:
+            raise CompraError(why)
         with self.lock:
             self._reap()
             if self.launching or self.st["job"]:
@@ -658,7 +785,7 @@ class Compra:
                 os.chmod(out_f, 0o600)
                 os.chmod(log_f, 0o600)
                 self.proc = subprocess.Popen(cmd, stdout=o, stderr=e, stdin=subprocess.DEVNULL, start_new_session=True,
-                                             cwd=str(self.dir), env=self._env())
+                                             cwd=str(self.dir), env=self._env(kind))
             self.st["job"] = {"kind": kind, "title": KINDS.get(kind, kind), "pid": self.proc.pid, "started": int(time.time()),
                               "out_file": str(out_f), "log_file": str(log_f), **(extra or {})}
             if kind == "retirar":       # cuenta ya para el límite de 24 h, mientras dura
@@ -935,7 +1062,7 @@ class Compra:
         with self.lock:
             self.wanted_until = time.time() + WATCH_IDLE
             self._reap()
-            need_addr = (not self.launching and not self.st["job"] and not self.st["addresses"] and self.bin() and self.electrum_urls()
+            need_addr = (not self.launching and not self.st["job"] and not self.st["addresses"] and self.bin() and not self.nodes_problem("direccion")
                          and time.time() - self.auto_addr_at > AUTO_ADDR_RETRY)
         if need_addr:
             self.auto_addr_at = time.time()
@@ -966,14 +1093,25 @@ class Compra:
     def _sellers_view(self):
         if self.st["sellers"] is None:
             return None
-        now = time.time()
+        now, only = time.time(), self.settings()["only_onion_makers"]
         return [dict(x, stale=now - (x.get("last_seen") or 0) > SELLERS_STALE) for x in self.st["sellers"]
-                if now - (x.get("last_seen") or 0) <= SELLERS_KEEP]
+                if now - (x.get("last_seen") or 0) <= SELLERS_KEEP and (not only or is_onion(x.get("multiaddr")))]
+
+    def _sellers_hidden(self):
+        """Con «solo makers .onion», cuántos no se enseñan: los vistos en las últimas 24 h sin dirección .onion o los
+        que la búsqueda en marcha dice que ha descartado, lo que sea más."""
+        if not self.settings()["only_onion_makers"]:
+            return 0
+        now = time.time()
+        seen = sum(1 for x in self.st["sellers"] or [] if now - (x.get("last_seen") or 0) <= SELLERS_KEEP and not is_onion(x.get("multiaddr")))
+        running = self.wproc is not None and self.wproc.poll() is None
+        return max(seen, ((self.st.get("watch") or {}).get("hidden") or 0) if running else 0)
 
     def _watch_view(self):
         w = self.st.get("watch") or {}
         running = self.wproc is not None and self.wproc.poll() is None
-        fresh = [x for x in self.st["sellers"] or [] if time.time() - (x.get("last_seen") or 0) <= SELLERS_STALE]
+        only = self.settings()["only_onion_makers"]
+        fresh = [x for x in self.st["sellers"] or [] if (not only or is_onion(x.get("multiaddr"))) and time.time() - (x.get("last_seen") or 0) <= SELLERS_STALE]
         return {"running": running, "since": w.get("since") if running else None, "updated": w.get("updated"),
                 "count": len(fresh), "error": w.get("error"), "ended": w.get("ended"),
                 "rendezvous": w.get("rendezvous") if running else None,
@@ -1003,7 +1141,7 @@ class Compra:
 
     def _watch_start(self):
         b = self.bin()
-        if not b or not self.electrum_urls() or self.asb_off() or self.launching:
+        if not b or self.asb_off() or self.launching or self.nodes_problem("makers"):
             return None
         if any(not read_only for _, read_only in self._strays()):    # un swap suelto de antes: se le deja solo
             return None
@@ -1017,7 +1155,7 @@ class Compra:
             os.chmod(out_f, 0o600)
             os.chmod(log_f, 0o600)
             proc = subprocess.Popen(cmd, stdout=o, stderr=e, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(self.dir),
-                                    env=self._env())
+                                    env=self._env("makers"))
         self.wproc, self.w_started = proc, time.time()
         prev = self.st.get("watch") or {}
         self.st["watch"] = {"pid": proc.pid, "since": int(time.time()), "updated": prev.get("updated"),
@@ -1043,7 +1181,7 @@ class Compra:
                 chunk = ""
             buf += chunk
             *lines, buf = buf.split("\n")
-            snaps, rv = [], None
+            snaps, rv, hidden = [], None, None
             for line in lines:
                 try:
                     o = json.loads(line)
@@ -1051,6 +1189,8 @@ class Compra:
                     continue
                 if isinstance(o, dict) and isinstance(o.get("sellers"), list):
                     snaps.append(o["sellers"])
+                if isinstance(o, dict) and isinstance(o.get("hidden_makers"), int):
+                    hidden = o["hidden_makers"]
                 if isinstance(o, dict) and isinstance(o.get("rendezvous"), list):
                     rv = [r for r in (_rendezvous_row(x) for x in o["rendezvous"][:RENDEZVOUS_MAX]) if r]
             if snaps or rv is not None:
@@ -1060,6 +1200,8 @@ class Compra:
                             self.merge_sellers(sn)
                         if rv is not None:
                             self.st["watch"]["rendezvous"] = rv
+                        if hidden is not None:
+                            self.st["watch"]["hidden"] = hidden
                         self.st["watch"]["updated"] = int(time.time())
                         self._save()
             if not alive:
@@ -1113,8 +1255,9 @@ class Compra:
                                   + i18n.tr("compra.err.busqueda_sigue"))
             if not self.bin():
                 raise CompraError(i18n.tr("compra.err.sin_bin"))
-            if not self.electrum_urls():
-                raise CompraError(i18n.tr("compra.err.sin_electrum"))
+            why = self.nodes_problem("makers")
+            if why:
+                raise CompraError(why)
             self.wanted_until = time.time() + WATCH_IDLE
         self._watch_kill()
         with self.lock:
@@ -1132,6 +1275,7 @@ class Compra:
             return None
         wait = lambda n, last: n and now - last < RESUME_BACKOFF[min(n, len(RESUME_BACKOFF)) - 1]  # noqa: E731
         sid = order = None
+        drop = False
         with self.lock:
             self._reap()
             if self.st["job"] or not self.settings()["auto_resume"]:
@@ -1145,7 +1289,23 @@ class Compra:
                 break
             o = self.st.get("order")
             if not sid and o and o.get("fails") and not wait(o["fails"], o.get("last", 0)):
-                order = dict(o)
+                if self.settings()["only_onion_makers"] and not is_onion(o.get("multiaddr")):
+                    self.st["order"] = None         # su maker ya no vale: se deja, no se compra a otro
+                    self._save()
+                    drop = True
+                else:
+                    order = dict(o)
+        if drop:
+            self.notify(AT.render("compra_abandonada", intentos=o["fails"], error=i18n.tr("compra.err.maker_no_onion")))
+            return None
+        why = self.nodes_problem("reanudar" if sid else "compra") if sid or order else None
+        if why:                      # un swap a medias no puede quedar parado sin que nadie lo sepa
+            if not self.nodes_warned:
+                self.nodes_warned = True
+                self.notify(AT.render("compra_sin_nodos", error=why))
+            return None
+        if sid or order:
+            self.nodes_warned = False
         try:
             if sid:
                 return self._start("reanudar", ["resume", "--swap-id", sid, "--enable-tor"] + self._btc_opts() + self._xmr_opts(),
@@ -1303,6 +1463,8 @@ class Compra:
         maddr = str(data.get("multiaddr") or "").strip()
         if maddr and (not maddr.startswith("/") or not maddr.endswith("/p2p/" + peer) or any(c.isspace() for c in maddr)):
             raise CompraError(i18n.tr("compra.err.maddr"))
+        if self.settings()["only_onion_makers"] and not is_onion(maddr):
+            raise CompraError(i18n.tr("compra.err.maker_no_onion"))
         price = str(data.get("max_price") or "").strip()
         ps = _btc_to_sats(price)
         if not ps or ps >= 100_000_000:
@@ -1332,19 +1494,48 @@ class Compra:
             out["rendezvous"] = parse_rendezvous(out["rendezvous"])
         except CompraError:          # guardado a mano y roto: los de la app oficial
             out["rendezvous"] = list(DEFAULT_RENDEZVOUS)
+        for k in ("electrum", "monero"):
+            try:
+                out[k] = parse_nodes(k, out[k])
+            except CompraError:
+                out[k] = []
         out["rendezvous_default"] = out["rendezvous"] == list(DEFAULT_RENDEZVOUS)
         return out
+
+    def settings_view(self):
+        """Los ajustes para la página y el registro de cambios: los nodos Monero, sin credenciales."""
+        s = self.settings()
+        s["monero_login"] = [split_node(u)[0] for u in s["monero"] if split_node(u)[1]]
+        s["monero"] = [split_node(u)[0] for u in s["monero"]]
+        return s
 
     def set_settings(self, data):
         s = self.settings()
         s.pop("rendezvous_default", None)
-        old_rv = list(s["rendezvous"])
+        net = ("rendezvous", "electrum", "monero", "only_onion", "only_onion_makers")
+        old = {k: s[k] for k in net}
         if data.get("rendezvous_restore"):
             s["rendezvous"] = list(DEFAULT_RENDEZVOUS)
         elif "rendezvous" in data:
             s["rendezvous"] = parse_rendezvous(data["rendezvous"])
         if "auto_resume" in data:
             s["auto_resume"] = bool(data["auto_resume"])
+        for k in ("electrum", "monero"):
+            if k in data:
+                saved = list(s[k])
+                url, login = self._asb_node() if k == "monero" else (None, None)
+                if login:       # el del atomic_xmr copiado a la lista propia conserva su contraseña
+                    saved.append(url.replace("://", "://" + ":".join(quote(x, safe="") for x in login.split(":", 1)) + "@", 1).rstrip("/"))
+                s[k] = parse_nodes(k, data[k], saved)
+        for k in ("only_onion", "only_onion_makers"):
+            if k in data:
+                s[k] = data[k] is True
+        if s["only_onion"]:
+            miss = self._missing(s)
+            if miss:
+                raise CompraError(self._missing_text(miss))
+            if not self.tor_proxy():
+                raise CompraError(i18n.tr("compra.err.sin_tor"))
         try:
             if "margin_pct" in data:
                 v = float(str(data["margin_pct"]).replace(",", "."))
@@ -1356,10 +1547,11 @@ class Compra:
         with self.lock:
             self.st["settings"] = s
             self._save()
-        self.log_change({"compra_xmr_ajustes": s})
-        if s["rendezvous"] != old_rv and self._watch_kill():    # la búsqueda en marcha usaba los de antes
+        self.nodes_warned = False
+        self.log_change({"compra_xmr_ajustes": self.settings_view()})
+        if any(s[k] != old[k] for k in net) and self._watch_kill():    # la búsqueda en marcha usaba los de antes
             self.watch_tick()
-        return {"ok": True, "settings": self.settings()}
+        return {"ok": True, "settings": self.settings_view()}
 
     def stop(self):
         with self.lock:

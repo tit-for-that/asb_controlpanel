@@ -316,3 +316,39 @@
   .bell-item:not(.unread) .bx { color: var(--muted); }
   .bell-empty { padding: 18px 12px; color: var(--muted); font-size: 13px; font-style: italic; }
   .bell-foot { padding: 8px 12px; display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+  /* Listas de Configuración y de Swaps → BTC → XMR → Ajustes: una fila por entrada, con su papelera, y debajo un campo para añadir */
+  .lst { width: 100%; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .lst > .notice { margin: 8px 0; }
+  .lrows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); overflow: hidden; }
+  .lrows.changed { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+  /* Una línea por entrada: etiqueta corta, la dirección recortada con «…» (completa en el tooltip) y la papelera */
+  .lrow { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 2px 0 8px; white-space: nowrap; }
+  .lrow + .lrow { border-top: 1px solid var(--line); }
+  .lrow.new { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
+  .lrow .ltit { flex: 0 1 auto; max-width: 45%; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .lrow .lval { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--muted); }
+  .lrow .tag { flex: none; margin: 0; padding: 0 4px; font-size: 10.5px; line-height: 15px; font-weight: 500; }
+  .lrow .tag.newt { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+  .lst button { font: inherit; font-size: 13px; font-weight: 600; border-radius: 6px; cursor: pointer; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  .lrow.off .ltit, .lrow.off .lval { color: var(--muted); opacity: .6; text-decoration: line-through; }
+  .lst button.ldel { flex: none; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border-color: transparent; background: transparent; color: var(--muted); }
+  .lst button.ldel:hover, button.ldel:focus-visible { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, transparent); }
+  button.ldel:focus-visible, button.ladd:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+  button.ldel svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .lempty { color: var(--muted); font-style: italic; font-size: 12px; padding: 5px 8px; }
+  .laddrow { display: flex; gap: 6px; margin-top: 8px; }
+  .lst input.edit, .cfg input.edit { font: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; padding: 5px 8px; border-radius: 5px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .laddrow input.edit { flex: 1; min-width: 0; width: auto; }
+  .laddrow input.edit.bad { border-color: var(--bad); }
+  .lst button.ladd { flex: none; padding: 5px 12px; font-size: 12px; }
+  .lerr { color: var(--bad); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+  .lfoot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+  .lfoot button.mini { margin-left: 0; }
+  /* En el móvil, las filas con notas de Swaps → BTC → XMR → Ajustes: título y papelera, dirección y notas, cada cosa en su línea */
+  @media (max-width: 640px) {
+    [data-ncard] .lrow { flex-wrap: wrap; gap: 2px 6px; padding: 4px 2px 4px 8px; }
+    [data-ncard] .lrow .ltit { flex: 1 1 0; max-width: none; }
+    [data-ncard] .lrow .lval { order: 2; flex: 1 0 100%; }
+    [data-ncard] .lrow .tag { order: 3; }
+  }

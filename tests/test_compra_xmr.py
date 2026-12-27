@@ -1,6 +1,7 @@
 """Comprar XMR con la herramienta atomic_btc (antes swap-compra; panel/compra_xmr.py), con un binario falso."""
 import json
 import os
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -26,6 +27,8 @@ with open(os.environ["FAKE_ARGS"], "a") as f:
     f.write(json.dumps(args) + "\n")
 with open(os.environ["FAKE_ARGS"] + ".login", "a") as f:     # la contraseña del nodo, solo por el entorno
     f.write(json.dumps(os.environ.get("MONERO_DAEMON_LOGIN")) + "\n")
+with open(os.environ["FAKE_ARGS"] + ".env", "a") as f:
+    f.write(json.dumps({k: v for k, v in os.environ.items() if k.startswith("ATOMIC_BTC_")}) + "\n")
 cmd = next(a for a in args if a in ("deposit-address", "new-address", "list-addresses", "balance", "list-sellers", "buy-xmr", "resume",
                                     "cancel-and-refund", "withdraw-btc"))
 d = args[args.index("-d") + 1]
@@ -62,7 +65,7 @@ elif cmd == "list-sellers" and "--watch" in args:
     snaps = json.loads(os.environ.get("FAKE_SNAPS", "[]"))
     rv = json.loads(os.environ["FAKE_RV"]) if os.environ.get("FAKE_RV") else None
     for sn in snaps:
-        print(json.dumps({"t": int(time.time()), "sellers": sn, **({"rendezvous": rv} if rv is not None else {})}), flush=True)
+        print(json.dumps({"t": int(time.time()), "sellers": sn, "hidden_makers": int(os.environ.get("FAKE_HIDDEN", "0")), **({"rendezvous": rv} if rv is not None else {})}), flush=True)
         time.sleep(0.2)
     time.sleep(600)
 elif cmd == "balance":
@@ -92,7 +95,7 @@ class CompraTest(unittest.TestCase):
         b.chmod(0o755)
         self.args = self.tmp / "args.jsonl"
         self.env = {CX.BIN_ENV: str(b), "FAKE_ARGS": str(self.args)}
-        self.old = {k: os.environ.get(k) for k in list(self.env) + ["FAKE_SLEEP", "FAKE_FAIL", "FAKE_SNAPS", "FAKE_WATCH_FAIL", "FAKE_RV", "FAKE_LOCK"]}
+        self.old = {k: os.environ.get(k) for k in list(self.env) + ["FAKE_SLEEP", "FAKE_FAIL", "FAKE_SNAPS", "FAKE_WATCH_FAIL", "FAKE_RV", "FAKE_LOCK", "FAKE_HIDDEN"]}
         os.environ.update(self.env)
         self.addCleanup(self._restore)
         self.checked, self.recorded, self.enabled, self.net, self.reserved, self.book = [], [], True, "testnet", {}, []
@@ -108,13 +111,15 @@ class CompraTest(unittest.TestCase):
 
     made = []
 
+    electrum = ["ssl://electrum.example:50002"]
+    tor = None       # SOCKS del Tor del panel
     node = None
     off = None       # asb_off(): None = atomic_xmr en marcha; si no, el texto de por qué no
     pause = False
 
     def new(self, xmr=XMR):
         c = CX.Compra(self.tmp / "compra", self.tmp / "panel", network=lambda: self.net,
-                         electrum_urls=lambda: ["ssl://electrum.example:50002"], monero_node=lambda: self.node,
+                         electrum_urls=lambda: self.electrum, tor_proxy=lambda: self.tor, monero_node=lambda: self.node,
                          xmr_address=lambda: xmr, check_withdraw=lambda a, s: self.checked.append((a, s)),
                          withdraw_enabled=lambda: self.enabled, record=self.recorded.append,
                          reserve=self.reserved.__setitem__, release=lambda k: self.reserved.pop(k, None),
@@ -203,7 +208,7 @@ class CompraTest(unittest.TestCase):
         st = self.new().state()
         self.assertEqual((st["deposit"], st["addresses"]), ("tb1qvieja", [{"index": None, "address": "tb1qvieja", "created_at": 100}]))
         self.assertEqual({k: st["settings"][k] for k in ("auto_resume", "margin_pct")}, {"auto_resume": True, "margin_pct": 1})
-        self.assertEqual(set(st["settings"]), {"auto_resume", "margin_pct", "rendezvous", "rendezvous_default"})   # el ajuste de la búsqueda suelta ya no existe
+        self.assertEqual(set(st["settings"]), {*CX.SETTINGS, "rendezvous_default", "monero_login"})   # el ajuste de la búsqueda suelta ya no existe
 
     def seller(self, peer, price, mx=2000000):
         return {"peer_id": peer, "multiaddr": f"/onion3/abc:9939/p2p/{peer}", "version": "5.1.0", "price_sat": price,
@@ -335,7 +340,7 @@ class CompraTest(unittest.TestCase):
                            ("node.example:18089", [])]:
             self.node = node
             self.assertEqual(self.c._xmr_opts(), want, node)
-            self.assertNotIn(CX.LOGIN_ENV, self.c._env())
+            self.assertNotIn(CX.LOGIN_ENV, self.c._env("saldo"))
             self.assertEqual(self.c.state()["monero_login"], False)
         self.node = "http://127.0.0.1:18081"
         self.c.act({"action": "compra", "peer_id": PEER, "max_price": "0.0069"})
@@ -600,13 +605,13 @@ class CompraTest(unittest.TestCase):
 
 
     def test_settings_and_history(self):
-        self.assertEqual(self.c.state()["settings"], {**CX.SETTINGS, "rendezvous_default": True})
+        self.assertEqual(self.c.state()["settings"], {**CX.SETTINGS, "rendezvous_default": True, "monero_login": []})
         for bad in ({"margin_pct": "50"}, {"margin_pct": "x"}):
             with self.subTest(bad=bad), self.assertRaises(CX.CompraError):
                 self.c.act({"action": "ajustes", **bad})
         self.c.act({"action": "ajustes", "auto_resume": False, "margin_pct": "1,5"})
-        self.assertEqual(self.new().state()["settings"], {"auto_resume": False, "margin_pct": 1.5,
-                                                          "rendezvous": list(CX.DEFAULT_RENDEZVOUS), "rendezvous_default": True})
+        self.assertEqual(self.new().state()["settings"], {**CX.SETTINGS, "auto_resume": False, "margin_pct": 1.5,
+                                                          "rendezvous": list(CX.DEFAULT_RENDEZVOUS), "rendezvous_default": True, "monero_login": []})
         self.c.act({"action": "saldo"})
         self.wait()
         os.environ["FAKE_FAIL"] = "1"
@@ -795,6 +800,185 @@ class CompraTest(unittest.TestCase):
         self.assertNotIn(SID, self.c.st["stopped"])
         self.pause = False
         self.off = self.OFF        # que el hilo no relance nada mientras se borra la carpeta de la prueba
+
+
+H = "a" * 56 + ".onion"
+E_ONION, X_ONION, E_CLEAR = f"tcp://{H}:50001", f"http://{H}:18081", "ssl://electrum.example:50002"
+RV_ONION = [a for a in CX.DEFAULT_RENDEZVOUS if a.startswith("/onion3/")]
+M_ONION, M_CLEAR = "/onion3/" + "b" * 56 + ":9939/p2p/" + PEER, "/dns4/m.example/tcp/9939/p2p/" + PEER
+
+
+class OnionTest(CompraTest):
+    """Listas propias de nodos, «solo nodos .onion» y «solo makers .onion»."""
+    def setUp(self):
+        super().setUp()
+        srv = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(srv.close)
+        self.tor = srv.getsockname()
+        self.srv = srv
+        self.c.st["addresses"] = [{"index": 0, "address": "tb1qfake000", "created_at": 1}]
+
+    def last_env(self):
+        return json.loads(Path(str(self.args) + ".env").read_text().splitlines()[-1])
+
+    def opts(self, name):
+        a = self.last_args()
+        return [a[i + 1] for i, x in enumerate(a) if x == name]
+
+    def save(self, **kw):
+        return self.c.act({"action": "ajustes", **kw})["settings"]
+
+    def onion(self, **kw):
+        return self.save(only_onion=True, electrum=[E_CLEAR, E_ONION], monero=["http://lan.example:18081", X_ONION], **kw)
+
+    def test_defaults_are_off_and_use_the_asb_nodes(self):
+        s = self.c.settings()
+        self.assertEqual((s["only_onion"], s["only_onion_makers"], s["electrum"], s["monero"]), (False, False, [], []))
+        self.electrum = [E_ONION, E_CLEAR]
+        self.assertEqual(self.c.electrum(), [E_CLEAR])         # como antes: los .onion, solo si no hay otros
+        self.electrum = [E_ONION]
+        self.assertEqual(self.c.electrum(), [E_ONION])
+        self.c.act({"action": "saldo"})
+        self.wait()
+        self.assertEqual(self.last_env(), {CX.SOCKS_ENV: "%s:%s" % self.tor})
+
+    def test_own_lists_replace_the_asb_ones_and_survive_a_restart(self):
+        self.node = ("http://asb.example:18081", None)
+        self.save(electrum=["tcp://mio.example:50001/", "tcp://mio.example:50001"], monero=["http://mio.example:18089"])
+        c = self.new()
+        self.assertEqual(c.electrum(), ["tcp://mio.example:50001"])
+        self.assertEqual(c._node(), ("http://mio.example:18089", None))
+        c.act({"action": "ajustes", "electrum": [], "monero": []})
+        self.assertEqual((c.electrum(), c._node()[0]), ([E_CLEAR], "http://asb.example:18081"))
+
+    def test_node_validation(self):
+        for k, bad in (("electrum", "http://x:1"), ("electrum", "tcp://x"), ("electrum", "tcp://x:0"), ("electrum", "ssl://x:70000"), ("electrum", "tcp://corta.onion:1"),
+                       ("monero", "tcp://x:1"), ("monero", "http://x"), ("monero", "http://solo@x:1"), ("monero", f"https://{H}:18081"), ("monero", "http://a b:1")):
+            with self.assertRaises(CX.CompraError, msg=bad):
+                self.save(**{k: [bad]})
+        for v in ("tcp://x:1", None, {"a": 1}):
+            with self.assertRaises(CX.CompraError):
+                self.save(electrum=v)
+        with self.assertRaises(CX.CompraError):
+            self.save(electrum=[f"tcp://h{i}:1" for i in range(21)])
+        with self.assertRaises(CX.CompraError) as e:
+            self.save(monero=["http://yo:secreta@x"])
+        self.assertNotIn("secreta", str(e.exception))
+        self.assertEqual(self.c.settings()["electrum"], [])
+
+    def test_node_password_never_leaves_the_server_and_is_kept(self):
+        log = []
+        self.c.log_change = log.append
+        s = self.save(monero=["http://yo:p%40ss@mio.example:18089"])
+        self.assertEqual((s["monero"], s["monero_login"]), (["http://mio.example:18089"], ["http://mio.example:18089"]))
+        self.save(monero=s["monero"])                                       # la página la devuelve sin contraseña
+        self.assertEqual(self.c._node(), ("http://mio.example:18089", "yo:p@ss"))
+        self.assertNotIn("p%40ss", json.dumps(self.c.state()) + json.dumps(log))
+        self.node = ("http://asb.example:18081", "asb:cl:ave")               # copiar el del atomic_xmr conserva la suya
+        self.save(monero=["http://asb.example:18081"])
+        self.assertEqual(self.c._node(), ("http://asb.example:18081", "asb:cl:ave"))
+
+    def test_only_onion_uses_nothing_else(self):
+        self.onion()
+        self.c.act({"action": "compra", "peer_id": PEER, "multiaddr": M_CLEAR, "max_price": "0.0069"})
+        self.wait()
+        self.assertEqual(self.opts("--electrum-rpc"), [E_ONION])
+        self.assertEqual(self.opts("--monero-node-address"), [X_ONION])
+        self.assertEqual(self.opts("--rendezvous-point"), RV_ONION)
+        self.assertEqual(self.last_env(), {CX.SOCKS_ENV: "%s:%s" % self.tor, CX.ONLY_ONION_ENV: "1"})
+
+    def test_only_onion_is_refused_without_nodes_of_every_type(self):
+        for kw, kind in (({"electrum": [E_CLEAR], "monero": [X_ONION]}, "electrum"), ({"electrum": [E_ONION], "monero": ["http://x:1"]}, "monero"),
+                         ({"electrum": [E_ONION], "monero": [X_ONION], "rendezvous": [CX.DEFAULT_RENDEZVOUS[0]]}, "rendezvous")):
+            with self.assertRaises(CX.CompraError) as e:
+                self.save(only_onion=True, **kw)
+            self.assertIn(CX.i18n.tr("compra.aj.g." + kind), str(e.exception))
+        self.assertFalse(self.c.settings()["only_onion"])
+        self.tor = None
+        with self.assertRaises(CX.CompraError):
+            self.onion()
+
+    def test_nothing_starts_when_the_onion_nodes_or_tor_go_away(self):
+        self.electrum, self.node = [E_ONION], (X_ONION, None)
+        self.save(only_onion=True)                                          # los del atomic_xmr también valen
+        self.electrum = [E_CLEAR]                                           # y luego se cambian allí
+        for a in ("saldo", "buscar"):
+            with self.assertRaises(CX.CompraError):
+                self.c.act({"action": a})
+        self.assertIn("Electrum", self.c.state(view=True)["nodes_problem"])
+        self.assertFalse(self.c.state()["watch"]["running"])
+        self.electrum = [E_ONION]
+        self.assertIsNone(self.c.state()["nodes_problem"])
+        self.srv.close()
+        with self.assertRaisesRegex(CX.CompraError, "Tor"):
+            self.c.act({"action": "saldo"})
+        self.assertFalse(self.args.exists())
+
+    def test_a_pending_swap_without_nodes_is_notified_once(self):
+        sent = []
+        self.c.notify = sent.append
+        self.electrum, self.node = [E_ONION], (X_ONION, None)
+        self.save(only_onion=True)
+        self._db({"Bob": {"BtcLocked": {}}})
+        self.electrum = [E_CLEAR]
+        for _ in range(3):
+            self.assertIsNone(self.c.resume_pending(time.time() + 9999))
+        self.assertEqual(len(sent), 1)
+        self.electrum = [E_ONION]
+        self.assertTrue(self.c.resume_pending(time.time() + 9999)["ok"])
+        self.wait()
+
+    def test_only_onion_makers(self):
+        now = int(time.time())
+        mk = lambda i, a: {"peer_id": PEER[:-1] + i, "multiaddr": a, "price": 1, "min": 0, "max": 5, "last_seen": now, "first_seen": now}  # noqa: E731
+        self.c.st["sellers"] = [mk("1", M_CLEAR), mk("2", M_ONION), mk("3", M_CLEAR)]
+        self.assertEqual((len(self.c.state()["sellers"]), self.c.state()["sellers_hidden"]), (3, 0))
+        self.save(only_onion_makers=True)
+        st = self.c.state()
+        self.assertEqual(([x["multiaddr"] for x in st["sellers"]], st["sellers_hidden"], st["watch"]["count"]), ([M_ONION], 2, 1))
+        for m in (M_CLEAR, ""):
+            with self.assertRaises(CX.CompraError):
+                self.c.act({"action": "compra", "peer_id": PEER, "multiaddr": m, "max_price": "0.0069"})
+        self.c.act({"action": "compra", "peer_id": PEER, "multiaddr": M_ONION, "max_price": "0.0069"})
+        self.wait()
+        self.assertEqual(self.last_env().get(CX.ONLY_MAKERS_ENV), "1")
+        self.c.act({"action": "reanudar", "swap_id": SID})                  # lo empezado se termina con su maker
+        self.wait()
+        self.assertNotIn(CX.ONLY_MAKERS_ENV, self.last_env())
+
+    def test_hidden_makers_from_the_running_search(self):
+        os.environ.update(FAKE_SNAPS=json.dumps([[]]), FAKE_HIDDEN="7")
+        self.save(only_onion_makers=True)
+        self.c.view()
+        for _ in range(100):
+            if self.c.state()["sellers_hidden"] == 7:
+                return
+            time.sleep(0.05)
+        self.fail("sin contar los ocultos")
+
+    def test_automatic_buy_is_dropped_if_its_maker_is_not_onion(self):
+        sent = []
+        self.c.notify = sent.append
+        self.c.st["order"] = {"peer_id": PEER, "multiaddr": M_CLEAR, "max_price": 690000, "since": 1, "fails": 1, "last": 0}
+        self.save(only_onion_makers=True)
+        self.assertIsNone(self.c.resume_pending(time.time() + 9999))
+        self.assertIsNone(self.c.st["order"])
+        self.assertEqual(len(sent), 1)
+        self.assertFalse(self.args.exists())
+
+    def test_changing_nodes_restarts_the_search(self):
+        self.c.view()
+        old = self.c.wproc
+        self.save(auto_resume=False)
+        self.assertIs(self.c.wproc, old)
+        self.save(electrum=["tcp://otro.example:50001"])
+        self.assertIsNot(self.c.wproc, old)
+        self.assertIsNotNone(old.poll())
+
+
+# Los de CompraTest ya se pasan en su clase.
+for _n in [n for n in dir(CompraTest) if n.startswith("test_") and n not in OnionTest.__dict__]:
+    setattr(OnionTest, _n, None)
 
 
 class PasswordTest(unittest.TestCase):

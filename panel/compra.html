@@ -72,9 +72,25 @@
   .clog div { overflow-wrap: anywhere; } .clog span { color: var(--muted); } .clog .w { color: var(--warn); }
   .tx { width: 100%; overflow-x: auto; } .tx table td.n { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
   .tx td .mono { overflow-wrap: anywhere; }
-  .set { display: grid; gap: 14px; max-width: 560px; }
-  .set label { display: grid; gap: 4px; font-size: 13px; }
-  .set label.chk { display: flex; gap: 8px; align-items: center; }
+  /* Ajustes: como Configuración del atomic_xmr — nombre con su globo a la izquierda, valor a la derecha */
+  .cfg { display: grid; margin-top: 6px; }
+  .cfgrow { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 14px; padding: 9px 2px; align-items: start; }
+  .cfgrow + .cfgrow { border-top: 1px solid var(--line); }
+  @media (max-width: 720px) { .cfgrow { grid-template-columns: minmax(0, 1fr); gap: 5px; } }
+  .cfg .kname { position: relative; display: inline-block; max-width: 100%; font-size: 13px; cursor: help; border-radius: 3px; }
+  .cfg .kname .kn { text-decoration: underline dotted color-mix(in srgb, var(--muted) 75%, transparent); text-underline-offset: 3px; }
+  .cfg .kname:focus { outline: none; } .cfg .kname:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
+  .cfg .tipi { margin-left: 4px; color: var(--muted); font-size: 11px; }
+  .cfg .tip { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; width: max-content; max-width: min(440px, 82vw); padding: 8px 11px; border-radius: 7px;
+    border: 1px solid var(--line); background: var(--card); color: var(--text); box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 13px; line-height: 1.45; cursor: auto; }
+  .cfg .kname:hover .tip, .cfg .kname:focus .tip { display: block; }
+  .cfg label.chk { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+  .cfg .lst label.chk { margin-bottom: 7px; }
+  .cfg input[type=checkbox] { accent-color: var(--accent); }
+  .cfg input#smargin { width: 90px; text-align: right; }
+  .savebar { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 14px; }
+  .savebar.dirty { border-color: var(--accent); box-shadow: 0 -6px 24px rgba(0,0,0,.3); }
   .depo { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; margin-top: 12px; }
   .depo img.qr { background: #fff; border-radius: 8px; padding: 6px; flex: none; }
   .depo .main { flex: 1 1 300px; min-width: 0; }
@@ -85,7 +101,6 @@
   .rvt td, .rvt th { padding: 3px 6px; text-align: left; border-bottom: 1px solid var(--line); }
   .rvt td.n, .rvt th.n { text-align: right; font-variant-numeric: tabular-nums; }
   .rvt .mono { overflow-wrap: anywhere; }
-  .set textarea.field { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; min-height: 180px; resize: vertical; white-space: pre; overflow-x: auto; }
   .watchbar .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: pulse 1.4s infinite; flex: none; }
 </style>
 </head>
@@ -317,6 +332,8 @@ function secSwaps(c, busy) {
       <span style="flex:1"></span>
       <button class="btn" data-cp="buscar" ${busy || off ? "disabled" : ""}${offT}>${esc(w.running ? T("compra.mk.buscar_otra") : T("compra.mk.buscar"))}</button>${w.running ? `<button class="btn" data-cp="parar">${esc(T("compra.mk.parar"))}</button>` : ""}</div>
     <div class="note" style="margin-top:6px">${esc(T("compra.mk.nota"))}</div>
+    ${(c.settings || {}).only_onion_makers ? `<div class="note" id="mkonion">${esc(c.sellers_hidden ? T("compra.mk.ocultos", { n: c.sellers_hidden }) : T("compra.mk.solo_onion"))}</div>` : ""}
+    ${c.nodes_problem ? `<div class="notice" role="alert">${esc(c.nodes_problem)} <a href="#ajustes">${esc(T("compra.sec.ajustes"))}</a></div>` : ""}
     ${w.running && (w.rendezvous || []).length ? rvTable(w.rendezvous) : ""}
     ${w.error && !w.running ? `<div class="notice">${esc(T("compra.mk.cortada", { error: w.error }))}</div>${compraLog(w.log)}` : ""}
     ${w.running && !sellers.length ? compraLog(w.log) : ""}
@@ -393,35 +410,119 @@ function rvTable(rows) {
         <td class="n">${r.makers == null ? "—" : r.makers}</td></tr>`; }).join("")}</tbody></table>`;
 }
 
-function hostPort(u) { return String(u).replace(/^https?:\/\//, "").replace(/\/$/, ""); }
+// ------------------------------------------------------------- ajustes ---
+// Listas de nodos como en Configuración → atomic_xmr. Las comprobaciones de aquí son para avisar antes: el servidor repite todas.
+const NODES = { rendezvous: { n: "rv_n", d: "rv_d", ej: "ej_rv" }, electrum: { n: "el_n", d: "el_d", ej: "ej_el" }, monero: { n: "xm_n", d: "xm_d", ej: "ej_xm" } };
+const TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+let NADD = {}, NERR = {}, NFOCUS = null;   // lo escrito en cada «añadir», su error y qué enfocar tras pintar
+const noCred = (u) => String(u).replace(/\/\/[^/@]*@/, "//");
+const nodeHost = (u) => (noCred(u).match(/^[a-z]+:\/\/(\[[^\]]+\]|[^/:]+)/i) || [])[1] || String(u);
+const isOnion = (v) => String(v).startsWith("/") ? String(v).startsWith("/onion3/") : /\.onion$/i.test(nodeHost(v));
+function setSaved() {
+  const s = (C && C.settings) || {};
+  return { auto_resume: s.auto_resume !== false, margin_pct: String(s.margin_pct ?? 0.5), rendezvous: [...(s.rendezvous || [])], electrum: [...(s.electrum || [])], monero: [...(s.monero || [])],
+    own: { electrum: !!(s.electrum || []).length, monero: !!(s.monero || []).length }, only_onion: !!s.only_onion, only_onion_makers: !!s.only_onion_makers };
+}
+const setCur = () => SDRAFT || setSaved();
+function setEdit(fn) { const d = JSON.parse(JSON.stringify(setCur())); fn(d); SDRAFT = JSON.stringify(d) === JSON.stringify(setSaved()) ? null : d; }
+const asbNodes = (k) => { const v = ((C && C.nodes) || {})[k]; return Array.isArray(v) ? v : v ? [v] : []; };
+const nodeList = (d, k) => k === "rendezvous" || (d.own[k] && d[k].length) ? d[k] : asbNodes(k);
+// Las que se usan de una lista (lo mismo que compra_xmr.pick_nodes).
+function nodesUsed(d, k) {
+  const all = nodeList(d, k).filter(u => !(k === "monero" && isOnion(u) && /^https/i.test(u))), onion = all.filter(isOnion);
+  if (k === "rendezvous") return d.only_onion ? onion : all;
+  const clear = all.filter(u => !isOnion(u)), use = d.only_onion ? onion : clear.length ? clear : onion;
+  return k === "monero" ? use.slice(0, 1) : use;
+}
+const nodesMissing = (d) => d.only_onion ? Object.keys(NODES).filter(k => !nodesUsed(d, k).length) : [];
+function nodeCheck(k, v, items) {
+  const ej = T("compra.aj." + NODES[k].ej);
+  if (!v || v.length > 300 || /[\s"'\\]/.test(v)) return T("compra.val.formato", { ej });
+  if (items.map(noCred).includes(noCred(v))) return T("compra.val.repetida");
+  if (k === "rendezvous") {
+    if (!/^\/(dns4|dns6|dns|ip4|ip6|onion3)\/[^\s/]+(\/[^\s/]+)*\/p2p\/12D3Koo[1-9A-HJ-NP-Za-km-z]{40,52}$/.test(v)) return T("compra.val.formato", { ej });
+    return v.startsWith("/onion3/") && !/^\/onion3\/[a-z2-7]{56}:\d{1,5}\//.test(v) ? T("compra.val.onion") : "";
+  }
+  const m = v.match(k === "electrum" ? /^(?:tcp|ssl):\/\/(?:\[[0-9A-Fa-f:.]+\]|[^\s/:\[\]@]+):(\d{1,5})$/ : /^https?:\/\/(?:[^\s/@:]+:[^\s/@]*@)?(?:\[[0-9A-Fa-f:.]+\]|[^\s/:\[\]@]+):(\d{1,5})$/);
+  if (!m || +m[1] < 1 || +m[1] > 65535) return T("compra.val.formato", { ej });
+  if (isOnion(v)) {
+    if (!/^[a-z2-7]{56}\.onion$/.test(nodeHost(v))) return T("compra.val.onion");
+    if (k === "monero" && /^https/i.test(v)) return T("compra.val.onion_https");
+  }
+  return "";
+}
+function nodeRows(d, k) {
+  const list = nodeList(d, k), used = nodesUsed(d, k), mine = k === "rendezvous" || (d.own[k] && d[k].length > 0), saved = setSaved()[k];
+  const login = [...((C.settings || {}).monero_login || []), ...(!mine && C.monero_login ? asbNodes("monero") : [])];
+  return list.map((v, i) => {
+    const on = used.includes(v), shown = noCred(v), onion = isOnion(v);
+    const title = k === "rendezvous" ? rvShort(v) : onion ? nodeHost(v).slice(0, 8) + "….onion" : nodeHost(v);
+    const why = on ? "" : d.only_onion && !onion ? T("compra.aj.ignorado") : !d.only_onion && onion && k !== "rendezvous" ? T("compra.aj.sin_usar_onion") : T("compra.aj.sin_usar_primero");
+    const tags = [why, mine ? (saved.includes(v) ? "" : T("compra.aj.nueva")) : T(k === "monero" && (C.nodes || {}).monero_from === "panel" ? "compra.aj.de_panel" : "compra.aj.de_asb"),
+      k === "monero" && (login.includes(shown) || shown !== v) ? T("compra.aj.con_clave") : ""].filter(Boolean);
+    return `<li class="lrow${on ? "" : " off"}" title="${esc(shown)}"><span class="ltit">${esc(title)}</span><code class="lval">${esc(shown)}</code>${tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}${mine
+      ? `<button type="button" class="ldel" data-ndel="${k}" data-i="${i}" aria-label="${esc(T("compra.aj.quitar_aria", { valor: shown }))}" title="${esc(T("compra.aj.quitar"))}">${TRASH}</button>` : ""}</li>`;
+  }).join("");
+}
+function cfgRow(id, name, desc, value) {
+  return `<div class="cfgrow"><div><div class="kname has-tip" tabindex="0" aria-describedby="tip-${id}"><span class="kn">${esc(name)}</span><span class="tipi" aria-hidden="true">ⓘ</span><span class="tip" role="tooltip" id="tip-${id}">${esc(desc)}</span></div></div><div>${value}</div></div>`;
+}
+function nodeCard(d, k) {
+  const own = k === "rendezvous" || d.own[k], list = nodeList(d, k), err = NERR[k] || "", name = T("compra.aj." + NODES[k].n), n = C.nodes || {};
+  const rows = nodeRows(d, k);
+  let notes = "";
+  if (nodesMissing(d).includes(k)) notes += `<div class="notice" role="alert">${esc(T("compra.aj.falta"))}</div>`;
+  if (own && k !== "rendezvous" && !d[k].length) notes += `<div class="note">${esc(T("compra.aj.lista_vacia"))}</div>`;
+  if (own && k === "rendezvous" && !d[k].length) notes += `<div class="notice">${esc(T("compra.aj.rv_vacia"))}</div>`;
+  if (k === "monero" && !d.only_onion && !nodesUsed(d, k).length) notes += `<div class="note">${esc(T(n.monero_why_not === "formato" ? "compra.aj.why_formato" : "compra.aj.why_sin_nodo"))}. ${esc(T("compra.aj.publicos_nota"))}</div>`;
+  const value = `<div class="lst">${k === "rendezvous" ? "" : `<label class="chk"><input type="checkbox" data-nasb="${k}" ${own ? "" : "checked"}> ${esc(T(k === "monero" ? "compra.aj.usar_asb_uno" : "compra.aj.usar_asb"))}</label>`}
+    ${list.length ? `<ul class="lrows" aria-label="${esc(name)}">${rows}</ul>` : ""}
+    ${own ? `<div class="laddrow"><input class="edit${err ? " bad" : ""}" data-nadd="${k}" value="${esc(NADD[k] || "")}" placeholder="${esc(T("compra.aj." + NODES[k].ej))}" spellcheck="false" autocomplete="off" autocapitalize="off"
+        aria-label="${esc(T("compra.aj.anadir_aria", { lista: name }))}"${err ? ` aria-invalid="true" aria-describedby="nerr-${k}"` : ""}><button type="button" class="ladd" data-naddbtn="${k}">${esc(T("compra.aj.anadir"))}</button></div>` : ""}
+    ${err ? `<div class="lerr" id="nerr-${k}" role="alert">${esc(err)}</div>` : ""}${notes}
+    <div class="lfoot"><span class="note">${esc(T("compra.aj.n_entradas", { n: list.length }))}${k === "rendezvous" && !SDRAFT ? " · " + esc(T((C.settings || {}).rendezvous_default ? "compra.aj.rv_oficial" : "compra.aj.rv_propia")) : ""}</span>
+      ${k === "rendezvous" ? `<button type="button" class="btn" data-cp="rv_restore">${esc(T("compra.aj.restaurar"))}</button>` : ""}</div></div>`;
+  return `<section class="card" data-ncard="${k}"><h2>${esc(T("compra.aj.g." + k))}</h2><div class="cfg">${cfgRow(k, name, T("compra.aj." + NODES[k].d), value)}</div></section>`;
+}
+function setBar(d) {
+  const bad = nodesMissing(d).length || !d.rendezvous.length;
+  return `<div class="savebar${SDRAFT ? " dirty" : ""}"><b>${esc(T(!SDRAFT ? "compra.aj.sin_cambios" : bad ? "compra.aj.corrige" : "compra.aj.cambios"))}</b><span class="note">${esc(T("compra.aj.reinicia"))}</span><span style="flex:1"></span>
+    <button class="btn primary" data-cp="ajustes" ${SDRAFT && !bad ? "" : "disabled"}>${esc(T("compra.guardar"))}</button><button class="btn" data-cp="descartar" ${SDRAFT ? "" : "disabled"}>${esc(T("compra.aj.descartar"))}</button></div>`;
+}
 function secAjustes(c) {
-  const s = SDRAFT || c.settings || {};
-  const n = c.nodes || {};
-  const rv = Array.isArray(s.rendezvous) ? s.rendezvous.join("\n") : (s.rendezvous ?? "");
-  const xmrWhy = { formato: T("compra.aj.why_formato"), sin_nodo: T("compra.aj.why_sin_nodo") }[n.monero_why_not] || "";
-  const xmrFrom = n.monero_from === "asb" ? T("compra.aj.from_asb") : n.monero_from === "panel" ? T("compra.aj.from_panel") : "";
-  const ns = n.electrum_onion_skipped;
-  return `<section class="card"><h2>${esc(T("compra.aj.titulo"))}</h2><div class="set">
-      <label class="chk"><input type="checkbox" id="sauto" ${s.auto_resume !== false ? "checked" : ""}> ${esc(T("compra.aj.auto"))}</label>
-      <label>${esc(T("compra.aj.margen"))}<input class="field" id="smargin" inputmode="decimal" value="${esc(s.margin_pct ?? 0.5)}" style="max-width:120px"></label>
-      <label>${esc(T("compra.aj.rv"))}
-        <textarea class="field" id="srv" spellcheck="false" autocomplete="off" aria-describedby="srvnote">${esc(rv)}</textarea></label>
-      <div class="note" id="srvnote">${T("compra.aj.rv_nota_html")}
-        ${esc((c.settings || {}).rendezvous_default ? T("compra.aj.rv_oficial") : T("compra.aj.rv_propia"))} ${esc(T("compra.aj.rv_reinicia"))}</div>
-      <div class="row2"><button class="btn primary" data-cp="ajustes">${esc(T("compra.guardar"))}</button><button class="btn" data-cp="rv_restore">${esc(T("compra.aj.restaurar"))}</button></div>
-    </div></section>
+  const d = setCur();
+  const chk = (id, on, text) => `<label class="chk"><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${esc(text)}</label>`;
+  return `<section class="card"><h2>${esc(T("compra.aj.g.onion"))}</h2><div class="cfg">
+      ${cfgRow("oo", T("compra.aj.only_onion"), T("compra.aj.only_onion_d"), chk("sonion", d.only_onion, T("compra.aj.only_onion")))}
+      ${cfgRow("om", T("compra.aj.only_makers"), T("compra.aj.only_makers_d"), chk("smakers", d.only_onion_makers, T("compra.aj.only_makers")))}</div>
+      ${!SDRAFT && c.nodes_problem ? `<div class="notice" role="alert">${esc(c.nodes_problem)}</div>` : ""}</section>
+    ${nodeCard(d, "rendezvous")}${nodeCard(d, "electrum")}${nodeCard(d, "monero")}
+    <section class="card"><h2>${esc(T("compra.aj.g.comportamiento"))}</h2><div class="cfg">
+      ${cfgRow("au", T("compra.aj.auto_n"), T("compra.aj.auto"), chk("sauto", d.auto_resume, T("compra.aj.auto_n")))}
+      ${cfgRow("ma", T("compra.aj.margen_n"), T("compra.aj.margen_d"), `<input class="edit" id="smargin" inputmode="decimal" value="${esc(d.margin_pct)}" aria-label="${esc(T("compra.aj.margen_n"))}"> %`)}</div></section>
+    <div id="setbar">${setBar(d)}</div>
     <section class="card"><h2>${esc(T("compra.aj.conexion"))}</h2><div class="rows">
       <div><span>${esc(T("compra.aj.red"))}</span><span>${esc(c.network)}</span></div>
-      <div><span>Electrum</span><span>${(c.electrum_urls || []).map(u => `<span class="mono">${esc(u)}</span>`).join("<br>") || esc(T("compra.aj.electrum_ninguno"))}
-        <div class="note">${esc(T("compra.aj.electrum_de"))}${ns ? "; " + esc(T("compra.aj.onion_no", { n: ns })) : ""}; ${esc(T("compra.aj.directa_no_tor"))}</div></span></div>
-      <div><span>${esc(T("compra.aj.nodo"))}</span><span>${c.monero_node ? `<span class="mono">${esc(hostPort(c.monero_node))}</span><div class="note">${esc(xmrFrom)}; ${c.monero_login ? esc(T("compra.aj.con_login")) + " " : ""}${esc(T("compra.aj.directa"))}</div>`
-        : `${esc(T("compra.aj.publicos"))}<div class="note">${esc(xmrWhy)}${xmrFrom ? ` (${esc(xmrFrom)})` : ""}; ${esc(T("compra.aj.solo_comprar"))}</div>`}</span></div>
       <div><span>Tor</span><span>${esc(T("compra.aj.tor"))}</span></div>
       <div><span>${esc(T("compra.aj.herramienta"))}</span><span data-no-i18n>${esc(c.bin || "—")}</span></div>
       <div><span>${esc(T("compra.aj.datos"))}</span><span data-no-i18n>${esc(c.data_dir || "—")}</span></div>
     </div><div class="note" style="margin-top:8px">${esc(T("compra.aj.nota"))}</div></section>
     <section class="card"><h2>${esc(T("compra.aj.otra"))}</h2><div class="note">${T("compra.aj.otra_html")}</div></section>`;
 }
+function nodeAdd(k) {
+  const v = String(NADD[k] || "").trim().replace(k === "rendezvous" ? /$^/ : /\/$/, "");
+  NERR[k] = nodeCheck(k, v, setCur()[k]);
+  if (!NERR[k]) { setEdit(d => { d[k].push(v); }); NADD[k] = ""; }
+  NFOCUS = `[data-nadd="${k}"]`; render(true);
+}
+function nodeDel(k, i) {
+  setEdit(d => { d[k].splice(i, 1); }); NERR[k] = "";
+  const left = setCur()[k].length;
+  NFOCUS = left ? `[data-ndel="${k}"][data-i="${Math.min(i, left - 1)}"]` : `[data-nadd="${k}"]`; render(true);
+}
+// Pasar a lista propia empieza con los del atomic_xmr, para añadir o quitar desde ahí.
+function nodeOwn(k, own) { setEdit(d => { d.own[k] = own; d[k] = own ? (setSaved()[k].length ? setSaved()[k] : [...asbNodes(k)]) : setSaved().own[k] ? [] : setSaved()[k]; }); NERR[k] = ""; render(true); }
+function resetSet() { SDRAFT = null; NADD = {}; NERR = {}; }
 
 function render(force) {
   if (!C) return;
@@ -443,6 +544,7 @@ function render(force) {
   const offBox = c.asb_off ? `<section class="card asboff" role="alert"><h2>${esc(T("compra.off.titulo"))}</h2>
     <div class="notice">${esc(T("compra.off.texto"))}</div><div class="row2"><a href="/">${esc(T("compra.off.ir"))}</a></div></section>` : "";
   el.innerHTML = `<div id="cmsg"></div>` + offBox + body;
+  if (NFOCUS) { const f = el.querySelector && el.querySelector(NFOCUS); NFOCUS = null; if (f) f.focus(); }
   $("#meta").textContent = busy ? T("compra.en_marcha_que", { orden: kindTitle(c.job) }) : T("compra.meta", { red: c.network });
 }
 
@@ -456,7 +558,7 @@ async function load() {
   CTIMER = setTimeout(() => { if (!document.hidden) load(); else CTIMER = null; }, C && (C.job || (C.watch || {}).running) ? 5000 : 15000);
 }
 
-window.addEventListener("hashchange", () => { SEC = secOf(); SDRAFT = null; $("#cmsg") && ($("#cmsg").innerHTML = ""); render(true); window.scrollTo({ top: 0 }); });
+window.addEventListener("hashchange", () => { SEC = secOf(); resetSet(); $("#cmsg") && ($("#cmsg").innerHTML = ""); render(true); window.scrollTo({ top: 0 }); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 document.addEventListener("input", e => {
   const id = e.target.id;
@@ -464,16 +566,23 @@ document.addEventListener("input", e => {
   if (id === "cra") CRA = e.target.value;
   if (id === "crm") CRM = e.target.value;
   if (id === "tamt") TAMT = e.target.value;
-  if (id === "smargin" || id === "srv") draft();
+  if (id === "smargin") { setEdit(d => { d.margin_pct = e.target.value.trim(); }); $("#setbar").innerHTML = setBar(setCur()); }
+  const k = e.target.dataset?.nadd;
+  if (k) { NADD[k] = e.target.value; if (NERR[k]) { NERR[k] = ""; e.target.classList.remove("bad"); e.target.removeAttribute("aria-invalid"); $("#nerr-" + k)?.remove(); } }
 });
-function draft() { SDRAFT = { auto_resume: $("#sauto").checked, margin_pct: $("#smargin").value, rendezvous: $("#srv").value }; }
+document.addEventListener("keydown", e => {
+  const k = e.target.dataset?.nadd;
+  if (k && e.key === "Enter") { e.preventDefault(); nodeAdd(k); }
+});
 document.addEventListener("change", e => {
   if (e.target.name === "cpsel") { CSEL = e.target.value; CMAX = ""; render(true); }
   if (e.target.id === "tsrc") { TSRC = e.target.value; TP = null; render(true); }
   if (e.target.id === "cdst") { CDST = e.target.value; render(true); }
   if (e.target.id === "caddr") { TP = null; compraPost({ action: "elegir_direccion", address: e.target.value }); }
   if (e.target.id === "mper") { MPER = Number(e.target.value) || 10; LSset("cp_per", String(MPER)); MPAGE = 0; render(true); }
-  if (e.target.id === "sauto") draft();
+  const box = { sauto: "auto_resume", sonion: "only_onion", smakers: "only_onion_makers" }[e.target.id];
+  if (box) { setEdit(d => { d[box] = e.target.checked; }); render(true); }
+  if (e.target.dataset?.nasb) nodeOwn(e.target.dataset.nasb, !e.target.checked);
 });
 document.addEventListener("click", async e => {
   const cp = e.target.dataset?.copy;
@@ -481,6 +590,9 @@ document.addEventListener("click", async e => {
     const o = e.target.textContent; e.target.textContent = T("compra.copiado"); setTimeout(() => e.target.textContent = o, 1500); return; }
   const csw = e.target.closest?.("[data-cpsw]");
   if (csw && !e.target.closest("button, a")) { const id = csw.dataset.cpsw; COPEN.has(id) ? COPEN.delete(id) : COPEN.add(id); return void render(true); }
+  const nd = e.target.closest?.("[data-ndel]"), na = e.target.closest?.("[data-naddbtn]");
+  if (nd) return void nodeDel(nd.dataset.ndel, Number(nd.dataset.i));
+  if (na) return void nodeAdd(na.dataset.naddbtn);
   const ms = e.target.closest?.("[data-msort]");
   if (ms) { MSORT = ms.dataset.msort; LSset("cp_sort", MSORT); MPAGE = 0; return void render(true); }
   if (e.target.dataset?.mpage != null) { MPAGE = Math.max(0, Number(e.target.dataset.mpage) || 0); return void render(true); }
@@ -522,12 +634,21 @@ document.addEventListener("click", async e => {
     if (!confirm(T("compra.confirm.retirar", { cantidad: CRM.trim() ? CRM.trim() + " BTC" : T("compra.confirm.todo") }) + "\n" + dst + "\n\n" + T("compra.confirm.no_deshacer"))) return;
     return void compraPost({ action: "retirar", address: dst, amount: CRM.trim() }, T("compra.why.retirar"));
   }
-  if (a === "ajustes" || a === "rv_restore") {
-    if (a === "rv_restore" && !confirm(T("compra.confirm.rv_restore"))) return;
-    const body = { action: "ajustes", auto_resume: $("#sauto").checked, margin_pct: $("#smargin").value.trim() };
-    if (a === "rv_restore") body.rendezvous_restore = true; else body.rendezvous = $("#srv").value;
-    const r = await compraPost(body, T("compra.why.ajustes"));
-    if (r) { SDRAFT = null; CMAX = ""; render(true); $("#cmsg").innerHTML = `<span class="msg-ok">${esc(T("compra.aj.guardados"))}</span>`; }
+  if (a === "descartar") { resetSet(); return void render(true); }
+  if (a === "rv_restore") {
+    if (!confirm(T("compra.confirm.rv_restore"))) return;
+    const r = await compraPost({ action: "ajustes", rendezvous_restore: true });
+    if (r) { resetSet(); render(true); $("#cmsg").innerHTML = `<span class="msg-ok">${esc(T("compra.aj.guardados"))}</span>`; }
+    return;
+  }
+  if (a === "ajustes") {
+    const pend = Object.keys(NODES).find(k => String(NADD[k] || "").trim() && !NERR[k] && (k === "rendezvous" || setCur().own[k]));
+    if (pend) { nodeAdd(pend); if (NERR[pend]) return; }     // escrito y sin pulsar «Añadir»
+    const d = setCur();
+    if (nodesMissing(d).length) return void render(true);
+    const r = await compraPost({ action: "ajustes", auto_resume: d.auto_resume, margin_pct: d.margin_pct, rendezvous: d.rendezvous, electrum: d.own.electrum ? d.electrum : [],
+      monero: d.own.monero ? d.monero : [], only_onion: d.only_onion, only_onion_makers: d.only_onion_makers });
+    if (r) { resetSet(); CMAX = ""; render(true); $("#cmsg").innerHTML = `<span class="msg-ok">${esc(T("compra.aj.guardados"))}</span>`; }
     return;
   }
   if (a === "compra") {

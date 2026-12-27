@@ -68,6 +68,20 @@ index a0dacb4..a268880 100644
      /// Builds a partially signed transaction that sends
      /// the given amount to the given address.
      /// The fee is calculated based on the weight of the transaction
+diff --git a/electrum-pool/src/lib.rs b/electrum-pool/src/lib.rs
+index 3040beb..6453cd8 100644
+--- a/electrum-pool/src/lib.rs
++++ b/electrum-pool/src/lib.rs
+@@ -559,6 +559,9 @@ impl ElectrumClientFactory<BdkElectrumClient<Client>> for BdkElectrumClientFacto
+             //
+             // Setting it to 0 causes some bugs, see: https://github.com/bitcoindevkit/rust-electrum-client/issues/186
+             .retry(1)
++            // The forwarder of a .onion node: the onion address authenticates the server, and its
++            // certificate cannot name 127.0.0.1.
++            .validate_domain(!url.starts_with("ssl://127.0.0.1:"))
+             .build();
+ 
+         let client = Client::from_config(url, client_config).map_err(|e| {
 diff --git a/monero-harness/src/lib.rs b/monero-harness/src/lib.rs
 index 6f8cb85..321fa62 100644
 --- a/monero-harness/src/lib.rs
@@ -544,8 +558,20 @@ index b5ccf1c..be8207f 100644
          self.connection_tracker.handle_swarm_event(event);
          self.inner.on_swarm_event(event);
      }
+diff --git a/swap/src/cli.rs b/swap/src/cli.rs
+index 2631ebb..d575ef0 100644
+--- a/swap/src/cli.rs
++++ b/swap/src/cli.rs
+@@ -1,6 +1,7 @@
+ pub mod api;
+ pub mod cancel_and_refund;
+ pub mod command;
++pub mod onion;
+ pub mod transport;
+ pub mod watcher;
+ 
 diff --git a/swap/src/cli/api.rs b/swap/src/cli/api.rs
-index 46c860b..cbbda5b 100644
+index 46c860b..1af48c2 100644
 --- a/swap/src/cli/api.rs
 +++ b/swap/src/cli/api.rs
 @@ -440,9 +440,14 @@ mod context {
@@ -565,23 +591,25 @@ index 46c860b..cbbda5b 100644
                  }
              };
  
-@@ -484,6 +489,7 @@ mod builder {
+@@ -484,6 +489,8 @@ mod builder {
          enable_monero_tor: bool,
          tauri_handle: Option<TauriHandle>,
          rendezvous_points: Vec<(PeerId, Vec<Multiaddr>)>,
 +        monero_wallet: bool,
++        event_loop: bool,
      }
  
      impl ContextBuilder {
-@@ -509,6 +515,7 @@ mod builder {
+@@ -509,6 +516,8 @@ mod builder {
                  enable_monero_tor: false,
                  tauri_handle: None,
                  rendezvous_points: Vec::new(),
 +                monero_wallet: true,
++                event_loop: true,
              }
          }
  
-@@ -574,6 +581,15 @@ mod builder {
+@@ -574,6 +583,22 @@ mod builder {
              self
          }
  
@@ -594,10 +622,17 @@ index 46c860b..cbbda5b 100644
 +            self
 +        }
 +
++        /// For commands that only use the internal Bitcoin wallet and the database: neither the
++        /// Monero wallet nor libp2p, which would dial the known makers (without Tor here).
++        pub fn only_bitcoin_wallet(mut self) -> Self {
++            self.event_loop = false;
++            self.without_monero_wallet()
++        }
++
          /// Initializes the context by populating it with all configured components.
          ///
          /// Context fields are set as early as possible for availability to other parts of the system.
-@@ -582,6 +598,12 @@ mod builder {
+@@ -582,6 +607,21 @@ mod builder {
              let base_data_dir = &data::data_dir_from(self.data, self.is_testnet)?;
              let log_dir = base_data_dir.join("logs");
              let env_config = config::env_config_from(self.is_testnet);
@@ -606,11 +641,20 @@ index 46c860b..cbbda5b 100644
 +            } else {
 +                wallet_setup::known_identity_dir(base_data_dir)
 +            };
-+            let needs_monero = known_identity_dir.is_none();
++            // Without a use for the Monero wallet, the first run creates it offline.
++            let needs_monero = self.monero_wallet || self.tauri_handle.is_some();
++            let onion = crate::cli::onion::OnionPolicy::from_env()?;
++            onion.check_rendezvous(&self.rendezvous_points)?;
++            if onion.only_nodes
++                && needs_monero
++                && !matches!(self.monero_config, Some(MoneroNodeConfig::SingleNode { .. }))
++            {
++                bail!("Only .onion nodes are allowed and no Monero node was given");
++            }
  
              // Initialize logging
              let format = if self.json { Format::Json } else { Format::Raw };
-@@ -592,7 +614,10 @@ mod builder {
+@@ -592,7 +632,10 @@ mod builder {
                      log_dir.clone(),
                      GeneralLogRetention::Days(GENERAL_LOG_RETENTION_DAYS),
                      self.tauri_handle.clone(),
@@ -622,7 +666,7 @@ index 46c860b..cbbda5b 100644
                  );
                  tracing::info!(
                      binary = "cli",
-@@ -633,19 +658,19 @@ mod builder {
+@@ -633,19 +676,21 @@ mod builder {
                  let tauri_handle = self.tauri_handle.clone();
                  async move {
                      let unbootstrapped_tor_client = if self.tor {
@@ -638,7 +682,10 @@ index 46c860b..cbbda5b 100644
 +                                .context("Failed to create Tor client")?,
 +                        )
                      } else {
-                         tracing::warn!("Internal Tor client not enabled, skipping initialization");
+-                        tracing::warn!("Internal Tor client not enabled, skipping initialization");
++                        if self.event_loop {
++                            tracing::warn!("Internal Tor client not enabled, skipping initialization");
++                        }
                          None
                      };
  
@@ -649,7 +696,7 @@ index 46c860b..cbbda5b 100644
                          monero_rpc_pool::start_server_with_random_port(
                              monero_rpc_pool::config::Config::new_random_port_with_tor_client(
                                  base_data_dir.join("monero-rpc-pool"),
-@@ -660,7 +685,11 @@ mod builder {
+@@ -660,7 +705,11 @@ mod builder {
                                  },
                              ),
                          )
@@ -662,7 +709,7 @@ index 46c860b..cbbda5b 100644
  
                      // Bootstrap Tor client in background
                      let bootstrap_tor_client_task = AbortOnDropHandle::new(tokio::spawn({
-@@ -671,20 +700,16 @@ mod builder {
+@@ -671,20 +720,16 @@ mod builder {
                              if let Some(tor_client) = unbootstrapped_tor_client {
                                  bootstrap_tor_client(tor_client.clone(), tauri_handle.clone())
                                      .await
@@ -686,7 +733,7 @@ index 46c860b..cbbda5b 100644
                      ))
                  }
              };
-@@ -694,9 +719,7 @@ mod builder {
+@@ -694,9 +739,7 @@ mod builder {
                  (
                      unbootstrapped_tor_client,
                      bootstrap_tor_client_task,
@@ -697,7 +744,7 @@ index 46c860b..cbbda5b 100644
                  ),
              ) = tokio::try_join!(
                  future_seed_choice_and_database,
-@@ -705,74 +728,72 @@ mod builder {
+@@ -705,74 +748,76 @@ mod builder {
  
              *context.tor_client.write().await = unbootstrapped_tor_client.clone();
  
@@ -708,11 +755,7 @@ index 46c860b..cbbda5b 100644
 -                    pool_tauri_handle.emit_pool_status_update(status);
 -                }
 -            });
-+            let (data_dir, seed) = if let Some(data_dir) = known_identity_dir {
-+                let seed = Seed::from_file_or_generate(base_data_dir)
-+                    .await
-+                    .context("Failed to read legacy seed from file")?;
- 
+-
 -            // Determine Monero daemon to use
 -            let (monero_node_address, monero_rpc_pool_handle) = match &self.monero_config {
 -                Some(MoneroNodeConfig::Pool) => {
@@ -725,24 +768,29 @@ index 46c860b..cbbda5b 100644
 -                    (rpc_url, Some(Arc::new(pool_handle)))
 -                }
 -            };
++            let (data_dir, seed) = if let Some(data_dir) = known_identity_dir {
++                let seed = Seed::from_file_or_generate(base_data_dir)
++                    .await
++                    .context("Failed to read legacy seed from file")?;
+ 
+-            *context.monero_rpc_pool_handle.write().await = monero_rpc_pool_handle.clone();
 +                tracing::info!(
 +                    data_dir = %data_dir.display(),
 +                    "Using the known data directory without opening the Monero wallet"
 +                );
  
--            *context.monero_rpc_pool_handle.write().await = monero_rpc_pool_handle.clone();
+-            let daemon = monero_sys::Daemon::try_from(monero_node_address)?;
 +                (data_dir, seed)
 +            } else {
-+                let (server_info, mut status_receiver, pool_handle) =
-+                    pool.context("The Monero RPC pool was not started")?;
- 
--            let daemon = monero_sys::Daemon::try_from(monero_node_address)?;
 +                // Forward pool status updates to frontend
-+                let pool_tauri_handle = self.tauri_handle.clone();
-+                tokio::spawn(async move {
-+                    while let Ok(status) = status_receiver.recv().await {
-+                        pool_tauri_handle.emit_pool_status_update(status);
-+                    }
++                let pool = pool.map(|(server_info, mut status_receiver, pool_handle)| {
++                    let pool_tauri_handle = self.tauri_handle.clone();
++                    tokio::spawn(async move {
++                        while let Ok(status) = status_receiver.recv().await {
++                            pool_tauri_handle.emit_pool_status_update(status);
++                        }
++                    });
++                    (server_info, pool_handle)
 +                });
  
 -            // Open or create Monero wallet
@@ -757,9 +805,13 @@ index 46c860b..cbbda5b 100644
 -            )
 -            .await?;
 +                // Determine Monero daemon to use
-+                let (daemon, monero_rpc_pool_handle) = match &self.monero_config {
-+                    Some(MoneroNodeConfig::SingleNode { url }) => (single_node_daemon(url)?, None),
-+                    Some(MoneroNodeConfig::Pool) | None => {
++                let (daemon, monero_rpc_pool_handle) = match (&self.monero_config, pool) {
++                    (Some(MoneroNodeConfig::SingleNode { url }), _) => {
++                        (single_node_daemon(&onion.route(url).await?)?, None)
++                    }
++                    // Nothing listens there: the wallet is only created for its address.
++                    (_, None) => (monero_sys::Daemon::try_from("http://127.0.0.1:1")?, None),
++                    (_, Some((server_info, pool_handle))) => {
 +                        let rpc_url: String = server_info.into();
 +                        (
 +                            monero_sys::Daemon::try_from(rpc_url)?,
@@ -827,7 +879,7 @@ index 46c860b..cbbda5b 100644
                  let manager = Arc::new(
                      monero::Wallets::new_with_existing_wallet(
                          eigenwallet_data_dir.to_path_buf(),
-@@ -781,7 +802,7 @@ mod builder {
+@@ -781,7 +826,7 @@ mod builder {
                          false,
                          self.tauri_handle.clone().map(|th| th.into()),
                          wallet,
@@ -836,7 +888,7 @@ index 46c860b..cbbda5b 100644
                          env_config.monero_lock_construction_cooldown,
                      )
                      .await
-@@ -790,9 +811,19 @@ mod builder {
+@@ -790,9 +835,19 @@ mod builder {
  
                  *context.monero_manager.write().await = Some(manager);
  
@@ -859,7 +911,23 @@ index 46c860b..cbbda5b 100644
  
              // Initialize swap database
              let db = async {
-@@ -919,6 +950,9 @@ mod builder {
+@@ -825,6 +880,7 @@ mod builder {
+                 let wallet = match self.bitcoin {
+                     Some(bitcoin) => {
+                         let (urls, target_block) = bitcoin.apply_defaults(self.is_testnet)?;
++                        let urls = onion.route_all(urls).await?;
+ 
+                         let bitcoin_progress_handle = tauri_handle
+                             .new_background_process_with_initial_progress(
+@@ -838,6 +894,7 @@ mod builder {
+                             &data_dir,
+                             env_config,
+                             target_block,
++                            !onion.only_nodes,
+                             self.tauri_handle.clone(),
+                         )
+                         .await?;
+@@ -919,8 +976,11 @@ mod builder {
                  }
              }
  
@@ -867,9 +935,20 @@ index 46c860b..cbbda5b 100644
 +            bootstrap_tor_client_task.await??;
 +
              // Initialize persistent EventLoop
-             if let Some(wallet) = bitcoin_wallet.clone() {
+-            if let Some(wallet) = bitcoin_wallet.clone() {
++            if let Some(wallet) = bitcoin_wallet.clone().filter(|_| self.event_loop) {
                  let namespace = XmrBtcNamespace::from_is_testnet(self.is_testnet);
-@@ -989,9 +1023,6 @@ mod builder {
+                 let tor_client_for_swarm = unbootstrapped_tor_client.clone();
+                 let db_for_swarm = db.clone();
+@@ -934,6 +994,7 @@ mod builder {
+                     identity.clone(),
+                     tor_client_for_swarm,
+                     self.allow_onion_dials,
++                    onion.dial_rules(rendezvous_peer_ids.iter().copied()),
+                     |relay, tor_priority_tracker| {
+                         crate::cli::Behaviour::new(
+                             env_config,
+@@ -989,9 +1050,6 @@ mod builder {
                      Some(EventLoopState::new(event_loop_handle, event_loop_task));
              }
  
@@ -879,7 +958,25 @@ index 46c860b..cbbda5b 100644
              Ok(())
          }
      }
-@@ -1064,6 +1095,66 @@ pub mod eigenwallet_data {
+@@ -1008,6 +1066,7 @@ mod wallet {
+         data_dir: &Path,
+         env_config: EnvConfig,
+         bitcoin_target_block: u16,
++        use_mempool_space: bool,
+         tauri_handle_option: Option<TauriHandle>,
+     ) -> Result<bitcoin_wallet::Wallet<bdk_wallet::rusqlite::Connection, bitcoin_wallet::Client>>
+     {
+@@ -1020,7 +1079,8 @@ mod wallet {
+             })
+             .finality_confirmations(env_config.bitcoin_finality_confirmations)
+             .target_block(bitcoin_target_block)
+-            .sync_interval(env_config.bitcoin_sync_interval());
++            .sync_interval(env_config.bitcoin_sync_interval())
++            .use_mempool_space_fee_estimation(use_mempool_space);
+ 
+         if let Some(handle) = tauri_handle_option {
+             builder = builder.tauri_handle(handle.clone());
+@@ -1064,6 +1124,66 @@ pub mod eigenwallet_data {
      }
  }
  
@@ -1113,7 +1210,7 @@ index d565b5f..910ea28 100644
      async fn legacy_seed_file_keeps_bitcoin_key_stable() {
          let temp_dir = tempfile::tempdir().unwrap();
 diff --git a/swap/src/cli/command.rs b/swap/src/cli/command.rs
-index 37b338a..967150d 100644
+index 37b338a..2e8590d 100644
 --- a/swap/src/cli/command.rs
 +++ b/swap/src/cli/command.rs
 @@ -1,12 +1,17 @@
@@ -1259,7 +1356,7 @@ index 37b338a..967150d 100644
          }
          CliCommand::Balance { bitcoin } => {
              ContextBuilder::new(is_testnet)
-+                .without_monero_wallet()
++                .only_bitcoin_wallet()
                  .with_bitcoin(bitcoin)
                  .with_data_dir(data)
                  .with_json(json)
@@ -1267,17 +1364,25 @@ index 37b338a..967150d 100644
              let address = bitcoin_address::validate(address, is_testnet)?;
  
              ContextBuilder::new(is_testnet)
-+                .without_monero_wallet()
++                .only_bitcoin_wallet()
                  .with_bitcoin(bitcoin)
                  .with_data_dir(data)
                  .with_json(json)
-@@ -200,6 +317,221 @@ async fn apply_defaults(
+@@ -171,6 +288,7 @@ async fn apply_defaults(
+             bitcoin,
+         } => {
+             ContextBuilder::new(is_testnet)
++                .only_bitcoin_wallet()
+                 .with_bitcoin(bitcoin)
+                 .with_data_dir(data)
+                 .with_json(json)
+@@ -200,6 +318,222 @@ async fn apply_defaults(
  
              MoneroRecoveryArgs { swap_id }.request(context).await?;
          }
 +        CliCommand::DepositAddress { bitcoin } => {
 +            ContextBuilder::new(is_testnet)
-+                .without_monero_wallet()
++                .only_bitcoin_wallet()
 +                .with_bitcoin(bitcoin)
 +                .with_data_dir(data)
 +                .with_json(json)
@@ -1348,6 +1453,7 @@ index 37b338a..967150d 100644
 +                            .unwrap_or_default(),
 +                        "sellers": sellers,
 +                        "rendezvous": rendezvous,
++                        "hidden_makers": crate::cli::onion::hidden_makers(),
 +                    }));
 +                    last = Some(current);
 +                    last_at = std::time::Instant::now();
@@ -1361,7 +1467,7 @@ index 37b338a..967150d 100644
 +        }
 +        CliCommand::NewAddress { bitcoin } => {
 +            ContextBuilder::new(is_testnet)
-+                .without_monero_wallet()
++                .only_bitcoin_wallet()
 +                .with_bitcoin(bitcoin)
 +                .with_data_dir(data)
 +                .with_json(json)
@@ -1374,7 +1480,7 @@ index 37b338a..967150d 100644
 +        }
 +        CliCommand::ListAddresses { bitcoin } => {
 +            ContextBuilder::new(is_testnet)
-+                .without_monero_wallet()
++                .only_bitcoin_wallet()
 +                .with_bitcoin(bitcoin)
 +                .with_data_dir(data)
 +                .with_json(json)
@@ -1493,7 +1599,7 @@ index 37b338a..967150d 100644
      }
      Ok(())
  }
-@@ -320,13 +652,109 @@ enum CliCommand {
+@@ -320,13 +654,109 @@ enum CliCommand {
          #[structopt(flatten)]
          swap_id: SwapId,
      },
@@ -1621,6 +1727,389 @@ index 701cda2..fe151dd 100644
                                  "Received cached quotes"
                              );
  
+diff --git a/swap/src/cli/onion.rs b/swap/src/cli/onion.rs
+new file mode 100644
+index 0000000..c12219e
+--- /dev/null
++++ b/swap/src/cli/onion.rs
+@@ -0,0 +1,377 @@
++//! `.onion` nodes and the "only .onion" modes of the command line.
++//!
++//! The Electrum and Monero clients have no SOCKS support in common, so a `.onion` node is reached
++//! through a forwarder: a listener on 127.0.0.1 that opens each connection with the SOCKS5 proxy of
++//! a Tor client. The proxy resolves the name; nothing about it reaches the system resolver.
++//!
++//! The panel sets these with environment variables:
++//! - `ATOMIC_BTC_TOR_SOCKS`: `ip:port` of the proxy. Used for `.onion` nodes only.
++//! - `ATOMIC_BTC_ONLY_ONION=1`: refuse Electrum, Monero and rendezvous nodes that are not `.onion`,
++//!   and do not ask mempool.space for fees.
++//! - `ATOMIC_BTC_ONLY_ONION_MAKERS=1`: dial makers at `/onion3` addresses only.
++
++use anyhow::{Context, Result, bail};
++use libp2p::core::transport::{DialOpts, ListenerId, TransportError, TransportEvent};
++use libp2p::{Multiaddr, PeerId, Transport, multiaddr::Protocol};
++use std::collections::HashSet;
++use std::net::{Ipv4Addr, SocketAddr};
++use std::pin::Pin;
++use std::sync::{LazyLock, Mutex};
++use std::task::{Context as TaskContext, Poll};
++use std::time::Duration;
++use swap_p2p::libp2p_ext::MultiAddrExt;
++use tokio::io::{AsyncReadExt, AsyncWriteExt};
++use tokio::net::{TcpListener, TcpStream};
++use url::Url;
++
++pub const TOR_SOCKS_ENV: &str = "ATOMIC_BTC_TOR_SOCKS";
++pub const ONLY_ONION_ENV: &str = "ATOMIC_BTC_ONLY_ONION";
++pub const ONLY_ONION_MAKERS_ENV: &str = "ATOMIC_BTC_ONLY_ONION_MAKERS";
++
++const CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
++
++#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
++pub struct OnionPolicy {
++    pub socks: Option<SocketAddr>,
++    pub only_nodes: bool,
++    pub only_makers: bool,
++}
++
++impl OnionPolicy {
++    pub fn from_env() -> Result<Self> {
++        Self::parse(|name| std::env::var(name).ok())
++    }
++
++    fn parse(var: impl Fn(&str) -> Option<String>) -> Result<Self> {
++        let flag = |name| var(name).is_some_and(|v| v == "1");
++        let socks = var(TOR_SOCKS_ENV)
++            .filter(|v| !v.is_empty())
++            .map(|v| v.parse())
++            .transpose()
++            .with_context(|| format!("{TOR_SOCKS_ENV} must be ip:port"))?;
++
++        Ok(Self {
++            socks,
++            only_nodes: flag(ONLY_ONION_ENV),
++            only_makers: flag(ONLY_ONION_MAKERS_ENV),
++        })
++    }
++
++    /// The URL to connect to for a node: itself, or the forwarder of a `.onion` node.
++    pub async fn route(&self, url: &str) -> Result<String> {
++        let mut parsed = Url::parse(url).context("Failed to parse the node URL")?;
++        let host = parsed.host_str().unwrap_or_default().to_string();
++
++        if !is_onion_host(&host) {
++            if self.only_nodes {
++                bail!("Only .onion nodes are allowed and {host} is not one");
++            }
++            return Ok(url.to_string());
++        }
++
++        let socks = self
++            .socks
++            .with_context(|| format!("{host} needs a Tor SOCKS proxy ({TOR_SOCKS_ENV})"))?;
++        let port = parsed
++            .port()
++            .with_context(|| format!("No port in the URL of {host}"))?;
++        let local = forward(socks, host.clone(), port).await?;
++        tracing::info!(%host, port, %local, "Reaching the .onion node through Tor");
++
++        parsed
++            .set_host(Some(&local.ip().to_string()))
++            .context("Failed to set the forwarder host")?;
++        parsed
++            .set_port(Some(local.port()))
++            .ok()
++            .context("Failed to set the forwarder port")?;
++        Ok(parsed.to_string().trim_end_matches('/').to_string())
++    }
++
++    pub async fn route_all(&self, urls: Vec<String>) -> Result<Vec<String>> {
++        let mut out = Vec::with_capacity(urls.len());
++        for url in urls {
++            out.push(self.route(&url).await?);
++        }
++        Ok(out)
++    }
++
++    pub fn check_rendezvous(&self, points: &[(PeerId, Vec<Multiaddr>)]) -> Result<()> {
++        if !self.only_nodes {
++            return Ok(());
++        }
++        for addr in points.iter().flat_map(|(_, addrs)| addrs) {
++            if !is_onion_addr(addr) {
++                bail!("Only .onion nodes are allowed and {addr} is not one");
++            }
++        }
++        Ok(())
++    }
++
++    /// The rules for libp2p dials, if any address must be refused.
++    pub fn dial_rules(&self, rendezvous: impl IntoIterator<Item = PeerId>) -> Option<DialRules> {
++        (self.only_nodes || self.only_makers).then(|| DialRules {
++            rendezvous: rendezvous.into_iter().collect(),
++            only_nodes: self.only_nodes,
++            only_makers: self.only_makers,
++        })
++    }
++}
++
++fn is_onion_host(host: &str) -> bool {
++    host.to_ascii_lowercase().ends_with(".onion")
++}
++
++fn is_onion_addr(addr: &Multiaddr) -> bool {
++    matches!(addr.iter().next(), Some(Protocol::Onion3(_)))
++}
++
++/// Listens on a free port of 127.0.0.1 for as long as the process runs.
++async fn forward(socks: SocketAddr, host: String, port: u16) -> Result<SocketAddr> {
++    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
++        .await
++        .context("Failed to open the forwarder for a .onion node")?;
++    let local = listener.local_addr()?;
++
++    tokio::spawn(async move {
++        loop {
++            let mut client = match listener.accept().await {
++                Ok((client, _)) => client,
++                Err(error) => {
++                    tracing::warn!(%error, "Failed to accept a connection to a .onion node");
++                    tokio::time::sleep(Duration::from_secs(1)).await;
++                    continue;
++                }
++            };
++            let host = host.clone();
++            tokio::spawn(async move {
++                let connect = tokio::time::timeout(CONNECT_TIMEOUT, socks5(socks, &host, port));
++                let mut remote = match connect.await {
++                    Ok(Ok(remote)) => remote,
++                    Ok(Err(error)) => {
++                        tracing::warn!(%host, error = format!("{error:#}"), "Failed to reach the .onion node");
++                        return;
++                    }
++                    Err(_) => {
++                        tracing::warn!(%host, "Timed out reaching the .onion node");
++                        return;
++                    }
++                };
++                let _ = tokio::io::copy_bidirectional(&mut client, &mut remote).await;
++            });
++        }
++    });
++
++    Ok(local)
++}
++
++/// A SOCKS5 connection by name (RFC 1928, no authentication).
++async fn socks5(proxy: SocketAddr, host: &str, port: u16) -> Result<TcpStream> {
++    let mut stream = TcpStream::connect(proxy)
++        .await
++        .context("The Tor SOCKS proxy does not answer")?;
++    stream.write_all(&[5, 1, 0]).await?;
++    let mut hello = [0; 2];
++    stream.read_exact(&mut hello).await?;
++    if hello != [5, 0] {
++        bail!("The proxy is not a SOCKS5 proxy without authentication");
++    }
++
++    let mut request = vec![5, 1, 0, 3, u8::try_from(host.len()).context("Host name too long")?];
++    request.extend_from_slice(host.as_bytes());
++    request.extend_from_slice(&port.to_be_bytes());
++    stream.write_all(&request).await?;
++
++    let mut reply = [0; 4];
++    stream.read_exact(&mut reply).await?;
++    if reply[1] != 0 {
++        bail!("Tor could not connect (SOCKS code {})", reply[1]);
++    }
++    let bound = match reply[3] {
++        1 => 4,
++        4 => 16,
++        3 => stream.read_u8().await? as usize,
++        other => bail!("Unknown SOCKS address type {other}"),
++    };
++    stream.read_exact(&mut vec![0; bound + 2]).await?;
++    Ok(stream)
++}
++
++/// Which libp2p addresses may be dialed.
++#[derive(Debug, Clone)]
++pub struct DialRules {
++    rendezvous: HashSet<PeerId>,
++    only_nodes: bool,
++    only_makers: bool,
++}
++
++impl DialRules {
++    fn allows(&self, addr: &Multiaddr) -> bool {
++        if is_onion_addr(addr) {
++            return true;
++        }
++        let is_rendezvous = addr
++            .extract_peer_id()
++            .is_some_and(|peer| self.rendezvous.contains(&peer));
++        !if is_rendezvous { self.only_nodes } else { self.only_makers }
++    }
++}
++
++/// Makers seen so far: (with a `/onion3` address, with another one that was refused).
++static SEEN: LazyLock<Mutex<(HashSet<PeerId>, HashSet<PeerId>)>> = LazyLock::new(Default::default);
++
++/// How many makers only have addresses that the rules refuse.
++pub fn hidden_makers() -> usize {
++    let seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
++    seen.1.difference(&seen.0).count()
++}
++
++/// A transport that refuses to dial what [`DialRules`] does not allow.
++pub struct Restricted<T> {
++    pub inner: T,
++    pub rules: DialRules,
++}
++
++impl<T> Transport for Restricted<T>
++where
++    T: Transport + Unpin,
++{
++    type Output = T::Output;
++    type Error = T::Error;
++    type ListenerUpgrade = T::ListenerUpgrade;
++    type Dial = T::Dial;
++
++    fn listen_on(
++        &mut self,
++        id: ListenerId,
++        addr: Multiaddr,
++    ) -> Result<(), TransportError<Self::Error>> {
++        self.inner.listen_on(id, addr)
++    }
++
++    fn remove_listener(&mut self, id: ListenerId) -> bool {
++        self.inner.remove_listener(id)
++    }
++
++    fn dial(
++        &mut self,
++        addr: Multiaddr,
++        opts: DialOpts,
++    ) -> Result<Self::Dial, TransportError<Self::Error>> {
++        let allowed = self.rules.allows(&addr);
++        if let Some(peer) = addr.extract_peer_id()
++            && !self.rules.rendezvous.contains(&peer)
++        {
++            let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
++            if is_onion_addr(&addr) {
++                seen.0.insert(peer);
++            } else if !allowed {
++                seen.1.insert(peer);
++            }
++        }
++        if !allowed {
++            tracing::debug!(%addr, "Not dialing: only .onion addresses are allowed");
++            return Err(TransportError::MultiaddrNotSupported(addr));
++        }
++        self.inner.dial(addr, opts)
++    }
++
++    fn poll(
++        mut self: Pin<&mut Self>,
++        cx: &mut TaskContext<'_>,
++    ) -> Poll<TransportEvent<Self::ListenerUpgrade, Self::Error>> {
++        Pin::new(&mut self.inner).poll(cx)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const ONION: &str = "3xl2zfur4tpebogsrgn3l7l2illzkhwi3755jplmycmn4q77nxsrl6qd";
++    const RV: &str = "12D3KooWGRvf7qVQDrNR5nfYD6rKrbgeTi9x8RrbdxbmsPvxL4mw";
++    const MAKER: &str = "12D3KooWMc39w7bZz4RLmJKuUiK9YkbKoEHACZWcL71XNns5dPuD";
++
++    fn policy(only_nodes: bool, only_makers: bool) -> OnionPolicy {
++        OnionPolicy { socks: None, only_nodes, only_makers }
++    }
++
++    #[test]
++    fn reads_the_environment() {
++        let env = |name: &str| match name {
++            TOR_SOCKS_ENV => Some("127.0.0.1:9052".to_string()),
++            ONLY_ONION_ENV => Some("1".to_string()),
++            _ => None,
++        };
++        let policy = OnionPolicy::parse(env).unwrap();
++        assert_eq!(policy.socks, Some("127.0.0.1:9052".parse().unwrap()));
++        assert!(policy.only_nodes && !policy.only_makers);
++        assert_eq!(OnionPolicy::parse(|_| None).unwrap(), OnionPolicy::default());
++        assert!(OnionPolicy::parse(|_| Some("tor".to_string())).is_err());
++    }
++
++    #[test]
++    fn dial_rules_separate_nodes_and_makers() {
++        let addr = |s: String| s.parse::<Multiaddr>().unwrap();
++        let rv_clear = addr(format!("/dns4/rv.example/tcp/443/wss/p2p/{RV}"));
++        let maker_clear = addr(format!("/dns4/maker.example/tcp/9939/p2p/{MAKER}"));
++        let maker_onion = addr(format!("/onion3/{ONION}:9939/p2p/{MAKER}"));
++        let rules = |n, m| policy(n, m).dial_rules([RV.parse().unwrap()]).unwrap();
++
++        assert!(policy(false, false).dial_rules([]).is_none());
++        let nodes = rules(true, false);
++        assert!(!nodes.allows(&rv_clear) && nodes.allows(&maker_clear) && nodes.allows(&maker_onion));
++        let makers = rules(false, true);
++        assert!(makers.allows(&rv_clear) && !makers.allows(&maker_clear) && makers.allows(&maker_onion));
++
++        let points = [(RV.parse().unwrap(), vec![rv_clear])];
++        assert!(policy(true, false).check_rendezvous(&points).is_err());
++        assert!(policy(false, true).check_rendezvous(&points).is_ok());
++    }
++
++    #[tokio::test]
++    async fn clearnet_nodes_are_kept_or_refused() {
++        let url = "ssl://electrum.example:50002";
++        assert_eq!(policy(false, false).route(url).await.unwrap(), url);
++        assert!(policy(true, false).route(url).await.is_err());
++        // A .onion node never falls back to a direct connection.
++        assert!(policy(false, false).route(&format!("tcp://{ONION}.onion:50001")).await.is_err());
++    }
++
++    #[tokio::test]
++    async fn onion_nodes_go_through_the_proxy_by_name() {
++        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let socks = proxy.local_addr().unwrap();
++        let server = tokio::spawn(async move {
++            let (mut s, _) = proxy.accept().await.unwrap();
++            let mut hello = [0; 3];
++            s.read_exact(&mut hello).await.unwrap();
++            s.write_all(&[5, 0]).await.unwrap();
++            let mut head = [0; 5];
++            s.read_exact(&mut head).await.unwrap();
++            let mut host = vec![0; head[4] as usize];
++            s.read_exact(&mut host).await.unwrap();
++            let port = s.read_u16().await.unwrap();
++            s.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await.unwrap();
++            let mut ping = [0; 4];
++            s.read_exact(&mut ping).await.unwrap();
++            s.write_all(b"pong").await.unwrap();
++            (String::from_utf8(host).unwrap(), port, ping)
++        });
++
++        let policy = OnionPolicy { socks: Some(socks), only_nodes: true, only_makers: false };
++        let url = policy
++            .route(&format!("http://user:pass@{ONION}.onion:18081"))
++            .await
++            .unwrap();
++        let routed = Url::parse(&url).unwrap();
++        assert_eq!((routed.host_str(), routed.username()), (Some("127.0.0.1"), "user"));
++
++        let mut c = TcpStream::connect(("127.0.0.1", routed.port().unwrap())).await.unwrap();
++        c.write_all(b"ping").await.unwrap();
++        let mut pong = [0; 4];
++        c.read_exact(&mut pong).await.unwrap();
++        assert_eq!(&pong, b"pong");
++        assert_eq!(server.await.unwrap(), (format!("{ONION}.onion"), 18081, *b"ping"));
++    }
++}
 diff --git a/swap/src/cli/transport.rs b/swap/src/cli/transport.rs
 index d73cd9d..226f09e 100644
 --- a/swap/src/cli/transport.rs
@@ -1656,8 +2145,31 @@ index a25da9f..80a5da7 100644
          24
      );
  
+diff --git a/swap/src/network/swarm.rs b/swap/src/network/swarm.rs
+index fabf266..3d67f96 100644
+--- a/swap/src/network/swarm.rs
++++ b/swap/src/network/swarm.rs
+@@ -140,6 +140,7 @@ pub async fn cli<T, B>(
+     identity: identity::Keypair,
+     maybe_tor_client: Option<Arc<TorClient<TokioRustlsRuntime>>>,
+     allow_onion_dials: bool,
++    dial_rules: Option<cli::onion::DialRules>,
+     build_behaviour: B,
+ ) -> Result<(Swarm<TorDialFilter<T>>, Option<DialPriorityTracker>)>
+ where
+@@ -150,6 +151,10 @@ where
+     let tor_enabled = maybe_tor_client.is_some();
+ 
+     let (transport, tor_priority_tracker) = cli::transport::new(&identity, maybe_tor_client, allow_onion_dials)?;
++    let transport = match dial_rules {
++        Some(rules) => cli::onion::Restricted { inner: transport, rules }.boxed(),
++        None => transport,
++    };
+ 
+     let swarm = SwarmBuilder::with_existing_identity(identity)
+         .with_tokio()
 diff --git a/swap/tests/harness/mod.rs b/swap/tests/harness/mod.rs
-index 7858f0e..8bacda1 100644
+index 7858f0e..ff864cb 100644
 --- a/swap/tests/harness/mod.rs
 +++ b/swap/tests/harness/mod.rs
 @@ -566,6 +566,7 @@ async fn init_test_wallets(
@@ -1668,3 +2180,12 @@ index 7858f0e..8bacda1 100644
      };
  
      let wallets = Wallets::new(
+@@ -936,7 +937,7 @@ impl BobParams {
+         let identity = self.seed.derive_libp2p_identity();
+ 
+         let (mut swarm, tor_priority_tracker) =
+-            swarm::cli(identity.clone(), None, true, |relay, tor_priority_tracker| {
++            swarm::cli(identity.clone(), None, true, None, |relay, tor_priority_tracker| {
+                 cli::Behaviour::new(
+                     self.env_config,
+                     self.bitcoin_wallet.clone(),

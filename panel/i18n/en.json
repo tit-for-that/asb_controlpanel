@@ -1209,7 +1209,12 @@
       },
       "leyenda": "Price in BTC per XMR (lower is better for buying); “Maximum” puts first the ones that accept more BTC and “Minimum” the ones that ask for less. Markup vs the market price your atomic_xmr uses; minimum and maximum BTC each maker accepts. Tap one to choose it.",
       "todavia": "None yet: the first ones usually take a minute or two (starting Tor and asking the rendezvous points).",
-      "ninguno": "No maker with liquidity."
+      "ninguno": "No maker with liquidity.",
+      "ocultos": {
+        "one": "Only .onion makers: {n} hidden.",
+        "other": "Only .onion makers: {n} hidden."
+      },
+      "solo_onion": "Only .onion makers."
     },
     "xmr": {
       "titulo": "XMR wallet · where your purchases go",
@@ -1381,38 +1386,69 @@
     "aj": {
       "titulo": "Settings",
       "auto": "Resume interrupted swaps by themselves and relaunch a purchase that did not start",
-      "margen": "Margin of the maximum price over the maker's price (%)",
-      "rv": "Rendezvous points to search for makers, one per line",
-      "rv_nota_html": "libp2p addresses ending in <code>/p2p/&lt;peer id&gt;</code> (<code>/dns4/…/wss/…</code>, <code>/onion3/…</code>, <code>/ip4/…</code>), up to 30. They are used to search for makers and to buy.",
       "rv_oficial": "Now: the ones from the official eigenwallet app.",
       "rv_propia": "Now: a custom list.",
-      "rv_reinicia": "When you save a different list, the running search starts again with it.",
       "restaurar": "Restore the official app's ones",
       "conexion": "Connection and data",
       "red": "Network",
-      "electrum_ninguno": "none without .onion",
-      "electrum_de": "the atomic_xmr ones (Settings → bitcoin.electrum_rpc_urls)",
-      "onion_no": {
-        "one": "{n} .onion is not used",
-        "other": "{n} .onion are not used"
-      },
-      "directa_no_tor": "direct connection, not over Tor",
-      "nodo": "Monero node",
-      "con_login": "with username and password;",
-      "directa": "direct connection",
-      "publicos": "the tool's public nodes",
-      "solo_comprar": "they are only needed to buy and resume, not to search for makers",
       "why_formato": "the node address is not http(s)://host:port",
       "why_sin_nodo": "no node configured",
-      "from_asb": "the atomic_xmr one (Settings → monero.daemon_url)",
-      "from_panel": "the panel's backup node (Node)",
       "tor": "maker search, rendezvous points and swaps over the tool's own Tor (Arti), also the /dns4/…/wss addresses",
       "herramienta": "Tool",
       "datos": "Data",
-      "nota": "Electrum and the Monero node are taken from the atomic_xmr configuration and are changed there. The tool is the eigenwallet 5.1.0 command line with a patch to buy without the app; it comes with the panel.",
+      "nota": "The tool is the eigenwallet 5.1.0 command line with a patch to buy without the app; it comes with the panel.",
       "otra": "Another way",
       "otra_html": "You can also buy with the eigenwallet desktop app and send the BTC from the atomic_xmr wallet: you have it in <a href=\"/mercado\">Market → Makers</a>.",
-      "guardados": "Settings saved ✓"
+      "guardados": "Settings saved ✓",
+      "g": {
+        "rendezvous": "Rendezvous",
+        "electrum": "Electrum",
+        "monero": "Monero node",
+        "onion": ".onion only",
+        "comportamiento": "Behavior"
+      },
+      "only_onion": "Only connect to .onion nodes",
+      "only_onion_d": "Rendezvous points, Electrum servers and Monero nodes that are not .onion are not used. The .onion ones are reached over the panel's Tor. mempool.space is not asked for fees either.",
+      "only_makers": "Only .onion makers",
+      "only_makers_d": "The maker list only shows those with an .onion address, and only they can be bought from. A swap that has already started is finished with its maker even if it is not .onion.",
+      "rv_n": "Rendezvous points",
+      "rv_d": "Where makers announce themselves. libp2p addresses ending in /p2p/<peer id>, up to 30. Used to search for makers and to buy.",
+      "el_n": "Electrum servers",
+      "el_d": "For the BTC wallet and the swaps: tcp://host:port or ssl://host:port. Without the “.onion only” box, .onion ones are only used if there are no others.",
+      "xm_n": "Monero node",
+      "xm_d": "Only needed to buy and to resume: http://host:port, with user:password@ if it asks for it. The first usable one in the list is used.",
+      "usar_asb": "Use the atomic_xmr ones",
+      "usar_asb_uno": "Use the atomic_xmr one",
+      "de_asb": "from atomic_xmr",
+      "de_panel": "panel backup",
+      "ignorado": "ignored: .onion only",
+      "sin_usar_onion": "not used: there are others without .onion",
+      "sin_usar_primero": "not used: the first one is",
+      "con_clave": "with password",
+      "lista_vacia": "Empty: the atomic_xmr ones will be used when you save.",
+      "rv_vacia": "Empty: add at least one or restore the official app's ones.",
+      "falta": "There is no .onion node of this type left. Add one to be able to check “Only connect to .onion nodes”.",
+      "publicos_nota": "Without a node, the tool's public Monero nodes are used.",
+      "nueva": "new",
+      "quitar": "Remove",
+      "quitar_aria": "Remove {valor}",
+      "anadir": "Add",
+      "anadir_aria": "Add to {lista}",
+      "ej_rv": "/onion3/…:8888/p2p/12D3KooW…",
+      "ej_el": "ssl://electrum.example.org:50002",
+      "ej_xm": "http://….onion:18081",
+      "n_entradas": {
+        "one": "{n} entry",
+        "other": "{n} entries"
+      },
+      "auto_n": "Resume by itself",
+      "margen_n": "Maximum price margin",
+      "margen_d": "What is added to the maker's price to suggest the maximum price of the purchase (0 to 20 %).",
+      "cambios": "There are unsaved changes",
+      "sin_cambios": "No changes",
+      "corrige": "Fix what is marked to save",
+      "descartar": "Discard",
+      "reinicia": "When you save different nodes, the running maker search starts again."
     },
     "confirm": {
       "enviar": "Send {cantidad} from {cartera} to the purchase wallet?",
@@ -1422,7 +1458,7 @@
       "reembolso": "Cancel the swap and ask for the BTC refund? It only works if the timelock has already expired.",
       "retirar": "Withdraw {cantidad} from the purchase wallet to",
       "todo": "the WHOLE balance",
-      "rv_restore": "Go back to the official eigenwallet app's rendezvous points? It is saved right away (with the other settings on this page).",
+      "rv_restore": "Go back to the rendezvous points of the official eigenwallet app? It is saved now; the other unsaved changes on this page are discarded.",
       "comprar": "Buy XMR from maker {maker}… with the purchase wallet balance (up to {max} BTC), at {precio} BTC/XMR at most?\nThe XMR will go to your atomic_xmr.\n\nIf the maker asks for more, the order waits until the price fits or you press “Stop”.\nOnce the BTC is locked it cannot be undone: the swap finishes or is refunded."
     },
     "why": {
@@ -1459,7 +1495,22 @@
       "orden_en_marcha": "There is already an order running: {orden}",
       "busqueda_sigue": ". The search resumes by itself when it finishes.",
       "sin_bin": "The atomic_btc tool is missing on this node (see Swaps → BTC → XMR)",
-      "sin_electrum": "atomic_xmr has no Electrum server (without .onion) in config.toml"
+      "sin_electrum": "There is no Electrum server: add one in Settings or in the atomic_xmr configuration",
+      "nodos_no_validos": "Invalid node list",
+      "electrum_formato": "The Electrum server has to be tcp://host:port or ssl://host:port: {valor}",
+      "monero_formato": "The Monero node has to be http://host:port (or https://): {valor}",
+      "onion_formato": "The .onion address is not valid: {valor}",
+      "onion_https": "An .onion Monero node is entered with http://, not https://: {valor}",
+      "nodos_max": "At most {n} nodes",
+      "sin_onion": "“Only connect to .onion nodes” is checked and there is no .onion one for: {tipos}. Add it in Settings or uncheck the box.",
+      "sin_tor": "The panel's Tor is needed to reach the .onion nodes and it does not answer.",
+      "maker_no_onion": "“Only .onion makers” is checked and that maker has no .onion address"
+    },
+    "val": {
+      "formato": "This does not look like a valid address: {ej}",
+      "repetida": "It is already in the list",
+      "onion": "The .onion address is not valid (56 letters and digits before .onion)",
+      "onion_https": "An .onion Monero node is entered with http://, not https://"
     }
   },
   "panelcfg": {
@@ -2796,7 +2847,8 @@
         "precio_nodo_fin": "Crypto node without a price: expired",
         "precio_nodo_nuevo": "Crypto node: new price source",
         "precio_tope": "Minimum selling price active",
-        "precio_tope_fin": "Minimum selling price: no longer applies"
+        "precio_tope_fin": "Minimum selling price: no longer applies",
+        "compra_sin_nodos": "Purchase: no nodes to continue"
       },
       "var": {
         "swap": "first 8 characters of the swap ID",
@@ -3012,7 +3064,8 @@
       "precio_nodo_fin": "🔴 The crypto node gives no price: {motivo}. The last one expired at {hora} and the atomic_xmr will not offer until it is back.",
       "precio_nodo_nuevo": "🆕 The crypto node has a new price source: {fuente}. It is disabled: enable it, if you want, in Status → Prices → Settings.",
       "precio_tope": "🛡️ Minimum price active: the atomic_xmr offers at {tope} BTC per XMR instead of {calculado}. The market, with your fee, is below your minimum.",
-      "precio_tope_fin": "🟢 The minimum price no longer applies: the atomic_xmr offers at the market price with your fee again ({calculado} BTC per XMR; minimum: {tope})."
+      "precio_tope_fin": "🟢 The minimum price no longer applies: the atomic_xmr offers at the market price with your fee again ({calculado} BTC per XMR; minimum: {tope}).",
+      "compra_sin_nodos": "⚠️ XMR purchase: there is a swap or a purchase pending that the panel cannot resume. {error} Check it in Swaps → BTC → XMR → Settings."
     },
     "estado": {
       "preparando_el_swap": "preparing the swap",
