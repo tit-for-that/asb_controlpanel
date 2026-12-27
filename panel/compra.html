@@ -334,6 +334,7 @@ function secSwaps(c, busy) {
     <div class="note" style="margin-top:6px">${esc(T("compra.mk.nota"))}</div>
     ${(c.settings || {}).only_onion_makers ? `<div class="note" id="mkonion">${esc(c.sellers_hidden ? T("compra.mk.ocultos", { n: c.sellers_hidden }) : T("compra.mk.solo_onion"))}</div>` : ""}
     ${c.nodes_problem ? `<div class="notice" role="alert">${esc(c.nodes_problem)} <a href="#ajustes">${esc(T("compra.sec.ajustes"))}</a></div>` : ""}
+    ${w.running && !(w.rendezvous || []).length ? torBar(w.tor) : ""}
     ${w.running && (w.rendezvous || []).length ? rvTable(w.rendezvous) : ""}
     ${w.error && !w.running ? `<div class="notice">${esc(T("compra.mk.cortada", { error: w.error }))}</div>${compraLog(w.log)}` : ""}
     ${w.running && !sellers.length ? compraLog(w.log) : ""}
@@ -399,15 +400,31 @@ function rvShort(a) {
   const m = String(a || "").match(/^\/(?:dns4|dns6|dns|ip4|ip6)\/([^/]+)\/tcp\/(\d+)/) || String(a || "").match(/^\/onion3\/([a-z2-7]{8})[a-z2-7]*:(\d+)/);
   return m ? (a.startsWith("/onion3/") ? `${m[1]}….onion:${m[2]}` : `${m[1]}:${m[2]}`) : String(a || "").slice(0, 40);
 }
+// Estado de una fila: «failed» solo dura hasta el siguiente intento, así que mientras se reintenta se sigue diciendo por qué falló.
+function rvState(r) {
+  const onion = String(r.addr || "").startsWith("/onion3/");
+  if (r.state !== "connecting") return RVST[r.state] || [r.state, ""];
+  return r.error ? [T(onion ? "compra.rv.st.retrying_tor" : "compra.rv.st.retrying", { n: (r.failed_dials || 0) + 1 }), ""]
+    : [T(onion ? "compra.rv.st.connecting_tor" : "compra.rv.st.connecting"), ""];
+}
+function rvError(e) {
+  const m = String(e).match(/^No answer in (\d+) s$/);
+  return m ? T("compra.rv.sin_respuesta", { s: m[1] }) : String(e);
+}
+// Mientras arranca el Tor de la herramienta no hay tabla: nada se marca antes.
+function torBar(t) {
+  if (!t || t.ready) return "";
+  return `<div class="note" id="torboot" role="status">${esc(T("compra.rv.tor_arranca", { pct: t.percent == null ? 0 : t.percent }))}${t.blocked ? ` · <span class="msg-bad">${esc(T("compra.rv.tor_bloqueado", { error: t.blocked }))}</span>` : ""}</div>`;
+}
 function rvTable(rows) {
   const ok = rows.filter(r => r.state === "connected").length;
   return `<table class="rvt"><caption class="note" style="text-align:left">${esc(T("compra.rv.caption", { ok, n: rows.length }))}</caption>
     <thead><tr><th>${esc(T("compra.rv.col.punto"))}</th><th>${esc(T("compra.rv.col.estado"))}</th><th class="n">${esc(T("compra.rv.col.makers"))}</th></tr></thead><tbody>
-    ${rows.map(r => { const [t, cls] = RVST[r.state] || [r.state, ""];
+    ${rows.map(r => { const [t, cls] = rvState(r);
       const alt = (r.addrs || []).slice(1).map(rvShort).join(", ");
       return `<tr><td class="mono" title="${esc((r.addrs || [r.addr]).join("\n"))}">${esc(rvShort(r.addr))}${alt ? `<div class="note">${esc(T("compra.rv.tambien", { dirs: alt }))}</div>` : ""}</td>
-        <td><span class="${cls}" ${r.error ? `title="${esc(r.error)}"` : ""}>${esc(t)}</span>${r.last_discover ? `<div class="note">${esc(T("compra.rv.consultado", { t: ago(r.last_discover) }))}</div>` : ""}</td>
-        <td class="n">${r.makers == null ? "—" : r.makers}</td></tr>`; }).join("")}</tbody></table>`;
+        <td><span class="${cls}">${esc(t)}</span>${r.error && r.state !== "connected" ? `<div class="note" data-rverr>${esc(T("compra.rv.ultimo_error", { error: rvError(r.error) }))}</div>` : ""}${r.last_discover ? `<div class="note">${esc(T("compra.rv.consultado", { t: ago(r.last_discover) }))}</div>` : ""}</td>
+        <td class="n">${r.makers == null ? "—" : r.makers}</td></tr>`; }).join("")}</tbody></table>${rows.some(r => r.state !== "connected" && String(r.addr || "").startsWith("/onion3/")) ? `<div class="note" id="rvlento">${esc(T("compra.rv.lento"))}</div>` : ""}`;
 }
 
 // ------------------------------------------------------------- ajustes ---

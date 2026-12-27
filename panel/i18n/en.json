@@ -1372,7 +1372,10 @@
         "connecting": "connecting…",
         "disconnected": "disconnected",
         "failed": "no connection",
-        "discover_failed": "connected, the query failed"
+        "discover_failed": "connected, the query failed",
+        "connecting_tor": "connecting over Tor…",
+        "retrying": "retrying… (attempt {n})",
+        "retrying_tor": "retrying over Tor… (attempt {n})"
       },
       "caption": "Rendezvous points: {ok} of {n} connected",
       "col": {
@@ -1381,7 +1384,12 @@
         "makers": "Makers announced"
       },
       "tambien": "also {dirs}",
-      "consultado": "queried {t} ago"
+      "consultado": "queried {t} ago",
+      "tor_arranca": "Tor is starting: {pct}%. The rendezvous points are contacted as soon as it finishes.",
+      "tor_bloqueado": "Tor is stuck: {error}",
+      "sin_respuesta": "no answer in {s} s",
+      "ultimo_error": "Last error: {error}",
+      "lento": "The .onion rendezvous points can take one or several minutes to answer the first time. It retries by itself."
     },
     "aj": {
       "titulo": "Settings",

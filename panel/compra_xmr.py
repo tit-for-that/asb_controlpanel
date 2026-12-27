@@ -296,21 +296,40 @@ def parse_nodes(kind, v, saved=()):
     return out
 
 
+def _dial_error(text):
+    """El motivo de un fallo de conexión sin las direcciones que lo envuelven: «Failed to negotiate transport
+    protocol(s): [(/onion3/…/p2p/…: : No answer in 90 s)]» → «No answer in 90 s». La herramienta corta el texto a 300
+    caracteres: puede faltar el final."""
+    whys = re.findall(r"\(/\S+?:(?: :)* (.*?)(?:\)(?=\]|, ?\(/|$)|$)", text)
+    return "; ".join(dict.fromkeys(w.strip() for w in whys if w.strip())) or text
+
+
+def _tor_status(x):
+    """"tor" de list-sellers --watch mientras arranca su Tor → {percent, ready, blocked} o None."""
+    if not isinstance(x, dict):
+        return None
+    n = x.get("percent")
+    return {"percent": max(0, min(100, n)) if isinstance(n, int) and not isinstance(n, bool) else None,
+            "ready": x.get("ready") is True, "blocked": str(x["blocked"])[:300] if x.get("blocked") else None}
+
+
 def _rendezvous_row(x):
-    """Una entrada de "rendezvous" de list-sellers --watch → {peer_id, addr, addrs, state, makers, last_discover, error}."""
+    """Una entrada de "rendezvous" de list-sellers --watch → {peer_id, addr, addrs, state, makers, last_discover, error,
+    failed_dials}. «error» es el del último intento, también mientras se reintenta (state «connecting»)."""
     if not isinstance(x, dict):
         return None
     pid = str(x.get("peer_id") or "")
     if not PEER_RE.match(pid):
         return None
     addrs = [str(a)[:300] for a in x.get("addrs") or [] if isinstance(a, str)][:10]
-    n, ld = x.get("makers"), x.get("last_discover")
+    n, ld, fails = x.get("makers"), x.get("last_discover"), x.get("failed_dials")
     st = str(x.get("state") or "")
     return {"peer_id": pid, "addr": str(x.get("addr") or (addrs[0] if addrs else ""))[:300], "addrs": addrs,
             "state": st if st in RV_STATES else "connecting",
             "makers": n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None,
             "last_discover": ld if isinstance(ld, int) and not isinstance(ld, bool) else None,
-            "error": str(x["error"])[:300] if x.get("error") else None}
+            "error": _dial_error(str(x["error"]))[:300] if x.get("error") else None,
+            "failed_dials": fails if isinstance(fails, int) and not isinstance(fails, bool) and fails > 0 else 0}
 
 
 def _log_entry(line):
@@ -1129,7 +1148,7 @@ class Compra:
         fresh = [x for x in self.st["sellers"] or [] if (not only or is_onion(x.get("multiaddr"))) and time.time() - (x.get("last_seen") or 0) <= SELLERS_STALE]
         return {"running": running, "since": w.get("since") if running else None, "updated": w.get("updated"),
                 "count": len(fresh), "error": w.get("error"), "ended": w.get("ended"),
-                "rendezvous": w.get("rendezvous") if running else None,
+                "rendezvous": w.get("rendezvous") if running else None, "tor": w.get("tor") if running else None,
                 "wanted": time.time() < self.wanted_until, "paused": not running and bool(self.st["job"]) and time.time() < self.wanted_until,
                 "log": self._tail(w["log_file"], 8) if w.get("log_file") and (running or w.get("error")) else []}
 
@@ -1174,7 +1193,7 @@ class Compra:
         self.wproc, self.w_started = proc, time.time()
         prev = self.st.get("watch") or {}
         self.st["watch"] = {"pid": proc.pid, "since": int(time.time()), "updated": prev.get("updated"),
-                            "out_file": str(out_f), "log_file": str(log_f), "error": None, "rendezvous": None}
+                            "out_file": str(out_f), "log_file": str(log_f), "error": None, "rendezvous": None, "tor": None}
         self.st["sellers_error"] = None
         self._save()
         threading.Thread(target=self._watch_read, args=(proc, out_f, log_f), daemon=True).start()
@@ -1196,18 +1215,25 @@ class Compra:
                 chunk = ""
             buf += chunk
             *lines, buf = buf.split("\n")
-            snaps, rv, hidden = [], None, None
+            snaps, rv, hidden, tor = [], None, None, None
             for line in lines:
                 try:
                     o = json.loads(line)
                 except ValueError:
                     continue
+                if isinstance(o, dict) and "tor" in o:
+                    tor = _tor_status(o["tor"]) or tor
                 if isinstance(o, dict) and isinstance(o.get("sellers"), list):
                     snaps.append(o["sellers"])
                 if isinstance(o, dict) and isinstance(o.get("hidden_makers"), int):
                     hidden = o["hidden_makers"]
                 if isinstance(o, dict) and isinstance(o.get("rendezvous"), list):
                     rv = [r for r in (_rendezvous_row(x) for x in o["rendezvous"][:RENDEZVOUS_MAX]) if r]
+            if tor:
+                with self.lock:
+                    if self.wproc is proc:
+                        self.st["watch"]["tor"] = tor
+                        self._save()
             if snaps or rv is not None:
                 with self.lock:
                     if self.wproc is proc:

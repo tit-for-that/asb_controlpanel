@@ -1372,7 +1372,10 @@
         "connecting": "conectando…",
         "disconnected": "desconectado",
         "failed": "sin conexión",
-        "discover_failed": "conectado, la consulta falló"
+        "discover_failed": "conectado, la consulta falló",
+        "connecting_tor": "conectando por Tor…",
+        "retrying": "reintentando… (intento {n})",
+        "retrying_tor": "reintentando por Tor… (intento {n})"
       },
       "caption": "Puntos de encuentro: {ok} de {n} conectados",
       "col": {
@@ -1381,7 +1384,12 @@
         "makers": "Makers anunciados"
       },
       "tambien": "también {dirs}",
-      "consultado": "consultado hace {t}"
+      "consultado": "consultado hace {t}",
+      "tor_arranca": "Tor está arrancando: {pct} %. Los puntos de encuentro se buscan en cuanto termine.",
+      "tor_bloqueado": "Tor no avanza: {error}",
+      "sin_respuesta": "no contestó en {s} s",
+      "ultimo_error": "Último error: {error}",
+      "lento": "Los puntos de encuentro .onion pueden tardar uno o varios minutos en contestar la primera vez. Se reintenta solo."
     },
     "aj": {
       "titulo": "Ajustes",

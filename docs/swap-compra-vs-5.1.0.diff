@@ -162,6 +162,397 @@ index 3040beb..6453cd8 100644
              .build();
  
          let client = Client::from_config(url, client_config).map_err(|e| {
+diff --git a/libp2p-tor/src/dial_limiter.rs b/libp2p-tor/src/dial_limiter.rs
+index 6df473c..c677087 100644
+--- a/libp2p-tor/src/dial_limiter.rs
++++ b/libp2p-tor/src/dial_limiter.rs
+@@ -205,6 +205,11 @@ pub struct DialPermit {
+ }
+ 
+ impl DialPermit {
++    #[must_use]
++    pub fn priority(&self) -> DialPriority {
++        self.priority
++    }
++
+     /// Stops this permit from freeing a slot on drop. Used when a permit was
+     /// minted but never handed to a waiter (the waiter was cancelled), so it
+     /// never occupied a slot.
+diff --git a/libp2p-tor/src/lib.rs b/libp2p-tor/src/lib.rs
+index 5899c1e..8dabee8 100644
+--- a/libp2p-tor/src/lib.rs
++++ b/libp2p-tor/src/lib.rs
+@@ -51,7 +51,7 @@
+ //! # tokio_test::block_on(test_func());
+ //! ```
+ 
+-use arti_client::{TorClient, TorClientBuilder};
++use arti_client::{StreamPrefs, TorClient, TorClientBuilder};
+ use futures::{
+     FutureExt as _, Stream, StreamExt as _,
+     future::{BoxFuture, Either},
+@@ -87,6 +87,7 @@ use tor_proto::stream::IncomingStreamRequest;
+ 
+ mod address;
+ mod dial_limiter;
++mod onion_dial;
+ mod provider;
+ 
+ use address::{dangerous_extract, is_onion_address, safe_extract};
+@@ -140,6 +141,9 @@ pub struct TorTransport {
+     /// The Tor client.
+     client: Arc<TorClient<TokioRustlsRuntime>>,
+ 
++    /// The isolation groups that dials to each onion service left behind.
++    onion_groups: onion_dial::Groups,
++
+     /// Onion services we are listening on.
+     #[cfg(feature = "listen-onion-service")]
+     listeners: HashMap<ListenerId, TorListener>,
+@@ -207,6 +211,7 @@ impl TorTransport {
+         Self {
+             conversion_mode,
+             client,
++            onion_groups: onion_dial::Groups::default(),
+             #[cfg(feature = "listen-onion-service")]
+             listeners: HashMap::new(),
+             #[cfg(feature = "listen-onion-service")]
+@@ -461,9 +466,22 @@ impl Transport for TorTransport {
+         let tor_address =
+             maybe_tor_addr.ok_or(TransportError::MultiaddrNotSupported(addr.clone()))?;
+         let onion_client = self.client.clone();
++        let is_onion = is_onion_address(&addr);
++        let onion_groups = self.onion_groups.clone();
+ 
+         Ok(Box::pin(async move {
+-            let stream = onion_client.connect(tor_address).await?;
++            let stream = if is_onion {
++                onion_dial::dial(tor_address.to_string(), onion_groups, |token| {
++                    let client = Arc::clone(&onion_client);
++                    let address = tor_address.clone();
++                    let mut prefs = StreamPrefs::new();
++                    prefs.set_isolation(token);
++                    Box::pin(async move { client.connect_with_prefs(address, &prefs).await })
++                })
++                .await?
++            } else {
++                onion_client.connect(tor_address).await?
++            };
+ 
+             tracing::debug!(%addr, "Established connection to peer through Tor");
+ 
+@@ -561,12 +579,14 @@ impl Transport for TorTransport {
+ ///
+ /// A dial waits for a permit from the limiter of its address kind. The timeout
+ /// starts when the permit is granted, and the permit is held until the dial
+-/// ends.
++/// ends. Onion services of high priority peers get `onion_dial_timeout`, which is
++/// longer: setting up a rendezvous takes several circuits.
+ pub struct DialLimiterTransport<O> {
+     inner: Boxed<O>,
+     onion_dial_limiter: Option<DialLimiter>,
+     clearnet_dial_limiter: DialLimiter,
+     dial_timeout: Duration,
++    onion_dial_timeout: Duration,
+ }
+ 
+ impl<O> DialLimiterTransport<O> {
+@@ -576,12 +596,14 @@ impl<O> DialLimiterTransport<O> {
+         onion_dial_limiter: Option<DialLimiter>,
+         clearnet_dial_limiter: DialLimiter,
+         dial_timeout: Duration,
++        onion_dial_timeout: Duration,
+     ) -> Self {
+         Self {
+             inner,
+             onion_dial_limiter,
+             clearnet_dial_limiter,
+             dial_timeout,
++            onion_dial_timeout,
+         }
+     }
+ }
+@@ -609,7 +631,8 @@ impl<O: Send + 'static> Transport for DialLimiterTransport<O> {
+         addr: Multiaddr,
+         opts: DialOpts,
+     ) -> Result<Self::Dial, TransportError<Self::Error>> {
+-        let dial_limiter = if is_onion_address(&addr) {
++        let is_onion = is_onion_address(&addr);
++        let dial_limiter = if is_onion {
+             self.onion_dial_limiter
+                 .clone()
+                 .ok_or_else(|| TransportError::MultiaddrNotSupported(addr.clone()))?
+@@ -617,17 +640,28 @@ impl<O: Send + 'static> Transport for DialLimiterTransport<O> {
+             self.clearnet_dial_limiter.clone()
+         };
+         let inner_dial = self.inner.dial(addr.clone(), opts)?;
+-        let dial_timeout = self.dial_timeout;
++        let (dial_timeout, onion_dial_timeout) = (self.dial_timeout, self.onion_dial_timeout);
+ 
+         Ok(Box::pin(async move {
+-            let _dial_permit = dial_limiter
++            let dial_permit = dial_limiter
+                 .wait(&addr)
+                 .await
+                 .map_err(std::io::Error::other)?;
+ 
++            let dial_timeout = if is_onion && dial_permit.priority() == DialPriority::High {
++                onion_dial_timeout
++            } else {
++                dial_timeout
++            };
++
+             tokio::time::timeout(dial_timeout, inner_dial)
+                 .await
+-                .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))?
++                .map_err(|_| {
++                    std::io::Error::new(
++                        std::io::ErrorKind::TimedOut,
++                        format!("No answer in {} s", dial_timeout.as_secs()),
++                    )
++                })?
+         }))
+     }
+ 
+diff --git a/libp2p-tor/src/onion_dial.rs b/libp2p-tor/src/onion_dial.rs
+new file mode 100644
+index 0000000..3a17be7
+--- /dev/null
++++ b/libp2p-tor/src/onion_dial.rs
+@@ -0,0 +1,233 @@
++//! Dials to onion services that do not depend on a single rendezvous attempt.
++//!
++//! Arti makes one connection attempt per service and isolation group at a time, and every dial of
++//! that group joins it. While Arti has not measured the network yet, it waits several minutes for
++//! the service to show up at the rendezvous point (60 s per circuit, times three retries, scaled by
++//! the circuit length). If the introduction was lost, which is common with an overloaded service,
++//! redialing only joins the same hopeless wait.
++//!
++//! So a dial starts another attempt, in an isolation group of its own, whenever the previous ones
++//! did not answer within [`ATTEMPT_DELAY`]. The first one that connects wins, and its group is
++//! remembered for the next dials of that address, which can then reuse the circuit.
++//!
++//! Arti goes on with an attempt after its dial timed out, and services do answer that late. The
++//! next dial joins the attempts that are still in progress besides starting a new one.
++
++use arti_client::IsolationToken;
++use futures::{StreamExt as _, future::BoxFuture, stream::FuturesUnordered};
++use std::{
++    collections::HashMap,
++    sync::{Arc, Mutex, PoisonError},
++    time::Duration,
++};
++
++/// How long the attempts in progress may stay silent before another one starts.
++const ATTEMPT_DELAY: Duration = Duration::from_secs(20);
++/// New attempts of one dial. The dial timeout of the caller ends the dial.
++const MAX_NEW_ATTEMPTS: usize = 4;
++/// Attempts of earlier dials that a dial joins, the newest ones.
++const MAX_JOINED_ATTEMPTS: usize = 8;
++
++/// The isolation groups worth dialing an address with.
++#[derive(Clone)]
++enum Known {
++    /// The one that last connected.
++    Working(IsolationToken),
++    /// Those of attempts without an outcome yet, oldest first.
++    Pending(Vec<IsolationToken>),
++}
++
++/// What earlier dials left behind, by address.
++#[derive(Clone, Default)]
++pub(crate) struct Groups(Arc<Mutex<HashMap<String, Known>>>);
++
++impl Groups {
++    fn with<T>(&self, f: impl FnOnce(&mut HashMap<String, Known>) -> T) -> T {
++        f(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
++    }
++
++    /// The groups to start a dial with. A working group is not left behind as such: if the dial
++    /// does not connect, it was no good.
++    fn start(&self, address: &str) -> Vec<IsolationToken> {
++        match self.with(|known| known.remove(address)) {
++            Some(Known::Working(token)) => {
++                self.started(address, token);
++                vec![token]
++            }
++            Some(Known::Pending(mut tokens)) => {
++                let new = IsolationToken::new();
++                tokens.push(new);
++                self.with(|known| known.insert(address.into(), Known::Pending(tokens.clone())));
++                tokens
++            }
++            None => {
++                let new = IsolationToken::new();
++                self.started(address, new);
++                vec![new]
++            }
++        }
++    }
++
++    fn started(&self, address: &str, token: IsolationToken) {
++        self.with(|known| {
++            let entry = known
++                .entry(address.into())
++                .or_insert_with(|| Known::Pending(Vec::new()));
++            if let Known::Pending(tokens) = entry {
++                tokens.push(token);
++                let excess = tokens.len().saturating_sub(MAX_JOINED_ATTEMPTS);
++                tokens.drain(..excess);
++            }
++        });
++    }
++
++    fn failed(&self, address: &str, token: IsolationToken) {
++        self.with(|known| {
++            if let Some(Known::Pending(tokens)) = known.get_mut(address) {
++                tokens.retain(|t| *t != token);
++            }
++        });
++    }
++
++    fn connected(&self, address: String, token: IsolationToken) {
++        self.with(|known| known.insert(address, Known::Working(token)));
++    }
++}
++
++/// Runs `connect` until one attempt succeeds. Returns the last error once every attempt failed.
++pub(crate) async fn dial<S, E>(
++    address: String,
++    groups: Groups,
++    connect: impl Fn(IsolationToken) -> BoxFuture<'static, Result<S, E>>,
++) -> Result<S, E> {
++    let attempt = |token: IsolationToken| {
++        let attempt = connect(token);
++        async move { (token, attempt.await) }
++    };
++
++    let mut attempts: FuturesUnordered<_> =
++        groups.start(&address).into_iter().map(&attempt).collect();
++    let mut started = 1;
++    let mut next_attempt = Box::pin(tokio::time::sleep(ATTEMPT_DELAY));
++
++    loop {
++        tokio::select! {
++            Some((token, result)) = attempts.next() => match result {
++                Ok(stream) => {
++                    groups.connected(address, token);
++                    return Ok(stream);
++                }
++                Err(error) => {
++                    groups.failed(&address, token);
++                    if attempts.is_empty() {
++                        return Err(error);
++                    }
++                }
++            },
++            () = &mut next_attempt, if started < MAX_NEW_ATTEMPTS => {
++                started += 1;
++                next_attempt = Box::pin(tokio::time::sleep(ATTEMPT_DELAY));
++                tracing::debug!(attempt = started, "Onion service did not answer yet, trying another circuit");
++                let token = IsolationToken::new();
++                groups.started(&address, token);
++                attempts.push(attempt(token));
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::sync::atomic::{AtomicUsize, Ordering};
++    use tokio::time::Instant;
++
++    type Seen = Arc<Mutex<Vec<IsolationToken>>>;
++
++    /// Attempt number `works` connects after a second, the others never answer.
++    fn service(
++        works: usize,
++        seen: Seen,
++    ) -> impl Fn(IsolationToken) -> BoxFuture<'static, Result<usize, &'static str>> {
++        let count = AtomicUsize::new(0);
++        move |token| {
++            let n = count.fetch_add(1, Ordering::SeqCst) + 1;
++            seen.lock().unwrap().push(token);
++            Box::pin(async move {
++                if n != works {
++                    std::future::pending::<()>().await;
++                }
++                tokio::time::sleep(Duration::from_secs(1)).await;
++                Ok(n)
++            })
++        }
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn a_silent_attempt_does_not_block_the_dial() {
++        let (seen, groups, start) = (Seen::default(), Groups::default(), Instant::now());
++
++        let result = dial("a".into(), groups.clone(), service(3, seen.clone())).await;
++
++        assert_eq!(result, Ok(3));
++        assert_eq!(start.elapsed().as_secs(), 41);
++        let tokens = seen.lock().unwrap().clone();
++        assert!(tokens[0] != tokens[1] && tokens[1] != tokens[2] && tokens[0] != tokens[2]);
++
++        // The next dial starts with the group that worked.
++        let again = Seen::default();
++        dial("a".into(), groups.clone(), service(1, again.clone()))
++            .await
++            .unwrap();
++        assert_eq!(*again.lock().unwrap(), vec![tokens[2]]);
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn the_next_dial_joins_the_attempts_of_one_that_timed_out() {
++        let (seen, groups) = (Seen::default(), Groups::default());
++        for _ in 0..3 {
++            let silent = dial("a".into(), groups.clone(), service(0, seen.clone()));
++            assert!(
++                tokio::time::timeout(Duration::from_secs(90), silent)
++                    .await
++                    .is_err()
++            );
++        }
++        let tokens = std::mem::take(&mut *seen.lock().unwrap());
++        // 4 new ones, then those 4 and 4 new ones, then the last 8 and 4 new ones.
++        assert_eq!(tokens.len(), 4 + 8 + 12);
++        assert_eq!(tokens[..4], tokens[4..8]);
++
++        // An old one answers right after the timeout: no wait, and it is the one to keep.
++        let result = dial("a".into(), groups.clone(), service(2, seen.clone())).await;
++        assert_eq!(result, Ok(2));
++        let joined = std::mem::take(&mut *seen.lock().unwrap());
++        assert!(tokens.contains(&joined[1]));
++        dial("a".into(), groups, service(1, seen.clone()))
++            .await
++            .unwrap();
++        assert_eq!(*seen.lock().unwrap(), vec![joined[1]]);
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn a_failed_attempt_is_not_joined_again() {
++        let groups = Groups::default();
++        let failed = IsolationToken::new();
++        groups.started("a", failed);
++        groups.failed("a", failed);
++        let start = groups.start("a");
++        assert!(start.len() == 1 && start[0] != failed);
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn an_error_ends_the_dial_when_nothing_else_is_in_progress() {
++        let start = Instant::now();
++        let result: Result<(), _> = dial("a".into(), Groups::default(), |_| {
++            Box::pin(async { Err("no descriptor") })
++        })
++        .await;
++
++        assert_eq!(result, Err("no descriptor"));
++        assert_eq!(start.elapsed().as_secs(), 0);
++    }
++}
 diff --git a/monero-harness/src/lib.rs b/monero-harness/src/lib.rs
 index 6f8cb85..321fa62 100644
 --- a/monero-harness/src/lib.rs
@@ -632,7 +1023,7 @@ index 96756a8..9b09d3e 100644
          // If no daemon URL is provided, start the monero-rpc-pool and use it
          None => {
 diff --git a/swap-p2p/src/protocols/rendezvous/discovery.rs b/swap-p2p/src/protocols/rendezvous/discovery.rs
-index b5ccf1c..be8207f 100644
+index b5ccf1c..ab79856 100644
 --- a/swap-p2p/src/protocols/rendezvous/discovery.rs
 +++ b/swap-p2p/src/protocols/rendezvous/discovery.rs
 @@ -5,8 +5,10 @@ use libp2p::{
@@ -647,7 +1038,7 @@ index b5ccf1c..be8207f 100644
  };
  
  use crate::{
-@@ -15,6 +17,50 @@ use crate::{
+@@ -15,6 +17,52 @@ use crate::{
      protocols::redial,
  };
  
@@ -662,8 +1053,10 @@ index b5ccf1c..be8207f 100644
 +    pub makers: Option<usize>,
 +    /// Unix time of the last successful discover request
 +    pub last_discover: Option<u64>,
-+    /// The last dial or discover error
++    /// The last dial or discover error. Kept while the next dial is in progress.
 +    pub error: Option<String>,
++    /// Failed dials since the last connection
++    pub failed_dials: u32,
 +}
 +
 +fn status_map() -> &'static Mutex<HashMap<PeerId, RendezvousStatus>> {
@@ -698,7 +1091,7 @@ index b5ccf1c..be8207f 100644
  pub struct Behaviour {
      inner: InnerBehaviour,
      namespace: rendezvous::Namespace,
-@@ -79,6 +125,17 @@ impl Behaviour {
+@@ -79,6 +127,18 @@ impl Behaviour {
          );
          let mut to_discover = FuturesHashSet::new();
  
@@ -709,6 +1102,7 @@ index b5ccf1c..be8207f 100644
 +                    makers: None,
 +                    last_discover: None,
 +                    error: None,
++                    failed_dials: 0,
 +                });
 +            }
 +        }
@@ -716,7 +1110,7 @@ index b5ccf1c..be8207f 100644
          // Initialize backoff for each rendezvous node
          for node in &rendezvous_nodes {
              // We initially schedule a discovery request for each rendezvous node
-@@ -179,6 +236,18 @@ impl NetworkBehaviour for Behaviour {
+@@ -179,6 +239,18 @@ impl NetworkBehaviour for Behaviour {
                          "Discovered peers at rendezvous node"
                      );
  
@@ -735,7 +1129,7 @@ index b5ccf1c..be8207f 100644
                      for registration in registrations {
                          for address in registration.record.addresses() {
                              let peer_id = registration.record.peer_id();
-@@ -218,6 +287,10 @@ impl NetworkBehaviour for Behaviour {
+@@ -218,6 +290,10 @@ impl NetworkBehaviour for Behaviour {
                      },
                  )) => {
                      let backoff = self.backoff.increment(&rendezvous_node);
@@ -746,7 +1140,7 @@ index b5ccf1c..be8207f 100644
  
                      self.pending_to_discover
                          .insert(rendezvous_node, tokio::time::sleep(backoff).boxed());
-@@ -250,6 +323,34 @@ impl NetworkBehaviour for Behaviour {
+@@ -250,6 +326,37 @@ impl NetworkBehaviour for Behaviour {
      }
  
      fn on_swarm_event(&mut self, event: libp2p::swarm::FromSwarm) {
@@ -755,8 +1149,10 @@ index b5ccf1c..be8207f 100644
 +                if self.rendezvous_nodes.contains(&e.peer_id) =>
 +            {
 +                update_status(&e.peer_id, |st| {
++                    st.failed_dials = 0;
 +                    if st.state != "discover_failed" {
 +                        st.state = "connected";
++                        st.error = None;
 +                    }
 +                });
 +            }
@@ -772,6 +1168,7 @@ index b5ccf1c..be8207f 100644
 +                        update_status(&peer, |st| {
 +                            st.state = "failed";
 +                            st.error = Some(error);
++                            st.failed_dials = st.failed_dials.saturating_add(1);
 +                        });
 +                    }
 +                }
@@ -781,6 +1178,20 @@ index b5ccf1c..be8207f 100644
          self.connection_tracker.handle_swarm_event(event);
          self.inner.on_swarm_event(event);
      }
+@@ -316,6 +423,13 @@ impl NetworkBehaviour for Behaviour {
+         self.connection_tracker
+             .handle_pending_outbound_connection(connection_id, maybe_peer);
+ 
++        // Not connected and dialing again: "failed" only lasts until the next dial.
++        if let Some(peer) = maybe_peer.filter(|p| self.rendezvous_nodes.contains(p)) {
++            if !self.connection_tracker.is_connected(&peer) {
++                update_status(&peer, |st| st.state = "connecting");
++            }
++        }
++
+         self.inner.handle_pending_outbound_connection(
+             connection_id,
+             maybe_peer,
 diff --git a/swap/Cargo.toml b/swap/Cargo.toml
 index 5d3bd42..2d88b6c 100644
 --- a/swap/Cargo.toml
@@ -1460,7 +1871,7 @@ index d565b5f..910ea28 100644
      async fn legacy_seed_file_keeps_bitcoin_key_stable() {
          let temp_dir = tempfile::tempdir().unwrap();
 diff --git a/swap/src/cli/command.rs b/swap/src/cli/command.rs
-index 37b338a..2e8590d 100644
+index 37b338a..6648eb6 100644
 --- a/swap/src/cli/command.rs
 +++ b/swap/src/cli/command.rs
 @@ -1,12 +1,17 @@
@@ -1483,7 +1894,7 @@ index 37b338a..2e8590d 100644
  use std::ffi::OsString;
  use std::path::PathBuf;
  use std::sync::Arc;
-@@ -23,8 +28,118 @@ const DEFAULT_ELECTRUM_RPC_URL: &str = "ssl://blockstream.info:700";
+@@ -23,8 +28,150 @@ const DEFAULT_ELECTRUM_RPC_URL: &str = "ssl://blockstream.info:700";
  pub const DEFAULT_ELECTRUM_RPC_URL_TESTNET: &str = "tcp://electrum.blockstream.info:60001";
  
  const DEFAULT_BITCOIN_CONFIRMATION_TARGET: u16 = 1;
@@ -1545,6 +1956,7 @@ index 37b338a..2e8590d 100644
 +                "makers": st.and_then(|s| s.makers),
 +                "last_discover": st.and_then(|s| s.last_discover),
 +                "error": st.and_then(|s| s.error.clone()),
++                "failed_dials": st.map(|s| s.failed_dials).unwrap_or_default(),
 +            })
 +        })
 +        .collect()
@@ -1591,6 +2003,37 @@ index 37b338a..2e8590d 100644
 +}
 +
 +/// Prints one line of JSON and flushes it at once (stdout may be a file).
++/// Prints how far the internal Tor client is, until it is ready: `list-sellers --watch` dials
++/// nothing before that. `{"t", "tor": {"percent", "ready", "blocked"}}`, one line per change.
++async fn print_tor_bootstrap(context: Arc<Context>) {
++    let mut last = None;
++    loop {
++        if let Ok(client) = context.try_get_tor_client().await {
++            let status = client.bootstrap_status();
++            let ready = status.ready_for_traffic();
++            let current = json!({
++                "percent": (status.as_frac() * 100.0) as u8,
++                "ready": ready,
++                "blocked": status.blocked().map(|b| b.to_string()),
++            });
++            if last.as_ref() != Some(&current) {
++                print_line(&json!({
++                    "t": std::time::SystemTime::now()
++                        .duration_since(std::time::UNIX_EPOCH)
++                        .map(|d| d.as_secs())
++                        .unwrap_or_default(),
++                    "tor": current,
++                }));
++                last = Some(current);
++            }
++            if ready {
++                return;
++            }
++        }
++        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
++    }
++}
++
 +fn print_line(value: &serde_json::Value) {
 +    use std::io::Write as _;
 +    let mut out = std::io::stdout().lock();
@@ -1602,7 +2045,7 @@ index 37b338a..2e8590d 100644
  /// Represents the result of parsing the command-line parameters.
  
  #[derive(Debug)]
-@@ -121,6 +236,7 @@ async fn apply_defaults(
+@@ -121,6 +268,7 @@ async fn apply_defaults(
          }
          CliCommand::Balance { bitcoin } => {
              ContextBuilder::new(is_testnet)
@@ -1610,7 +2053,7 @@ index 37b338a..2e8590d 100644
                  .with_bitcoin(bitcoin)
                  .with_data_dir(data)
                  .with_json(json)
-@@ -141,6 +257,7 @@ async fn apply_defaults(
+@@ -141,6 +289,7 @@ async fn apply_defaults(
              let address = bitcoin_address::validate(address, is_testnet)?;
  
              ContextBuilder::new(is_testnet)
@@ -1618,7 +2061,7 @@ index 37b338a..2e8590d 100644
                  .with_bitcoin(bitcoin)
                  .with_data_dir(data)
                  .with_json(json)
-@@ -171,6 +288,7 @@ async fn apply_defaults(
+@@ -171,6 +320,7 @@ async fn apply_defaults(
              bitcoin,
          } => {
              ContextBuilder::new(is_testnet)
@@ -1626,7 +2069,7 @@ index 37b338a..2e8590d 100644
                  .with_bitcoin(bitcoin)
                  .with_data_dir(data)
                  .with_json(json)
-@@ -200,6 +318,222 @@ async fn apply_defaults(
+@@ -200,6 +350,225 @@ async fn apply_defaults(
  
              MoneroRecoveryArgs { swap_id }.request(context).await?;
          }
@@ -1651,6 +2094,9 @@ index 37b338a..2e8590d 100644
 +        } => {
 +            let rendezvous_points = rendezvous_points_or_default(rendezvous_point)?;
 +            let rendezvous_for_status = rendezvous_points.clone();
++            if watch && tor.enable_tor {
++                tokio::spawn(print_tor_bootstrap(context.clone()));
++            }
 +
 +            // The event loop (rendezvous discovery and quotes) only exists with a Bitcoin wallet.
 +            ContextBuilder::new(is_testnet)
@@ -1709,7 +2155,7 @@ index 37b338a..2e8590d 100644
 +                    last_at = std::time::Instant::now();
 +                }
 +
-+                match tokio::time::timeout(std::time::Duration::from_secs(30), quotes_rx.changed()).await {
++                match tokio::time::timeout(std::time::Duration::from_secs(2), quotes_rx.changed()).await {
 +                    Ok(Ok(())) | Err(_) => {}
 +                    Ok(Err(_)) => bail!("The event loop stopped"),
 +                }
@@ -1849,7 +2295,7 @@ index 37b338a..2e8590d 100644
      }
      Ok(())
  }
-@@ -320,13 +654,109 @@ enum CliCommand {
+@@ -320,13 +689,109 @@ enum CliCommand {
          #[structopt(flatten)]
          swap_id: SwapId,
      },
@@ -2702,7 +3148,7 @@ index 0000000..5d18dce
 +    }
 +}
 diff --git a/swap/src/cli/transport.rs b/swap/src/cli/transport.rs
-index d73cd9d..c59fe4e 100644
+index d73cd9d..e1aee9a 100644
 --- a/swap/src/cli/transport.rs
 +++ b/swap/src/cli/transport.rs
 @@ -2,6 +2,7 @@ use std::num::NonZeroUsize;
@@ -2713,7 +3159,27 @@ index d73cd9d..c59fe4e 100644
  use crate::network::transport::{AUTH_AND_MULTIPLEX_TIMEOUT, authenticate_and_multiplex};
  use anyhow::{Context, Result};
  use arti_client::TorClient;
-@@ -65,18 +66,36 @@ fn new_dns_transport(
+@@ -18,13 +19,18 @@ use tor_rtcompat::tokio::TokioRustlsRuntime;
+ 
+ // Higher priority gets more concurrency and tighter spacing; low priority gets
+ // the smallest budget.
+-const TOR_DIAL_HIGH_PRIORITY_MAX_CONCURRENT: usize = 5;
++const TOR_DIAL_HIGH_PRIORITY_MAX_CONCURRENT: usize = 10;
+ const TOR_DIAL_HIGH_PRIORITY_MIN_DELAY: Duration = Duration::from_millis(100);
+ const TOR_DIAL_NORMAL_PRIORITY_MAX_CONCURRENT: usize = 2;
+ const TOR_DIAL_NORMAL_PRIORITY_MIN_DELAY: Duration = Duration::from_secs(1);
+ const TOR_DIAL_LOW_PRIORITY_MAX_CONCURRENT: usize = 1;
+ const TOR_DIAL_LOW_PRIORITY_MIN_DELAY: Duration = Duration::from_secs(4);
+ 
++/// How long a dial to the onion service of a rendezvous point or of the maker of a swap may take.
++/// The other onion services (discovered makers) get [`AUTH_AND_MULTIPLEX_TIMEOUT`], so that the
++/// dead ones do not hold the few slots of their priority.
++const ONION_DIAL_TIMEOUT: Duration = Duration::from_secs(90);
++
+ fn new_dial_limiter(priority_tracker: &DialPriorityTracker) -> DialLimiter {
+     let high = DialPriorityConfig {
+         max_concurrent: NonZeroUsize::new(TOR_DIAL_HIGH_PRIORITY_MAX_CONCURRENT)
+@@ -65,18 +71,36 @@ fn new_dns_transport(
  /// - Establish TCP connections
  /// - Resolve DNS entries
  /// - Dial websocket addresses (ws), including over Tor
@@ -2753,7 +3219,7 @@ index d73cd9d..c59fe4e 100644
      // Build the websocket transport first. WsConfig strips the /ws suffix and
      // delegates to its inner transport, so we give it a Tor-or-TCP+DNS chain so
      // that ws connections are routed over Tor when available.
-@@ -113,9 +132,19 @@ pub fn new(
+@@ -113,18 +137,27 @@ pub fn new(
  
      let transport = authenticate_and_multiplex(transport, identity)?;
  
@@ -2776,7 +3242,9 @@ index d73cd9d..c59fe4e 100644
          Some(priority_tracker) => DialLimiterTransport::new(
              transport,
              allow_onion_dials.then(|| new_dial_limiter(priority_tracker)),
-@@ -124,7 +153,5 @@ pub fn new(
+             new_dial_limiter(priority_tracker),
+             AUTH_AND_MULTIPLEX_TIMEOUT,
++            ONION_DIAL_TIMEOUT,
          )
          .boxed(),
          None => TransportTimeout::new(transport, AUTH_AND_MULTIPLEX_TIMEOUT).boxed(),
@@ -2806,10 +3274,29 @@ index a25da9f..80a5da7 100644
      );
  
 diff --git a/swap/src/network/swarm.rs b/swap/src/network/swarm.rs
-index fabf266..7a42165 100644
+index fabf266..b99f6dd 100644
 --- a/swap/src/network/swarm.rs
 +++ b/swap/src/network/swarm.rs
-@@ -140,6 +140,8 @@ pub async fn cli<T, B>(
+@@ -8,6 +8,8 @@ use arti_client::TorClient;
+ use libp2p::Transport as _;
+ use libp2p::connection_limits::ConnectionLimits;
+ use libp2p::core::muxing::StreamMuxerBox;
++use libp2p::core::transport::timeout::TransportTimeout;
++use libp2p::core::upgrade::Version;
+ use libp2p::metrics::{BandwidthTransport, Registry};
+ use libp2p::swarm::NetworkBehaviour;
+ use libp2p::{Multiaddr, Swarm, identity, noise, relay, yamux};
+@@ -27,6 +29,9 @@ use tor_rtcompat::tokio::TokioRustlsRuntime;
+ // We keep connections open for 2 minutes
+ const IDLE_CONNECTION_TIMEOUT: Duration = Duration::from_secs(60 * 2);
+ 
++/// The limit that `SwarmBuilder` put on the dials through a relay.
++const RELAY_DIAL_TIMEOUT: Duration = Duration::from_secs(10);
++
+ #[allow(clippy::too_many_arguments)]
+ pub fn asb<LR>(
+     seed: &Seed,
+@@ -140,6 +145,8 @@ pub async fn cli<T, B>(
      identity: identity::Keypair,
      maybe_tor_client: Option<Arc<TorClient<TokioRustlsRuntime>>>,
      allow_onion_dials: bool,
@@ -2818,7 +3305,7 @@ index fabf266..7a42165 100644
      build_behaviour: B,
  ) -> Result<(Swarm<TorDialFilter<T>>, Option<DialPriorityTracker>)>
  where
-@@ -149,7 +151,11 @@ where
+@@ -149,20 +156,39 @@ where
      // The transport can dial onion addresses only with a Tor client.
      let tor_enabled = maybe_tor_client.is_some();
  
@@ -2829,8 +3316,48 @@ index fabf266..7a42165 100644
 +        None => transport,
 +    };
  
-     let swarm = SwarmBuilder::with_existing_identity(identity)
-         .with_tokio()
+-    let swarm = SwarmBuilder::with_existing_identity(identity)
+-        .with_tokio()
+-        .with_other_transport(|_| transport)?
+-        .with_relay_client(noise::Config::new, yamux::Config::default)?
+-        .with_behaviour(|_, relay| {
+-            TorDialFilter::new(
+-                build_behaviour(relay, tor_priority_tracker.clone()),
+-                tor_enabled && allow_onion_dials,
+-            )
+-        })?
+-        .with_swarm_config(|cfg| cfg.with_idle_connection_timeout(IDLE_CONNECTION_TIMEOUT))
+-        .build();
++    // `SwarmBuilder` is not used here: its `build` limits every dial to 10 s, waiting for a dial slot
++    // included, whatever the timeouts of the transport. An onion service rarely connects that fast.
++    let peer_id = identity.public().to_peer_id();
++    let (relay_transport, relay) = relay::client::new(peer_id);
++    let relay_transport = TransportTimeout::new(
++        relay_transport
++            .upgrade(Version::V1Lazy)
++            .authenticate(noise::Config::new(&identity)?)
++            .multiplex(yamux::Config::default())
++            .map(|(peer, muxer), _| (peer, StreamMuxerBox::new(muxer))),
++        RELAY_DIAL_TIMEOUT,
++    );
++    let transport = relay_transport
++        .or_transport(transport)
++        .map(|either, _| either.into_inner())
++        .boxed();
++    let behaviour = TorDialFilter::new(
++        build_behaviour(relay, tor_priority_tracker.clone()),
++        tor_enabled && allow_onion_dials,
++    );
++    let swarm = Swarm::new(
++        transport,
++        behaviour,
++        peer_id,
++        libp2p::swarm::Config::with_tokio_executor()
++            .with_idle_connection_timeout(IDLE_CONNECTION_TIMEOUT),
++    );
+ 
+     Ok((swarm, tor_priority_tracker))
+ }
 diff --git a/swap/tests/harness/mod.rs b/swap/tests/harness/mod.rs
 index 7858f0e..ff864cb 100644
 --- a/swap/tests/harness/mod.rs

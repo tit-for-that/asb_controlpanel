@@ -62,6 +62,8 @@ elif cmd == "list-sellers" and "--watch" in args:
     if os.environ.get("FAKE_WATCH_FAIL"):
         log("Failed to create Tor client", level="ERROR")
         sys.exit(1)
+    for tor in json.loads(os.environ.get("FAKE_TOR", "[]")):
+        print(json.dumps({"t": int(time.time()), "tor": tor}), flush=True)
     snaps = json.loads(os.environ.get("FAKE_SNAPS", "[]"))
     rv = json.loads(os.environ["FAKE_RV"]) if os.environ.get("FAKE_RV") else None
     for sn in snaps:
@@ -95,7 +97,7 @@ class CompraTest(unittest.TestCase):
         b.chmod(0o755)
         self.args = self.tmp / "args.jsonl"
         self.env = {CX.BIN_ENV: str(b), "FAKE_ARGS": str(self.args)}
-        self.old = {k: os.environ.get(k) for k in list(self.env) + ["FAKE_SLEEP", "FAKE_FAIL", "FAKE_SNAPS", "FAKE_WATCH_FAIL", "FAKE_RV", "FAKE_LOCK", "FAKE_HIDDEN"]}
+        self.old = {k: os.environ.get(k) for k in list(self.env) + ["FAKE_SLEEP", "FAKE_FAIL", "FAKE_SNAPS", "FAKE_WATCH_FAIL", "FAKE_RV", "FAKE_LOCK", "FAKE_HIDDEN", "FAKE_TOR"]}
         os.environ.update(self.env)
         self.addCleanup(self._restore)
         self.checked, self.recorded, self.enabled, self.net, self.reserved, self.book = [], [], True, "testnet", {}, []
@@ -709,6 +711,31 @@ class CompraTest(unittest.TestCase):
         self.assertEqual((rv[2]["state"], rv[2]["makers"], rv[2]["last_discover"]), ("connecting", None, None))
         self.c.watch_stop()
         self.assertIsNone(self.c.state()["watch"]["rendezvous"])             # solo con la búsqueda en marcha
+
+    def test_rendezvous_retry_keeps_the_last_error(self):
+        """Mientras se reintenta, la fila lleva los fallos seguidos y el último error, sin las direcciones que lo envuelven."""
+        peer = self.RV2.rsplit("/", 1)[1]
+        row = {"peer_id": peer, "addr": self.RV2, "addrs": [self.RV2], "state": "connecting", "failed_dials": 2,
+               "error": f"Failed to negotiate transport protocol(s): [({self.RV2}: : No answer in 90 s)]"}
+        self.assertEqual({k: CX._rendezvous_row(row)[k] for k in ("state", "failed_dials", "error")},
+                         {"state": "connecting", "failed_dials": 2, "error": "No answer in 90 s"})
+        for bad in (True, -1, "2", None):
+            self.assertEqual(CX._rendezvous_row({**row, "failed_dials": bad})["failed_dials"], 0)
+        two = "Failed to negotiate transport protocol(s): [(/dns4/a/tcp/1/p2p/x: : Timeout has been reached), (/onion3/b:1/p2p/x: : tor: x (y))]"
+        self.assertEqual(CX._dial_error(two), "Timeout has been reached; tor: x (y)")
+        self.assertEqual(CX._dial_error(f"Failed to negotiate transport protocol(s): [({self.RV2}: : tor: operation timed out at ex"),
+                         "tor: operation timed out at ex")                   # cortado por la herramienta
+
+    def test_tor_bootstrap_shown_while_it_starts(self):
+        os.environ["FAKE_TOR"] = json.dumps(["nada", {"percent": 15, "ready": False, "blocked": None}, {"percent": 45, "ready": False, "blocked": "sin red"}])
+        self.c.st["addresses"] = [{"index": 0, "address": "tb1qfake000", "created_at": 1}]
+        self.c.state(view=True)
+        self.until(lambda: self.c.state()["watch"]["tor"])
+        self.assertEqual(self.c.state()["watch"]["tor"], {"percent": 45, "ready": False, "blocked": "sin red"})
+        self.assertIsNone(self.c.state()["watch"]["rendezvous"])
+        self.assertEqual(CX._tor_status({"percent": 400, "ready": 1}), {"percent": 100, "ready": False, "blocked": None})
+        self.c.watch_stop()
+        self.assertIsNone(self.c.state()["watch"]["tor"])                    # solo con la búsqueda en marcha
 
     def test_rendezvous_matches_the_tool_defaults(self):
         src = Path(__file__).resolve().parents[2] / "swap-compra" / "src" / "swap" / "src" / "cli" / "command.rs"
